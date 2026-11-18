@@ -103,6 +103,7 @@ export const VehicleDetailPage: React.FC<VehicleDetailPageProps> = ({ onOpenTest
           <Car3DStudio
             imageUrl={vehicle.thumbnailUrl}
             vehicleName={vehicle.name}
+            vehicleSlug={vehicle.slug}
             vehicleCategory={vehicle.category}
             selectedColor={selectedColor}
           />
