@@ -26,14 +26,14 @@ interface AiChatbotProps {
 const INITIAL_WELCOME_MESSAGE: ChatMessage = {
   id: 'welcome-msg',
   role: 'assistant',
-  content: `Xin chào! Tôi là **Lạc Việt EV Genius** - Trợ lý ảo tư vấn ô tô thuần điện thông minh của **LẠC VIỆT EV**. 🚗⚡
+  content: `Xin chào! Tôi là Lạc Việt EV Genius — Trợ lý tư vấn ô tô thuần điện của LẠC VIỆT EV.
 
 Tôi có thể hỗ trợ quý khách:
-• **Tư vấn 6 dòng ô tô điện:** LV-Sport GT, LV-Urban C5, LV-Mini M4, LV-5 SUV, LV-7 MPV, LV-Cargo V9
-• **Định mức theo sức chở & thực tải:** Từ 2–7 hành khách, tải trọng 220–900 kg
-• **Giá lăn bánh & Ưu đãi:** Miễn 100% lệ phí trước bạ, hỗ trợ trả góp
-• **Pin & Trạm sạc VIETCHARGE:** Chính sách thuê pin, sạc siêu nhanh 22 phút
-• **Dịch vụ:** Đặt lịch lái thử miễn phí & tìm cửa hàng gần nhất
+• Tư vấn 6 dòng ô tô điện: LV-Sport GT, LV-Urban C5, LV-Mini M4, LV-5 SUV, LV-7 MPV, LV-Cargo V9
+• Định mức theo sức chở & thực tải: Từ 2–7 hành khách, tải trọng 220–900 kg
+• Giá lăn bánh & Ưu đãi: Miễn 100% lệ phí trước bạ, hỗ trợ trả góp
+• Pin & Trạm sạc VIETCHARGE: Chính sách thuê pin, sạc nhanh 22 phút
+• Dịch vụ: Đặt lịch lái thử miễn phí & tìm cửa hàng gần nhất
 
 Quý khách đang quan tâm đến dòng xe hoặc thông tin nào?`,
   source: 'mock',

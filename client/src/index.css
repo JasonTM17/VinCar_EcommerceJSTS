@@ -2,40 +2,62 @@
 @tailwind components;
 @tailwind utilities;
 
+:root {
+  --lv-bg: #0B0B0C;
+  --lv-surface: #121214;
+  --lv-text: #F5F3EE;
+  --lv-text-muted: rgba(245, 243, 238, 0.68);
+  --lv-accent: #C9C5BD;
+  --lv-border: rgba(201, 197, 189, 0.22);
+  --lv-font-display: 'Cormorant Garamond', 'Jost', Georgia, serif;
+  --lv-font-body: 'Be Vietnam Pro', system-ui, sans-serif;
+  --lv-space-desktop: 128px;
+  --lv-space-mobile: 72px;
+  --lv-radius: 2px;
+}
+
 @layer base {
   html {
     scroll-behavior: smooth;
-    font-family: 'Plus Jakarta Sans', system-ui, sans-serif;
-    background-color: #ffffff;
-    color: #0f172a;
+    font-family: var(--lv-font-body);
   }
 
   h1, h2, .font-editorial {
-    font-family: 'Cormorant Garamond', Georgia, serif;
+    font-family: var(--lv-font-display);
   }
 }
 
-/* Clean light-mode scrollbar */
+.campaign-theme {
+  background-color: var(--lv-bg);
+  color: var(--lv-text);
+  font-family: var(--lv-font-body);
+  font-weight: 300;
+  line-height: 1.7;
+}
+
+.campaign-theme h1,
+.campaign-theme h2,
+.campaign-theme h3,
+.campaign-theme .font-display {
+  font-family: var(--lv-font-display);
+  font-weight: 500;
+}
+
+/* Custom sleek scrollbar */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
 }
 
 ::-webkit-scrollbar-track {
-  background: #f8fafc;
+  background: #0b0b0c;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #cbd5e1;
-  border-radius: 9999px;
+  background: #3f3f46;
+  border-radius: 2px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #0066cc;
-}
-
-.glass-light {
-  background: rgba(255, 255, 255, 0.88);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
+  background: #c9c5bd;
 }

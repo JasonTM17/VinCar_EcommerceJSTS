@@ -51,7 +51,7 @@ export const CampaignHighlightSection: React.FC<CampaignHighlightSectionProps> =
               Thiết kế để chinh phục ngay từ cái nhìn đầu tiên
             </h2>
             <p className="text-slate-600 text-sm sm:text-base leading-relaxed">
-              Tham khảo chuẩn mực trình diễn xe sang Châu Âu: chúng tôi tách riêng từng phân khúc ô tô điện theo **số hành khách** và **khối lượng thực tải**, giúp bạn chọn đúng mẫu xe tối ưu chi phí mà vẫn tận hưởng công nghệ dẫn đầu.
+              Tham khảo chuẩn mực trình diễn xe sang Châu Âu: chúng tôi tách riêng từng phân khúc ô tô điện theo <strong className="font-semibold text-slate-900">số hành khách</strong> và <strong className="font-semibold text-slate-900">khối lượng thực tải</strong>, giúp bạn chọn đúng mẫu xe tối ưu chi phí mà vẫn tận hưởng công nghệ dẫn đầu.
             </p>
             <div className="flex flex-wrap items-center gap-3 pt-2">
               <button

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Calendar, ChevronRight, MapPin, Search, User as UserIcon, X } from 'lucide-react';
 import { formatVnd, vehiclesApi } from '../../services/apiClient';
@@ -17,6 +17,8 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenTestDrive, user }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [vehicles, setVehicles] = useState<VehicleModel[]>([]);
   const navigate = useNavigate();
+  const { pathname } = useLocation();
+  const isDarkCampaign = pathname.startsWith('/vehicles/');
 
   useEffect(() => {
     vehiclesApi.getAll().then(setVehicles);
@@ -36,19 +38,31 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenTestDrive, user }) => {
     <>
       <header
         className={`fixed top-0 inset-x-0 z-50 transition-all duration-300 border-b ${
-          scrolled || megaMenuOpen
-            ? 'bg-white/95 backdrop-blur-xl border-slate-200 shadow-sm'
-            : 'bg-white/90 backdrop-blur-md border-slate-100'
+          isDarkCampaign
+            ? 'bg-[#0B0B0C]/90 backdrop-blur-xl border-[#C9C5BD]/15 text-[#F5F3EE]'
+            : scrolled || megaMenuOpen
+            ? 'bg-white/95 backdrop-blur-xl border-slate-200 shadow-sm text-slate-800'
+            : 'bg-white/90 backdrop-blur-md border-slate-100 text-slate-800'
         }`}
       >
         <div className="max-w-[1440px] mx-auto px-6 lg:px-12 h-16 flex items-center justify-between">
           {/* LEFT: Main Navigation */}
-          <nav className="hidden md:flex items-center space-x-7 text-[13px] font-medium text-slate-600">
+          <nav
+            className={`hidden md:flex items-center space-x-7 text-[13px] font-medium ${
+              isDarkCampaign ? 'text-[#F5F3EE]/75' : 'text-slate-600'
+            }`}
+          >
             <button
               type="button"
               onClick={() => setMegaMenuOpen((prev) => !prev)}
-              className={`hover:text-slate-950 transition py-5 border-b-2 cursor-pointer ${
-                megaMenuOpen ? 'border-[#0066CC] text-slate-950' : 'border-transparent'
+              className={`transition py-5 border-b-2 cursor-pointer ${
+                isDarkCampaign
+                  ? megaMenuOpen
+                    ? 'border-[#C9C5BD] text-[#F5F3EE]'
+                    : 'border-transparent hover:text-[#F5F3EE]'
+                  : megaMenuOpen
+                  ? 'border-[#0066CC] text-slate-950'
+                  : 'border-transparent hover:text-slate-950'
               }`}
             >
               Các dòng xe
@@ -56,21 +70,21 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenTestDrive, user }) => {
             <a
               href="/#lineup"
               onClick={() => setMegaMenuOpen(false)}
-              className="hover:text-slate-950 transition py-5"
+              className={`transition py-5 ${isDarkCampaign ? 'hover:text-[#F5F3EE]' : 'hover:text-slate-950'}`}
             >
               Chọn xe & Giá
             </a>
             <a
               href="/#nearest-store"
               onClick={() => setMegaMenuOpen(false)}
-              className="hover:text-slate-950 transition py-5"
+              className={`transition py-5 ${isDarkCampaign ? 'hover:text-[#F5F3EE]' : 'hover:text-slate-950'}`}
             >
               Cửa hàng gần nhất
             </a>
             <a
               href="/#calculator"
               onClick={() => setMegaMenuOpen(false)}
-              className="hover:text-slate-950 transition py-5"
+              className={`transition py-5 ${isDarkCampaign ? 'hover:text-[#F5F3EE]' : 'hover:text-slate-950'}`}
             >
               Trả góp
             </a>
@@ -83,7 +97,7 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenTestDrive, user }) => {
             className="flex items-center space-x-2.5 group"
             aria-label="Lạc Việt EV Home"
           >
-            <div className="w-9 h-9 rounded-full border border-slate-200 overflow-hidden bg-black flex items-center justify-center shadow-sm group-hover:border-[#0066CC] transition">
+            <div className="w-9 h-9 rounded-full border border-slate-200/30 overflow-hidden bg-black flex items-center justify-center">
               <img
                 src="/assets/cars/lacviet-logo.jpg"
                 alt="Lạc Việt EV"
@@ -91,22 +105,36 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenTestDrive, user }) => {
               />
             </div>
             <div className="flex flex-col leading-none">
-              <span className="text-sm font-bold tracking-[0.18em] text-slate-950">
+              <span
+                className={`text-sm font-bold tracking-[0.18em] ${
+                  isDarkCampaign ? 'text-[#F5F3EE]' : 'text-slate-950'
+                }`}
+              >
                 LẠC VIỆT
               </span>
-              <span className="text-[9px] font-semibold tracking-[0.26em] text-[#0066CC] mt-0.5">
+              <span
+                className={`text-[9px] font-semibold tracking-[0.26em] mt-0.5 ${
+                  isDarkCampaign ? 'text-[#C9C5BD]' : 'text-[#0066CC]'
+                }`}
+              >
                 ELECTRIC
               </span>
             </div>
           </Link>
 
           {/* RIGHT: Conversion & Utility Controls */}
-          <div className="flex items-center space-x-3 sm:space-x-4 text-slate-700">
+          <div
+            className={`flex items-center space-x-3 sm:space-x-4 ${
+              isDarkCampaign ? 'text-[#F5F3EE]/85' : 'text-slate-700'
+            }`}
+          >
             <Link
               to="/locations"
-              className="hidden sm:flex items-center space-x-1.5 text-xs font-medium px-3 py-1.5 rounded-full hover:bg-slate-100 transition"
+              className={`hidden sm:flex items-center space-x-1.5 text-xs font-medium px-3 py-1.5 transition ${
+                isDarkCampaign ? 'hover:text-[#F5F3EE]' : 'rounded-full hover:bg-slate-100'
+              }`}
             >
-              <MapPin className="w-3.5 h-3.5 text-[#0066CC]" />
+              <MapPin className={`w-3.5 h-3.5 ${isDarkCampaign ? 'text-[#C9C5BD]' : 'text-[#0066CC]'}`} />
               <span>Showroom & Trạm sạc</span>
             </Link>
 
@@ -116,7 +144,9 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenTestDrive, user }) => {
                 setSearchOpen(true);
                 setMegaMenuOpen(false);
               }}
-              className="p-2 rounded-full hover:bg-slate-100 text-slate-700 transition cursor-pointer"
+              className={`p-2 transition cursor-pointer ${
+                isDarkCampaign ? 'hover:text-[#F5F3EE]' : 'rounded-full hover:bg-slate-100 text-slate-700'
+              }`}
               aria-label="Tìm kiếm xe"
             >
               <Search className="w-4 h-4" />
@@ -125,7 +155,11 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenTestDrive, user }) => {
             <button
               type="button"
               onClick={() => onOpenTestDrive()}
-              className="inline-flex items-center space-x-1.5 text-xs font-semibold px-4 py-2 rounded-full bg-[#0066CC] hover:bg-[#0055B3] text-white shadow-sm shadow-[#0066CC]/25 transition cursor-pointer"
+              className={`inline-flex items-center space-x-1.5 text-xs font-semibold px-4 py-2 transition cursor-pointer ${
+                isDarkCampaign
+                  ? 'rounded-[2px] bg-[#C9C5BD] text-[#0B0B0C] hover:bg-[#F5F3EE]'
+                  : 'rounded-full bg-[#0066CC] hover:bg-[#0055B3] text-white'
+              }`}
             >
               <Calendar className="w-3.5 h-3.5" />
               <span>Đặt lái thử</span>
@@ -133,7 +167,11 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenTestDrive, user }) => {
 
             <Link
               to={user ? '/my-orders' : '/auth'}
-              className="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-800 transition"
+              className={`w-8 h-8 rounded-full flex items-center justify-center transition ${
+                isDarkCampaign
+                  ? 'bg-white/10 hover:bg-white/20 text-[#F5F3EE]'
+                  : 'bg-slate-100 hover:bg-slate-200 text-slate-800'
+              }`}
               title={user ? user.fullName : 'Đăng nhập / Tài khoản'}
             >
               <UserIcon className="w-4 h-4" />

@@ -11,37 +11,36 @@ interface Car3DStudioProps {
 }
 
 export const Car3DStudio: React.FC<Car3DStudioProps> = ({
-  imageUrl,
   vehicleName,
   vehicleSlug,
   selectedColor,
 }) => {
   const slug = vehicleSlug || 'lv-sport-gt';
 
+  // Dark studio turntable assets blending into #0B0B0C / #111113 without white card
   const angles = [
     {
       id: 'side-left',
-      label: 'Ngang Trái 90°',
-      src: `/assets/cars/spin/${slug}-left.jpg`,
+      label: 'Ngang trái 90°',
+      src: `/assets/cars/spin-dark/${slug}-left.jpg`,
     },
     {
       id: '34-left',
-      label: 'Chếch 3/4 Trái',
-      src: `/assets/cars/spin/${slug}-34left.jpg`,
+      label: 'Góc 3/4 trái',
+      src: `/assets/cars/spin-dark/${slug}-34left.jpg`,
     },
     {
       id: '34-right',
-      label: 'Chếch 3/4 Phải',
-      src: `/assets/cars/spin/${slug}-34right.jpg`,
+      label: 'Góc 3/4 phải',
+      src: `/assets/cars/spin-dark/${slug}-34right.jpg`,
     },
     {
       id: 'side-right',
-      label: 'Ngang Phải 90°',
-      src: imageUrl || `/assets/cars/${slug}.jpg`,
+      label: 'Ngang phải 90°',
+      src: `/assets/cars/spin-dark/${slug}-right.jpg`,
     },
   ];
 
-  // Default to Chếch 3/4 Phải so customer immediately sees dramatic 3D depth on pure white
   const [angleIdx, setAngleIdx] = useState(2);
   const [autoSpin, setAutoSpin] = useState(false);
   const [lightsOn, setLightsOn] = useState(false);
@@ -77,13 +76,12 @@ export const Car3DStudio: React.FC<Car3DStudioProps> = ({
   const handlePointerMove = (e: React.PointerEvent) => {
     if (!isDraggingRef.current) return;
     const dx = e.clientX - dragStartXRef.current;
-    // Step through photorealistic angles every 65px drag
     const steps = Math.round(dx / 65);
     const nextIdx = (((startAngleRef.current + steps) % 4) + 4) % 4;
     if (nextIdx !== angleIdx) {
       setAngleIdx(nextIdx);
     }
-    const subTilt = Math.max(-7, Math.min(7, (dx % 65) * 0.1));
+    const subTilt = Math.max(-6, Math.min(6, (dx % 65) * 0.09));
     setTiltDeg(subTilt);
   };
 
@@ -103,42 +101,14 @@ export const Car3DStudio: React.FC<Car3DStudioProps> = ({
     hex === '#f8fafc';
 
   return (
-    <div className="relative bg-white rounded-3xl p-4 sm:p-6 overflow-hidden border border-slate-200 shadow-sm">
-      {/* TOP BAR: ANGLE PRESET SELECTOR */}
-      <div className="flex flex-wrap items-center justify-between gap-3 mb-3 pb-3 border-b border-slate-100">
-        <div className="inline-flex items-center space-x-2 text-xs font-semibold text-slate-900">
-          <RotateCw className="w-4 h-4 text-[#0066CC]" />
-          <span>Xoay Ảnh Thực Tế 360°</span>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-          {angles.map((item, idx) => (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => {
-                setAutoSpin(false);
-                setAngleIdx(idx);
-              }}
-              className={`px-3 py-1.5 rounded-full font-semibold transition cursor-pointer ${
-                angleIdx === idx
-                  ? 'bg-slate-950 text-white shadow-sm'
-                  : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
-              }`}
-            >
-              {item.label}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {/* PHOTOREALISTIC INTERACTIVE TURNTABLE VIEWPORT */}
+    <div className="relative bg-[#111113] rounded-[2px] flex items-stretch overflow-hidden">
+      {/* MAIN LARGE DARK VIEWPORT */}
       <div
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
         onPointerCancel={handlePointerUp}
-        className="relative w-full h-[340px] sm:h-[430px] bg-white rounded-2xl overflow-hidden flex items-center justify-center cursor-grab active:cursor-grabbing select-none touch-none"
+        className="relative flex-1 h-[340px] sm:h-[460px] bg-[#111113] overflow-hidden flex items-center justify-center cursor-grab active:cursor-grabbing select-none touch-none"
         style={{ perspective: '1200px' }}
       >
         <div
@@ -158,7 +128,7 @@ export const Car3DStudio: React.FC<Car3DStudioProps> = ({
             />
           ))}
 
-          {/* Dynamic Color Filter (keeps pure white floor clean while shifting paint hue) */}
+          {/* Dynamic paint color filter */}
           {!isNeutralOrDefault && (
             <div
               className="absolute inset-0 pointer-events-none mix-blend-color opacity-35 transition-all duration-500"
@@ -166,7 +136,7 @@ export const Car3DStudio: React.FC<Car3DStudioProps> = ({
             />
           )}
 
-          {/* Subtle LED Headlight Glow Overlay */}
+          {/* Subtle LED Headlight Overlay */}
           <div
             className={`absolute inset-0 pointer-events-none transition-opacity duration-500 ${
               lightsOn ? 'opacity-100' : 'opacity-0'
@@ -174,69 +144,80 @@ export const Car3DStudio: React.FC<Car3DStudioProps> = ({
             style={{
               background:
                 angleIdx <= 1
-                  ? 'radial-gradient(circle at 22% 52%, rgba(56,189,248,0.28), transparent 28%)'
-                  : 'radial-gradient(circle at 78% 52%, rgba(56,189,248,0.28), transparent 28%)',
+                  ? 'radial-gradient(circle at 22% 52%, rgba(245,243,238,0.22), transparent 24%)'
+                  : 'radial-gradient(circle at 78% 52%, rgba(245,243,238,0.22), transparent 24%)',
             }}
           />
         </div>
 
-        {/* Floating Drag Hint Badge */}
-        <div className="absolute bottom-3 left-1/2 -translate-x-1/2 px-3.5 py-1 rounded-full bg-slate-900/75 backdrop-blur text-white text-[11px] font-medium pointer-events-none flex items-center space-x-1.5 shadow">
-          <RotateCw className="w-3 h-3 text-blue-300" />
-          <span>Kéo trái / phải trên xe để đổi góc nhìn ({angles[angleIdx].label})</span>
+        {/* Minimal angle caption bottom-left */}
+        <div className="absolute bottom-3 left-4 text-[11px] uppercase tracking-[0.18em] text-[#C9C5BD]/70 pointer-events-none">
+          Kéo xoay 360° · {angles[angleIdx].label}
         </div>
       </div>
 
-      {/* BOTTOM STUDIO CONTROLS */}
-      <div className="flex flex-wrap items-center justify-between gap-3 mt-3 pt-3 border-t border-slate-100 text-xs text-slate-500">
-        <div className="flex items-center space-x-2">
-          <span className="font-medium text-slate-700">
-            Góc hiện tại: {angles[angleIdx].label}
-          </span>
-        </div>
+      {/* COMPACT MUTED VERTICAL ICON CONTROL BAR BESIDE THE IMAGE */}
+      <div className="w-11 shrink-0 border-l border-[#C9C5BD]/15 bg-[#0E0E10] flex flex-col items-center justify-center gap-2 py-3 opacity-65 hover:opacity-100 transition-opacity">
+        <button
+          type="button"
+          onClick={() => {
+            setAutoSpin(false);
+            setAngleIdx((prev) => (prev + 1) % 4);
+          }}
+          className="w-8 h-8 rounded-[2px] flex items-center justify-center text-[#F5F3EE] hover:bg-white/10 transition cursor-pointer"
+          title="Đổi góc xoay tiếp theo"
+          aria-label="Đổi góc xoay"
+        >
+          <RotateCw className="w-3.5 h-3.5" />
+        </button>
 
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setZoom((z) => Math.min(1.25, Number((z + 0.1).toFixed(2))))}
-            className="p-2 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer"
-            title="Phóng to"
-          >
-            <ZoomIn className="w-3.5 h-3.5" />
-          </button>
-          <button
-            type="button"
-            onClick={() => setZoom((z) => Math.max(0.9, Number((z - 0.1).toFixed(2))))}
-            className="p-2 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer"
-            title="Thu nhỏ"
-          >
-            <ZoomOut className="w-3.5 h-3.5" />
-          </button>
-          <button
-            type="button"
-            onClick={() => setAutoSpin((p) => !p)}
-            className={`flex items-center space-x-1.5 px-3.5 py-1.5 rounded-full border transition cursor-pointer ${
-              autoSpin
-                ? 'bg-slate-950 border-slate-950 text-white'
-                : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
-            }`}
-          >
-            {autoSpin ? <Pause className="w-3 h-3" /> : <Play className="w-3 h-3" />}
-            <span>{autoSpin ? 'Dừng xoay' : 'Tự động xoay'}</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setLightsOn((prev) => !prev)}
-            className={`flex items-center space-x-1.5 px-3.5 py-1.5 rounded-full border transition cursor-pointer ${
-              lightsOn
-                ? 'bg-[#0066CC] border-[#0066CC] text-white'
-                : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
-            }`}
-          >
-            <Lightbulb className="w-3.5 h-3.5" />
-            <span>{lightsOn ? 'Đèn LED: Bật' : 'Bật đèn LED'}</span>
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={() => setAutoSpin((p) => !p)}
+          className={`w-8 h-8 rounded-[2px] flex items-center justify-center transition cursor-pointer ${
+            autoSpin ? 'bg-[#C9C5BD] text-[#0B0B0C]' : 'text-[#F5F3EE] hover:bg-white/10'
+          }`}
+          title={autoSpin ? 'Dừng tự xoay' : 'Tự động xoay'}
+          aria-label="Tự động xoay"
+        >
+          {autoSpin ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+        </button>
+
+        <div className="w-5 h-px bg-[#C9C5BD]/20 my-0.5" />
+
+        <button
+          type="button"
+          onClick={() => setZoom((z) => Math.min(1.25, Number((z + 0.1).toFixed(2))))}
+          className="w-8 h-8 rounded-[2px] flex items-center justify-center text-[#F5F3EE] hover:bg-white/10 transition cursor-pointer"
+          title="Phóng to"
+          aria-label="Phóng to"
+        >
+          <ZoomIn className="w-3.5 h-3.5" />
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setZoom((z) => Math.max(0.9, Number((z - 0.1).toFixed(2))))}
+          className="w-8 h-8 rounded-[2px] flex items-center justify-center text-[#F5F3EE] hover:bg-white/10 transition cursor-pointer"
+          title="Thu nhỏ"
+          aria-label="Thu nhỏ"
+        >
+          <ZoomOut className="w-3.5 h-3.5" />
+        </button>
+
+        <div className="w-5 h-px bg-[#C9C5BD]/20 my-0.5" />
+
+        <button
+          type="button"
+          onClick={() => setLightsOn((prev) => !prev)}
+          className={`w-8 h-8 rounded-[2px] flex items-center justify-center transition cursor-pointer ${
+            lightsOn ? 'bg-[#C9C5BD] text-[#0B0B0C]' : 'text-[#F5F3EE] hover:bg-white/10'
+          }`}
+          title={lightsOn ? 'Tắt đèn định vị' : 'Bật đèn định vị'}
+          aria-label="Bật tắt đèn"
+        >
+          <Lightbulb className="w-3.5 h-3.5" />
+        </button>
       </div>
     </div>
   );
