@@ -174,9 +174,9 @@ export const LoanCalculator: React.FC<LoanCalculatorProps> = ({
               <div className="text-xs uppercase tracking-widest text-blue-300">
                 Trả góp hàng tháng (Gốc + Lãi)
               </div>
-              <div className="font-serif text-3xl sm:text-4xl text-white mt-1">
+              <div className="font-serif lining-nums tabular-nums font-semibold tracking-tight text-3xl sm:text-4xl text-white mt-1">
                 {formatVnd(Math.round(monthlyPayment))}{' '}
-                <span className="text-sm font-sans text-slate-400">/ tháng</span>
+                <span className="text-sm font-sans font-normal text-slate-400">/ tháng</span>
               </div>
             </div>
 

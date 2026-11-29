@@ -1,11 +1,14 @@
-import React, { useEffect, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { ChevronDown } from 'lucide-react';
-import { DepositModal } from '../components/booking/DepositModal';
 import { Car3DStudio } from '../components/studio/Car3DStudio';
 import { formatVnd, vehiclesApi } from '../services/apiClient';
 import { VehicleColor, VehicleModel, VehicleVariant } from '../types/api';
+
+const DepositModal = lazy(() =>
+  import('../components/booking/DepositModal').then((m) => ({ default: m.DepositModal })),
+);
 
 interface VehicleDetailPageProps {
   onOpenTestDrive: (modelId?: string, showroomId?: string) => void;
@@ -26,16 +29,35 @@ function formatAccelerationOnly(raw?: string | null): string {
 
 export const VehicleDetailPage: React.FC<VehicleDetailPageProps> = ({ onOpenTestDrive }) => {
   const { slug } = useParams<{ slug: string }>();
-  const [vehicle, setVehicle] = useState<VehicleModel | null>(null);
-  const [selectedVariant, setSelectedVariant] = useState<VehicleVariant | null>(null);
-  const [selectedColor, setSelectedColor] = useState<VehicleColor | null>(null);
-  const [openSpecCategory, setOpenSpecCategory] = useState<string | null>(null);
+  const initialVehicle = slug ? vehiclesApi.getCachedBySlug(slug) ?? null : null;
+  const [vehicle, setVehicle] = useState<VehicleModel | null>(initialVehicle);
+  const [selectedVariant, setSelectedVariant] = useState<VehicleVariant | null>(
+    initialVehicle?.variants?.[0] ?? null,
+  );
+  const [selectedColor, setSelectedColor] = useState<VehicleColor | null>(
+    initialVehicle?.colors?.[0] ?? null,
+  );
+  const [openSpecCategory, setOpenSpecCategory] = useState<string | null>(() => {
+    if (!initialVehicle?.specificationsGrouped) return null;
+    return Object.keys(initialVehicle.specificationsGrouped)[0] || null;
+  });
   const [depositOpen, setDepositOpen] = useState(false);
 
   useEffect(() => {
     window.scrollTo(0, 0);
     if (!slug) return;
+    const cached = vehiclesApi.getCachedBySlug(slug);
+    if (cached) {
+      setVehicle(cached);
+      if (cached.variants?.length > 0) setSelectedVariant(cached.variants[0]);
+      if (cached.colors?.length > 0) setSelectedColor(cached.colors[0]);
+      if (cached.specificationsGrouped) {
+        setOpenSpecCategory(Object.keys(cached.specificationsGrouped)[0] || null);
+      }
+    }
+    let alive = true;
     vehiclesApi.getBySlug(slug).then((data) => {
+      if (!alive) return;
       setVehicle(data);
       if (data.variants?.length > 0) setSelectedVariant(data.variants[0]);
       if (data.colors?.length > 0) setSelectedColor(data.colors[0]);
@@ -44,6 +66,9 @@ export const VehicleDetailPage: React.FC<VehicleDetailPageProps> = ({ onOpenTest
         setOpenSpecCategory(firstKey || null);
       }
     });
+    return () => {
+      alive = false;
+    };
   }, [slug]);
 
   if (!vehicle || !selectedVariant || !selectedColor) {
@@ -62,8 +87,8 @@ export const VehicleDetailPage: React.FC<VehicleDetailPageProps> = ({ onOpenTest
 
   const heroImage =
     vehicle.slug === 'lv-sport-gt'
-      ? '/assets/cars/lv-sport-hero-dark.jpg'
-      : `/assets/cars/spin-dark/${vehicle.slug}-34right.jpg`;
+      ? '/assets/cars/lv-sport-hero-dark.webp'
+      : `/assets/cars/spin-dark/${vehicle.slug}-34right.webp`;
 
   const totalCarPrice = Number(selectedVariant.price) + Number(selectedColor.extraPrice || 0);
   const specsGroups = vehicle.specificationsGrouped || {};
@@ -189,8 +214,10 @@ export const VehicleDetailPage: React.FC<VehicleDetailPageProps> = ({ onOpenTest
             <div className="lg:col-span-7">
               <div className="aspect-[4/3] w-full overflow-hidden rounded-none bg-[#121214]">
                 <img
-                  src="/assets/cars/campaign/story-charging.jpg"
+                  src="/assets/cars/campaign/story-charging.webp"
                   alt="Sạc nhanh DC 250kW"
+                  loading="lazy"
+                  decoding="async"
                   className="w-full h-full object-cover rounded-none block"
                 />
               </div>
@@ -221,8 +248,10 @@ export const VehicleDetailPage: React.FC<VehicleDetailPageProps> = ({ onOpenTest
             <div className="lg:col-span-7 order-1 lg:order-2">
               <div className="aspect-[4/3] w-full overflow-hidden rounded-none bg-[#121214]">
                 <img
-                  src="/assets/cars/campaign/story-motion.jpg"
+                  src="/assets/cars/campaign/story-motion.webp"
                   alt="Vận hành ổn định trên đường trường"
+                  loading="lazy"
+                  decoding="async"
                   className="w-full h-full object-cover rounded-none block"
                 />
               </div>
@@ -237,8 +266,10 @@ export const VehicleDetailPage: React.FC<VehicleDetailPageProps> = ({ onOpenTest
             <div className="lg:col-span-7">
               <div className="aspect-[4/3] w-full overflow-hidden rounded-none bg-[#121214]">
                 <img
-                  src="/assets/cars/campaign/story-detail.jpg"
+                  src="/assets/cars/campaign/story-detail.webp"
                   alt="Chi tiết thiết kế ngoại thất"
+                  loading="lazy"
+                  decoding="async"
                   className="w-full h-full object-cover rounded-none block"
                 />
               </div>
@@ -486,13 +517,17 @@ export const VehicleDetailPage: React.FC<VehicleDetailPageProps> = ({ onOpenTest
         </div>
       </motion.section>
 
-      <DepositModal
-        isOpen={depositOpen}
-        onClose={() => setDepositOpen(false)}
-        vehicle={vehicle}
-        variant={selectedVariant}
-        color={selectedColor}
-      />
+      {depositOpen && (
+        <Suspense fallback={null}>
+          <DepositModal
+            isOpen={depositOpen}
+            onClose={() => setDepositOpen(false)}
+            vehicle={vehicle}
+            variant={selectedVariant}
+            color={selectedColor}
+          />
+        </Suspense>
+      )}
     </div>
   );
 };

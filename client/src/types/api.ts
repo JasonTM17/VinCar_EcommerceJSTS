@@ -49,6 +49,12 @@ export interface VehicleModel {
   description?: string | null;
   basePrice: number | string;
   thumbnailUrl: string;
+  heroImage?: string;
+  bgColor?: string;
+  bgColorDark?: string;
+  posterTitle?: string;
+  posterCategoryLabel?: string;
+  posterSummary?: string;
   isFeatured: boolean;
   variants: VehicleVariant[];
   colors: VehicleColor[];

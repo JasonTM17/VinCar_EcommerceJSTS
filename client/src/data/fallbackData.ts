@@ -74,6 +74,12 @@ export const FALLBACK_VEHICLES: VehicleModel[] = [
       'Mẫu Coupe thuần điện 2 cửa thiết kế khí động học siêu thấp sàn với mui đen tương phản, công suất Dual Motor AWD lên đến 450 HP và tầm di chuyển 540 km.',
     basePrice: 690000000,
     thumbnailUrl: '/assets/cars/lv-sport-gt.jpg',
+    heroImage: '/assets/cars/hero-transparent/lv-sport-gt.png',
+    bgColor: '#7A1519',
+    bgColorDark: '#2A0A0C',
+    posterTitle: 'SPORT GT',
+    posterCategoryLabel: 'Sport Coupe',
+    posterSummary: 'Coupe điện hai chỗ, tăng tốc dữ dội.',
     isFeatured: true,
     variants: [
       {
@@ -172,6 +178,12 @@ export const FALLBACK_VEHICLES: VehicleModel[] = [
       'Dòng CUV thuần điện cá nhân 5 chỗ gầm cao 180 mm, thiết kế trẻ trung tối ưu cho phố thị, màn hình hướng người lái và chi phí sở hữu dễ tiếp cận.',
     basePrice: 415000000,
     thumbnailUrl: '/assets/cars/lv-urban-c5.jpg',
+    heroImage: '/assets/cars/hero-transparent/lv-urban-c5.png',
+    bgColor: '#2F4A3A',
+    bgColorDark: '#0F1C15',
+    posterTitle: 'URBAN C5',
+    posterCategoryLabel: 'Sedan đô thị',
+    posterSummary: 'Sedan điện thanh lịch cho nhịp sống thành phố.',
     isFeatured: true,
     variants: [
       {
@@ -269,6 +281,12 @@ export const FALLBACK_VEHICLES: VehicleModel[] = [
       'Mẫu xe điện mini 4 chỗ gọn gàng dễ đỗ xe trong phố đông, vẫn đảm bảo thực tải 300 kg và mức giá dễ tiếp cận nhất phân khúc ô tô điện.',
     basePrice: 189000000,
     thumbnailUrl: '/assets/cars/lv-mini-m4.jpg',
+    heroImage: '/assets/cars/hero-transparent/lv-mini-m4.png',
+    bgColor: '#CDBFA6',
+    bgColorDark: '#8F8068',
+    posterTitle: 'MINI M4',
+    posterCategoryLabel: 'Xe điện đô thị mini',
+    posterSummary: 'Nhỏ gọn, linh hoạt, dễ đỗ mọi ngóc phố.',
     isFeatured: true,
     variants: [
       {
@@ -346,6 +364,12 @@ export const FALLBACK_VEHICLES: VehicleModel[] = [
       'Mẫu SUV thuần điện hạng C rộng rãi cho 5 hành khách với khối lượng thực tải 450 kg, hệ dẫn động mạnh mẽ và gói an toàn chủ động ADAS cấp độ 2.',
     basePrice: 549000000,
     thumbnailUrl: '/assets/cars/lv-5-suv.jpg',
+    heroImage: '/assets/cars/hero-transparent/lv-5-suv.png',
+    bgColor: '#1B2C4D',
+    bgColorDark: '#0A1223',
+    posterTitle: '5 SUV',
+    posterCategoryLabel: 'SUV điện 5 chỗ',
+    posterSummary: 'SUV điện rộng rãi, vững vàng mọi hành trình.',
     isFeatured: true,
     variants: [
       {
@@ -433,6 +457,12 @@ export const FALLBACK_VEHICLES: VehicleModel[] = [
       'Mẫu MPV thuần điện 3 hàng ghế chở đủ 7 hành khách với khối lượng thực tải 650 kg, nội thất thương gia và chi phí năng lượng siêu tiết kiệm.',
     basePrice: 695000000,
     thumbnailUrl: '/assets/cars/lv-7-mpv.jpg',
+    heroImage: '/assets/cars/hero-transparent/lv-7-mpv.png',
+    bgColor: '#3E5560',
+    bgColorDark: '#18242A',
+    posterTitle: '7 MPV',
+    posterCategoryLabel: 'MPV điện 7 chỗ',
+    posterSummary: 'MPV điện cho cả gia đình, thoải mái từng chặng.',
     isFeatured: true,
     variants: [
       {
@@ -498,6 +528,12 @@ export const FALLBACK_VEHICLES: VehicleModel[] = [
       'Dòng xe điện thương mại chuyên chở hàng hóa nội đô với khoang hàng 2.600 lít, khối lượng thực tải 900 kg và không bị cấm giờ tải nội thành.',
     basePrice: 245000000,
     thumbnailUrl: '/assets/cars/lv-cargo-v9.jpg',
+    heroImage: '/assets/cars/hero-transparent/lv-cargo-v9.png',
+    bgColor: '#5A5D5E',
+    bgColorDark: '#232526',
+    posterTitle: 'CARGO V9',
+    posterCategoryLabel: 'Xe tải điện nhẹ',
+    posterSummary: 'Tải điện bền bỉ, tối ưu chi phí vận hành.',
     isFeatured: true,
     variants: [
       {

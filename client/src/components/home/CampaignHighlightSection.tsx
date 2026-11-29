@@ -80,8 +80,10 @@ export const CampaignHighlightSection: React.FC<CampaignHighlightSectionProps> =
             >
               <div className="aspect-[16/9] flex items-center justify-center overflow-hidden bg-white">
                 <img
-                  src="/assets/cars/lv-sport-gt.jpg"
+                  src="/assets/cars/lv-sport-gt.webp"
                   alt="Lạc Việt LV-Sport GT"
+                  loading="lazy"
+                  decoding="async"
                   className="w-full h-full object-contain group-hover:scale-105 transition duration-500"
                 />
               </div>

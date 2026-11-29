@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Calendar, Clock, ExternalLink, MapPin, Navigation, Phone } from 'lucide-react';
-import { locationsApi } from '../../services/apiClient';
+import { getInitialShowrooms, locationsApi } from '../../services/apiClient';
 import { Showroom } from '../../types/api';
 
 interface NearestStoreSectionProps {
@@ -10,12 +10,18 @@ interface NearestStoreSectionProps {
 export const NearestStoreSection: React.FC<NearestStoreSectionProps> = ({
   onOpenTestDrive,
 }) => {
-  const [showrooms, setShowrooms] = useState<Showroom[]>([]);
+  const [showrooms, setShowrooms] = useState<Showroom[]>(() => getInitialShowrooms());
   const [gpsStatus, setGpsStatus] = useState<string | null>(null);
   const [locating, setLocating] = useState(false);
 
   useEffect(() => {
-    locationsApi.getShowrooms().then(setShowrooms);
+    let alive = true;
+    locationsApi.getShowrooms().then((list) => {
+      if (alive && list.length > 0) setShowrooms(list);
+    });
+    return () => {
+      alive = false;
+    };
   }, []);
 
   const handleFindNearest = () => {

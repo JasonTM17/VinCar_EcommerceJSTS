@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Calendar, ChevronRight, MapPin, Search, User as UserIcon, X } from 'lucide-react';
-import { formatVnd, vehiclesApi } from '../../services/apiClient';
+import { formatVnd, getInitialVehicles, vehiclesApi } from '../../services/apiClient';
 import { User, VehicleModel } from '../../types/api';
 
 interface NavbarProps {
@@ -15,18 +15,34 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenTestDrive, user }) => {
   const [megaMenuOpen, setMegaMenuOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
-  const [vehicles, setVehicles] = useState<VehicleModel[]>([]);
+  const [vehicles, setVehicles] = useState<VehicleModel[]>(() => getInitialVehicles());
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const isDarkCampaign = pathname.startsWith('/vehicles/');
+  const [heroLight, setHeroLight] = useState<boolean | null>(null);
+  useEffect(() => {
+    const h = (e: Event) => setHeroLight((e as CustomEvent).detail.light);
+    window.addEventListener('hero-tone', h);
+    return () => window.removeEventListener('hero-tone', h);
+  }, []);
+  const overHero = pathname === '/' && heroLight !== null && !scrolled && !megaMenuOpen;
+  const isOverDarkHero = overHero && !heroLight;
+  const isOverLightHero = overHero && heroLight;
+  const isDarkTone = isDarkCampaign || isOverDarkHero;
 
   useEffect(() => {
-    vehiclesApi.getAll().then(setVehicles);
+    let alive = true;
+    vehiclesApi.getAll().then((list) => {
+      if (alive && list.length > 0) setVehicles(list);
+    });
+    return () => {
+      alive = false;
+    };
   }, []);
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 16);
-    window.addEventListener('scroll', onScroll);
+    window.addEventListener('scroll', onScroll, { passive: true });
     return () => window.removeEventListener('scroll', onScroll);
   }, []);
 
@@ -38,28 +54,40 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenTestDrive, user }) => {
     <>
       <header
         className={`fixed top-0 inset-x-0 z-50 transition-all duration-300 border-b ${
-          isDarkCampaign
-            ? 'bg-[#0B0B0C]/90 backdrop-blur-xl border-[#C9C5BD]/15 text-[#F5F3EE]'
+          isOverDarkHero
+            ? 'bg-gradient-to-b from-black/45 via-black/15 to-transparent border-transparent text-[#F5F3EE]'
+            : isOverLightHero
+            ? 'bg-gradient-to-b from-white/35 to-transparent border-transparent text-[#141414]'
+            : isDarkCampaign
+            ? 'bg-[#0B0B0C]/90 backdrop-blur-xl saturate-150 border-[#C9C5BD]/15 text-[#F5F3EE]'
             : scrolled || megaMenuOpen
-            ? 'bg-white/95 backdrop-blur-xl border-slate-200 shadow-sm text-slate-800'
+            ? 'bg-white/92 backdrop-blur-xl saturate-150 border-slate-200/80 shadow-sm text-slate-800'
             : 'bg-white/90 backdrop-blur-md border-slate-100 text-slate-800'
         }`}
       >
-        <div className="max-w-[1440px] mx-auto px-6 lg:px-12 h-16 flex items-center justify-between">
+        <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-12 h-16 flex items-center justify-between gap-2">
           {/* LEFT: Main Navigation */}
           <nav
-            className={`hidden md:flex items-center space-x-7 text-[13px] font-medium ${
-              isDarkCampaign ? 'text-[#F5F3EE]/75' : 'text-slate-600'
+            className={`hidden md:flex items-center space-x-5 lg:space-x-7 text-[13px] font-medium ${
+              isDarkTone
+                ? 'text-[#F5F3EE]/85'
+                : isOverLightHero
+                ? 'text-[#141414]/85'
+                : 'text-slate-600'
             }`}
           >
             <button
               type="button"
               onClick={() => setMegaMenuOpen((prev) => !prev)}
-              className={`transition py-5 border-b-2 cursor-pointer ${
-                isDarkCampaign
+              className={`transition py-5 border-b-2 cursor-pointer whitespace-nowrap ${
+                isDarkTone
                   ? megaMenuOpen
-                    ? 'border-[#C9C5BD] text-[#F5F3EE]'
-                    : 'border-transparent hover:text-[#F5F3EE]'
+                    ? 'border-[#C9C5BD] text-white'
+                    : 'border-transparent hover:text-white'
+                  : isOverLightHero
+                  ? megaMenuOpen
+                    ? 'border-[#141414] text-black'
+                    : 'border-transparent hover:text-black'
                   : megaMenuOpen
                   ? 'border-[#0066CC] text-slate-950'
                   : 'border-transparent hover:text-slate-950'
@@ -70,21 +98,39 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenTestDrive, user }) => {
             <a
               href="/#lineup"
               onClick={() => setMegaMenuOpen(false)}
-              className={`transition py-5 ${isDarkCampaign ? 'hover:text-[#F5F3EE]' : 'hover:text-slate-950'}`}
+              className={`transition py-5 whitespace-nowrap ${
+                isDarkTone
+                  ? 'hover:text-white'
+                  : isOverLightHero
+                  ? 'hover:text-black'
+                  : 'hover:text-slate-950'
+              }`}
             >
               Chọn xe & Giá
             </a>
             <a
               href="/#nearest-store"
               onClick={() => setMegaMenuOpen(false)}
-              className={`transition py-5 ${isDarkCampaign ? 'hover:text-[#F5F3EE]' : 'hover:text-slate-950'}`}
+              className={`transition py-5 whitespace-nowrap ${
+                isDarkTone
+                  ? 'hover:text-white'
+                  : isOverLightHero
+                  ? 'hover:text-black'
+                  : 'hover:text-slate-950'
+              }`}
             >
               Cửa hàng gần nhất
             </a>
             <a
               href="/#calculator"
               onClick={() => setMegaMenuOpen(false)}
-              className={`transition py-5 ${isDarkCampaign ? 'hover:text-[#F5F3EE]' : 'hover:text-slate-950'}`}
+              className={`transition py-5 whitespace-nowrap ${
+                isDarkTone
+                  ? 'hover:text-white'
+                  : isOverLightHero
+                  ? 'hover:text-black'
+                  : 'hover:text-slate-950'
+              }`}
             >
               Trả góp
             </a>
@@ -94,27 +140,42 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenTestDrive, user }) => {
           <Link
             to="/"
             onClick={() => setMegaMenuOpen(false)}
-            className="flex items-center space-x-2.5 group"
+            className="flex items-center space-x-2.5 group shrink-0"
             aria-label="Lạc Việt EV Home"
           >
-            <div className="w-9 h-9 rounded-full border border-slate-200/30 overflow-hidden bg-black flex items-center justify-center">
+            <div
+              className={`w-9 h-9 rounded-full border overflow-hidden bg-black flex items-center justify-center ${
+                isDarkTone ? 'border-white/25' : 'border-slate-200/60'
+              }`}
+            >
               <img
-                src="/assets/cars/lacviet-logo.jpg"
+                src="/assets/cars/lacviet-logo.webp"
                 alt="Lạc Việt EV"
+                width={36}
+                height={36}
+                decoding="async"
                 className="w-full h-full object-cover"
               />
             </div>
             <div className="flex flex-col leading-none">
               <span
                 className={`text-sm font-bold tracking-[0.18em] ${
-                  isDarkCampaign ? 'text-[#F5F3EE]' : 'text-slate-950'
+                  isDarkTone
+                    ? 'text-[#F5F3EE]'
+                    : isOverLightHero
+                    ? 'text-[#141414]'
+                    : 'text-slate-950'
                 }`}
               >
                 LẠC VIỆT
               </span>
               <span
                 className={`text-[9px] font-semibold tracking-[0.26em] mt-0.5 ${
-                  isDarkCampaign ? 'text-[#C9C5BD]' : 'text-[#0066CC]'
+                  isDarkTone
+                    ? 'text-[#C9C5BD]'
+                    : isOverLightHero
+                    ? 'text-[#141414]/75'
+                    : 'text-[#0066CC]'
                 }`}
               >
                 ELECTRIC
@@ -124,17 +185,33 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenTestDrive, user }) => {
 
           {/* RIGHT: Conversion & Utility Controls */}
           <div
-            className={`flex items-center space-x-3 sm:space-x-4 ${
-              isDarkCampaign ? 'text-[#F5F3EE]/85' : 'text-slate-700'
+            className={`flex items-center space-x-2 sm:space-x-3 lg:space-x-4 ${
+              isDarkTone
+                ? 'text-[#F5F3EE]/90'
+                : isOverLightHero
+                ? 'text-[#141414]/90'
+                : 'text-slate-700'
             }`}
           >
             <Link
               to="/locations"
-              className={`hidden sm:flex items-center space-x-1.5 text-xs font-medium px-3 py-1.5 transition ${
-                isDarkCampaign ? 'hover:text-[#F5F3EE]' : 'rounded-full hover:bg-slate-100'
+              className={`hidden xl:flex items-center space-x-1.5 text-xs font-medium px-3 py-1.5 rounded-full transition whitespace-nowrap ${
+                isDarkTone
+                  ? 'hover:text-white hover:bg-white/10'
+                  : isOverLightHero
+                  ? 'hover:text-black hover:bg-black/10'
+                  : 'hover:bg-slate-100'
               }`}
             >
-              <MapPin className={`w-3.5 h-3.5 ${isDarkCampaign ? 'text-[#C9C5BD]' : 'text-[#0066CC]'}`} />
+              <MapPin
+                className={`w-3.5 h-3.5 ${
+                  isDarkTone
+                    ? 'text-[#C9C5BD]'
+                    : isOverLightHero
+                    ? 'text-[#141414]'
+                    : 'text-[#0066CC]'
+                }`}
+              />
               <span>Showroom & Trạm sạc</span>
             </Link>
 
@@ -144,8 +221,12 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenTestDrive, user }) => {
                 setSearchOpen(true);
                 setMegaMenuOpen(false);
               }}
-              className={`p-2 transition cursor-pointer ${
-                isDarkCampaign ? 'hover:text-[#F5F3EE]' : 'rounded-full hover:bg-slate-100 text-slate-700'
+              className={`p-2 rounded-full transition cursor-pointer ${
+                isDarkTone
+                  ? 'text-[#F5F3EE]/90 hover:text-white hover:bg-white/10'
+                  : isOverLightHero
+                  ? 'text-[#141414] hover:bg-black/10'
+                  : 'hover:bg-slate-100 text-slate-700'
               }`}
               aria-label="Tìm kiếm xe"
             >
@@ -155,9 +236,13 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenTestDrive, user }) => {
             <button
               type="button"
               onClick={() => onOpenTestDrive()}
-              className={`inline-flex items-center space-x-1.5 text-xs font-semibold px-4 py-2 transition cursor-pointer ${
+              className={`inline-flex items-center space-x-1.5 text-xs font-semibold px-3.5 sm:px-4 py-2 transition cursor-pointer whitespace-nowrap ${
                 isDarkCampaign
                   ? 'rounded-[2px] bg-[#C9C5BD] text-[#0B0B0C] hover:bg-[#F5F3EE]'
+                  : isOverDarkHero
+                  ? 'rounded-full bg-[#0066CC] hover:bg-[#0077EE] text-white shadow-lg shadow-black/25'
+                  : isOverLightHero
+                  ? 'rounded-full bg-[#141414] hover:bg-[#0066CC] text-[#F5F3EE]'
                   : 'rounded-full bg-[#0066CC] hover:bg-[#0055B3] text-white'
               }`}
             >
@@ -168,8 +253,10 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenTestDrive, user }) => {
             <Link
               to={user ? '/my-orders' : '/auth'}
               className={`w-8 h-8 rounded-full flex items-center justify-center transition ${
-                isDarkCampaign
-                  ? 'bg-white/10 hover:bg-white/20 text-[#F5F3EE]'
+                isDarkTone
+                  ? 'bg-white/15 hover:bg-white/25 text-[#F5F3EE] border border-white/15'
+                  : isOverLightHero
+                  ? 'bg-black/10 hover:bg-black/20 text-[#141414]'
                   : 'bg-slate-100 hover:bg-slate-200 text-slate-800'
               }`}
               title={user ? user.fullName : 'Đăng nhập / Tài khoản'}
@@ -219,6 +306,8 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenTestDrive, user }) => {
                         <img
                           src={car.thumbnailUrl}
                           alt={car.name}
+                          loading="lazy"
+                          decoding="async"
                           className="w-full h-full object-contain group-hover:scale-105 transition duration-500"
                         />
                       </div>

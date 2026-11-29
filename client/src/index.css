@@ -20,11 +20,29 @@
   html {
     scroll-behavior: smooth;
     font-family: var(--lv-font-body);
+    overflow-x: clip;
+    overscroll-behavior-y: none;
+  }
+
+  body {
+    overflow-x: clip;
   }
 
   h1, h2, .font-editorial {
     font-family: var(--lv-font-display);
+    text-wrap: balance;
   }
+}
+
+/* Enforce straight lining tabular numerals across all display/serif typography */
+h1,
+h2,
+.font-serif,
+.font-display,
+.font-editorial,
+.ps-stat-value {
+  font-variant-numeric: lining-nums tabular-nums;
+  font-feature-settings: 'lnum' 1, 'tnum' 1;
 }
 
 .campaign-theme {

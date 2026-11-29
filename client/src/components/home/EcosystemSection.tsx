@@ -51,8 +51,10 @@ export const EcosystemSection: React.FC = () => {
         <div className="lg:col-span-6">
           <div className="relative rounded-3xl overflow-hidden border border-slate-200 bg-white p-8 shadow-sm">
             <img
-              src="/assets/cars/lv-7-mpv.jpg"
+              src="/assets/cars/lv-7-mpv.webp"
               alt="Lạc Việt EV Ecosystem"
+              loading="lazy"
+              decoding="async"
               className="w-full h-[320px] object-contain"
             />
             <div className="mt-4 pt-4 border-t border-slate-100 flex items-center justify-between">

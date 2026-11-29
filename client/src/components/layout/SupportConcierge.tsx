@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { Suspense, lazy, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
@@ -8,7 +8,10 @@ import {
   Sparkles,
   X,
 } from 'lucide-react';
-import { AiChatbot } from '../chat/AiChatbot';
+
+const AiChatbot = lazy(() =>
+  import('../chat/AiChatbot').then((m) => ({ default: m.AiChatbot })),
+);
 
 interface SupportConciergeProps {
   onOpenTestDrive: () => void;
@@ -59,7 +62,7 @@ export const SupportConcierge: React.FC<SupportConciergeProps> = ({
 
   return (
     <>
-      <div className="fixed bottom-6 right-6 z-40 flex flex-col items-end">
+      <div className="fixed bottom-4 right-4 sm:bottom-5 sm:right-5 z-40 flex flex-col items-end">
         <AnimatePresence>
           {menuOpen && !chatOpen && (
             <motion.div
@@ -150,51 +153,61 @@ export const SupportConcierge: React.FC<SupportConciergeProps> = ({
           )}
         </AnimatePresence>
 
-        {/* Mercedes-Benz Exact Pill Bubble Style */}
+        {/* Compact Pill Bubble that auto-condenses to circular FAB on compact/zoomed viewports */}
         {!chatOpen && (
-          <div className="flex items-center bg-white text-slate-900 rounded-full shadow-[0_12px_40px_rgba(0,0,0,0.45)] border border-slate-200 pl-3 pr-2 py-2 gap-3">
+          <div className="flex items-center bg-white/95 backdrop-blur-md text-slate-900 rounded-full shadow-[0_12px_36px_rgba(0,0,0,0.35)] border border-slate-200/90 p-1 lg:pl-2.5 lg:pr-1.5 lg:py-1.5 lg:gap-2.5 [@media(max-height:580px)]:p-1 [@media(max-height:580px)]:gap-0">
             <button
               onClick={() => setDismissed(true)}
-              className="w-7 h-7 rounded-full hover:bg-slate-100 flex items-center justify-center text-slate-500 transition"
+              className="hidden lg:flex [@media(max-height:580px)]:hidden w-6 h-6 rounded-full hover:bg-slate-100 items-center justify-center text-slate-500 transition"
               aria-label="Ẩn hộp hỗ trợ"
             >
-              <X className="w-4 h-4" />
+              <X className="w-3.5 h-3.5" />
             </button>
 
             <button
               onClick={() => setMenuOpen((prev) => !prev)}
-              className="text-left pr-1"
+              className="hidden lg:block [@media(max-height:580px)]:hidden text-left pr-0.5"
             >
-              <div className="text-[13px] font-semibold leading-tight text-slate-900 flex items-center space-x-1.5">
-                <span>Hỏi Trợ lý AI Lạc Việt</span>
+              <div className="text-[12px] font-semibold leading-tight text-slate-900 flex items-center space-x-1.5">
+                <span>Trợ lý AI Lạc Việt</span>
                 <span className="w-2 h-2 rounded-full bg-blue-600 animate-pulse" />
               </div>
-              <div className="text-[11px] text-slate-500 leading-tight mt-0.5">
-                Tư vấn ô tô điện & đặt hẹn Showroom 24/7
+              <div className="hidden 2xl:block text-[10.5px] text-slate-500 leading-tight mt-0.5">
+                Tư vấn xe điện & đặt hẹn 24/7
               </div>
             </button>
 
             <button
               onClick={handleOpenChat}
-              className="relative w-11 h-11 rounded-full bg-black border-2 border-slate-200 overflow-hidden flex items-center justify-center shrink-0 hover:scale-105 transition"
+              className="relative w-10 h-10 rounded-full bg-black border-2 border-slate-200 overflow-hidden flex items-center justify-center shrink-0 hover:scale-105 transition"
               aria-label="Mở Trợ lý AI Lạc Việt"
               title="Mở Trợ lý AI Lạc Việt"
             >
-              <img src="/assets/cars/lacviet-logo.jpg" alt="LV" className="w-full h-full object-cover" />
-              <span className="absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full bg-emerald-500 border-2 border-white" />
+              <img
+                src="/assets/cars/lacviet-logo.webp"
+                alt="LV"
+                width={40}
+                height={40}
+                loading="lazy"
+                decoding="async"
+                className="w-full h-full object-cover"
+              />
+              <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-500 border-2 border-white" />
             </button>
           </div>
         )}
       </div>
 
-      {/* Render standalone AiChatbot only if onOpenChat is not provided externally */}
-      {!onOpenChat && (
-        <AiChatbot
-          isOpen={internalChatOpen}
-          onClose={handleCloseChat}
-          onOpenTestDrive={onOpenTestDrive}
-          activeVehicleSlug={activeVehicleSlug}
-        />
+      {/* Render standalone AiChatbot only when opened to keep initial bundle light */}
+      {!onOpenChat && internalChatOpen && (
+        <Suspense fallback={null}>
+          <AiChatbot
+            isOpen={internalChatOpen}
+            onClose={handleCloseChat}
+            onOpenTestDrive={onOpenTestDrive}
+            activeVehicleSlug={activeVehicleSlug}
+          />
+        </Suspense>
       )}
     </>
   );

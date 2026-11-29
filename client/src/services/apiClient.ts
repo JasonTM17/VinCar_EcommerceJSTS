@@ -33,35 +33,137 @@ http.interceptors.request.use((config) => {
 });
 
 const LOCAL_IMAGE_MAP: Record<string, string> = {
-  'lv-sport-gt': '/assets/cars/lv-sport-gt.jpg',
-  'lv-urban-c5': '/assets/cars/lv-urban-c5.jpg',
-  'lv-mini-m4': '/assets/cars/lv-mini-m4.jpg',
-  'lv-5-suv': '/assets/cars/lv-5-suv.jpg',
-  'lv-7-mpv': '/assets/cars/lv-7-mpv.jpg',
-  'lv-cargo-v9': '/assets/cars/lv-cargo-v9.jpg',
+  'lv-sport-gt': '/assets/cars/lv-sport-gt.webp',
+  'lv-urban-c5': '/assets/cars/lv-urban-c5.webp',
+  'lv-mini-m4': '/assets/cars/lv-mini-m4.webp',
+  'lv-5-suv': '/assets/cars/lv-5-suv.webp',
+  'lv-7-mpv': '/assets/cars/lv-7-mpv.webp',
+  'lv-cargo-v9': '/assets/cars/lv-cargo-v9.webp',
 };
 
 export function resolveVehicleImage(slug: string, rawUrl?: string | null): string {
   if (rawUrl && rawUrl.startsWith('/assets/cars/lv-')) {
-    return rawUrl;
+    return rawUrl.replace(/\.jpg$/i, '.webp');
   }
-  return LOCAL_IMAGE_MAP[slug] || '/assets/cars/lv-sport-gt.jpg';
+  return LOCAL_IMAGE_MAP[slug] || '/assets/cars/lv-sport-gt.webp';
 }
 
 export function formatVnd(amount: number | string): string {
   return Number(amount).toLocaleString('vi-VN') + ' VNĐ';
 }
 
+const LOCAL_HERO_TRANSPARENT_MAP: Record<string, { heroImage: string; bgColor: string; bgColorDark: string; posterTitle: string; posterCategoryLabel: string; posterSummary: string }> = {
+  'lv-sport-gt': {
+    heroImage: '/assets/cars/hero-transparent/lv-sport-gt.webp',
+    bgColor: '#7A1519',
+    bgColorDark: '#2A0A0C',
+    posterTitle: 'SPORT GT',
+    posterCategoryLabel: 'Coupe thể thao cá nhân',
+    posterSummary: 'Hiệu năng thuần điện hai cầu dẫn đầu phân khúc.',
+  },
+  'lv-urban-c5': {
+    heroImage: '/assets/cars/hero-transparent/lv-urban-c5.webp',
+    bgColor: '#1F3B33',
+    bgColorDark: '#0B1613',
+    posterTitle: 'URBAN C5',
+    posterCategoryLabel: 'CUV đô thị cá nhân',
+    posterSummary: 'Linh hoạt trong phố đông với năm chỗ ngồi rộng rãi.',
+  },
+  'lv-mini-m4': {
+    heroImage: '/assets/cars/hero-transparent/lv-mini-m4.webp',
+    bgColor: '#CDBFA6',
+    bgColorDark: '#9D8E75',
+    posterTitle: 'MINI M4',
+    posterCategoryLabel: 'Ô tô mini đô thị',
+    posterSummary: 'Gọn nhẹ tối ưu bốn hành khách cho mọi tuyến phố.',
+  },
+  'lv-5-suv': {
+    heroImage: '/assets/cars/hero-transparent/lv-5-suv.webp',
+    bgColor: '#162C46',
+    bgColorDark: '#09121E',
+    posterTitle: 'LV-5 SUV',
+    posterCategoryLabel: 'SUV điện hạng C',
+    posterSummary: 'Tiện nghi gia đình năm chỗ và trợ lái thông minh.',
+  },
+  'lv-7-mpv': {
+    heroImage: '/assets/cars/hero-transparent/lv-7-mpv.webp',
+    bgColor: '#2E3D4B',
+    bgColorDark: '#121920',
+    posterTitle: 'LV-7 MPV',
+    posterCategoryLabel: 'MPV điện gia đình',
+    posterSummary: 'Không gian ba hàng ghế thực thụ cho bảy hành khách.',
+  },
+  'lv-cargo-v9': {
+    heroImage: '/assets/cars/hero-transparent/lv-cargo-v9.webp',
+    bgColor: '#3B3F45',
+    bgColorDark: '#17191C',
+    posterTitle: 'CARGO V9',
+    posterCategoryLabel: 'Van điện thương mại',
+    posterSummary: 'Vận tải nội đô sạch với sức chứa 2.600 lít.',
+  },
+};
+
 function normalizeVehicle(v: VehicleModel): VehicleModel {
   const localImg = resolveVehicleImage(v.slug, v.thumbnailUrl);
+  const posterMeta = LOCAL_HERO_TRANSPARENT_MAP[v.slug];
+  const rawHero = v.heroImage?.startsWith('/assets/cars/hero-transparent/')
+    ? v.heroImage.replace(/\.png$/i, '.webp')
+    : v.heroImage;
   return {
     ...v,
     thumbnailUrl: localImg,
+    heroImage: rawHero || posterMeta?.heroImage || localImg,
+    bgColor: v.bgColor || posterMeta?.bgColor || '#27272A',
+    bgColorDark: v.bgColorDark || posterMeta?.bgColorDark || '#0F0F12',
+    posterTitle: v.posterTitle || posterMeta?.posterTitle || v.name.toUpperCase(),
+    posterCategoryLabel: v.posterCategoryLabel || posterMeta?.posterCategoryLabel || 'Ô tô thuần điện',
+    posterSummary: v.posterSummary || posterMeta?.posterSummary || v.tagline || '',
     colors: (v.colors || []).map((c) => ({
       ...c,
       imageUrl: resolveVehicleImage(v.slug, c.imageUrl),
     })),
   };
+}
+
+const NORMALIZED_FALLBACK_VEHICLES: VehicleModel[] = FALLBACK_VEHICLES.map(normalizeVehicle);
+
+const CACHE_TTL_MS = 60_000;
+const FAST_READ_TIMEOUT_MS = 1800;
+
+let vehiclesCache: { data: VehicleModel[]; ts: number } | null = null;
+let vehiclesInFlight: Promise<VehicleModel[]> | null = null;
+
+let showroomsCache: { data: Showroom[]; ts: number } | null = null;
+let showroomsInFlight: Promise<Showroom[]> | null = null;
+
+let stationsCache: { data: ChargingStation[]; ts: number } | null = null;
+let stationsInFlight: Promise<ChargingStation[]> | null = null;
+
+export function getInitialVehicles(): VehicleModel[] {
+  return vehiclesCache?.data ?? NORMALIZED_FALLBACK_VEHICLES;
+}
+
+export function getInitialShowrooms(): Showroom[] {
+  return showroomsCache?.data ?? FALLBACK_SHOWROOMS;
+}
+
+function filterVehicles(
+  list: VehicleModel[],
+  params?: {
+    type?: VehicleType;
+    category?: VehicleCategory;
+    search?: string;
+    isFeatured?: boolean;
+  },
+): VehicleModel[] {
+  if (!params) return list;
+  return list.filter((v) => {
+    if (params.type && v.type !== params.type) return false;
+    if (params.category && v.category !== params.category) return false;
+    if (params.isFeatured !== undefined && v.isFeatured !== params.isFeatured) return false;
+    if (params.search && !v.name.toLowerCase().includes(params.search.toLowerCase())) return false;
+    return true;
+  });
 }
 
 export const vehiclesApi = {
@@ -71,65 +173,117 @@ export const vehiclesApi = {
     search?: string;
     isFeatured?: boolean;
   }): Promise<VehicleModel[]> {
-    try {
-      const { data } = await http.get<VehicleModel[]>('/vehicles', { params });
-      const normalized = data.map(normalizeVehicle);
-      // Merge any fallback EV models that haven't been seeded into DB yet
-      const existingSlugs = new Set(normalized.map((v) => v.slug));
-      const extras = FALLBACK_VEHICLES.filter((fb) => {
-        if (existingSlugs.has(fb.slug)) return false;
-        if (params?.type && fb.type !== params.type) return false;
-        if (params?.category && fb.category !== params.category) return false;
-        if (params?.search && !fb.name.toLowerCase().includes(params.search.toLowerCase())) return false;
-        return true;
-      });
-      return [...normalized, ...extras].sort((a, b) => Number(a.basePrice) - Number(b.basePrice));
-    } catch {
-      return FALLBACK_VEHICLES.filter((v) => {
-        if (params?.type && v.type !== params.type) return false;
-        if (params?.category && v.category !== params.category) return false;
-        if (params?.search && !v.name.toLowerCase().includes(params.search.toLowerCase())) return false;
-        return true;
-      });
+    const now = Date.now();
+    if (vehiclesCache && now - vehiclesCache.ts < CACHE_TTL_MS) {
+      return filterVehicles(vehiclesCache.data, params);
     }
+
+    if (!vehiclesInFlight) {
+      vehiclesInFlight = http
+        .get<VehicleModel[]>('/vehicles', { timeout: FAST_READ_TIMEOUT_MS })
+        .then(({ data }) => {
+          const normalized = data.map(normalizeVehicle);
+          const existingSlugs = new Set(normalized.map((v) => v.slug));
+          const extras = NORMALIZED_FALLBACK_VEHICLES.filter((fb) => !existingSlugs.has(fb.slug));
+          const merged = [...normalized, ...extras].sort(
+            (a, b) => Number(a.basePrice) - Number(b.basePrice),
+          );
+          vehiclesCache = { data: merged, ts: Date.now() };
+          return merged;
+        })
+        .catch(() => {
+          vehiclesCache = { data: NORMALIZED_FALLBACK_VEHICLES, ts: Date.now() };
+          return NORMALIZED_FALLBACK_VEHICLES;
+        })
+        .finally(() => {
+          vehiclesInFlight = null;
+        });
+    }
+
+    const all = await vehiclesInFlight;
+    return filterVehicles(all, params);
+  },
+
+  getCachedBySlug(slug: string): VehicleModel | undefined {
+    const source = vehiclesCache?.data ?? NORMALIZED_FALLBACK_VEHICLES;
+    return source.find((v) => v.slug === slug);
   },
 
   async getBySlug(slug: string): Promise<VehicleModel> {
+    const now = Date.now();
+    if (vehiclesCache && now - vehiclesCache.ts < CACHE_TTL_MS) {
+      const hit = vehiclesCache.data.find((v) => v.slug === slug);
+      if (hit) return hit;
+    }
     try {
-      const { data } = await http.get<VehicleModel>(`/vehicles/${slug}`);
+      const { data } = await http.get<VehicleModel>(`/vehicles/${slug}`, {
+        timeout: FAST_READ_TIMEOUT_MS,
+      });
       return normalizeVehicle(data);
     } catch {
-      const found = FALLBACK_VEHICLES.find((v) => v.slug === slug);
-      return found || FALLBACK_VEHICLES[0];
+      const found = NORMALIZED_FALLBACK_VEHICLES.find((v) => v.slug === slug);
+      return found || NORMALIZED_FALLBACK_VEHICLES[0];
     }
   },
 };
 
 export const locationsApi = {
   async getShowrooms(city?: string): Promise<Showroom[]> {
-    try {
-      const { data } = await http.get<Showroom[]>('/locations/showrooms', {
-        params: city ? { city } : undefined,
-      });
-      return data;
-    } catch {
-      return city
-        ? FALLBACK_SHOWROOMS.filter((s) => s.city.toLowerCase().includes(city.toLowerCase()))
-        : FALLBACK_SHOWROOMS;
+    const filterByCity = (list: Showroom[]) =>
+      city ? list.filter((s) => s.city.toLowerCase().includes(city.toLowerCase())) : list;
+
+    const now = Date.now();
+    if (showroomsCache && now - showroomsCache.ts < CACHE_TTL_MS) {
+      return filterByCity(showroomsCache.data);
     }
+
+    if (!showroomsInFlight) {
+      showroomsInFlight = http
+        .get<Showroom[]>('/locations/showrooms', { timeout: FAST_READ_TIMEOUT_MS })
+        .then(({ data }) => {
+          showroomsCache = { data, ts: Date.now() };
+          return data;
+        })
+        .catch(() => {
+          showroomsCache = { data: FALLBACK_SHOWROOMS, ts: Date.now() };
+          return FALLBACK_SHOWROOMS;
+        })
+        .finally(() => {
+          showroomsInFlight = null;
+        });
+    }
+
+    const all = await showroomsInFlight;
+    return filterByCity(all);
   },
 
   async getChargingStations(city?: string): Promise<ChargingStation[]> {
-    try {
-      const { data } = await http.get<ChargingStation[]>('/locations/charging-stations', {
-        params: city ? { city } : undefined,
-      });
-      return data;
-    } catch {
-      return city
-        ? FALLBACK_CHARGING_STATIONS.filter((c) => c.city.toLowerCase().includes(city.toLowerCase()))
-        : FALLBACK_CHARGING_STATIONS;
+    const filterByCity = (list: ChargingStation[]) =>
+      city ? list.filter((c) => c.city.toLowerCase().includes(city.toLowerCase())) : list;
+
+    const now = Date.now();
+    if (stationsCache && now - stationsCache.ts < CACHE_TTL_MS) {
+      return filterByCity(stationsCache.data);
     }
+
+    if (!stationsInFlight) {
+      stationsInFlight = http
+        .get<ChargingStation[]>('/locations/charging-stations', { timeout: FAST_READ_TIMEOUT_MS })
+        .then(({ data }) => {
+          stationsCache = { data, ts: Date.now() };
+          return data;
+        })
+        .catch(() => {
+          stationsCache = { data: FALLBACK_CHARGING_STATIONS, ts: Date.now() };
+          return FALLBACK_CHARGING_STATIONS;
+        })
+        .finally(() => {
+          stationsInFlight = null;
+        });
+    }
+
+    const all = await stationsInFlight;
+    return filterByCity(all);
   },
 
   async getNearby(lat: number, lng: number, radiusKm = 25): Promise<{
@@ -139,6 +293,7 @@ export const locationsApi = {
     try {
       const { data } = await http.get('/locations/nearby', {
         params: { lat, lng, radiusKm },
+        timeout: FAST_READ_TIMEOUT_MS,
       });
       return data;
     } catch {

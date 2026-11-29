@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { ArrowUpRight, BatteryCharging, Calendar, Gauge, Users, Weight } from 'lucide-react';
 import { EV_CATEGORIES } from '../../data/fallbackData';
-import { formatVnd, vehiclesApi } from '../../services/apiClient';
+import { formatVnd, getInitialVehicles, vehiclesApi } from '../../services/apiClient';
 import { VehicleCategory, VehicleModel } from '../../types/api';
 
 type FilterTab = 'ALL' | VehicleCategory;
@@ -19,9 +19,9 @@ export const VehicleLineupSection: React.FC<VehicleLineupSectionProps> = ({
   onChangeCategory,
   onOpenTestDrive,
 }) => {
-  const [allVehicles, setAllVehicles] = useState<VehicleModel[]>([]);
+  const [allVehicles, setAllVehicles] = useState<VehicleModel[]>(() => getInitialVehicles());
   const [internalFilter, setInternalFilter] = useState<FilterTab>('ALL');
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
   const navigate = useNavigate();
 
   const currentFilter = activeCategory ?? internalFilter;
@@ -31,11 +31,13 @@ export const VehicleLineupSection: React.FC<VehicleLineupSectionProps> = ({
   };
 
   useEffect(() => {
-    setLoading(true);
-    vehiclesApi
-      .getAll()
-      .then(setAllVehicles)
-      .finally(() => setLoading(false));
+    let alive = true;
+    vehiclesApi.getAll().then((list) => {
+      if (alive && list.length > 0) setAllVehicles(list);
+    });
+    return () => {
+      alive = false;
+    };
   }, []);
 
   const filteredVehicles =
@@ -132,6 +134,8 @@ export const VehicleLineupSection: React.FC<VehicleLineupSectionProps> = ({
                       <img
                         src={car.thumbnailUrl}
                         alt={car.name}
+                        loading="lazy"
+                        decoding="async"
                         className="w-full h-full object-contain group-hover:scale-105 transition duration-500"
                       />
                       <span className="absolute top-3.5 left-4 px-3 py-1 rounded-full bg-slate-100 text-slate-700 text-[11px] tracking-wide font-semibold">

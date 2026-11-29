@@ -1,7 +1,7 @@
-import React, { useState } from 'react';
+﻿import React, { useState } from 'react';
 import { CampaignHighlightSection } from '../components/home/CampaignHighlightSection';
 import { EcosystemSection } from '../components/home/EcosystemSection';
-import { HeroStage } from '../components/home/HeroStage';
+import { HeroPosterSlider } from '../components/home/HeroPosterSlider';
 import { NearestStoreSection } from '../components/home/NearestStoreSection';
 import { RecommendationsSection } from '../components/home/RecommendationsSection';
 import { VehicleLineupSection } from '../components/home/VehicleLineupSection';
@@ -17,10 +17,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onOpenTestDrive }) => {
 
   return (
     <main className="bg-white">
-      <HeroStage
-        onOpenTestDrive={onOpenTestDrive}
-        onSelectCategory={setSelectedCategory}
-      />
+      <HeroPosterSlider onOpenTestDrive={onOpenTestDrive} />
       <CampaignHighlightSection onOpenTestDrive={onOpenTestDrive} />
       <VehicleLineupSection
         activeCategory={selectedCategory}
@@ -34,3 +31,4 @@ export const HomePage: React.FC<HomePageProps> = ({ onOpenTestDrive }) => {
     </main>
   );
 };
+

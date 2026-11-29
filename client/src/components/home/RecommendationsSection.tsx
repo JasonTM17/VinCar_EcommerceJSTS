@@ -17,7 +17,7 @@ export const RecommendationsSection: React.FC<RecommendationsSectionProps> = ({
       title: 'Tùy biến màu sơn & gói pin',
       desc: 'Chọn phiên bản thuê pin hoặc kèm pin LFP, xem thông số hành khách & thực tải trước khi đặt cọc.',
       cta: 'Cấu hình LV-Sport GT',
-      image: '/assets/cars/lv-sport-gt.jpg',
+      image: '/assets/cars/lv-sport-gt.webp',
       onClick: () => navigate('/vehicles/lv-sport-gt'),
       icon: ShieldCheck,
     },
@@ -26,7 +26,7 @@ export const RecommendationsSection: React.FC<RecommendationsSectionProps> = ({
       title: 'Đặt lịch lái thử miễn phí',
       desc: 'Cảm nhận khả năng tăng tốc mượt mà của động cơ thuần điện cùng chuyên viên tư vấn 1:1.',
       cta: 'Đặt lịch ngay',
-      image: '/assets/cars/lv-urban-c5.jpg',
+      image: '/assets/cars/lv-urban-c5.webp',
       onClick: () => onOpenTestDrive('lv-urban-c5'),
       icon: Calendar,
     },
@@ -35,7 +35,7 @@ export const RecommendationsSection: React.FC<RecommendationsSectionProps> = ({
       title: 'Tìm cửa hàng gần bạn nhất',
       desc: 'Định vị GPS tức thì để đến Showroom gần nhất xem xe thật, nhận báo giá lăn bánh & ưu đãi.',
       cta: 'Tìm cửa hàng',
-      image: '/assets/cars/lv-5-suv.jpg',
+      image: '/assets/cars/lv-5-suv.webp',
       onClick: () => {
         document.getElementById('nearest-store')?.scrollIntoView({ behavior: 'smooth' });
       },
@@ -46,7 +46,7 @@ export const RecommendationsSection: React.FC<RecommendationsSectionProps> = ({
       title: 'Dự toán lăn bánh & Trả góp',
       desc: 'Miễn 100% lệ phí trước bạ xe điện, hỗ trợ vay trả góp ưu đãi cố định chỉ từ 7.5%/năm.',
       cta: 'Tính chi phí',
-      image: '/assets/cars/lv-mini-m4.jpg',
+      image: '/assets/cars/lv-mini-m4.webp',
       onClick: () => {
         document.getElementById('calculator')?.scrollIntoView({ behavior: 'smooth' });
       },
@@ -85,6 +85,8 @@ export const RecommendationsSection: React.FC<RecommendationsSectionProps> = ({
                     <img
                       src={item.image}
                       alt={item.title}
+                      loading="lazy"
+                      decoding="async"
                       className="w-full h-full object-contain group-hover:scale-105 transition duration-500"
                     />
                     <div className="absolute top-3 left-3 w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center text-[#0066CC]">
