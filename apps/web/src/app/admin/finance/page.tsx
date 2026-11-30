@@ -6,6 +6,9 @@ import { CsvDownloadButton } from "@/components/finance/CsvDownloadButton";
 import { RatioChip } from "@/components/finance/RatioChip";
 import { StatDeltaCard } from "@/components/finance/StatDeltaCard";
 import { TrendChart } from "@/components/finance/TrendChart";
+import { StatusBadge } from "@/components/admin/finance-ui/StatusBadge";
+import { Skeleton, SkeletonKpiCards, SkeletonRows } from "@/components/admin/finance-ui/Skeleton";
+import { EmptyRow, EmptyState } from "@/components/admin/finance-ui/EmptyState";
 
 type Dealer = { id: string; name: string; province?: string };
 
@@ -141,21 +144,15 @@ const PAYOUT_STATUSES = ["PENDING", "APPROVED", "PAID", "REJECTED"];
 const vnd = (value: string | number | null | undefined) => `${Number(value ?? 0).toLocaleString("vi-VN")} ₫`;
 const token = () => localStorage.getItem("autonova_token");
 
-const STATUS_STYLE: Record<string, string> = {
-  ACTIVE: "bg-emerald-100 text-emerald-800",
-  PAID: "bg-emerald-100 text-emerald-800",
-  CREDIT: "bg-emerald-100 text-emerald-800",
-  PENDING: "bg-amber-100 text-amber-800",
-  APPROVED: "bg-blue-100 text-blue-800",
-  DISABLED: "bg-red-100 text-red-700",
-  REJECTED: "bg-red-100 text-red-700",
-  DEBIT: "bg-red-100 text-red-700",
-};
-const badge = (status: string) => `rounded-full px-2 py-1 text-xs font-bold ${STATUS_STYLE[status] ?? "bg-slate-100 text-slate-600"}`;
-
-const inputClass = "w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900";
+const inputClass =
+  "w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00B4D8]";
 const labelClass = "mb-1 block text-[11px] font-bold uppercase tracking-wide text-slate-500";
-const smallBtn = "rounded-lg px-3 py-1.5 text-xs font-bold disabled:opacity-40";
+const smallBtn =
+  "rounded-lg px-3 py-1.5 text-xs font-bold focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00B4D8] disabled:cursor-not-allowed disabled:opacity-40";
+const primaryBtn =
+  "rounded-lg bg-[#003F87] px-4 py-2 text-xs font-bold text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00B4D8] disabled:cursor-not-allowed disabled:opacity-40";
+const chipBtn =
+  "rounded-full px-3 py-1 text-xs font-bold focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00B4D8]";
 
 const todayIso = () => new Date().toISOString().slice(0, 10);
 const yearAgoIso = () => {
@@ -163,6 +160,22 @@ const yearAgoIso = () => {
   d.setMonth(d.getMonth() - 12);
   return d.toISOString().slice(0, 10);
 };
+
+type PresetKey = "30d" | "3m" | "12m";
+const PERIOD_PRESETS: Array<{ key: PresetKey; label: string }> = [
+  { key: "30d", label: "30 ngày" },
+  { key: "3m", label: "3 tháng" },
+  { key: "12m", label: "12 tháng" },
+];
+
+function presetRange(key: PresetKey): { from: string; to: string } {
+  const to = new Date();
+  const from = new Date();
+  if (key === "30d") from.setDate(from.getDate() - 30);
+  else if (key === "3m") from.setMonth(from.getMonth() - 3);
+  else from.setMonth(from.getMonth() - 12);
+  return { from: from.toISOString().slice(0, 10), to: to.toISOString().slice(0, 10) };
+}
 
 function dealerLabel(
   dealerId: string | null | undefined,
@@ -175,7 +188,9 @@ function dealerLabel(
 
 function monthText(month: string | undefined) {
   if (!month) return "—";
-  return month.length <= 7 ? month : new Date(month).toLocaleDateString("vi-VN", { year: "numeric", month: "short" });
+  const date = month.length <= 7 ? new Date(`${month}-01T00:00:00Z`) : new Date(month);
+  if (Number.isNaN(date.getTime())) return month;
+  return `${String(date.getUTCMonth() + 1).padStart(2, "0")}/${date.getUTCFullYear()}`;
 }
 
 function dateText(value: string | null | undefined) {
@@ -196,10 +211,16 @@ export default function AdminFinance() {
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const [busyId, setBusyId] = useState("");
+  const [busyAction, setBusyAction] = useState("");
   const [rejectingId, setRejectingId] = useState("");
   const [rejectNote, setRejectNote] = useState("");
   const [granularity, setGranularity] = useState<StatsGranularity>("MONTHLY");
   const [stats, setStats] = useState<SettlementStats | null>(null);
+  const [revenueLoaded, setRevenueLoaded] = useState(false);
+  const [statsLoaded, setStatsLoaded] = useState(false);
+  const [rulesLoaded, setRulesLoaded] = useState(false);
+  const [payoutsLoaded, setPayoutsLoaded] = useState(false);
+  const [ledgerLoaded, setLedgerLoaded] = useState(false);
 
   const [ruleDealerId, setRuleDealerId] = useState("");
   const [ruleCategory, setRuleCategory] = useState("ALL");
@@ -220,6 +241,8 @@ export default function AdminFinance() {
       setRevenue(report);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setRevenueLoaded(true);
     }
   }, [from, to]);
 
@@ -235,6 +258,8 @@ export default function AdminFinance() {
       // Drop stale data (e.g. DAILY over a > 92-day window) and surface the API error in the banner.
       setStats(null);
       setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setStatsLoaded(true);
     }
   }, [from, to, granularity]);
 
@@ -245,6 +270,8 @@ export default function AdminFinance() {
       setRules(Array.isArray(list) ? list : []);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setRulesLoaded(true);
     }
   }, []);
 
@@ -256,6 +283,8 @@ export default function AdminFinance() {
       setPayouts(Array.isArray(list) ? list : []);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setPayoutsLoaded(true);
     }
   }, [payoutFilter]);
 
@@ -267,6 +296,8 @@ export default function AdminFinance() {
       setLedger(Array.isArray(list) ? list : []);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setLedgerLoaded(true);
     }
   }, [ledgerDealerId]);
 
@@ -392,6 +423,7 @@ export default function AdminFinance() {
 
   async function payoutAction(id: string, action: "approve" | "pay") {
     setBusyId(id);
+    setBusyAction(action);
     setError("");
     setNotice("");
     try {
@@ -402,6 +434,7 @@ export default function AdminFinance() {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
       setBusyId("");
+      setBusyAction("");
     }
   }
 
@@ -411,6 +444,7 @@ export default function AdminFinance() {
       return;
     }
     setBusyId(id);
+    setBusyAction("reject");
     setError("");
     setNotice("");
     try {
@@ -427,6 +461,7 @@ export default function AdminFinance() {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
       setBusyId("");
+      setBusyAction("");
     }
   }
 
@@ -461,11 +496,32 @@ export default function AdminFinance() {
   return (
     <div className="space-y-6">
       {error && <p role="alert" className="rounded-xl bg-red-50 px-4 py-3 text-sm font-semibold text-red-700">{error}</p>}
-      {notice && <p className="rounded-xl bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-700">{notice}</p>}
+      {notice && <p role="status" className="rounded-xl bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-700">{notice}</p>}
       <h1 className="text-xl font-extrabold text-slate-900">Tài chính &amp; Thanh toán</h1>
 
       <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
         <h2 className="text-lg font-extrabold text-slate-900">Kỳ báo cáo</h2>
+        <p className="text-xs text-slate-500">Chọn khoảng thời gian hoặc dùng nhanh một chu kỳ có sẵn</p>
+        <div className="mt-3 flex flex-wrap gap-2" role="group" aria-label="Chu kỳ nhanh">
+          {PERIOD_PRESETS.map(({ key, label }) => {
+            const range = presetRange(key);
+            const active = from === range.from && to === range.to;
+            return (
+              <button
+                key={key}
+                type="button"
+                aria-pressed={active}
+                onClick={() => {
+                  setFrom(range.from);
+                  setTo(range.to);
+                }}
+                className={`${chipBtn} ${active ? "bg-[#003F87] text-white" : "border border-slate-300 bg-white text-slate-600"}`}
+              >
+                {label}
+              </button>
+            );
+          })}
+        </div>
         <div className="mt-3 flex flex-wrap gap-3">
           <label className="block">
             <span className={labelClass}>Từ ngày</span>
@@ -489,8 +545,9 @@ export default function AdminFinance() {
               <button
                 key={g}
                 type="button"
+                aria-pressed={granularity === g}
                 onClick={() => setGranularity(g)}
-                className={`rounded-full px-3 py-1 text-xs font-bold ${
+                className={`${chipBtn} ${
                   granularity === g ? "bg-[#003F87] text-white" : "border border-slate-300 bg-white text-slate-600"
                 }`}
               >
@@ -508,11 +565,54 @@ export default function AdminFinance() {
             Chế độ theo ngày nên dùng khoảng ≤ 30 ngày (tối đa 92 ngày).
           </p>
         )}
-        {!stats ? (
-          <p className="mt-4 text-sm font-semibold text-slate-500">
-            {error ? "Không tải được thống kê tài chính." : "Đang tải dữ liệu…"}
-          </p>
-        ) : (
+        {!statsLoaded ? (
+          <>
+            <div className="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-4" aria-hidden="true">
+              {Array.from({ length: 4 }, (_, i) => (
+                <div key={i} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+                  <Skeleton className="h-3 w-20" />
+                  <Skeleton className="mt-3 h-7 w-32" />
+                  <Skeleton className="mt-3 h-5 w-24" />
+                </div>
+              ))}
+            </div>
+            <div className="mt-4 flex flex-wrap gap-2" aria-hidden="true">
+              {Array.from({ length: 5 }, (_, i) => (
+                <Skeleton key={i} className="h-8 w-32 rounded-full" />
+              ))}
+            </div>
+            <div className="mt-5" aria-hidden="true">
+              <Skeleton className="h-4 w-36" />
+              <Skeleton className="mt-2 h-[280px] w-full" />
+            </div>
+            <div className="mt-5 grid gap-4 sm:grid-cols-2 xl:grid-cols-4" aria-hidden="true">
+              {Array.from({ length: 4 }, (_, i) => (
+                <div key={i} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+                  <Skeleton className="h-3 w-20" />
+                  <Skeleton className="mt-2 h-5 w-28" />
+                </div>
+              ))}
+            </div>
+            <h3 className="mt-6 text-sm font-extrabold text-slate-900">Đại lý nổi bật</h3>
+            <div className="mt-3 overflow-x-auto">
+              <table className="w-full min-w-[760px] text-left text-sm">
+                <thead className="bg-slate-50 text-xs uppercase text-slate-500">
+                  <tr>
+                    <th className="px-3 py-2">Đại lý</th>
+                    <th className="px-3 py-2">Đơn hàng</th>
+                    <th className="px-3 py-2">GMV</th>
+                    <th className="px-3 py-2">Hoa hồng</th>
+                    <th className="px-3 py-2">Take rate</th>
+                    <th className="px-3 py-2">Số dư</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <SkeletonRows rows={4} cols={6} />
+                </tbody>
+              </table>
+            </div>
+          </>
+        ) : stats ? (
           <>
             <div className="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
               <StatDeltaCard label="GMV" value={vnd(statsTotals?.gmvVnd)} deltaPct={statsDeltas?.gmvPct ?? null} />
@@ -542,6 +642,10 @@ export default function AdminFinance() {
                 <strong className="text-sm font-extrabold text-slate-900">{vnd(statsTotals?.avgOrderValueVnd)}</strong>
               </span>
             </div>
+            <p className="mt-2 text-xs text-slate-500">
+              Các tỷ lệ được quy đổi từ basis points (100 bps = 1%): take rate là hoa hồng thu trên GMV, gánh nặng coupon
+              là phần giảm giá tiêu hao trên GMV của kỳ báo cáo.
+            </p>
             <div className="mt-5">
               <h3 className="text-sm font-extrabold text-slate-900">Xu hướng doanh thu</h3>
               <div className="mt-2">
@@ -575,43 +679,60 @@ export default function AdminFinance() {
                   </tr>
                 </thead>
                 <tbody>
-                  {statsDealers.length === 0 && (
-                    <tr>
-                      <td colSpan={6} className="px-3 py-6 text-center text-slate-500">Chưa có dữ liệu đại lý trong kỳ.</td>
-                    </tr>
+                  {statsDealers.length === 0 ? (
+                    <EmptyRow
+                      colSpan={6}
+                      icon="storefront"
+                      title="Chưa có dữ liệu đại lý trong kỳ"
+                      hint="Đơn hàng phát sinh trong kỳ sẽ được tổng hợp theo đại lý tại đây."
+                    />
+                  ) : (
+                    statsDealers.map((d, i) => (
+                      <tr key={d.dealerId ?? i} className="border-t border-slate-100">
+                        <td className="px-3 py-2 font-semibold">
+                          {d.dealerName ?? (d.dealerId ? d.dealerId.slice(-8) : "—")}
+                        </td>
+                        <td className="px-3 py-2">{Number(d.orders ?? 0)}</td>
+                        <td className="px-3 py-2">{vnd(d.gmvVnd)}</td>
+                        <td className="px-3 py-2">{vnd(d.commissionVnd)}</td>
+                        <td className="px-3 py-2">
+                          {(Number(d.takeRateBps ?? 0) / 100).toLocaleString("vi-VN", { maximumFractionDigits: 2 })}%
+                        </td>
+                        <td className="px-3 py-2">{vnd(d.balanceVnd)}</td>
+                      </tr>
+                    ))
                   )}
-                  {statsDealers.map((d, i) => (
-                    <tr key={d.dealerId ?? i} className="border-t border-slate-100">
-                      <td className="px-3 py-2 font-semibold">
-                        {d.dealerName ?? (d.dealerId ? d.dealerId.slice(-8) : "—")}
-                      </td>
-                      <td className="px-3 py-2">{Number(d.orders ?? 0)}</td>
-                      <td className="px-3 py-2">{vnd(d.gmvVnd)}</td>
-                      <td className="px-3 py-2">{vnd(d.commissionVnd)}</td>
-                      <td className="px-3 py-2">
-                        {(Number(d.takeRateBps ?? 0) / 100).toLocaleString("vi-VN", { maximumFractionDigits: 2 })}%
-                      </td>
-                      <td className="px-3 py-2">{vnd(d.balanceVnd)}</td>
-                    </tr>
-                  ))}
                 </tbody>
               </table>
             </div>
           </>
+        ) : (
+          <div className="mt-4">
+            <EmptyState
+              icon="query_stats"
+              title="Không tải được thống kê tài chính"
+              hint="Thử thu hẹp khoảng thời gian (chế độ theo ngày tối đa 92 ngày) rồi chọn lại chế độ hiển thị."
+            />
+          </div>
         )}
       </section>
 
-      <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        {cards.map(([label, value]) => (
-          <div key={label} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-            <p className="text-[11px] font-bold uppercase tracking-wide text-slate-500">{label}</p>
-            <strong className="mt-2 block text-xl font-extrabold text-slate-900">{value}</strong>
-          </div>
-        ))}
-      </section>
+      {!revenueLoaded ? (
+        <SkeletonKpiCards count={7} className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4" />
+      ) : (
+        <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          {cards.map(([label, value]) => (
+            <div key={label} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+              <p className="text-[11px] font-bold uppercase tracking-wide text-slate-500">{label}</p>
+              <strong className="mt-2 block text-xl font-extrabold text-slate-900">{value}</strong>
+            </div>
+          ))}
+        </section>
+      )}
 
       <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
         <h2 className="text-lg font-extrabold text-slate-900">Doanh thu theo kỳ</h2>
+        <p className="text-xs text-slate-500">Tổng hợp GMV, doanh thu thuần và hoa hồng theo tháng</p>
         <div className="mt-4 overflow-x-auto">
           <table className="w-full min-w-[680px] text-left text-sm">
             <thead className="bg-slate-50 text-xs uppercase text-slate-500">
@@ -624,20 +745,26 @@ export default function AdminFinance() {
               </tr>
             </thead>
             <tbody>
-              {(revenue?.byMonth ?? []).length === 0 && (
-                <tr>
-                  <td colSpan={5} className="px-3 py-8 text-center text-slate-500">Chưa có dữ liệu trong kỳ.</td>
-                </tr>
+              {!revenueLoaded ? (
+                <SkeletonRows rows={6} cols={5} />
+              ) : (revenue?.byMonth ?? []).length === 0 ? (
+                <EmptyRow
+                  colSpan={5}
+                  icon="calendar_month"
+                  title="Chưa có dữ liệu trong kỳ"
+                  hint="Mở rộng khoảng thời gian ở phần “Kỳ báo cáo” phía trên để thấy doanh thu theo tháng."
+                />
+              ) : (
+                (revenue?.byMonth ?? []).map((m, i) => (
+                  <tr key={`${m.month ?? i}`} className="border-t border-slate-100">
+                    <td className="px-3 py-2 font-semibold">{monthText(m.month)}</td>
+                    <td className="px-3 py-2">{Number(m.orders ?? 0)}</td>
+                    <td className="px-3 py-2">{vnd(m.gmvVnd)}</td>
+                    <td className="px-3 py-2">{vnd(m.netVnd)}</td>
+                    <td className="px-3 py-2">{vnd(m.commissionVnd)}</td>
+                  </tr>
+                ))
               )}
-              {(revenue?.byMonth ?? []).map((m, i) => (
-                <tr key={`${m.month ?? i}`} className="border-t border-slate-100">
-                  <td className="px-3 py-2 font-semibold">{monthText(m.month)}</td>
-                  <td className="px-3 py-2">{Number(m.orders ?? 0)}</td>
-                  <td className="px-3 py-2">{vnd(m.gmvVnd)}</td>
-                  <td className="px-3 py-2">{vnd(m.netVnd)}</td>
-                  <td className="px-3 py-2">{vnd(m.commissionVnd)}</td>
-                </tr>
-              ))}
             </tbody>
           </table>
         </div>
@@ -654,20 +781,26 @@ export default function AdminFinance() {
               </tr>
             </thead>
             <tbody>
-              {(revenue?.byDealer ?? []).length === 0 && (
-                <tr>
-                  <td colSpan={5} className="px-3 py-8 text-center text-slate-500">Chưa có dữ liệu trong kỳ.</td>
-                </tr>
+              {!revenueLoaded ? (
+                <SkeletonRows rows={4} cols={5} />
+              ) : (revenue?.byDealer ?? []).length === 0 ? (
+                <EmptyRow
+                  colSpan={5}
+                  icon="storefront"
+                  title="Chưa có dữ liệu trong kỳ"
+                  hint="Doanh thu theo đại lý sẽ xuất hiện tại đây khi có đơn hàng trong kỳ báo cáo."
+                />
+              ) : (
+                (revenue?.byDealer ?? []).map((d, i) => (
+                  <tr key={d.dealerId ?? i} className="border-t border-slate-100">
+                    <td className="px-3 py-2 font-semibold">{dealerLabel(d.dealerId, d.dealer, d.dealerName)}</td>
+                    <td className="px-3 py-2">{Number(d.orders ?? 0)}</td>
+                    <td className="px-3 py-2">{vnd(d.gmvVnd)}</td>
+                    <td className="px-3 py-2">{vnd(d.commissionVnd)}</td>
+                    <td className="px-3 py-2">{vnd(d.balanceVnd)}</td>
+                  </tr>
+                ))
               )}
-              {(revenue?.byDealer ?? []).map((d, i) => (
-                <tr key={d.dealerId ?? i} className="border-t border-slate-100">
-                  <td className="px-3 py-2 font-semibold">{dealerLabel(d.dealerId, d.dealer, d.dealerName)}</td>
-                  <td className="px-3 py-2">{Number(d.orders ?? 0)}</td>
-                  <td className="px-3 py-2">{vnd(d.gmvVnd)}</td>
-                  <td className="px-3 py-2">{vnd(d.commissionVnd)}</td>
-                  <td className="px-3 py-2">{vnd(d.balanceVnd)}</td>
-                </tr>
-              ))}
             </tbody>
           </table>
         </div>
@@ -677,7 +810,7 @@ export default function AdminFinance() {
         <div className="flex items-center justify-between gap-3">
           <div>
             <h2 className="text-lg font-extrabold text-slate-900">Quy tắc hoa hồng</h2>
-            <p className="text-xs text-slate-500">{rules.length} quy tắc</p>
+            <p className="text-xs text-slate-500">{rulesLoaded ? `${rules.length} quy tắc` : "Đang tải dữ liệu…"}</p>
           </div>
         </div>
         <div className="mt-4 overflow-x-auto">
@@ -692,34 +825,41 @@ export default function AdminFinance() {
               </tr>
             </thead>
             <tbody>
-              {rules.length === 0 && (
-                <tr>
-                  <td colSpan={5} className="px-3 py-8 text-center text-slate-500">Chưa có quy tắc hoa hồng nào.</td>
-                </tr>
+              {!rulesLoaded ? (
+                <SkeletonRows rows={4} cols={5} />
+              ) : rules.length === 0 ? (
+                <EmptyRow
+                  colSpan={5}
+                  icon="percent"
+                  title="Chưa có quy tắc hoa hồng"
+                  hint="Tạo quy tắc đầu tiên ở biểu mẫu dưới đây để bắt đầu tích lũy hoa hồng cho đại lý."
+                />
+              ) : (
+                rules.map((r) => (
+                  <tr key={r.id} className="border-t border-slate-100">
+                    <td className="px-3 py-2 font-semibold">{dealerLabel(r.dealerId, r.dealer, r.dealerName)}</td>
+                    <td className="px-3 py-2">{r.category ?? "ALL"}</td>
+                    <td className="px-3 py-2">{(Number(r.rateBps ?? 0) / 100).toLocaleString("vi-VN", { maximumFractionDigits: 2 })}%</td>
+                    <td className="px-3 py-2"><StatusBadge status={r.status} /></td>
+                    <td className="px-3 py-2">
+                      <button
+                        type="button"
+                        disabled={busyId === r.id}
+                        onClick={() => toggleRule(r)}
+                        className={`${smallBtn} ${r.status === "ACTIVE" ? "border border-red-300 bg-red-50 text-red-700" : "bg-[#003F87] text-white"}`}
+                      >
+                        {busyId === r.id ? "Đang xử lý…" : r.status === "ACTIVE" ? "Tắt" : "Bật"}
+                      </button>
+                    </td>
+                  </tr>
+                ))
               )}
-              {rules.map((r) => (
-                <tr key={r.id} className="border-t border-slate-100">
-                  <td className="px-3 py-2 font-semibold">{dealerLabel(r.dealerId, r.dealer, r.dealerName)}</td>
-                  <td className="px-3 py-2">{r.category ?? "ALL"}</td>
-                  <td className="px-3 py-2">{(Number(r.rateBps ?? 0) / 100).toLocaleString("vi-VN", { maximumFractionDigits: 2 })}%</td>
-                  <td className="px-3 py-2"><span className={badge(r.status ?? "")}>{r.status ?? "—"}</span></td>
-                  <td className="px-3 py-2">
-                    <button
-                      type="button"
-                      disabled={busyId === r.id}
-                      onClick={() => toggleRule(r)}
-                      className={`${smallBtn} ${r.status === "ACTIVE" ? "border border-red-300 bg-red-50 text-red-700" : "bg-[#003F87] text-white"}`}
-                    >
-                      {r.status === "ACTIVE" ? "Tắt" : "Bật"}
-                    </button>
-                  </td>
-                </tr>
-              ))}
             </tbody>
           </table>
         </div>
         <div className="mt-5 border-t border-slate-100 pt-5">
           <h3 className="text-sm font-extrabold text-slate-900">Tạo quy tắc hoa hồng</h3>
+          <p className="text-xs text-slate-500">Quy tắc áp dụng cho toàn nền tảng hoặc một đại lý cụ thể</p>
           <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <label className="block">
               <span className={labelClass}>Đại lý</span>
@@ -743,7 +883,7 @@ export default function AdminFinance() {
                 type="button"
                 disabled={busy}
                 onClick={createRule}
-                className="rounded-lg bg-[#003F87] px-4 py-2 text-xs font-bold text-white disabled:opacity-40"
+                className={primaryBtn}
               >
                 {busy ? "Đang xử lý…" : "Tạo quy tắc"}
               </button>
@@ -756,7 +896,7 @@ export default function AdminFinance() {
         <div className="flex items-center justify-between gap-3">
           <div>
             <h2 className="text-lg font-extrabold text-slate-900">Thanh toán đại lý</h2>
-            <p className="text-xs text-slate-500">{payouts.length} payout</p>
+            <p className="text-xs text-slate-500">{payoutsLoaded ? `${payouts.length} payout` : "Đang tải dữ liệu…"}</p>
           </div>
         </div>
         <div className="mt-3 flex flex-wrap gap-2">
@@ -764,8 +904,9 @@ export default function AdminFinance() {
             <button
               key={status || "ALL"}
               type="button"
+              aria-pressed={payoutFilter === status}
               onClick={() => setPayoutFilter(status)}
-              className={`rounded-full px-3 py-1 text-xs font-bold ${payoutFilter === status ? "bg-[#003F87] text-white" : "border border-slate-300 bg-white text-slate-600"}`}
+              className={`${chipBtn} ${payoutFilter === status ? "bg-[#003F87] text-white" : "border border-slate-300 bg-white text-slate-600"}`}
             >
               {status === "" ? "TẤT CẢ" : status}
             </button>
@@ -781,9 +922,9 @@ export default function AdminFinance() {
               type="button"
               disabled={busyId === rejectingId || !rejectNote.trim()}
               onClick={() => rejectPayout(rejectingId)}
-              className="rounded-lg bg-red-600 px-4 py-2 text-xs font-bold text-white disabled:opacity-40"
+              className="rounded-lg bg-red-600 px-4 py-2 text-xs font-bold text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00B4D8] disabled:cursor-not-allowed disabled:opacity-40"
             >
-              Xác nhận từ chối
+              {busyId === rejectingId && busyAction === "reject" ? "Đang xử lý…" : "Xác nhận từ chối"}
             </button>
             <button
               type="button"
@@ -791,7 +932,7 @@ export default function AdminFinance() {
                 setRejectingId("");
                 setRejectNote("");
               }}
-              className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-bold text-slate-700"
+              className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-bold text-slate-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00B4D8]"
             >
               Hủy
             </button>
@@ -811,35 +952,43 @@ export default function AdminFinance() {
               </tr>
             </thead>
             <tbody>
-              {payouts.length === 0 && (
-                <tr>
-                  <td colSpan={7} className="px-3 py-8 text-center text-slate-500">Chưa có payout nào.</td>
-                </tr>
-              )}
-              {payouts.map((p) => (
-                <tr key={p.id} className="border-t border-slate-100">
-                  <td className="px-3 py-2 font-semibold">{dealerLabel(p.dealerId, p.dealer, p.dealerName)}</td>
-                  <td className="px-3 py-2 text-xs">{dateText(p.periodStart)} → {dateText(p.periodEnd)}</td>
-                  <td className="px-3 py-2">{vnd(p.amountVnd)}</td>
-                  <td className="px-3 py-2"><span className={badge(p.status)}>{p.status}</span></td>
-                  <td className="px-3 py-2 text-xs">{p.reviewedBy?.email ?? p.reviewedByEmail ?? "—"}</td>
-                  <td className="px-3 py-2 text-xs">{p.note ?? "—"}</td>
-                  <td className="px-3 py-2">
-                    <div className="flex flex-wrap gap-2">
-                      {p.status === "PENDING" && (
+              {!payoutsLoaded ? (
+                <SkeletonRows rows={4} cols={7} />
+              ) : payouts.length === 0 ? (
+                <EmptyRow
+                  colSpan={7}
+                  icon="payments"
+                  title={payoutFilter ? `Không có payout ${payoutFilter}` : "Chưa có payout nào"}
+                  hint={payoutFilter
+                    ? "Thử đổi bộ lọc trạng thái phía trên hoặc tạo payout mới ở biểu mẫu dưới đây."
+                    : "Chọn đại lý và kỳ thanh toán ở biểu mẫu dưới đây để tạo payout đầu tiên."}
+                />
+              ) : (
+                payouts.map((p) => (
+                  <tr key={p.id} className="border-t border-slate-100">
+                    <td className="px-3 py-2 font-semibold">{dealerLabel(p.dealerId, p.dealer, p.dealerName)}</td>
+                    <td className="px-3 py-2 text-xs">{dateText(p.periodStart)} → {dateText(p.periodEnd)}</td>
+                    <td className="px-3 py-2">{vnd(p.amountVnd)}</td>
+                    <td className="px-3 py-2"><StatusBadge status={p.status} /></td>
+                    <td className="px-3 py-2 text-xs">{p.reviewedBy?.email ?? p.reviewedByEmail ?? "—"}</td>
+                    <td className="px-3 py-2 text-xs">{p.note ?? "—"}</td>
+                    <td className="px-3 py-2">
+                      <div className="flex flex-wrap gap-2">
                         <button
                           type="button"
-                          disabled={busyId === p.id}
+                          disabled={busyId === p.id || p.status !== "PENDING"}
+                          title={p.status === "PENDING" ? "Duyệt yêu cầu thanh toán này" : "Chỉ payout đang chờ (PENDING) mới duyệt được"}
                           onClick={() => payoutAction(p.id, "approve")}
                           className={`${smallBtn} bg-[#003F87] text-white`}
                         >
-                          Duyệt
+                          {busyId === p.id && busyAction === "approve" ? "Đang xử lý…" : "Duyệt"}
                         </button>
-                      )}
-                      {(p.status === "PENDING" || p.status === "APPROVED") && (
                         <button
                           type="button"
-                          disabled={busyId === p.id}
+                          disabled={busyId === p.id || (p.status !== "PENDING" && p.status !== "APPROVED")}
+                          title={p.status === "PENDING" || p.status === "APPROVED"
+                            ? "Từ chối payout (cần nhập lý do)"
+                            : "Chỉ payout PENDING hoặc APPROVED mới từ chối được"}
                           onClick={() => {
                             setRejectingId(p.id);
                             setRejectNote("");
@@ -848,27 +997,26 @@ export default function AdminFinance() {
                         >
                           Từ chối
                         </button>
-                      )}
-                      {p.status === "APPROVED" && (
                         <button
                           type="button"
-                          disabled={busyId === p.id}
+                          disabled={busyId === p.id || p.status !== "APPROVED"}
+                          title={p.status === "APPROVED" ? "Xác nhận đã chuyển tiền cho đại lý" : "Payout phải được duyệt (APPROVED) trước khi thanh toán"}
                           onClick={() => payoutAction(p.id, "pay")}
                           className={`${smallBtn} bg-emerald-600 text-white`}
                         >
-                          Thanh toán
+                          {busyId === p.id && busyAction === "pay" ? "Đang xử lý…" : "Thanh toán"}
                         </button>
-                      )}
-                      {p.status !== "PENDING" && p.status !== "APPROVED" && <span className="text-xs text-slate-400">—</span>}
-                    </div>
-                  </td>
-                </tr>
-              ))}
+                      </div>
+                    </td>
+                  </tr>
+                ))
+              )}
             </tbody>
           </table>
         </div>
         <div className="mt-5 border-t border-slate-100 pt-5">
           <h3 className="text-sm font-extrabold text-slate-900">Tạo payout</h3>
+          <p className="text-xs text-slate-500">Payout mới ở trạng thái PENDING, cần duyệt trước khi thanh toán</p>
           <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <label className="block">
               <span className={labelClass}>Đại lý</span>
@@ -896,7 +1044,7 @@ export default function AdminFinance() {
                 type="button"
                 disabled={busy}
                 onClick={createPayout}
-                className="rounded-lg bg-[#003F87] px-4 py-2 text-xs font-bold text-white disabled:opacity-40"
+                className={primaryBtn}
               >
                 {busy ? "Đang xử lý…" : "Tạo payout"}
               </button>
@@ -909,7 +1057,7 @@ export default function AdminFinance() {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-lg font-extrabold text-slate-900">Sổ cái đại lý</h2>
-            <p className="text-xs text-slate-500">{ledger.length} bút toán</p>
+            <p className="text-xs text-slate-500">{ledgerLoaded ? `${ledger.length} bút toán` : "Đang tải dữ liệu…"}</p>
           </div>
           <label className="block min-w-[220px]">
             <span className={labelClass}>Đại lý</span>
@@ -934,21 +1082,27 @@ export default function AdminFinance() {
               </tr>
             </thead>
             <tbody>
-              {ledger.length === 0 && (
-                <tr>
-                  <td colSpan={6} className="px-3 py-8 text-center text-slate-500">Chưa có bút toán nào.</td>
-                </tr>
+              {!ledgerLoaded ? (
+                <SkeletonRows rows={5} cols={6} />
+              ) : ledger.length === 0 ? (
+                <EmptyRow
+                  colSpan={6}
+                  icon="receipt_long"
+                  title="Chưa có bút toán nào"
+                  hint="Bút toán xuất hiện khi có hoa hồng tích lũy, payout hoặc điều chỉnh số dư đại lý."
+                />
+              ) : (
+                ledger.map((entry) => (
+                  <tr key={entry.id} className="border-t border-slate-100">
+                    <td className="px-3 py-2 text-xs">{new Date(entry.createdAt).toLocaleString("vi-VN")}</td>
+                    <td className="px-3 py-2 font-semibold">{dealerLabel(entry.dealerId, entry.dealer, entry.dealerName)}</td>
+                    <td className="px-3 py-2">{entry.type}</td>
+                    <td className="px-3 py-2"><StatusBadge status={entry.direction} /></td>
+                    <td className="px-3 py-2">{vnd(entry.amountVnd)}</td>
+                    <td className="px-3 py-2 text-xs">{entry.note ?? "—"}</td>
+                  </tr>
+                ))
               )}
-              {ledger.map((entry) => (
-                <tr key={entry.id} className="border-t border-slate-100">
-                  <td className="px-3 py-2 text-xs">{new Date(entry.createdAt).toLocaleString("vi-VN")}</td>
-                  <td className="px-3 py-2 font-semibold">{dealerLabel(entry.dealerId, entry.dealer, entry.dealerName)}</td>
-                  <td className="px-3 py-2">{entry.type}</td>
-                  <td className="px-3 py-2"><span className={badge(entry.direction)}>{entry.direction}</span></td>
-                  <td className="px-3 py-2">{vnd(entry.amountVnd)}</td>
-                  <td className="px-3 py-2 text-xs">{entry.note ?? "—"}</td>
-                </tr>
-              ))}
             </tbody>
           </table>
         </div>

@@ -40,12 +40,16 @@ interface BadgeStyle {
 
 const FALLBACK_BADGE_CLASS = "bg-slate-100 text-slate-600 border-slate-200";
 
-/** Order status values used by the API (orders/payments services). */
+/**
+ * Order status values used by the API (orders/payments services).
+ * Colors follow the platform-wide mapping: pending → amber, deposit paid /
+ * approved → sky, delivered → sky, cancelled → red.
+ */
 const ORDER_STATUS_BADGES: Record<string, BadgeStyle> = {
   PENDING_DEPOSIT: { label: "Chờ đặt cọc", className: "bg-amber-50 text-amber-700 border-amber-200" },
-  DEPOSIT_PAID: { label: "Đã đặt cọc", className: "bg-emerald-50 text-emerald-700 border-emerald-200" },
-  ALLOCATED: { label: "Đã phân bổ", className: "bg-blue-50 text-blue-700 border-blue-200" },
-  DELIVERED: { label: "Đã giao", className: "bg-blue-50 text-blue-700 border-blue-200" },
+  DEPOSIT_PAID: { label: "Đã đặt cọc", className: "bg-sky-50 text-sky-700 border-sky-200" },
+  ALLOCATED: { label: "Đã phân bổ", className: "bg-sky-50 text-sky-700 border-sky-200" },
+  DELIVERED: { label: "Đã giao", className: "bg-sky-50 text-sky-700 border-sky-200" },
   CANCELLED: { label: "Đã hủy", className: "bg-red-50 text-red-700 border-red-200" },
 };
 
@@ -53,9 +57,9 @@ const ORDER_STATUS_BADGES: Record<string, BadgeStyle> = {
 const PAYMENT_STATUS_BADGES: Record<string, BadgeStyle> = {
   CREATED: { label: "Chờ thanh toán", className: "bg-amber-50 text-amber-700 border-amber-200" },
   PENDING: { label: "Chờ thanh toán", className: "bg-amber-50 text-amber-700 border-amber-200" },
+  REFUND_PENDING: { label: "Chờ hoàn cọc", className: "bg-amber-50 text-amber-700 border-amber-200" },
   SUCCEEDED: { label: "Thành công", className: "bg-emerald-50 text-emerald-700 border-emerald-200" },
   PAID: { label: "Thành công", className: "bg-emerald-50 text-emerald-700 border-emerald-200" },
-  REFUND_PENDING: { label: "Chờ hoàn cọc", className: "bg-blue-50 text-blue-700 border-blue-200" },
   REFUNDED: { label: "Đã hoàn cọc", className: FALLBACK_BADGE_CLASS },
   FAILED: { label: "Thất bại", className: "bg-red-50 text-red-700 border-red-200" },
 };
@@ -83,10 +87,10 @@ function safeDate(value: string | null | undefined): string {
   return Number.isNaN(d.getTime()) ? "—" : d.toLocaleDateString("vi-VN");
 }
 
-/** Compact display id, e.g. "cm5xk2p9q..." → "#CM5XK2P9". */
+/** Compact display id, e.g. "cm5xk2p9q8r1" → "#K2P9Q8R1": last 8 chars, like the seller portal. */
 function shortOrderId(value: string | null | undefined): string {
   const raw = (value ?? "").trim();
-  return raw ? `#${raw.slice(0, 8).toUpperCase()}` : "—";
+  return raw ? `#${raw.slice(-8).toUpperCase()}` : "—";
 }
 
 function StatusBadge({
@@ -184,7 +188,15 @@ export function FinanceSummaryCard({ finance }: { finance: FinanceSummary }) {
           <h3 className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Thanh toán gần đây</h3>
         </div>
         {recentPayments.length === 0 ? (
-          <p className="text-[11px] text-slate-400">Chưa có giao dịch thanh toán nào.</p>
+          <div className="flex flex-col items-center gap-1 rounded-xl border border-dashed border-slate-200 bg-slate-50 px-4 py-6 text-center">
+            <span className="material-symbols-outlined text-2xl text-slate-300" aria-hidden="true">
+              payments
+            </span>
+            <p className="text-xs font-bold text-slate-600">Chưa có giao dịch thanh toán nào.</p>
+            <p className="text-[11px] text-slate-400">
+              Giao dịch đặt cọc gần đây của bạn sẽ hiển thị tại đây.
+            </p>
+          </div>
         ) : (
           <ul className="space-y-2">
             {recentPayments.map((payment, index) => (
@@ -205,6 +217,50 @@ export function FinanceSummaryCard({ finance }: { finance: FinanceSummary }) {
             ))}
           </ul>
         )}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Loading placeholder for FinanceSummaryCard: same card shape (header, 4 stat
+ * tiles, a few payment rows) so the portal page does not shift when data lands.
+ */
+export function FinanceSummaryCardSkeleton() {
+  return (
+    <div
+      className="animate-pulse rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8"
+      aria-busy="true"
+      aria-label="Đang tải tổng quan tài chính"
+    >
+      <div className="mb-5 flex items-center gap-3 border-b border-slate-100 pb-4">
+        <div className="h-10 w-10 shrink-0 rounded-xl bg-slate-200" />
+        <div className="space-y-2">
+          <div className="h-4 w-36 rounded-lg bg-slate-200" />
+          <div className="h-3 w-56 rounded-lg bg-slate-200" />
+        </div>
+      </div>
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+        {Array.from({ length: 4 }, (_, index) => (
+          <div key={index} className="rounded-xl border border-slate-100 bg-slate-50 p-4">
+            <div className="mb-2 h-3 w-24 rounded-lg bg-slate-200" />
+            <div className="h-5 w-20 rounded-lg bg-slate-200" />
+          </div>
+        ))}
+      </div>
+      <div className="mt-5 border-t border-slate-100 pt-5">
+        <div className="mb-3 h-3 w-32 rounded-lg bg-slate-200" />
+        <ul className="space-y-2">
+          {Array.from({ length: 3 }, (_, index) => (
+            <li
+              key={index}
+              className="flex items-center justify-between gap-3 rounded-xl border border-slate-100 bg-slate-50 px-4 py-2.5"
+            >
+              <div className="h-4 w-40 rounded-lg bg-slate-200" />
+              <div className="h-4 w-28 rounded-lg bg-slate-200" />
+            </li>
+          ))}
+        </ul>
       </div>
     </div>
   );

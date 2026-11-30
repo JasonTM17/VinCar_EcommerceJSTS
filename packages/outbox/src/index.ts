@@ -19,6 +19,18 @@ const TITLES: Record<string, (payload: Record<string, unknown>) => { title: stri
     title: 'Đơn đã bị hủy',
     body: `Đơn ${p.orderId ?? ''} đã bị hủy.${p.refundVnd ? ` Khoản hoàn tiền ${p.refundVnd} VND đang chờ xử lý.` : ''}`,
   }),
+  REFUND_REQUESTED: (p) => ({
+    title: 'Yêu cầu hoàn tiền đã ghi nhận',
+    body: `Khoản hoàn ${p.amountVnd ?? ''} VND cho đơn ${p.orderId ?? ''} đang chờ nhân viên duyệt.`,
+  }),
+  REFUND_PROCESSED: (p) => ({
+    title: 'Đã hoàn tiền',
+    body: `Chúng tôi đã hoàn ${p.amountVnd ?? ''} VND cho đơn ${p.orderId ?? ''}. Vui lòng kiểm tra lại trong 1-3 ngày làm việc.`,
+  }),
+  REFUND_REJECTED: (p) => ({
+    title: 'Yêu cầu hoàn tiền bị từ chối',
+    body: `Yêu cầu hoàn ${p.amountVnd ?? ''} VND cho đơn ${p.orderId ?? ''} không được duyệt. Vui lòng liên hệ showroom để biết chi tiết.`,
+  }),
 };
 
 /**

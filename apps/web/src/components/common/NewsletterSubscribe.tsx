@@ -50,22 +50,40 @@ export function NewsletterSubscribe() {
           placeholder="Địa chỉ email của bạn"
           disabled={state === "submitting"}
           aria-label="Địa chỉ email"
-          className="flex-1 rounded-lg border border-white/20 bg-white/10 px-3 py-2 text-sm text-white placeholder:text-slate-400 outline-none focus:border-[#00B4D8] disabled:opacity-50"
+          aria-invalid={state === "error" || undefined}
+          className="flex-1 rounded-lg border border-white/20 bg-white/10 px-3 py-2 text-sm text-white placeholder:text-slate-400 outline-none transition-colors focus:border-[#00B4D8] focus-visible:ring-2 focus-visible:ring-[#00B4D8]/40 disabled:opacity-50"
         />
         <button
           type="submit"
           disabled={state === "submitting"}
-          className="rounded-lg bg-[#00B4D8] px-4 py-2 text-xs font-bold uppercase tracking-wide text-[#071326] transition-colors hover:bg-[#3ac2e8] disabled:opacity-50"
+          className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#00B4D8] px-4 py-2 text-xs font-bold uppercase tracking-wide text-[#071326] transition-colors hover:bg-[#3ac2e8] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00B4D8]/40 disabled:opacity-50"
         >
-          {state === "submitting" ? "Đang gửi…" : "Đăng ký nhận tin"}
+          {state === "submitting" ? (
+            <>
+              <span className="material-symbols-outlined animate-spin text-sm" aria-hidden="true">
+                progress_activity
+              </span>
+              <span>Đang gửi…</span>
+            </>
+          ) : (
+            "Đăng ký nhận tin"
+          )}
         </button>
       </form>
-      {state === "success" && message && (
-        <p role="status" className="mt-2 text-xs font-semibold text-emerald-300">{message}</p>
-      )}
       {state === "error" && message && (
-        <p role="alert" className="mt-2 text-xs font-semibold text-red-300">{message}</p>
+        <p role="alert" className="mt-2 text-xs font-semibold text-red-300">
+          {message}
+        </p>
       )}
+      {state === "success" && message && (
+        <p role="status" className="mt-2 flex items-center gap-1 text-xs font-semibold text-emerald-300">
+          <span className="material-symbols-outlined text-sm" aria-hidden="true">
+            check_circle
+          </span>
+          {message}
+        </p>
+      )}
+      <p className="mt-2 text-[11px] text-slate-400">Nhận ưu đãi xe mới nhất, không spam.</p>
     </div>
   );
 }

@@ -2,7 +2,11 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { FinanceSummaryCard, type FinanceSummary } from "@/components/customer/FinanceSummaryCard";
+import {
+  FinanceSummaryCard,
+  FinanceSummaryCardSkeleton,
+  type FinanceSummary,
+} from "@/components/customer/FinanceSummaryCard";
 import { useAuth } from "@/hooks/useAuth";
 import { apiFetch } from "@/lib/api";
 import { formatVND } from "@/lib/formatters";
@@ -159,9 +163,13 @@ export default function CustomerPortalPage() {
       </section>
 
       {/* Finance Summary */}
-      {finance && (
-        <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-6">
-          <FinanceSummaryCard finance={finance} />
+      {(loading || finance) && (
+        <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-6" aria-label="Tổng quan tài chính">
+          {loading ? (
+            <FinanceSummaryCardSkeleton />
+          ) : finance ? (
+            <FinanceSummaryCard finance={finance} />
+          ) : null}
         </section>
       )}
 
@@ -212,9 +220,34 @@ export default function CustomerPortalPage() {
       {/* Main Content Area */}
       <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-8">
         {loading ? (
-          <div className="text-center py-20 text-slate-400 text-xs font-medium flex items-center justify-center gap-2">
-            <span className="material-symbols-outlined animate-spin text-base">progress_activity</span>
-            <span>Đang tải dữ liệu...</span>
+          <div className="space-y-6" aria-busy="true" aria-label="Đang tải dữ liệu">
+            {[0, 1, 2].map((index) => (
+              <div
+                key={index}
+                className="animate-pulse bg-white rounded-2xl p-6 sm:p-8 border border-slate-200 shadow-sm"
+              >
+                <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center pb-4 mb-4 border-b border-slate-100 gap-2">
+                  <div className="space-y-2">
+                    <div className="h-3 w-36 rounded bg-slate-200" />
+                    <div className="h-3 w-28 rounded bg-slate-200" />
+                  </div>
+                  <div className="h-7 w-44 rounded-full bg-slate-200" />
+                </div>
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
+                  <div className="lg:col-span-3 aspect-[16/9] w-full rounded-xl bg-slate-200" />
+                  <div className="lg:col-span-5 space-y-3">
+                    <div className="h-5 w-48 rounded bg-slate-200" />
+                    <div className="h-3 w-64 rounded bg-slate-200" />
+                    <div className="h-3 w-40 rounded bg-slate-200" />
+                  </div>
+                  <div className="lg:col-span-4 space-y-3 rounded-xl border border-slate-100 bg-slate-50 p-4">
+                    <div className="h-3 w-full rounded bg-slate-200" />
+                    <div className="h-3 w-5/6 rounded bg-slate-200" />
+                    <div className="h-9 w-full rounded-lg bg-slate-200" />
+                  </div>
+                </div>
+              </div>
+            ))}
           </div>
         ) : activeTab === "orders" ? (
           <div>
