@@ -688,6 +688,136 @@ async function main() {
     },
   });
 
+  // 10. Seller account bound to the flagship dealer (seller portal demo login)
+  await prisma.user.upsert({
+    where: { email: 'seller@autonova.local' },
+    update: { dealerId: dealer.id },
+    create: {
+      email: 'seller@autonova.local',
+      passwordHash: await bcrypt.hash('Seller123!', 12),
+      name: 'Trần Văn Bán',
+      role: 'SELLER',
+      dealerId: dealer.id,
+    },
+  });
+
+  // 11. Commission rules: global baseline plus a higher SUV rate. The most
+  // specific ACTIVE rule wins at accrual time.
+  await prisma.commissionRule.upsert({
+    where: { id: 'commission-global-all' },
+    update: { rateBps: 300 },
+    create: { id: 'commission-global-all', category: 'ALL', rateBps: 300 },
+  });
+  await prisma.commissionRule.upsert({
+    where: { id: 'commission-global-suv' },
+    update: { rateBps: 500 },
+    create: { id: 'commission-global-suv', category: 'SUV', rateBps: 500 },
+  });
+  await prisma.commissionRule.upsert({
+    where: { id: 'commission-hcm-all' },
+    update: {},
+    create: { id: 'commission-hcm-all', dealerId: dealer.id, category: 'ALL', rateBps: 250 },
+  });
+
+  // 12. Coupons (order-level marketing; discounts are computed server-side)
+  await prisma.coupon.upsert({
+    where: { code: 'WELCOME500' },
+    update: { status: 'ACTIVE' },
+    create: {
+      code: 'WELCOME500',
+      name: 'Giảm 5 triệu cho đơn đầu tiên',
+      description: 'Áp dụng cho đơn hàng từ 100 triệu VND.',
+      discountType: 'FIXED',
+      discountValue: 5_000_000n,
+      minOrderVnd: 100_000_000n,
+      startsAt: new Date(Date.now() - DAY),
+      endsAt: new Date(Date.now() + 90 * DAY),
+      usageLimit: 1000,
+      perUserLimit: 1,
+    },
+  });
+  await prisma.coupon.upsert({
+    where: { code: 'TET5PERCENT' },
+    update: { status: 'ACTIVE' },
+    create: {
+      code: 'TET5PERCENT',
+      name: 'Tết giảm 5%',
+      description: 'Giảm 5% giá trị đơn, tối đa 30 triệu VND.',
+      discountType: 'PERCENTAGE',
+      discountValue: 500n,
+      maxDiscountVnd: 30_000_000n,
+      minOrderVnd: 200_000_000n,
+      startsAt: new Date(Date.now() - DAY),
+      endsAt: new Date(Date.now() + 45 * DAY),
+      usageLimit: 500,
+      perUserLimit: 2,
+    },
+  });
+  await prisma.coupon.upsert({
+    where: { code: 'EXPIREDCOUPON' },
+    update: {},
+    create: {
+      code: 'EXPIREDCOUPON',
+      name: 'Coupon đã hết hạn',
+      discountType: 'FIXED',
+      discountValue: 1_000_000n,
+      startsAt: new Date(Date.now() - 30 * DAY),
+      endsAt: new Date(Date.now() - DAY),
+      perUserLimit: 1,
+    },
+  });
+
+  // 13. Marketing campaigns (utm codes) + storefront banner
+  await prisma.marketingCampaign.upsert({
+    where: { code: 'TET-2026' },
+    update: { status: 'RUNNING' },
+    create: {
+      code: 'TET-2026',
+      name: 'Chiến dịch Tết 2026',
+      channel: 'BANNER',
+      objective: 'SALES',
+      budgetVnd: 200_000_000n,
+      status: 'RUNNING',
+      startsAt: new Date(Date.now() - 7 * DAY),
+      endsAt: new Date(Date.now() + 60 * DAY),
+    },
+  });
+  await prisma.marketingCampaign.upsert({
+    where: { code: 'LAUNCH-EMAIL' },
+    update: {},
+    create: {
+      code: 'LAUNCH-EMAIL',
+      name: 'Email ra mắt VF 9',
+      channel: 'EMAIL',
+      objective: 'LEADS',
+      budgetVnd: 50_000_000n,
+      status: 'DRAFT',
+      startsAt: new Date(Date.now() + 7 * DAY),
+      endsAt: new Date(Date.now() + 37 * DAY),
+    },
+  });
+  await prisma.banner.upsert({
+    where: { id: 'banner-home-strip-1' },
+    update: { status: 'ACTIVE' },
+    create: {
+      id: 'banner-home-strip-1',
+      title: 'Lái thử miễn phí — đặt lịch trong 2 phút',
+      subtitle: 'Ưu đãi thuê pin 0 đồng cho 100 khách đầu tiên trong tháng này.',
+      imageUrl: '/assets/cars/campaign/story-motion.webp',
+      linkUrl: '/test-drive',
+      placement: 'HOME_STRIP',
+      status: 'ACTIVE',
+      priority: 10,
+    },
+  });
+
+  // 14. Newsletter sample
+  await prisma.newsletterSubscriber.upsert({
+    where: { email: 'early.adopter@autonova.local' },
+    update: {},
+    create: { email: 'early.adopter@autonova.local', source: 'storefront' },
+  });
+
   console.log('VinFast seed completed successfully.');
 }
 

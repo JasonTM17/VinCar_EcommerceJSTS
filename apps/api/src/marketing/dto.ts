@@ -1,0 +1,147 @@
+import { IsDateString, IsEmail, IsIn, IsInt, IsOptional, IsString, Matches, Max, MaxLength, Min, MinLength } from 'class-validator';
+import { Transform } from 'class-transformer';
+
+const CODE_PATTERN = /^[A-Z0-9_-]+$/;
+/** Money always travels as a decimal string so no precision is lost in JSON; parsed to BigInt in the service. */
+const MONEY_PATTERN = /^\d+$/;
+
+const upper = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim().toUpperCase() : value);
+
+export class CreateCouponDto {
+  @Transform(upper)
+  @IsString()
+  @MinLength(3)
+  @MaxLength(32)
+  @Matches(CODE_PATTERN, { message: 'code may only contain uppercase letters, digits, "_" and "-"' })
+  code!: string;
+
+  @IsString()
+  name!: string;
+
+  @IsOptional()
+  @IsString()
+  description?: string;
+
+  @IsIn(['PERCENTAGE', 'FIXED'])
+  discountType!: 'PERCENTAGE' | 'FIXED';
+
+  /** Basis points when PERCENTAGE, VND when FIXED. */
+  @IsString()
+  @Matches(MONEY_PATTERN, { message: 'discountValue must be a non-negative integer string' })
+  discountValue!: string;
+
+  @IsOptional()
+  @IsString()
+  @Matches(MONEY_PATTERN, { message: 'maxDiscountVnd must be a non-negative integer string' })
+  maxDiscountVnd?: string;
+
+  @IsOptional()
+  @IsString()
+  @Matches(MONEY_PATTERN, { message: 'minOrderVnd must be a non-negative integer string' })
+  minOrderVnd?: string;
+
+  @IsDateString()
+  startsAt!: string;
+
+  @IsDateString()
+  endsAt!: string;
+
+  /** Total redemptions allowed across all users; absent means unlimited. */
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  usageLimit?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(100)
+  perUserLimit?: number;
+}
+
+export class UpdateCouponStatusDto {
+  @IsIn(['ACTIVE', 'DISABLED'])
+  status!: 'ACTIVE' | 'DISABLED';
+}
+
+export class CreateCampaignDto {
+  @Transform(upper)
+  @IsString()
+  @MinLength(3)
+  @MaxLength(32)
+  @Matches(CODE_PATTERN, { message: 'code may only contain uppercase letters, digits, "_" and "-"' })
+  code!: string;
+
+  @IsString()
+  name!: string;
+
+  @IsIn(['EMAIL', 'SMS', 'PUSH', 'BANNER', 'SOCIAL', 'AFFILIATE'])
+  channel!: 'EMAIL' | 'SMS' | 'PUSH' | 'BANNER' | 'SOCIAL' | 'AFFILIATE';
+
+  @IsOptional()
+  @IsIn(['AWARENESS', 'TRAFFIC', 'LEADS', 'SALES'])
+  objective?: 'AWARENESS' | 'TRAFFIC' | 'LEADS' | 'SALES';
+
+  @IsString()
+  @Matches(MONEY_PATTERN, { message: 'budgetVnd must be a non-negative integer string' })
+  budgetVnd!: string;
+
+  @IsDateString()
+  startsAt!: string;
+
+  @IsDateString()
+  endsAt!: string;
+}
+
+export class UpdateCampaignStatusDto {
+  @IsIn(['DRAFT', 'RUNNING', 'PAUSED', 'COMPLETED'])
+  status!: 'DRAFT' | 'RUNNING' | 'PAUSED' | 'COMPLETED';
+}
+
+export class AddCampaignSpendDto {
+  @IsString()
+  @Matches(MONEY_PATTERN, { message: 'amountVnd must be a non-negative integer string' })
+  amountVnd!: string;
+
+  /** Accepted for API compatibility; MarketingEvent has no free-text column to persist it. */
+  @IsOptional()
+  @IsString()
+  note?: string;
+}
+
+export class RecordCampaignEventDto {
+  @IsIn(['SENT', 'OPENED', 'CLICKED', 'SUBSCRIBED'])
+  type!: 'SENT' | 'OPENED' | 'CLICKED' | 'SUBSCRIBED';
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(100000)
+  count?: number;
+}
+
+export class SubscribeNewsletterDto {
+  @IsEmail()
+  email!: string;
+
+  @IsOptional()
+  @IsString()
+  campaignCode?: string;
+}
+
+export class TrackCampaignEventDto {
+  @IsString()
+  campaignCode!: string;
+
+  /** CONVERTED and SPEND are server-generated only; the public route never accepts them. */
+  @IsIn(['OPENED', 'CLICKED'])
+  type!: 'OPENED' | 'CLICKED';
+}
+
+export class ValidateCouponDto {
+  @IsString()
+  code!: string;
+
+  @IsString()
+  quoteId!: string;
+}

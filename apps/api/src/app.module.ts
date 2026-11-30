@@ -21,6 +21,9 @@ import { AnalyticsModule } from './analytics/analytics.module';
 import { TestDrivesModule } from './test-drives/test-drives.module';
 import { ChatModule } from './chat/chat.module';
 import { CmsModule } from './cms/cms.module';
+import { MarketingModule } from './marketing/marketing.module';
+import { SettlementModule } from './settlement/settlement.module';
+import { SellingModule } from './selling/selling.module';
 
 @Module({
   imports: [
@@ -44,6 +47,9 @@ import { CmsModule } from './cms/cms.module';
     TestDrivesModule,
     ChatModule,
     CmsModule,
+    MarketingModule,
+    SettlementModule,
+    SellingModule,
     AdminModule,
   ],
   controllers: [HealthController],

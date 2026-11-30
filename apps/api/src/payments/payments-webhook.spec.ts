@@ -7,9 +7,10 @@ import { PaymentsService } from './payments.service';
 function makeService(tx: Record<string, any>) {
   const notifications = { publish: jest.fn().mockResolvedValue(undefined) } as never;
   const audit = { record: jest.fn().mockResolvedValue(undefined) } as never;
+  const settlement = { accrueForOrder: jest.fn().mockResolvedValue(undefined), reverseForOrder: jest.fn() } as never;
   const prisma = { $transaction: jest.fn(async (cb: (tx: unknown) => unknown) => cb(tx)) } as unknown as PrismaService;
-  const svc = new PaymentsService(prisma, notifications, audit);
-  return { svc, prisma, notifications, audit };
+  const svc = new PaymentsService(prisma, notifications, audit, settlement);
+  return { svc, prisma, notifications, audit, settlement };
 }
 
 function signed(svc: PaymentsService, evt: object) {
@@ -24,7 +25,7 @@ describe('PaymentsService.handleWebhook state guards', () => {
     return {
       paymentEvent: { findUnique: jest.fn().mockResolvedValue(null), create: jest.fn().mockResolvedValue({}) },
       payment: {
-        findUnique: jest.fn().mockResolvedValue({ id: 'pay-1', orderId: 'ord-1', amountVnd: 100000n, status: 'CREATED', order: { id: 'ord-1', userId: 'u1', status: 'PENDING_DEPOSIT' } }),
+        findUnique: jest.fn().mockResolvedValue({ id: 'pay-1', orderId: 'ord-1', amountVnd: 100000n, status: 'CREATED', order: { id: 'ord-1', userId: 'u1', status: 'PENDING_DEPOSIT', dealerId: 'dealer-1', amountVnd: 1000000n, discountVnd: 0n } }),
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       },
       order: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },

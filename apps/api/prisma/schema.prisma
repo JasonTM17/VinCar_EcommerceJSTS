@@ -13,11 +13,15 @@ model User {
   passwordHash     String
   name             String
   role             String        @default("CUSTOMER")
+  dealerId         String?
+  dealer           Dealer?       @relation("SellerDealers", fields: [dealerId], references: [id])
   createdAt        DateTime      @default(now())
   orders           Order[]
   testDrives       TestDrive[]
   quotes           Quote[]
   chatSessions     ChatSession[]
+  couponsCreated   Coupon[]      @relation("CouponCreatedBy")
+  payoutsReviewed  Payout[]      @relation("PayoutReviewedBy")
   cmsPagesCreated  CmsPage[]     @relation("CmsPageCreatedBy")
   cmsPagesUpdated  CmsPage[]     @relation("CmsPageUpdatedBy")
   cmsRevisions     CmsRevision[]
@@ -86,17 +90,21 @@ model TrimOption {
 }
 
 model Dealer {
-  id         String       @id @default(cuid())
-  name       String
-  province   String
-  city       String
-  address    String
-  phone      String
-  status     String       @default("ACTIVE")
-  testDrives TestDrive[]
-  orders     Order[]
-  slots      TestDriveSlot[]
-  units      VehicleUnit[]
+  id              String           @id @default(cuid())
+  name            String
+  province        String
+  city            String
+  address         String
+  phone           String
+  status          String           @default("ACTIVE")
+  testDrives      TestDrive[]
+  orders          Order[]
+  slots           TestDriveSlot[]
+  units           VehicleUnit[]
+  sellers         User[]           @relation("SellerDealers")
+  commissionRules CommissionRule[]
+  ledgerEntries   LedgerEntry[]
+  payouts         Payout[]
 
   @@index([status, province])
 }
@@ -157,17 +165,26 @@ model Order {
   dealerId       String
   dealer         Dealer   @relation(fields: [dealerId], references: [id])
   amountVnd      BigInt
+  /// Coupon discount deducted from amountVnd; what the buyer actually pays is amountVnd - discountVnd.
+  discountVnd    BigInt   @default(0)
   depositVnd     BigInt
+  /// Marketing attribution (utm_campaign code) captured when the order was placed.
+  campaignCode   String?
+  /// Platform commission snapshot taken when the deposit was paid, in basis points and VND.
+  commissionRateBps Int   @default(0)
+  commissionVnd  BigInt   @default(0)
   status         String   @default("PENDING_DEPOSIT")
   idempotencyKey String   @unique
   createdAt      DateTime @default(now())
   payments       Payment[]
   refunds        Refund[]
   reservation    InventoryReservation?
+  couponRedemption CouponRedemption?
 
   @@index([userId, createdAt])
   @@index([status, createdAt])
   @@index([dealerId, createdAt])
+  @@index([campaignCode, createdAt])
 }
 
 /// A physical car at a dealer. VIN is optional until a unit is actually allocated.
@@ -398,4 +415,162 @@ model PromotionExcludedTrim {
   trim        VehicleTrim @relation(fields: [trimId], references: [id], onDelete: Cascade)
 
   @@id([promotionId, trimId])
+}
+
+/// Customer-facing coupon applied at order placement. Discounts are computed
+/// server-side from these rules, never trusted from the client.
+model Coupon {
+  id            String             @id @default(cuid())
+  code          String             @unique
+  name          String
+  description   String?
+  discountType  String             // PERCENTAGE | FIXED
+  discountValue BigInt             // basis points when PERCENTAGE, VND when FIXED
+  maxDiscountVnd BigInt?
+  minOrderVnd   BigInt             @default(0)
+  startsAt      DateTime
+  endsAt        DateTime
+  /// Total redemptions allowed across all users; null means unlimited.
+  usageLimit    Int?
+  perUserLimit  Int                @default(1)
+  status        String             @default("ACTIVE") // ACTIVE | DISABLED
+  createdById   String?
+  createdBy     User?              @relation("CouponCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  redemptions   CouponRedemption[]
+  createdAt     DateTime           @default(now())
+
+  @@index([status, endsAt])
+}
+
+/// One row per order that consumed a coupon; the unique orderId guarantees a
+/// coupon can never be redeemed twice for the same order.
+model CouponRedemption {
+  id          String   @id @default(cuid())
+  couponId    String
+  coupon      Coupon   @relation(fields: [couponId], references: [id], onDelete: Cascade)
+  orderId     String   @unique
+  order       Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  userId      String
+  discountVnd BigInt
+  createdAt   DateTime @default(now())
+
+  @@index([couponId, userId])
+}
+
+/// A marketing campaign (email blast, banner flight, affiliate program...).
+/// Attribution on orders happens through `code` (the utm_campaign value).
+model MarketingCampaign {
+  id        String           @id @default(cuid())
+  code      String           @unique
+  name      String
+  channel   String           // EMAIL | SMS | PUSH | BANNER | SOCIAL | AFFILIATE
+  objective String           @default("SALES") // AWARENESS | TRAFFIC | LEADS | SALES
+  budgetVnd BigInt           @default(0)
+  status    String           @default("DRAFT") // DRAFT | RUNNING | PAUSED | COMPLETED
+  startsAt  DateTime
+  endsAt    DateTime
+  createdAt DateTime         @default(now())
+  events    MarketingEvent[]
+
+  @@index([status, startsAt])
+}
+
+/// Immutable marketing funnel event. CONVERTED rows carry the attributed
+/// order value so ROI can be derived without joining raw orders.
+model MarketingEvent {
+  id         String           @id @default(cuid())
+  campaignId String
+  campaign   MarketingCampaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  type       String           // SENT | OPENED | CLICKED | SUBSCRIBED | CONVERTED | SPEND
+  userId     String?
+  orderId    String?
+  valueVnd    BigInt           @default(0)
+  /// Carries the batch size for ingested funnel rows (e.g. one email blast
+  /// of 5000 recipients); single rows leave it null.
+  metadata   Json?
+  createdAt  DateTime         @default(now())
+
+  @@index([campaignId, type, createdAt])
+}
+
+model NewsletterSubscriber {
+  id         String   @id @default(cuid())
+  email      String   @unique
+  status     String   @default("SUBSCRIBED") // SUBSCRIBED | UNSUBSCRIBED
+  source     String?
+  campaignId String?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([status, createdAt])
+}
+
+/// Rotating promotional banner surfaced on the storefront.
+model Banner {
+  id        String    @id @default(cuid())
+  title     String
+  subtitle  String?
+  imageUrl  String
+  linkUrl   String?
+  placement String    @default("HOME_HERO") // HOME_HERO | HOME_STRIP | VEHICLE_DETAIL | CHECKOUT
+  status    String    @default("ACTIVE") // ACTIVE | HIDDEN
+  priority  Int       @default(0)
+  startsAt  DateTime?
+  endsAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([placement, status, priority])
+}
+
+/// Commission the platform charges a dealer on realized orders. The most
+/// specific ACTIVE rule wins: dealer+category > dealer+ALL > global category > global ALL.
+model CommissionRule {
+  id        String   @id @default(cuid())
+  dealerId  String?
+  dealer    Dealer?  @relation(fields: [dealerId], references: [id], onDelete: Cascade)
+  category  String   @default("ALL")
+  rateBps   Int
+  status    String   @default("ACTIVE")
+  createdAt DateTime @default(now())
+
+  @@index([status, dealerId, category])
+}
+
+/// Double-sided dealer ledger. CREDIT increases what the platform owes the
+/// dealer, DEBIT decreases it; the balance is always derivable from the rows.
+model LedgerEntry {
+  id        String   @id @default(cuid())
+  dealerId  String
+  dealer    Dealer   @relation(fields: [dealerId], references: [id], onDelete: Cascade)
+  orderId   String?
+  type      String   // COMMISSION_ACCRUAL | PAYOUT | ADJUSTMENT
+  direction String   // CREDIT | DEBIT
+  amountVnd BigInt
+  note      String?
+  payoutId  String?  @unique
+  payout    Payout?  @relation(fields: [payoutId], references: [id])
+  createdAt DateTime @default(now())
+
+  @@index([dealerId, createdAt])
+  @@index([orderId])
+}
+
+/// Settlement of a dealer's accrued balance for a period.
+model Payout {
+  id           String    @id @default(cuid())
+  dealerId     String
+  dealer       Dealer    @relation(fields: [dealerId], references: [id], onDelete: Cascade)
+  periodStart  DateTime
+  periodEnd    DateTime
+  amountVnd    BigInt
+  status       String    @default("PENDING") // PENDING | APPROVED | PAID | REJECTED
+  note         String?
+  reviewedById String?
+  reviewedBy   User?     @relation("PayoutReviewedBy", fields: [reviewedById], references: [id], onDelete: SetNull)
+  reviewedAt   DateTime?
+  createdAt    DateTime  @default(now())
+  ledgerEntry  LedgerEntry?
+
+  @@index([dealerId, status])
+  @@index([status, createdAt])
 }

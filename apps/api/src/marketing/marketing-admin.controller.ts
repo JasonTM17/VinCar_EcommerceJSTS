@@ -1,0 +1,82 @@
+import { Body, Controller, ForbiddenException, Get, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
+import { AuthGuard } from '../auth/auth.guard';
+import { CurrentUser } from '../auth/current-user.decorator';
+import {
+  AddCampaignSpendDto,
+  CreateCampaignDto,
+  CreateCouponDto,
+  RecordCampaignEventDto,
+  UpdateCampaignStatusDto,
+  UpdateCouponStatusDto,
+} from './dto';
+import { MarketingService } from './marketing.service';
+
+@Controller()
+@UseGuards(AuthGuard)
+export class MarketingAdminController {
+  constructor(private readonly marketing: MarketingService) {}
+
+  private requireAdmin(user: { role: string }) {
+    if (user.role !== 'ADMIN') throw new ForbiddenException('Admin only');
+  }
+
+  @Get('admin/coupons')
+  listCoupons(@CurrentUser() user: { role: string }) {
+    this.requireAdmin(user);
+    return this.marketing.listCoupons();
+  }
+
+  @Post('admin/coupons')
+  createCoupon(@CurrentUser() user: { sub: string; role: string }, @Body() dto: CreateCouponDto) {
+    this.requireAdmin(user);
+    return this.marketing.createCoupon(dto, user.sub);
+  }
+
+  @Patch('admin/coupons/:id/status')
+  setCouponStatus(@CurrentUser() user: { role: string }, @Param('id') id: string, @Body() dto: UpdateCouponStatusDto) {
+    this.requireAdmin(user);
+    return this.marketing.setCouponStatus(id, dto.status);
+  }
+
+  @Get('admin/campaigns')
+  listCampaigns(@CurrentUser() user: { role: string }) {
+    this.requireAdmin(user);
+    return this.marketing.listCampaigns();
+  }
+
+  @Post('admin/campaigns')
+  createCampaign(@CurrentUser() user: { role: string }, @Body() dto: CreateCampaignDto) {
+    this.requireAdmin(user);
+    return this.marketing.createCampaign(dto);
+  }
+
+  @Patch('admin/campaigns/:id/status')
+  setCampaignStatus(@CurrentUser() user: { role: string }, @Param('id') id: string, @Body() dto: UpdateCampaignStatusDto) {
+    this.requireAdmin(user);
+    return this.marketing.setCampaignStatus(id, dto.status);
+  }
+
+  @Post('admin/campaigns/:id/spend')
+  addSpend(@CurrentUser() user: { role: string }, @Param('id') id: string, @Body() dto: AddCampaignSpendDto) {
+    this.requireAdmin(user);
+    return this.marketing.addCampaignSpend(id, dto);
+  }
+
+  @Post('admin/campaigns/:id/events')
+  recordEvents(@CurrentUser() user: { role: string }, @Param('id') id: string, @Body() dto: RecordCampaignEventDto) {
+    this.requireAdmin(user);
+    return this.marketing.recordCampaignEvents(id, dto);
+  }
+
+  @Get('admin/newsletter/subscribers')
+  listSubscribers(@CurrentUser() user: { role: string }, @Query('status') status?: string) {
+    this.requireAdmin(user);
+    return this.marketing.listSubscribers(status);
+  }
+
+  @Get('admin/marketing/overview')
+  overview(@CurrentUser() user: { role: string }) {
+    this.requireAdmin(user);
+    return this.marketing.overview();
+  }
+}

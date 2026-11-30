@@ -3,10 +3,16 @@ import { BadRequestException, ForbiddenException, Injectable, NotFoundException,
 import { Prisma } from '@prisma/client';
 import { NotificationsService } from '../notifications/notifications.service';
 import { AuditService } from '../audit/audit.service';
+import { SettlementService } from '../settlement/settlement.service';
 import { PrismaService } from '../prisma/prisma.service';
 @Injectable()
 export class PaymentsService {
-  constructor(private readonly prisma: PrismaService, private readonly notifications: NotificationsService, private readonly audit: AuditService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly notifications: NotificationsService,
+    private readonly audit: AuditService,
+    private readonly settlement: SettlementService,
+  ) {}
   sign(body: string) { return createHmac('sha256', process.env.PAYMENT_WEBHOOK_SECRET ?? 'mock-secret').update(body).digest('hex'); }
   verify(body: string, signature: string) {
     const expected = this.sign(body);
@@ -39,6 +45,13 @@ export class PaymentsService {
       const claimed = await tx.payment.updateMany({ where: { id: payment.id, status: 'CREATED' }, data: { status: 'SUCCEEDED' } });
       if (claimed.count === 0) throw new BadRequestException('Payment state changed; refresh and retry');
       await tx.order.update({ where: { id: payment.orderId }, data: { status: 'DEPOSIT_PAID' } });
+      // Revenue realization point: accrue the platform commission and credit
+      // the dealer ledger atomically with the status change.
+      await this.settlement.accrueForOrder(tx, {
+        orderId: payment.orderId,
+        dealerId: payment.order.dealerId,
+        netAmountVnd: payment.order.amountVnd - payment.order.discountVnd,
+      });
       const providerEventId = `mock-checkout-${payment.id}`;
       const raw = { id: providerEventId, type: 'payment.succeeded', paymentId: payment.id, amountVnd: payment.amountVnd.toString(), source: 'mock-checkout' };
       await tx.paymentEvent.create({
@@ -82,7 +95,16 @@ export class PaymentsService {
         }
         // Only a still-pending order may move to DEPOSIT_PAID; a cancelled order
         // must never be resurrected by a late provider event.
-        await tx.order.updateMany({ where: { id: payment.orderId, status: 'PENDING_DEPOSIT' }, data: { status: 'DEPOSIT_PAID' } });
+        const transitioned = await tx.order.updateMany({ where: { id: payment.orderId, status: 'PENDING_DEPOSIT' }, data: { status: 'DEPOSIT_PAID' } });
+        if (transitioned.count > 0) {
+          // Revenue realization point (webhook path): accrue commission and
+          // credit the dealer ledger. Idempotent, so provider replays are safe.
+          await this.settlement.accrueForOrder(tx, {
+            orderId: payment.orderId,
+            dealerId: payment.order.dealerId,
+            netAmountVnd: payment.order.amountVnd - payment.order.discountVnd,
+          });
+        }
       }
       await tx.paymentEvent.create({ data: { paymentId: payment.id, providerEventId: evt.id, type: evt.type, raw: evt } });
       if (evt.type === 'payment.succeeded') {

@@ -1,0 +1,379 @@
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import type { Coupon, Prisma } from '@prisma/client';
+import { PrismaService } from '../prisma/prisma.service';
+import type { CreateCampaignDto, CreateCouponDto } from './dto';
+
+export interface CampaignStats {
+  sent: number;
+  opened: number;
+  clicked: number;
+  converted: number;
+  convertedValueVnd: string;
+  spendVnd: string;
+  ctr: number;
+  cvr: number;
+  roas: number | null;
+}
+
+@Injectable()
+export class MarketingService {
+  constructor(private readonly prisma: PrismaService) {}
+
+  // ---------- Storefront ----------
+
+  listBanners(placement = 'HOME_HERO') {
+    const now = new Date();
+    return this.prisma.banner.findMany({
+      where: {
+        status: 'ACTIVE',
+        placement,
+        AND: [
+          { OR: [{ startsAt: null }, { startsAt: { lte: now } }] },
+          { OR: [{ endsAt: null }, { endsAt: { gt: now } }] },
+        ],
+      },
+      orderBy: { priority: 'desc' },
+      take: 20,
+    });
+  }
+
+  async subscribeNewsletter(input: { email: string; campaignCode?: string }) {
+    // Emails are stored lower-cased so the unique constraint dedupes case variants.
+    const email = input.email.trim().toLowerCase();
+    const campaign = input.campaignCode
+      ? await this.prisma.marketingCampaign.findUnique({ where: { code: input.campaignCode } })
+      : null;
+    const subscriber = await this.prisma.newsletterSubscriber.upsert({
+      where: { email },
+      create: { email, status: 'SUBSCRIBED', source: 'storefront', campaignId: campaign?.id ?? null },
+      // Re-subscribing after UNSUBSCRIBED flips the status back to SUBSCRIBED.
+      update: { status: 'SUBSCRIBED', campaignId: campaign?.id ?? null },
+    });
+    return { email: subscriber.email, status: subscriber.status };
+  }
+
+  async trackEvent(input: { campaignCode: string; type: 'OPENED' | 'CLICKED' }) {
+    const campaign = await this.prisma.marketingCampaign.findUnique({ where: { code: input.campaignCode } });
+    if (!campaign || campaign.status !== 'RUNNING') throw new BadRequestException(`Campaign "${input.campaignCode}" is not running`);
+    await this.prisma.marketingEvent.create({ data: { campaignId: campaign.id, type: input.type } });
+    return { ok: true };
+  }
+
+  // ---------- Coupon preview (customer) ----------
+
+  /**
+   * Preview only: computes the discount a coupon would give on a quote without
+   * recording a redemption. The order flow calls validateCoupon + recordRedemption
+   * inside its own transaction instead.
+   */
+  async previewCoupon(userId: string, input: { code: string; quoteId: string }) {
+    const quote = await this.prisma.quote.findUnique({ where: { id: input.quoteId } });
+    if (!quote) throw new NotFoundException('Quote not found');
+    if (quote.userId !== userId) throw new BadRequestException('Quote does not belong to user');
+    if (quote.expiresAt < new Date()) throw new BadRequestException('Quote expired — re-price required');
+
+    const { coupon, discountVnd } = await this.validateCoupon(this.prisma, {
+      code: input.code,
+      userId,
+      grossAmountVnd: quote.totalVnd,
+    });
+    return {
+      code: coupon.code,
+      name: coupon.name,
+      discountType: coupon.discountType,
+      discountValueVnd: coupon.discountValue.toString(),
+      discountVnd: discountVnd.toString(),
+      grossAmountVnd: quote.totalVnd.toString(),
+      netAmountVnd: (quote.totalVnd - discountVnd).toString(),
+    };
+  }
+
+  // ---------- Coupon rules (shared with the order flow) ----------
+
+  /**
+   * Validates a coupon code against every rule and computes the discount for a
+   * gross amount. Takes the caller's transaction client so the order flow can
+   * validate and record atomically.
+   */
+  async validateCoupon(
+    tx: Prisma.TransactionClient,
+    input: { code: string; userId: string; grossAmountVnd: bigint },
+  ): Promise<{ coupon: Coupon; discountVnd: bigint }> {
+    const coupon = await tx.coupon.findUnique({ where: { code: input.code } });
+    if (!coupon) throw new BadRequestException(`Unknown coupon code "${input.code}"`);
+    if (coupon.status !== 'ACTIVE') throw new BadRequestException(`Coupon "${coupon.code}" is disabled`);
+    const now = new Date();
+    if (coupon.startsAt > now || coupon.endsAt < now) throw new BadRequestException(`Coupon "${coupon.code}" is not within its validity window`);
+    if (input.grossAmountVnd < coupon.minOrderVnd) {
+      throw new BadRequestException(`Coupon "${coupon.code}" requires a minimum order of ${coupon.minOrderVnd.toString()} VND`);
+    }
+    const totalRedemptions = await tx.couponRedemption.count({ where: { couponId: coupon.id } });
+    if (coupon.usageLimit !== null && totalRedemptions >= coupon.usageLimit) {
+      throw new BadRequestException(`Coupon "${coupon.code}" has reached its usage limit`);
+    }
+    const userRedemptions = await tx.couponRedemption.count({ where: { couponId: coupon.id, userId: input.userId } });
+    if (userRedemptions >= coupon.perUserLimit) throw new BadRequestException(`Coupon "${coupon.code}" has already been redeemed`);
+
+    return { coupon, discountVnd: this.computeDiscount(coupon, input.grossAmountVnd) };
+  }
+
+  /** PERCENTAGE coupons carry basis points (1000 = 10%); FIXED coupons carry VND. */
+  private computeDiscount(
+    coupon: Pick<Coupon, 'discountType' | 'discountValue' | 'maxDiscountVnd'>,
+    grossAmountVnd: bigint,
+  ): bigint {
+    if (coupon.discountType !== 'PERCENTAGE') {
+      return coupon.discountValue > grossAmountVnd ? grossAmountVnd : coupon.discountValue;
+    }
+    let discount = (grossAmountVnd * coupon.discountValue) / 10_000n;
+    if (coupon.maxDiscountVnd !== null && discount > coupon.maxDiscountVnd) discount = coupon.maxDiscountVnd;
+    return discount > grossAmountVnd ? grossAmountVnd : discount;
+  }
+
+  /** One redemption per order; the unique orderId makes duplicate claims impossible. */
+  recordRedemption(tx: Prisma.TransactionClient, input: { couponId: string; orderId: string; userId: string; discountVnd: bigint }) {
+    return tx.couponRedemption.create({ data: input });
+  }
+
+  /**
+   * Attributes an order to a campaign (utm_campaign code). Unknown, non-RUNNING
+   * or out-of-window campaigns are silently ignored — attribution must never
+   * break order placement.
+   */
+  async recordConversion(tx: Prisma.TransactionClient, campaignCode: string | null | undefined, orderId: string, valueVnd: bigint) {
+    if (!campaignCode) return;
+    const campaign = await tx.marketingCampaign.findUnique({ where: { code: campaignCode } });
+    if (!campaign || campaign.status !== 'RUNNING') return;
+    const now = new Date();
+    if (campaign.startsAt > now || campaign.endsAt < now) return;
+    await tx.marketingEvent.create({ data: { campaignId: campaign.id, type: 'CONVERTED', orderId, valueVnd } });
+  }
+
+  // ---------- Campaign stats ----------
+
+  /**
+   * Counting contract for batched funnel events: when admin records more than
+   * 50 funnel events at once, recordCampaignEvents stores ONE row with the
+   * event count in `metadata.batchCount` and valueVnd left at 0 — single rows
+   * keep metadata null. Only SPEND and CONVERTED rows carry money in valueVnd.
+   * Funnel rows therefore count as `metadata.batchCount ?? 1` events each.
+   * This helper and recordCampaignEvents must stay in sync.
+   */
+  buildCampaignStats(events: Array<{ type: string; valueVnd: bigint; metadata?: unknown }>): CampaignStats {
+    let sent = 0;
+    let opened = 0;
+    let clicked = 0;
+    let converted = 0;
+    let convertedValueVnd = 0n;
+    let spendVnd = 0n;
+    for (const event of events) {
+      if (event.type === 'SPEND') {
+        spendVnd += event.valueVnd;
+        continue;
+      }
+      if (event.type === 'CONVERTED') {
+        converted += 1;
+        convertedValueVnd += event.valueVnd;
+        continue;
+      }
+      const count = this.batchCountOf(event.metadata);
+      if (event.type === 'SENT') sent += count;
+      else if (event.type === 'OPENED') opened += count;
+      else if (event.type === 'CLICKED') clicked += count;
+    }
+    const ctr = sent === 0 ? 0 : Math.round((clicked / sent) * 10_000) / 100;
+    const cvr = sent === 0 ? 0 : Math.round((converted / sent) * 10_000) / 100;
+    // Scale before the bigint division so ROAS keeps two decimals of precision.
+    const roas = spendVnd === 0n ? null : Number((convertedValueVnd * 100n) / spendVnd) / 100;
+    return {
+      sent,
+      opened,
+      clicked,
+      converted,
+      convertedValueVnd: convertedValueVnd.toString(),
+      spendVnd: spendVnd.toString(),
+      ctr,
+      cvr,
+      roas,
+    };
+  }
+
+  /** Reads the batch size a funnel row represents; anything malformed counts as one event. */
+  private batchCountOf(metadata: unknown): number {
+    if (typeof metadata !== 'object' || metadata === null || Array.isArray(metadata)) return 1;
+    const batchCount = (metadata as { batchCount?: unknown }).batchCount;
+    return typeof batchCount === 'number' && Number.isInteger(batchCount) && batchCount > 0 ? batchCount : 1;
+  }
+
+  // ---------- Admin: coupons ----------
+
+  listCoupons() {
+    return this.prisma.coupon.findMany({
+      include: { _count: { select: { redemptions: true } } },
+      orderBy: { createdAt: 'desc' },
+      take: 200,
+    });
+  }
+
+  async createCoupon(dto: CreateCouponDto, createdById?: string) {
+    const startsAt = new Date(dto.startsAt);
+    const endsAt = new Date(dto.endsAt);
+    if (endsAt <= startsAt) throw new BadRequestException('endsAt must be after startsAt');
+    const discountValue = BigInt(dto.discountValue);
+    if (dto.discountType === 'PERCENTAGE' && discountValue > 5_000n) {
+      throw new BadRequestException('Percentage discounts are capped at 5000 basis points (50%)');
+    }
+    if (dto.discountType === 'FIXED' && discountValue <= 0n) {
+      throw new BadRequestException('Fixed discounts must be greater than 0');
+    }
+    return this.prisma.coupon.create({
+      data: {
+        code: dto.code,
+        name: dto.name,
+        description: dto.description,
+        discountType: dto.discountType,
+        discountValue,
+        maxDiscountVnd: dto.maxDiscountVnd === undefined ? null : BigInt(dto.maxDiscountVnd),
+        minOrderVnd: dto.minOrderVnd === undefined ? 0n : BigInt(dto.minOrderVnd),
+        startsAt,
+        endsAt,
+        usageLimit: dto.usageLimit ?? null,
+        perUserLimit: dto.perUserLimit ?? 1,
+        createdById: createdById ?? null,
+      },
+    });
+  }
+
+  async setCouponStatus(id: string, status: 'ACTIVE' | 'DISABLED') {
+    await this.ensureCoupon(id);
+    return this.prisma.coupon.update({ where: { id }, data: { status } });
+  }
+
+  private async ensureCoupon(id: string) {
+    const coupon = await this.prisma.coupon.findUnique({ where: { id } });
+    if (!coupon) throw new NotFoundException('Coupon not found');
+    return coupon;
+  }
+
+  // ---------- Admin: campaigns ----------
+
+  async listCampaigns() {
+    const campaigns = await this.prisma.marketingCampaign.findMany({
+      orderBy: { createdAt: 'desc' },
+      take: 200,
+      include: { events: true },
+    });
+    return campaigns.map(({ events, ...campaign }) => ({ ...campaign, stats: this.buildCampaignStats(events) }));
+  }
+
+  async createCampaign(dto: CreateCampaignDto) {
+    const startsAt = new Date(dto.startsAt);
+    const endsAt = new Date(dto.endsAt);
+    if (endsAt <= startsAt) throw new BadRequestException('endsAt must be after startsAt');
+    return this.prisma.marketingCampaign.create({
+      data: {
+        code: dto.code,
+        name: dto.name,
+        channel: dto.channel,
+        objective: dto.objective ?? 'SALES',
+        budgetVnd: BigInt(dto.budgetVnd),
+        startsAt,
+        endsAt,
+      },
+    });
+  }
+
+  async setCampaignStatus(id: string, status: 'DRAFT' | 'RUNNING' | 'PAUSED' | 'COMPLETED') {
+    await this.ensureCampaign(id);
+    return this.prisma.marketingCampaign.update({ where: { id }, data: { status } });
+  }
+
+  /**
+   * Records campaign spend as an immutable SPEND event so budget burn stays
+   * derivable from the event log. `note` is accepted for API compatibility but
+   * not persisted: MarketingEvent has no free-text column.
+   */
+  async addCampaignSpend(id: string, dto: { amountVnd: string; note?: string }) {
+    const campaign = await this.ensureCampaign(id);
+    return this.prisma.marketingEvent.create({
+      data: { campaignId: campaign.id, type: 'SPEND', valueVnd: BigInt(dto.amountVnd) },
+    });
+  }
+
+  /**
+   * Records funnel events for a campaign. Counts of 50 or fewer become real
+   * rows (per-event timestamps survive); anything larger collapses into ONE row
+   * carrying the count in `metadata.batchCount` with valueVnd kept at 0 — see
+   * the counting contract on buildCampaignStats.
+   */
+  async recordCampaignEvents(id: string, dto: { type: 'SENT' | 'OPENED' | 'CLICKED' | 'SUBSCRIBED'; count?: number }) {
+    const campaign = await this.ensureCampaign(id);
+    const count = dto.count ?? 1;
+    if (count <= 50) {
+      await this.prisma.marketingEvent.createMany({
+        data: Array.from({ length: count }, () => ({ campaignId: campaign.id, type: dto.type })),
+      });
+    } else {
+      await this.prisma.marketingEvent.create({
+        data: { campaignId: campaign.id, type: dto.type, valueVnd: 0n, metadata: { batchCount: count } },
+      });
+    }
+    return { recorded: count, batched: count > 50 };
+  }
+
+  private async ensureCampaign(id: string) {
+    const campaign = await this.prisma.marketingCampaign.findUnique({ where: { id } });
+    if (!campaign) throw new NotFoundException('Campaign not found');
+    return campaign;
+  }
+
+  // ---------- Admin: newsletter + overview ----------
+
+  listSubscribers(status?: string) {
+    return this.prisma.newsletterSubscriber.findMany({
+      where: status ? { status } : {},
+      orderBy: { createdAt: 'desc' },
+      take: 200,
+    });
+  }
+
+  /**
+   * Cross-channel snapshot: coupon economics, campaign spend vs attributed
+   * value, newsletter size, and the five most relevant campaigns (running
+   * first, then most recent) with their full funnel stats.
+   */
+  async overview() {
+    const now = new Date();
+    const [activeCoupons, totalRedemptions, redemptionTotals, runningCampaigns, spendTotals, convertedTotals, subscribers, campaigns] =
+      await Promise.all([
+        this.prisma.coupon.count({ where: { status: 'ACTIVE', startsAt: { lte: now }, endsAt: { gte: now } } }),
+        this.prisma.couponRedemption.count(),
+        this.prisma.couponRedemption.aggregate({ _sum: { discountVnd: true } }),
+        this.prisma.marketingCampaign.count({ where: { status: 'RUNNING' } }),
+        this.prisma.marketingEvent.aggregate({ where: { type: 'SPEND' }, _sum: { valueVnd: true } }),
+        this.prisma.marketingEvent.aggregate({ where: { type: 'CONVERTED' }, _sum: { valueVnd: true } }),
+        this.prisma.newsletterSubscriber.count({ where: { status: 'SUBSCRIBED' } }),
+        this.prisma.marketingCampaign.findMany({ orderBy: { createdAt: 'desc' }, take: 200, include: { events: true } }),
+      ]);
+
+    const topCampaigns = campaigns
+      .sort((a, b) => (a.status === 'RUNNING' ? 0 : 1) - (b.status === 'RUNNING' ? 0 : 1) || b.createdAt.getTime() - a.createdAt.getTime())
+      .slice(0, 5)
+      .map(({ events, ...campaign }) => ({ ...campaign, stats: this.buildCampaignStats(events) }));
+
+    return {
+      coupons: {
+        active: activeCoupons,
+        totalRedemptions,
+        totalDiscountVnd: (redemptionTotals._sum.discountVnd ?? 0n).toString(),
+      },
+      campaigns: {
+        running: runningCampaigns,
+        totalSpendVnd: (spendTotals._sum.valueVnd ?? 0n).toString(),
+        attributedValueVnd: (convertedTotals._sum.valueVnd ?? 0n).toString(),
+      },
+      newsletter: { subscribers },
+      topCampaigns,
+    };
+  }
+}

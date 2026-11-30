@@ -4,6 +4,8 @@ import { PrismaService } from '../prisma/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { InventoryService } from '../inventory/inventory.service';
 import { AuditService } from '../audit/audit.service';
+import { MarketingService } from '../marketing/marketing.service';
+import { SettlementService } from '../settlement/settlement.service';
 
 const ADMIN_ROLES = ['ADMIN', 'DEALER_MANAGER'];
 
@@ -14,6 +16,8 @@ export class OrdersService {
     private readonly notifications: NotificationsService,
     private readonly inventory: InventoryService,
     private readonly audit: AuditService,
+    private readonly marketing: MarketingService,
+    private readonly settlement: SettlementService,
   ) {}
 
   async profile(userId: string) {
@@ -22,7 +26,7 @@ export class OrdersService {
     return { id: user.id, email: user.email, name: user.name, role: user.role };
   }
 
-  async create(userId: string, input: { quoteId: string; dealerId: string; idempotencyKey: string }) {
+  async create(userId: string, input: { quoteId: string; dealerId: string; idempotencyKey: string; couponCode?: string; campaignCode?: string }) {
     const existing = await this.prisma.order.findUnique({ where: { idempotencyKey: input.idempotencyKey } });
     if (existing) {
       if (existing.userId !== userId) throw new BadRequestException('Idempotency key conflict');
@@ -35,13 +39,26 @@ export class OrdersService {
       if (quote.expiresAt < new Date()) throw new BadRequestException('Quote expired — re-price required');
       const dealer = await tx.dealer.findUnique({ where: { id: input.dealerId } });
       if (!dealer || dealer.status !== 'ACTIVE') throw new BadRequestException('Dealer unavailable');
-      const depositVnd = (quote.totalVnd * 10n) / 100n; // 10% demo deposit
+
+      // Coupon discount is resolved server-side from the coupon table; the
+      // client can only name a code, never an amount.
+      let coupon: { id: string } | null = null;
+      let discountVnd = 0n;
+      if (input.couponCode) {
+        const validated = await this.marketing.validateCoupon(tx, { code: input.couponCode, userId, grossAmountVnd: quote.totalVnd });
+        coupon = validated.coupon;
+        discountVnd = validated.discountVnd;
+      }
+      const netAmountVnd = quote.totalVnd - discountVnd;
+      const depositVnd = (netAmountVnd * 10n) / 100n; // 10% demo deposit on the discounted amount
       const order = await tx.order.create({
         data: {
           userId,
           quoteId: quote.id,
           dealerId: dealer.id,
           amountVnd: quote.totalVnd,
+          discountVnd,
+          campaignCode: input.campaignCode || null,
           depositVnd,
           status: 'PENDING_DEPOSIT',
           idempotencyKey: input.idempotencyKey,
@@ -49,6 +66,13 @@ export class OrdersService {
         },
         include: { payments: true },
       });
+      if (coupon) {
+        await this.marketing.recordRedemption(tx, { couponId: coupon.id, orderId: order.id, userId, discountVnd });
+      }
+      if (input.campaignCode) {
+        // Attribution is best-effort: an unknown or inactive campaign is ignored.
+        await this.marketing.recordConversion(tx, input.campaignCode, order.id, netAmountVnd);
+      }
       await this.notifications.publish(tx, 'ORDER_CREATED', { userId, orderId: order.id });
       await this.audit.record(tx, { actorId: userId, action: 'ORDER_CREATED', resource: 'Order', resourceId: order.id });
 
@@ -123,6 +147,10 @@ export class OrdersService {
           releasedUnitId = reservation.vehicleUnit.id;
         }
       }
+
+      // A cancelled order must not leave an accrued dealer balance behind.
+      // No-ops when the order never reached DEPOSIT_PAID (nothing was accrued).
+      await this.settlement.reverseForOrder(tx, order.id, reason ?? 'Order cancelled');
 
       const cancelled = await tx.order.update({
         where: { id: order.id },

@@ -10,12 +10,18 @@ export class AnalyticsService {
    * dashboard cannot drift from the underlying orders.
    */
   async dashboard() {
-    const [orderGroups, paymentGroups, testDriveGroups, dealerGroups, refundGroups] = await Promise.all([
+    const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+    const [orderGroups, paymentGroups, testDriveGroups, dealerGroups, refundGroups, campaignGroups, redemptionGroups, subscriberGroups, ledgerGroups, payoutGroups] = await Promise.all([
       this.prisma.order.groupBy({ by: ['status'], _count: { _all: true } }),
       this.prisma.payment.groupBy({ by: ['status'], _sum: { amountVnd: true } }),
       this.prisma.testDrive.groupBy({ by: ['status'], _count: { _all: true } }),
       this.prisma.order.groupBy({ by: ['dealerId'], _count: { _all: true }, _sum: { amountVnd: true } }),
       this.prisma.refund.groupBy({ by: ['status'], _count: { _all: true }, _sum: { amountVnd: true } }),
+      this.prisma.marketingCampaign.groupBy({ by: ['status'], _count: { _all: true } }),
+      this.prisma.couponRedemption.aggregate({ where: { createdAt: { gte: thirtyDaysAgo } }, _count: { _all: true }, _sum: { discountVnd: true } }),
+      this.prisma.newsletterSubscriber.groupBy({ by: ['status'], _count: { _all: true } }),
+      this.prisma.ledgerEntry.aggregate({ where: { type: 'COMMISSION_ACCRUAL' }, _sum: { amountVnd: true } }),
+      this.prisma.payout.aggregate({ where: { status: { in: ['PENDING', 'APPROVED'] } }, _sum: { amountVnd: true } }),
     ]);
 
     const ordersByStatus = Object.fromEntries(orderGroups.map((row) => [row.status, row._count._all]));
@@ -32,6 +38,9 @@ export class AnalyticsService {
       .filter((row) => row.status === 'REQUESTED')
       .reduce((sum, row) => sum + (row._sum.amountVnd ?? 0n), 0n);
 
+    const campaignsByStatus = Object.fromEntries(campaignGroups.map((row) => [row.status, row._count._all]));
+    const subscribersByStatus = Object.fromEntries(subscriberGroups.map((row) => [row.status, row._count._all]));
+
     return {
       orders: {
         total: totalOrders,
@@ -44,6 +53,17 @@ export class AnalyticsService {
       money: {
         depositsCollectedVnd: depositsVnd.toString(),
         refundsPendingVnd: refundsVnd.toString(),
+      },
+      marketing: {
+        campaignsByStatus,
+        couponRedemptions30d: redemptionGroups._count._all,
+        couponDiscountVnd30d: (redemptionGroups._sum.discountVnd ?? 0n).toString(),
+        newsletterSubscribers: subscribersByStatus.SUBSCRIBED ?? 0,
+      },
+      finance: {
+        // Commission accruals are the platform's realized commission income base.
+        commissionAccruedVnd: (ledgerGroups._sum.amountVnd ?? 0n).toString(),
+        pendingPayoutsVnd: (payoutGroups._sum.amountVnd ?? 0n).toString(),
       },
       testDrives: {
         total: testDriveGroups.reduce((sum, row) => sum + row._count._all, 0),

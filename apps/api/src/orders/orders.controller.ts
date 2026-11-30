@@ -1,9 +1,17 @@
 import { Body, Controller, Get, Post, UseGuards } from '@nestjs/common';
-import { IsString } from 'class-validator';
+import { IsOptional, IsString, Matches, MaxLength } from 'class-validator';
 import { AuthGuard } from '../auth/auth.guard';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { OrdersService } from './orders.service';
-class OrderDto { @IsString() quoteId!: string; @IsString() dealerId!: string; @IsString() idempotencyKey!: string; }
+class OrderDto {
+  @IsString() quoteId!: string;
+  @IsString() dealerId!: string;
+  @IsString() idempotencyKey!: string;
+  /** Optional coupon code; the discount itself is always computed server-side. */
+  @IsOptional() @IsString() @Matches(/^[A-Za-z0-9_-]{3,32}$/) couponCode?: string;
+  /** Optional utm_campaign code captured for marketing attribution. */
+  @IsOptional() @IsString() @MaxLength(64) campaignCode?: string;
+}
 @Controller('orders')
 @UseGuards(AuthGuard)
 export class OrdersController {

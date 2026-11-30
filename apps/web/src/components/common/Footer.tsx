@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { VINFAST_INFO } from "@/lib/constants";
+import { NewsletterSubscribe } from "./NewsletterSubscribe";
 
 export function Footer() {
   return (
@@ -74,6 +75,11 @@ export function Footer() {
               <p className="text-[10px] text-slate-400">Đã đăng ký chứng nhận với Bộ Công Thương Việt Nam.</p>
             </div>
           </div>
+        </div>
+
+        {/* Newsletter subscription */}
+        <div className="mt-12 pt-8 border-t border-slate-800">
+          <NewsletterSubscribe />
         </div>
 
         {/* Bottom Row */}

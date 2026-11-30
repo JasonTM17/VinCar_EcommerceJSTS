@@ -10,7 +10,13 @@ function makeService(prisma: Record<string, any>) {
   const notifications = { publish: jest.fn().mockResolvedValue(undefined) } as never;
   const inventory = { reserveForOrder: jest.fn().mockResolvedValue({}) } as never;
   const audit = { record: jest.fn().mockResolvedValue(undefined) } as never;
-  return new OrdersService(prisma as unknown as PrismaService, notifications, inventory, audit);
+  const marketing = {
+    validateCoupon: jest.fn(),
+    recordRedemption: jest.fn().mockResolvedValue(undefined),
+    recordConversion: jest.fn().mockResolvedValue(undefined),
+  } as never;
+  const settlement = { reverseForOrder: jest.fn().mockResolvedValue(undefined) } as never;
+  return new OrdersService(prisma as unknown as PrismaService, notifications, inventory, audit, marketing, settlement);
 }
 
 const p2002 = new Prisma.PrismaClientKnownRequestError('Unique constraint failed', { code: 'P2002', clientVersion: '6.19.0' });
