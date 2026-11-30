@@ -5,6 +5,11 @@ import { CurrentUser } from '../auth/current-user.decorator';
 import { PrismaService } from '../prisma/prisma.service';
 import { InventoryService } from './inventory.service';
 
+export class AllocateOrderDto {
+  @IsString()
+  vehicleUnitId!: string;
+}
+
 class CreateVehicleUnitDto {
   @IsString()
   dealerId!: string;
@@ -59,7 +64,7 @@ export class AdminInventoryController {
   }
 
   @Post('orders/:id/allocate')
-  allocate(@CurrentUser() user: { role: string }, @Param('id') id: string, @Body() body: { vehicleUnitId: string }) {
+  allocate(@CurrentUser() user: { role: string }, @Param('id') id: string, @Body() body: AllocateOrderDto) {
     this.requireAdmin(user);
     return this.inventory.allocate(id, body.vehicleUnitId);
   }

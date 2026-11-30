@@ -1,4 +1,7 @@
 const API = process.env.API_URL ?? "http://127.0.0.1:4000/api/v1";
+
+// Per-request timeout so a hung API fails fast instead of blocking the script.
+const REQUEST_TIMEOUT_MS = Number(process.env.E2E_REQUEST_TIMEOUT_MS ?? 15_000);
 let pass = 0, fail = 0;
 function check(name, cond, detail = "") {
   if (cond) { pass++; console.log(`PASS  ${name}`); } else { fail++; console.log(`FAIL  ${name} ${detail}`); }
@@ -6,7 +9,13 @@ function check(name, cond, detail = "") {
 async function call(path, { method = "GET", token, body } = {}) {
   const headers = { "Content-Type": "application/json" };
   if (token) headers.Authorization = `Bearer ${token}`;
-  const res = await fetch(`${API}${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+  let res;
+  try {
+    res = await fetch(`${API}${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+  } catch (err) {
+    const reason = err?.cause?.message ?? err?.message ?? String(err);
+    throw new Error(`e2e request failed: ${method} ${API}${path} (timeout ${REQUEST_TIMEOUT_MS}ms): ${reason}`);
+  }
   const text = await res.text();
   let json; try { json = JSON.parse(text); } catch { json = text; }
   return { status: res.status, json };
@@ -65,14 +74,19 @@ check("public page updates only after publish", publicV2.json.title === "Trang E
 const revisions = await call(`/admin/cms/pages/${pageId}/revisions`, { token: admin });
 check("revision history is retained", revisions.status === 200 && revisions.json.data?.length >= 2, JSON.stringify(revisions.json).slice(0, 250));
 
-const sse = await fetch(`${API}/cms/events`);
+const sse = await fetch(`${API}/cms/events`, { signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
 check("CMS SSE stream opens", sse.status === 200 && (sse.headers.get("content-type") ?? "").includes("text/event-stream"), `${sse.status} ${sse.headers.get("content-type")}`);
 if (sse.body) {
   const reader = sse.body.getReader();
-  const first = await reader.read();
-  const text = new TextDecoder().decode(first.value ?? new Uint8Array());
-  check("CMS SSE sends ready event", text.includes("ready"), text.slice(0, 160));
-  await reader.cancel();
+  try {
+    const first = await reader.read();
+    const text = new TextDecoder().decode(first.value ?? new Uint8Array());
+    check("CMS SSE sends ready event", text.includes("ready"), text.slice(0, 160));
+  } catch (err) {
+    check("CMS SSE sends ready event", false, `stream read failed (timeout ${REQUEST_TIMEOUT_MS}ms): ${err?.cause?.message ?? err?.message ?? err}`);
+  } finally {
+    await reader.cancel().catch(() => {});
+  }
 } else check("CMS SSE sends ready event", false, "missing body");
 
 const deleted = await call(`/chat/sessions/${sessionId}`, { method: "DELETE", token: customerA });

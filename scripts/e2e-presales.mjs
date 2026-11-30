@@ -1,5 +1,8 @@
 const API = process.env.API_URL ?? "http://127.0.0.1:4000/api/v1";
 
+// Per-request timeout so a hung API fails fast instead of blocking the script.
+const REQUEST_TIMEOUT_MS = Number(process.env.E2E_REQUEST_TIMEOUT_MS ?? 15_000);
+
 let pass = 0;
 let fail = 0;
 function check(name, cond, detail = "") {
@@ -15,7 +18,13 @@ function check(name, cond, detail = "") {
 async function call(path, { method = "GET", token, body } = {}) {
   const headers = { "Content-Type": "application/json" };
   if (token) headers.Authorization = `Bearer ${token}`;
-  const res = await fetch(`${API}${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+  let res;
+  try {
+    res = await fetch(`${API}${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+  } catch (err) {
+    const reason = err?.cause?.message ?? err?.message ?? String(err);
+    throw new Error(`e2e request failed: ${method} ${API}${path} (timeout ${REQUEST_TIMEOUT_MS}ms): ${reason}`);
+  }
   const text = await res.text();
   let json;
   try { json = JSON.parse(text); } catch { json = text; }

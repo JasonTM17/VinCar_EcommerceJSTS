@@ -1,4 +1,4 @@
-import { Controller, Get, UseGuards } from '@nestjs/common';
+import { Controller, ForbiddenException, Get, UseGuards } from '@nestjs/common';
 import { AuthGuard } from '../auth/auth.guard';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { AuditService } from './audit.service';
@@ -10,7 +10,7 @@ export class AuditController {
 
   @Get()
   list(@CurrentUser() user: { role: string }) {
-    if (user.role !== 'ADMIN') return { data: [], forbidden: true };
+    if (user.role !== 'ADMIN') throw new ForbiddenException('Admin only');
     return this.audit.list();
   }
 }

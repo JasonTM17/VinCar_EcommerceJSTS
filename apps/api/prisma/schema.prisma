@@ -71,6 +71,8 @@ model ExteriorColor {
   name          String
   hex           String
   surchargeVnd  BigInt       @default(0)
+
+  @@index([trimId])
 }
 
 model TrimOption {
@@ -79,6 +81,8 @@ model TrimOption {
   trim     VehicleTrim @relation(fields: [trimId], references: [id], onDelete: Cascade)
   name     String
   priceVnd BigInt
+
+  @@index([trimId])
 }
 
 model Dealer {
@@ -93,6 +97,8 @@ model Dealer {
   orders     Order[]
   slots      TestDriveSlot[]
   units      VehicleUnit[]
+
+  @@index([status, province])
 }
 
 model TestDriveSlot {
@@ -106,6 +112,7 @@ model TestDriveSlot {
   bookings  TestDrive[]
 
   @@unique([dealerId, date, startTime])
+  @@index([dealerId, date])
 }
 
 model TestDrive {
@@ -121,6 +128,8 @@ model TestDrive {
   createdAt DateTime       @default(now())
 
   @@unique([slotId, userId])
+  @@index([userId, createdAt])
+  @@index([dealerId, status])
 }
 
 model Quote {
@@ -134,6 +143,9 @@ model Quote {
   status    String   @default("ACTIVE")
   createdAt DateTime @default(now())
   orders    Order[]
+
+  @@index([userId, createdAt])
+  @@index([status, expiresAt])
 }
 
 model Order {
@@ -152,6 +164,10 @@ model Order {
   payments       Payment[]
   refunds        Refund[]
   reservation    InventoryReservation?
+
+  @@index([userId, createdAt])
+  @@index([status, createdAt])
+  @@index([dealerId, createdAt])
 }
 
 /// A physical car at a dealer. VIN is optional until a unit is actually allocated.
@@ -192,6 +208,9 @@ model Refund {
   reason    String?
   status    String   @default("REQUESTED")
   createdAt DateTime @default(now())
+
+  @@index([orderId])
+  @@index([status, createdAt])
 }
 
 model Payment {
@@ -204,6 +223,9 @@ model Payment {
   providerRef String?       @unique
   createdAt  DateTime       @default(now())
   events     PaymentEvent[]
+
+  @@index([orderId])
+  @@index([status, createdAt])
 }
 
 model PaymentEvent {
@@ -214,6 +236,8 @@ model PaymentEvent {
   type           String
   raw            Json
   createdAt      DateTime @default(now())
+
+  @@index([paymentId])
 }
 
 model Notification {
@@ -224,6 +248,8 @@ model Notification {
   body      String
   read      Boolean  @default(false)
   createdAt DateTime @default(now())
+
+  @@index([userId, read, createdAt])
 }
 
 /// Public/customer chat sessions are capability-bound by their random id when
@@ -329,6 +355,9 @@ model AuditLog {
   resourceId String?
   meta       Json?
   createdAt  DateTime @default(now())
+
+  @@index([actorId, createdAt])
+  @@index([resource, resourceId])
 }
 
 /// A promotion is eligible for a set of vehicle models and may exclude specific
@@ -349,6 +378,8 @@ model Promotion {
   createdAt          DateTime                   @default(now())
   models             PromotionModel[]
   excludedTrims      PromotionExcludedTrim[]
+
+  @@index([status, endsAt])
 }
 
 model PromotionModel {

@@ -70,7 +70,7 @@ export class PromotionsService {
         discountVnd: this.computeDiscount(promotion, input.vehiclePriceVnd),
       }))
       .filter((entry) => entry.discountVnd > 0n)
-      .sort((a, b) => (b.discountVnd > a.discountVnd ? 1 : -1));
+      .sort((a, b) => (b.discountVnd > a.discountVnd ? 1 : b.discountVnd < a.discountVnd ? -1 : 0));
 
     if (input.code && !eligible.some((entry) => entry.promotion.code === input.code)) {
       const exists = candidates.find((promotion) => promotion.code === input.code);
@@ -83,9 +83,15 @@ export class PromotionsService {
     let selected: Candidate[];
     if (input.code) {
       const requested = eligible.find((entry) => entry.promotion.code === input.code)!;
-      selected = requested.promotion.stacking === 'STACKABLE'
-        ? [requested, ...eligible.filter((entry) => entry.promotion.stacking === 'EXCLUSIVE' && entry.promotion.id !== requested.promotion.id)]
-        : [requested];
+      if (requested.promotion.stacking === 'STACKABLE') {
+        // EXCLUSIVE campaigns never combine with each other — only the best one
+        // may stack alongside the explicitly requested STACKABLE code.
+        const bestExclusive = eligible.find((entry) => entry.promotion.stacking === 'EXCLUSIVE' && entry.promotion.id !== requested.promotion.id) ?? null;
+        const otherStackable = eligible.filter((entry) => entry.promotion.stacking === 'STACKABLE' && entry.promotion.id !== requested.promotion.id);
+        selected = [bestExclusive, requested, ...otherStackable].filter((entry): entry is Candidate => entry !== null);
+      } else {
+        selected = [requested];
+      }
     } else {
       const bestExclusive = eligible.find((entry) => entry.promotion.stacking === 'EXCLUSIVE') ?? null;
       const stackable = eligible.filter((entry) => entry.promotion.stacking === 'STACKABLE');

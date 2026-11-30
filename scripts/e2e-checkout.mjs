@@ -1,6 +1,9 @@
 import { createHmac } from "node:crypto";
 
 const API = process.env.API_URL ?? "http://127.0.0.1:4000/api/v1";
+
+// Per-request timeout so a hung API fails fast instead of blocking the script.
+const REQUEST_TIMEOUT_MS = Number(process.env.E2E_REQUEST_TIMEOUT_MS ?? 15_000);
 const SECRET = process.env.PAYMENT_WEBHOOK_SECRET ?? "mock-secret";
 
 let pass = 0;
@@ -18,7 +21,13 @@ function check(name, cond, detail = "") {
 async function call(path, { method = "GET", token, body } = {}) {
   const headers = { "Content-Type": "application/json" };
   if (token) headers.Authorization = `Bearer ${token}`;
-  const res = await fetch(`${API}${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+  let res;
+  try {
+    res = await fetch(`${API}${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+  } catch (err) {
+    const reason = err?.cause?.message ?? err?.message ?? String(err);
+    throw new Error(`e2e request failed: ${method} ${API}${path} (timeout ${REQUEST_TIMEOUT_MS}ms): ${reason}`);
+  }
   const text = await res.text();
   let json;
   try { json = JSON.parse(text); } catch { json = text; }
@@ -44,7 +53,7 @@ const badLogin = await call("/auth/login", { method: "POST", body: { email: "cus
 check("wrong password rejected", badLogin.status === 401, String(badLogin.status));
 
 // 4. catalog list
-const loginProbe = await fetch(`${API}/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: 'customer@autonova.local', password: 'Customer123!' }) });
+const loginProbe = await fetch(`${API}/auth/login`, { signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS), method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: 'customer@autonova.local', password: 'Customer123!' }) });
 const rateLimitHeader = loginProbe.headers.get('x-ratelimit-limit');
 check('auth exposes a rate-limit policy', rateLimitHeader !== null && /^[0-9]+$/.test(rateLimitHeader), String(rateLimitHeader));
 
@@ -84,19 +93,19 @@ check("deposit is 10%", order.depositVnd === "67555000", order.depositVnd);
 
 // 10. webhook with bad signature rejected
 const evtBad = { id: `evt-${Date.now()}`, type: "payment.succeeded", paymentId: order.payments[0].id, amountVnd: order.depositVnd };
-const badSig = await fetch(`${API}/webhooks/payments/mock`, { method: "POST", headers: { "Content-Type": "application/json", "x-signature": "deadbeef" }, body: JSON.stringify(evtBad) });
+const badSig = await fetch(`${API}/webhooks/payments/mock`, { signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS), method: "POST", headers: { "Content-Type": "application/json", "x-signature": "deadbeef" }, body: JSON.stringify(evtBad) });
 check("webhook bad signature rejected", badSig.status === 401, String(badSig.status));
 
 // 11. signed webhook succeeds
 const evt = { id: `evt-${Date.now()}`, type: "payment.succeeded", paymentId: order.payments[0].id, amountVnd: order.depositVnd };
 const raw = JSON.stringify(evt);
 const sig = createHmac("sha256", SECRET).update(raw).digest("hex");
-const hook1 = await fetch(`${API}/webhooks/payments/mock`, { method: "POST", headers: { "Content-Type": "application/json", "x-signature": sig }, body: raw });
+const hook1 = await fetch(`${API}/webhooks/payments/mock`, { signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS), method: "POST", headers: { "Content-Type": "application/json", "x-signature": sig }, body: raw });
 const hook1Json = await hook1.json();
 check("signed webhook accepted", [200, 201].includes(hook1.status) && hook1Json.ok === true, JSON.stringify(hook1Json));
 
 // 12. duplicate webhook is idempotent
-const hook2 = await fetch(`${API}/webhooks/payments/mock`, { method: "POST", headers: { "Content-Type": "application/json", "x-signature": sig }, body: raw });
+const hook2 = await fetch(`${API}/webhooks/payments/mock`, { signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS), method: "POST", headers: { "Content-Type": "application/json", "x-signature": sig }, body: raw });
 const hook2Json = await hook2.json();
 check("duplicate webhook deduped", [200, 201].includes(hook2.status) && hook2Json.duplicate === true, JSON.stringify(hook2Json));
 
@@ -110,7 +119,7 @@ check("payment SUCCEEDED after webhook", updated?.payments?.[0]?.status === "SUC
 const evtMismatch = { id: `evt-mismatch-${Date.now()}`, type: "payment.succeeded", paymentId: order.payments[0].id, amountVnd: "1" };
 const rawMismatch = JSON.stringify(evtMismatch);
 const sigMismatch = createHmac("sha256", SECRET).update(rawMismatch).digest("hex");
-const hookMismatch = await fetch(`${API}/webhooks/payments/mock`, { method: "POST", headers: { "Content-Type": "application/json", "x-signature": sigMismatch }, body: rawMismatch });
+const hookMismatch = await fetch(`${API}/webhooks/payments/mock`, { signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS), method: "POST", headers: { "Content-Type": "application/json", "x-signature": sigMismatch }, body: rawMismatch });
 check("webhook amount mismatch rejected", hookMismatch.status === 400, String(hookMismatch.status));
 
 // 15. RBAC: customer cannot access admin
@@ -136,7 +145,7 @@ const order3 = await call("/orders", { method: "POST", token, body: { quoteId, d
 const evt2 = { id: `evt-${Date.now()}-cancel`, type: "payment.succeeded", paymentId: order3.json.payments[0].id, amountVnd: order3.json.depositVnd };
 const raw2 = JSON.stringify(evt2);
 const sig2 = createHmac("sha256", SECRET).update(raw2).digest("hex");
-await fetch(`${API}/webhooks/payments/mock`, { method: "POST", headers: { "Content-Type": "application/json", "x-signature": sig2 }, body: raw2 });
+await fetch(`${API}/webhooks/payments/mock`, { signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS), method: "POST", headers: { "Content-Type": "application/json", "x-signature": sig2 }, body: raw2 });
 
 const cancelledOrder = await call(`/orders/${order3.json.id}/cancel`, { method: "POST", token, body: { reason: "Changed mind" } });
 check("paid order cancelled", [200, 201].includes(cancelledOrder.status) && cancelledOrder.json.status === "CANCELLED", JSON.stringify(cancelledOrder.json).slice(0, 300));
@@ -197,7 +206,7 @@ check("cannot allocate stock to an unpaid order", allocateUnpaid.status === 400,
 const evt3 = { id: `evt-${Date.now()}-alloc`, type: "payment.succeeded", paymentId: order4.json.payments[0].id, amountVnd: order4.json.depositVnd };
 const raw3 = JSON.stringify(evt3);
 const sig3 = createHmac("sha256", SECRET).update(raw3).digest("hex");
-await fetch(`${API}/webhooks/payments/mock`, { method: "POST", headers: { "Content-Type": "application/json", "x-signature": sig3 }, body: raw3 });
+await fetch(`${API}/webhooks/payments/mock`, { signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS), method: "POST", headers: { "Content-Type": "application/json", "x-signature": sig3 }, body: raw3 });
 
 const allocated = await call(`/admin/orders/${order4.json.id}/allocate`, { method: "POST", token: adminLogin.json.token, body: { vehicleUnitId: unit.json.id } });
 check("unit allocated to a paid order", [200, 201].includes(allocated.status) && allocated.json.status === "ALLOCATED", JSON.stringify(allocated.json).slice(0, 300));
@@ -232,12 +241,12 @@ check("analytics dashboard returns KPIs", kpiOk, JSON.stringify(analytics.json).
 const rate = analytics.json?.orders?.conversionRate;
 check("analytics conversion rate is bounded", typeof rate === "number" && rate >= 0 && rate <= 100, String(rate));
 
-const csv = await fetch(`${API}/admin/reports/orders.csv`, { headers: { Authorization: `Bearer ${adminLogin.json.token}` } });
+const csv = await fetch(`${API}/admin/reports/orders.csv`, { signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS), headers: { Authorization: `Bearer ${adminLogin.json.token}` } });
 const csvText = await csv.text();
 const csvOk = csv.status === 200 && csvText.indexOf("order_id,status,amount_vnd") === 0;
 check("csv export returns header and rows", csvOk, csvText.slice(0, 120));
 
-const csvForbidden = await fetch(`${API}/admin/reports/orders.csv`, { headers: { Authorization: `Bearer ${token}` } });
+const csvForbidden = await fetch(`${API}/admin/reports/orders.csv`, { signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS), headers: { Authorization: `Bearer ${token}` } });
 check("csv export forbidden for customer", csvForbidden.status === 403, String(csvForbidden.status));
 
 const csvBadFilter = await call("/admin/reports/orders.csv?status=bad;drop", { token: adminLogin.json.token });

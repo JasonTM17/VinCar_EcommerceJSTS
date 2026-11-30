@@ -22,6 +22,7 @@ export class TestDriveService {
         ...(day ? { date: { gte: day, lt: nextDay } } : {}),
       },
       orderBy: [{ date: 'asc' }, { startTime: 'asc' }],
+      take: 500,
     });
   }
 
@@ -97,6 +98,7 @@ export class TestDriveService {
       where: { userId },
       include: { dealer: true, slot: true },
       orderBy: { createdAt: 'desc' },
+      take: 100,
     });
   }
 }

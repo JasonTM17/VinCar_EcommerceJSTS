@@ -64,6 +64,9 @@ export class PaymentsService {
     if (!this.verify(rawBody, signature)) throw new UnauthorizedException('Invalid signature');
     const evt = JSON.parse(rawBody) as { id: string; type: string; paymentId: string; amountVnd: string };
     if (!evt?.id || !evt?.paymentId) throw new BadRequestException('Invalid event');
+    if (evt.type === 'payment.succeeded' && (typeof evt.amountVnd !== 'string' || !/^\d+$/.test(evt.amountVnd))) {
+      throw new BadRequestException('Invalid amountVnd');
+    }
     return this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
       const dup = await tx.paymentEvent.findUnique({ where: { providerEventId: evt.id } });
       if (dup) return { duplicate: true };
@@ -71,8 +74,15 @@ export class PaymentsService {
       if (!payment) throw new BadRequestException('Payment not found');
       if (evt.type === 'payment.succeeded') {
         if (BigInt(evt.amountVnd) !== payment.amountVnd) throw new BadRequestException('Amount mismatch');
-        await tx.payment.update({ where: { id: payment.id }, data: { status: 'SUCCEEDED' } });
-        await tx.order.update({ where: { id: payment.orderId }, data: { status: 'DEPOSIT_PAID' } });
+        // Atomic claim: only a CREATED payment can succeed, so a late or replayed
+        // event can never flip a REFUND_PENDING/FAILED payment back to SUCCEEDED.
+        const claimed = await tx.payment.updateMany({ where: { id: payment.id, status: 'CREATED' }, data: { status: 'SUCCEEDED' } });
+        if (claimed.count === 0 && payment.status !== 'SUCCEEDED') {
+          throw new BadRequestException(`Payment cannot succeed from status ${payment.status}`);
+        }
+        // Only a still-pending order may move to DEPOSIT_PAID; a cancelled order
+        // must never be resurrected by a late provider event.
+        await tx.order.updateMany({ where: { id: payment.orderId, status: 'PENDING_DEPOSIT' }, data: { status: 'DEPOSIT_PAID' } });
       }
       await tx.paymentEvent.create({ data: { paymentId: payment.id, providerEventId: evt.id, type: evt.type, raw: evt } });
       if (evt.type === 'payment.succeeded') {

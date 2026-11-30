@@ -33,7 +33,8 @@ export class AdminController {
   orders(@CurrentUser() user: any) {
     this.requireAdmin(user);
     return this.prisma.order.findMany({
-      include: { user: true, dealer: true, payments: true, refunds: true, quote: true, reservation: { include: { vehicleUnit: true } } },
+      // Never include the full user relation here: it carries passwordHash.
+      include: { user: { select: { id: true, email: true, name: true, role: true } }, dealer: true, payments: true, refunds: true, quote: true, reservation: { include: { vehicleUnit: true } } },
       orderBy: { createdAt: 'desc' },
       take: 100,
     });

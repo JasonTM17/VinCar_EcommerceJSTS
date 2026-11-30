@@ -1,5 +1,5 @@
 import { Body, Controller, Post } from '@nestjs/common';
-import { IsArray, IsOptional, IsString } from 'class-validator';
+import { IsArray, IsOptional, IsString, MaxLength } from 'class-validator';
 import { PricingService } from './pricing.service';
 
 export class ConfigurationDto {
@@ -14,6 +14,18 @@ export class ConfigurationDto {
   @IsArray()
   @IsString({ each: true })
   optionIds?: string[];
+}
+
+/** Intersection types erase to Object at runtime, which the ValidationPipe skips — so on-road gets its own DTO. */
+export class OnRoadDto extends ConfigurationDto {
+  @IsString()
+  @MaxLength(64)
+  province!: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  promotionCode?: string;
 }
 
 @Controller()
@@ -37,7 +49,7 @@ export class PricingController {
   }
 
   @Post('on-road/simulate')
-  onRoad(@Body() dto: ConfigurationDto & { province: string; promotionCode?: string }) {
+  onRoad(@Body() dto: OnRoadDto) {
     return this.pricing.onRoad(dto);
   }
 }

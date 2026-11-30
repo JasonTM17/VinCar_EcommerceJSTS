@@ -4,8 +4,14 @@ import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { AppModule } from './app.module';
 import { BigIntInterceptor } from './common/bigint.interceptor';
 
+import { assertRequiredEnv } from './common/env';
+
+import { securityHeaders } from './common/security-headers';
+
 async function bootstrap() {
+  assertRequiredEnv(process.env);
   const app = await NestFactory.create(AppModule);
+  app.use(securityHeaders);
   app.setGlobalPrefix('api/v1');
   app.enableCors({ origin: process.env.WEB_ORIGIN ?? 'http://localhost:3000', credentials: true });
   app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true, forbidNonWhitelisted: true }));

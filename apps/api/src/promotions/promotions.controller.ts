@@ -1,9 +1,15 @@
 import { Body, Controller, ForbiddenException, Get, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
+import { IsIn } from 'class-validator';
 import { AuthGuard } from '../auth/auth.guard';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreatePromotionDto } from './dto';
 import { PromotionsService } from './promotions.service';
+
+export class UpdatePromotionStatusDto {
+  @IsIn(['ACTIVE', 'DISABLED'])
+  status!: string;
+}
 
 @Controller()
 export class PromotionsController {
@@ -25,6 +31,7 @@ export class PromotionsController {
       },
       include: { models: true, excludedTrims: true },
       orderBy: { createdAt: 'desc' },
+      take: 100,
     });
   }
 
@@ -32,7 +39,7 @@ export class PromotionsController {
   @UseGuards(AuthGuard)
   listAll(@CurrentUser() user: { role: string }) {
     this.requireAdmin(user);
-    return this.prisma.promotion.findMany({ include: { models: true, excludedTrims: true }, orderBy: { createdAt: 'desc' } });
+    return this.prisma.promotion.findMany({ include: { models: true, excludedTrims: true }, orderBy: { createdAt: 'desc' }, take: 100 });
   }
 
   @Post('admin/promotions')
@@ -44,7 +51,7 @@ export class PromotionsController {
 
   @Patch('admin/promotions/:id')
   @UseGuards(AuthGuard)
-  setStatus(@CurrentUser() user: { role: string }, @Param('id') id: string, @Body() body: { status: string }) {
+  setStatus(@CurrentUser() user: { role: string }, @Param('id') id: string, @Body() body: UpdatePromotionStatusDto) {
     this.requireAdmin(user);
     return this.prisma.promotion.update({ where: { id }, data: { status: body.status } });
   }

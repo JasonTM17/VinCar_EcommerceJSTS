@@ -41,21 +41,28 @@ export class InventoryService {
 
     let released = 0;
     for (const reservation of expired) {
-      await this.prisma.$transaction(async (tx) => {
+      const didRelease = await this.prisma.$transaction(async (tx) => {
+        // Claim the cancellation atomically first: if the order moved on (e.g. the
+        // deposit was paid concurrently), the hold and the unit must stay untouched.
+        const cancelled = await tx.order.updateMany({
+          where: { id: reservation.orderId, status: 'PENDING_DEPOSIT' },
+          data: { status: 'CANCELLED' },
+        });
+        if (cancelled.count === 0) return false;
         const result = await tx.$executeRaw`
           UPDATE "InventoryReservation" SET "status" = 'RELEASED'
           WHERE "id" = ${reservation.id} AND "status" = 'HELD'
         `;
-        if (result === 0) return;
+        if (result === 0) return false;
         if (reservation.vehicleUnitId) {
           await tx.$executeRaw`
             UPDATE "VehicleUnit" SET "status" = 'IN_STOCK'
             WHERE "id" = ${reservation.vehicleUnitId} AND "status" = 'RESERVED'
           `;
         }
-        await tx.order.update({ where: { id: reservation.orderId }, data: { status: 'CANCELLED' } });
+        return true;
       });
-      released += 1;
+      if (didRelease) released += 1;
     }
     return { expired: expired.length, released };
   }
@@ -91,6 +98,7 @@ export class InventoryService {
       where: dealerId ? { dealerId } : {},
       include: { model: true, trim: true },
       orderBy: { createdAt: 'desc' },
+      take: 500,
     });
   }
 

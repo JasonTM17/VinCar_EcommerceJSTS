@@ -8,6 +8,9 @@ const PORT = 4100;
 const BASE = `http://127.0.0.1:${PORT}/api/v1`;
 const LOGINS = 6;
 
+// Per-request timeout so a hung API fails fast instead of blocking the script.
+const REQUEST_TIMEOUT_MS = Number(process.env.E2E_REQUEST_TIMEOUT_MS ?? 15_000);
+
 const child = spawn(process.execPath, ['dist/main.js'], {
   cwd: new URL('../apps/api/', import.meta.url),
   env: { ...process.env, PORT: String(PORT), AUTH_RATE_LIMIT: '5' },
@@ -23,7 +26,7 @@ function check(name, cond, detail = '') {
 async function waitForHealth() {
   for (let i = 0; i < 60; i++) {
     try {
-      const res = await fetch(`${BASE}/health`);
+      const res = await fetch(`${BASE}/health`, { signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
       if (res.ok) return true;
     } catch { /* not up yet */ }
     await new Promise((resolve) => setTimeout(resolve, 500));
@@ -39,11 +42,18 @@ try {
   const statuses = [];
   let limited = null;
   for (let i = 0; i < LOGINS; i++) {
-    const res = await fetch(`${BASE}/auth/login`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: 'nobody@example.com', password: 'Password123!' }),
-    });
+    let res;
+    try {
+      res = await fetch(`${BASE}/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: 'nobody@example.com', password: 'Password123!' }),
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+    } catch (err) {
+      const reason = err?.cause?.message ?? err?.message ?? String(err);
+      throw new Error(`e2e request failed: POST ${BASE}/auth/login #${i} (timeout ${REQUEST_TIMEOUT_MS}ms): ${reason}`);
+    }
     statuses.push(res.status);
     if (res.status === 429) limited = res;
   }

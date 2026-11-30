@@ -60,6 +60,15 @@ export class OrdersService {
         if (trim) await this.inventory.reserveForOrder(tx, order.id, dealer.id, trim.modelId);
       }
       return order;
+    }).catch(async (error: unknown) => {
+      // Two concurrent requests with the same key race past the read above; the
+      // unique constraint is the final guard, so translate P2002 into the
+      // idempotent reply instead of surfacing a 500.
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+        const retry = await this.prisma.order.findUnique({ where: { idempotencyKey: input.idempotencyKey }, include: { payments: true } });
+        if (retry && retry.userId === userId) return retry;
+      }
+      throw error;
     });
   }
 
@@ -68,6 +77,7 @@ export class OrdersService {
       where: { userId },
       include: { dealer: true, payments: true, refunds: true, quote: true },
       orderBy: { createdAt: 'desc' },
+      take: 100,
     });
   }
 
@@ -82,6 +92,11 @@ export class OrdersService {
       if (order.userId !== userId && !ADMIN_ROLES.includes(role)) throw new ForbiddenException('Not your order');
       if (order.status === 'CANCELLED') throw new BadRequestException('Order already cancelled');
       if (order.status === 'DELIVERED') throw new BadRequestException('Delivered orders cannot be cancelled');
+
+      // Atomically claim the cancellation: two concurrent cancels must not both
+      // create a refund for the same paid deposit.
+      const claimed = await tx.order.updateMany({ where: { id: order.id, status: order.status }, data: { status: 'CANCELLED' } });
+      if (claimed.count === 0) throw new BadRequestException('Order already cancelled');
 
       const paid = order.payments.find((payment) => payment.status === 'SUCCEEDED');
       let refundVnd = 0n;
@@ -111,7 +126,7 @@ export class OrdersService {
 
       const cancelled = await tx.order.update({
         where: { id: order.id },
-        data: { status: 'CANCELLED' },
+        data: {},
         include: { payments: true, refunds: true, reservation: { include: { vehicleUnit: true } } },
       });
       await this.notifications.publish(tx, 'ORDER_CANCELLED', { userId, orderId: order.id, refundVnd: refundVnd.toString() });

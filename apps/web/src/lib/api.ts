@@ -1,16 +1,102 @@
 const DEFAULT_API = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000/api/v1";
 
-export type ApiFetchOptions = RequestInit & { token?: string | null };
+const DEFAULT_TIMEOUT_MS = 15000;
+
+export type ApiFetchOptions = RequestInit & { token?: string | null; timeoutMs?: number };
 
 export type ApiFetch = <T>(path: string, init?: ApiFetchOptions) => Promise<T>;
+
+export type CreateApiFetchOptions = {
+  /** Default per-request timeout in milliseconds; can be overridden per call. */
+  timeoutMs?: number;
+};
+
+/**
+ * Error thrown for non-2xx API responses. `status` is the HTTP status code,
+ * `statusText` the response status text and `details` the parsed body (when
+ * the body was valid JSON). The message keeps the historical
+ * "API <status>: <server message>" shape so callers that match on the prefix
+ * (e.g. "API 404") keep working.
+ */
+export class ApiError extends Error {
+  readonly status: number;
+  readonly statusText?: string;
+  readonly details?: unknown;
+
+  constructor(status: number, statusText: string | undefined, details?: unknown, message?: string) {
+    super(message ?? `API ${status}: ${statusText ?? "Request failed"}`);
+    this.name = "ApiError";
+    this.status = status;
+    this.statusText = statusText;
+    this.details = details;
+  }
+}
+
+/** Extracts the human-readable message from a NestJS-style error body. */
+function serverMessageFrom(details: unknown): string | undefined {
+  if (!details || typeof details !== "object") return undefined;
+  const message = (details as { message?: unknown }).message;
+  if (typeof message === "string" && message.length > 0) return message;
+  if (Array.isArray(message) && message.length > 0 && message.every((item) => typeof item === "string")) {
+    return message.join(", ");
+  }
+  return undefined;
+}
+
+/** Reads the response body once and builds an ApiError from it. */
+async function toApiError(res: Response): Promise<ApiError> {
+  const rawBody = await res.text();
+  let details: unknown;
+  try {
+    details = JSON.parse(rawBody);
+  } catch {
+    details = undefined;
+  }
+  const suffix = serverMessageFrom(details) ?? rawBody ?? res.statusText;
+  return new ApiError(res.status, res.statusText, details, `API ${res.status}: ${suffix}`);
+}
+
+/**
+ * Creates the AbortSignal for a single request: it aborts after `timeoutMs`
+ * and chains any caller-provided signal so both are respected.
+ */
+function createRequestSignal(
+  timeoutMs: number,
+  callerSignal: AbortSignal | null | undefined,
+): { signal: AbortSignal; timedOut: () => boolean; cleanup: () => void } {
+  const controller = new AbortController();
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort(new Error(`API timeout after ${timeoutMs}ms`));
+  }, timeoutMs);
+  // In Node a pending timer would otherwise keep the event loop alive on its own.
+  (timer as unknown as { unref?: () => void }).unref?.();
+  const onCallerAbort = () => {
+    controller.abort(callerSignal?.reason ?? new Error("API request aborted by caller"));
+  };
+  if (callerSignal) {
+    if (callerSignal.aborted) onCallerAbort();
+    else callerSignal.addEventListener("abort", onCallerAbort, { once: true });
+  }
+  return {
+    signal: controller.signal,
+    timedOut: () => timedOut,
+    cleanup: () => {
+      clearTimeout(timer);
+      callerSignal?.removeEventListener("abort", onCallerAbort);
+    },
+  };
+}
 
 /**
  * Builds a typed JSON API client. The base URL is injectable so tests can point
  * it at a local stub server instead of the real backend.
  */
-export function createApiFetch(baseUrl: string = DEFAULT_API): ApiFetch {
+export function createApiFetch(baseUrl: string = DEFAULT_API, options: CreateApiFetchOptions = {}): ApiFetch {
+  const defaultTimeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   return async <T>(path: string, init: ApiFetchOptions = {}): Promise<T> => {
-    const { token, ...requestInit } = init;
+    const { token, timeoutMs, ...requestInit } = init;
     const headers: Record<string, string> = {
       "Content-Type": "application/json",
       ...((requestInit.headers as Record<string, string>) ?? {}),
@@ -18,12 +104,22 @@ export function createApiFetch(baseUrl: string = DEFAULT_API): ApiFetch {
     if (token) {
       headers["Authorization"] = `Bearer ${token}`;
     }
-    const res = await fetch(`${baseUrl}${path}`, {
-      ...requestInit,
-      headers,
-    });
-    if (!res.ok) throw new Error(`API ${res.status}: ${await res.text()}`);
-    return res.json() as Promise<T>;
+    const effectiveTimeoutMs = timeoutMs ?? defaultTimeoutMs;
+    const { signal, timedOut, cleanup } = createRequestSignal(effectiveTimeoutMs, requestInit.signal);
+    try {
+      const res = await fetch(`${baseUrl}${path}`, {
+        ...requestInit,
+        headers,
+        signal,
+      });
+      if (!res.ok) throw await toApiError(res);
+      return (await res.json()) as T;
+    } catch (err) {
+      if (timedOut()) throw new Error(`API timeout after ${effectiveTimeoutMs}ms`);
+      throw err;
+    } finally {
+      cleanup();
+    }
   };
 }
 

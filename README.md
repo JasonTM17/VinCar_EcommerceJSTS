@@ -158,6 +158,28 @@ Truy cập:
 
 ---
 
+## ⚙️ Biến Môi Trường Khi Chạy Production
+
+- `DATABASE_URL` — **bắt buộc** (chuỗi kết nối PostgreSQL); API và worker sẽ không khởi động nếu thiếu.
+- `JWT_SECRET` và `PAYMENT_WEBHOOK_SECRET` — ở môi trường production (`NODE_ENV=production`) **bắt buộc đặt giá trị thật, không được dùng giá trị mặc định** (`dev-secret` / `mock-secret`); API kiểm tra bằng `assertRequiredEnv` và từ chối khởi động nếu phát hiện cấu hình không an toàn.
+- `MOCK_PAYMENTS_ENABLED` — chỉ có tác dụng ngoài production (mặc định tắt ở production để không cho phép thanh toán mô phỏng).
+- `WEB_ORIGIN` — origin của storefront được phép qua CORS (mặc định `http://localhost:3000`).
+- `PORT` — cổng lắng nghe của API (mặc định `4000`).
+- `OUTBOX_POLL_MS` — chu kỳ poll của worker outbox tính bằng ms (mặc định `15000`, cộng thêm jitter ngẫu nhiên nhỏ mỗi lượt).
+
+## 🔒 Bảo Mật
+
+- Mọi response của API đều đi qua middleware `securityHeaders` (`X-Content-Type-Options`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Permissions-Policy`, CSP); tự bật thêm HSTS (`Strict-Transport-Security`) khi `NODE_ENV=production`.
+- Webhook thanh toán được xác minh bằng chữ ký HMAC-SHA256 trên raw body (header `x-signature`, khóa `PAYMENT_WEBHOOK_SECRET`).
+- Rate limiting toàn cục (mặc định 600 request/phút/IP, chặt hơn ở endpoint auth/chat); bản lưu in-memory theo từng process — sau reverse proxy cần cấu hình trusted proxy, còn nhiều replica API thì cần shared throttle storage.
+- Schema Prisma được đính kèm sẵn các `@@index` trên các đường FK/truy vấn nóng (ví dụ `OutboxEvent(status, createdAt)`, `Notification(userId, read, createdAt)`, orders/payments theo `status` + `createdAt`) để các truy vấn thường dùng không phải quét toàn bảng.
+
+## 🧾 Worker Outbox
+
+Worker (`apps/worker`) poll `dispatchOutbox` mỗi `OUTBOX_POLL_MS` với jitter ngẫu nhiên nhỏ và một in-flight guard nên các lượt poll không bao giờ chồng lấn; timer poll được xóa khi nhận SIGTERM/SIGINT. `dispatchOutbox` claim từng event bằng một `updateMany` nguyên tử (PENDING → PROCESSING chỉ khi row vẫn còn PENDING) nên nhiều worker hoặc admin dispatch đồng thời không thể gửi trùng notification; claim bị bỏ quên (worker crash) sẽ được reclaim về PENDING sau một lease (mặc định 5 phút).
+
+---
+
 ## ✅ Kiểm Thử & Đảm Bảo Chất Lượng
 
 ```bash

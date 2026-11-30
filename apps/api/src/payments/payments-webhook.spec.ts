@@ -1,0 +1,99 @@
+import { BadRequestException, UnauthorizedException } from '@nestjs/common';
+
+import { PrismaService } from '../prisma/prisma.service';
+
+import { PaymentsService } from './payments.service';
+
+function makeService(tx: Record<string, any>) {
+  const notifications = { publish: jest.fn().mockResolvedValue(undefined) } as never;
+  const audit = { record: jest.fn().mockResolvedValue(undefined) } as never;
+  const prisma = { $transaction: jest.fn(async (cb: (tx: unknown) => unknown) => cb(tx)) } as unknown as PrismaService;
+  const svc = new PaymentsService(prisma, notifications, audit);
+  return { svc, prisma, notifications, audit };
+}
+
+function signed(svc: PaymentsService, evt: object) {
+  const body = JSON.stringify(evt);
+  return { body, signature: svc.sign(body) };
+}
+
+describe('PaymentsService.handleWebhook state guards', () => {
+  const baseEvent = { id: 'evt-1', type: 'payment.succeeded', paymentId: 'pay-1', amountVnd: '100000' };
+
+  function makeTx(overrides: Record<string, any> = {}) {
+    return {
+      paymentEvent: { findUnique: jest.fn().mockResolvedValue(null), create: jest.fn().mockResolvedValue({}) },
+      payment: {
+        findUnique: jest.fn().mockResolvedValue({ id: 'pay-1', orderId: 'ord-1', amountVnd: 100000n, status: 'CREATED', order: { id: 'ord-1', userId: 'u1', status: 'PENDING_DEPOSIT' } }),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      },
+      order: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+      ...overrides,
+    };
+  }
+
+  it('rejects a bad signature', async () => {
+    const { svc } = makeService(makeTx());
+    await expect(svc.handleWebhook('{"id":"e1"}', 'deadbeef')).rejects.toThrow(UnauthorizedException);
+  });
+
+  it('rejects a non-numeric amountVnd instead of throwing a 500', async () => {
+    const { svc } = makeService(makeTx());
+    const { body, signature } = signed(svc, { ...baseEvent, amountVnd: 'abc' });
+    await expect(svc.handleWebhook(body, signature)).rejects.toThrow(BadRequestException);
+  });
+
+  it('treats a replayed provider event as a duplicate without mutating state', async () => {
+    const tx = makeTx({ paymentEvent: { findUnique: jest.fn().mockResolvedValue({ id: 'evt-1' }), create: jest.fn() } });
+    const { svc } = makeService(tx);
+    const { body, signature } = signed(svc, baseEvent);
+    await expect(svc.handleWebhook(body, signature)).resolves.toEqual({ duplicate: true });
+    expect(tx.payment.updateMany).not.toHaveBeenCalled();
+    expect(tx.order.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('rejects an amount mismatch', async () => {
+    const tx = makeTx();
+    const { svc } = makeService(tx);
+    const { body, signature } = signed(svc, { ...baseEvent, amountVnd: '99999' });
+    await expect(svc.handleWebhook(body, signature)).rejects.toThrow(BadRequestException);
+    expect(tx.payment.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('claims the payment with a conditional update and only moves a PENDING_DEPOSIT order', async () => {
+    const tx = makeTx();
+    const { svc } = makeService(tx);
+    const { body, signature } = signed(svc, baseEvent);
+    await expect(svc.handleWebhook(body, signature)).resolves.toEqual({ ok: true });
+    expect(tx.payment.updateMany).toHaveBeenCalledWith({ where: { id: 'pay-1', status: 'CREATED' }, data: { status: 'SUCCEEDED' } });
+    expect(tx.order.updateMany).toHaveBeenCalledWith({ where: { id: 'ord-1', status: 'PENDING_DEPOSIT' }, data: { status: 'DEPOSIT_PAID' } });
+  });
+
+  it('never resurrects a CANCELLED order from a late provider event', async () => {
+    const tx = makeTx({
+      payment: {
+        findUnique: jest.fn().mockResolvedValue({ id: 'pay-1', orderId: 'ord-1', amountVnd: 100000n, status: 'CREATED', order: { id: 'ord-1', userId: 'u1', status: 'CANCELLED' } }),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      },
+      order: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
+    });
+    const { svc } = makeService(tx);
+    const { body, signature } = signed(svc, baseEvent);
+    await svc.handleWebhook(body, signature);
+    // The order transition is guarded by its current status, so a cancelled order stays cancelled.
+    expect(tx.order.updateMany).toHaveBeenCalledWith({ where: { id: 'ord-1', status: 'PENDING_DEPOSIT' }, data: { status: 'DEPOSIT_PAID' } });
+    expect(tx.order.updateMany.mock.results[0].value).resolves.toEqual({ count: 0 });
+  });
+
+  it('refuses to flip a REFUND_PENDING payment back to SUCCEEDED', async () => {
+    const tx = makeTx({
+      payment: {
+        findUnique: jest.fn().mockResolvedValue({ id: 'pay-1', orderId: 'ord-1', amountVnd: 100000n, status: 'REFUND_PENDING', order: { id: 'ord-1', userId: 'u1', status: 'CANCELLED' } }),
+        updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+      },
+    });
+    const { svc } = makeService(tx);
+    const { body, signature } = signed(svc, baseEvent);
+    await expect(svc.handleWebhook(body, signature)).rejects.toThrow(BadRequestException);
+  });
+});
