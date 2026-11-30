@@ -1,31 +1,60 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { Alert, Card, Col, Empty, Row, Skeleton, Statistic, Table, Typography } from "antd";
+import type { TableColumnsType } from "antd";
 import { apiFetch } from "@/lib/api";
 import { SellerGuard } from "@/app/seller/SellerGuard";
 import {
   type SellerPayout,
-  EmptyState,
-  SkeletonTableRows,
-  StatusBadge,
   formatDate,
   formatDateTime,
   sellerToken,
+  shortId,
+  statusTag,
   vnd,
 } from "@/app/seller/_shared";
 
-const PAYOUT_TABLE_HEAD = (
-  <thead className="bg-slate-50 text-xs uppercase text-slate-500">
-    <tr>
-      <th className="px-3 py-2">Mã payout</th>
-      <th className="px-3 py-2">Kỳ thanh toán</th>
-      <th className="px-3 py-2 text-right">Số tiền</th>
-      <th className="px-3 py-2">Trạng thái</th>
-      <th className="px-3 py-2">Ghi chú</th>
-      <th className="px-3 py-2">Ngày tạo</th>
-    </tr>
-  </thead>
-);
+const PAYOUT_COLUMNS: TableColumnsType<SellerPayout> = [
+  {
+    title: "Mã payout",
+    dataIndex: "id",
+    key: "id",
+    render: (id: string) => <Typography.Text code>{shortId(id)}</Typography.Text>,
+  },
+  {
+    title: "Kỳ thanh toán",
+    key: "period",
+    render: (_value: unknown, payout: SellerPayout) =>
+      `${formatDate(payout.periodStart)} → ${formatDate(payout.periodEnd)}`,
+  },
+  {
+    title: "Số tiền",
+    dataIndex: "amountVnd",
+    key: "amountVnd",
+    align: "right",
+    render: (value: string) => <Typography.Text strong>{vnd(value)}</Typography.Text>,
+  },
+  {
+    title: "Trạng thái",
+    dataIndex: "status",
+    key: "status",
+    render: (status: string) => statusTag(status),
+  },
+  {
+    title: "Ghi chú",
+    dataIndex: "note",
+    key: "note",
+    ellipsis: true,
+    render: (note?: string | null) => note ?? "—",
+  },
+  {
+    title: "Ngày tạo",
+    dataIndex: "createdAt",
+    key: "createdAt",
+    render: (value: string) => formatDateTime(value),
+  },
+];
 
 export default function SellerPayoutsPage() {
   return (
@@ -69,67 +98,59 @@ function SellerPayoutsContent() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-extrabold text-slate-900">Thanh toán</h1>
-        <p className="mt-1 text-sm font-semibold text-slate-500">
+        <Typography.Title level={3} style={{ marginTop: 0, marginBottom: 4 }}>
+          Thanh toán
+        </Typography.Title>
+        <Typography.Text type="secondary">
           Lịch sử các đợt thanh toán (payout) từ nền tảng.
-        </p>
+        </Typography.Text>
       </div>
 
-      {error && (
-        <p role="alert" className="rounded-xl bg-red-50 px-4 py-3 text-sm font-semibold text-red-700">
-          {error}
-        </p>
-      )}
+      {error && <Alert type="error" showIcon message={error} />}
 
       {!loading && payouts.length > 0 && (
-        <p className="rounded-xl bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-700">
-          Tổng đã thanh toán: <strong>{vnd(String(totalPaidVnd))}</strong> · {paidPayouts.length}/
-          {payouts.length} đợt PAID
-        </p>
+        <Card size="small">
+          <Row gutter={[16, 16]} align="middle">
+            <Col xs={24} sm={12}>
+              <Statistic title="Tổng đã thanh toán" value={vnd(String(totalPaidVnd))} />
+            </Col>
+            <Col xs={24} sm={12}>
+              <Statistic
+                title="Đợt PAID"
+                value={`${paidPayouts.length}/${payouts.length}`}
+                styles={{ content: { color: "#003F87" } }}
+              />
+            </Col>
+          </Row>
+        </Card>
       )}
 
-      <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-        {loading ? (
-          <div className="overflow-x-auto" aria-busy="true" aria-label="Đang tải lịch sử thanh toán">
-            <table className="w-full min-w-[760px] text-left text-sm">
-              {PAYOUT_TABLE_HEAD}
-              <tbody>
-                <SkeletonTableRows rows={5} cols={6} />
-              </tbody>
-            </table>
-          </div>
-        ) : payouts.length === 0 ? (
-          <EmptyState
-            icon="payments"
-            title="Chưa có đợt thanh toán nào."
-            hint="Các đợt thanh toán từ nền tảng sẽ xuất hiện tại đây khi được tạo."
-          />
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[760px] text-left text-sm">
-              {PAYOUT_TABLE_HEAD}
-              <tbody>
-                {payouts.map((payout) => (
-                  <tr key={payout.id} className="border-t border-slate-100">
-                    <td className="px-3 py-2 font-mono text-xs">{payout.id.slice(-8)}</td>
-                    <td className="px-3 py-2 text-xs font-semibold text-slate-700">
-                      {formatDate(payout.periodStart)} → {formatDate(payout.periodEnd)}
-                    </td>
-                    <td className="px-3 py-2 text-right font-bold">{vnd(payout.amountVnd)}</td>
-                    <td className="px-3 py-2">
-                      <StatusBadge status={payout.status} />
-                    </td>
-                    <td className="max-w-[220px] truncate px-3 py-2 text-xs text-slate-600">
-                      {payout.note ?? "—"}
-                    </td>
-                    <td className="px-3 py-2 text-xs">{formatDateTime(payout.createdAt)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
+      <Card>
+        <Table<SellerPayout>
+          rowKey="id"
+          columns={PAYOUT_COLUMNS}
+          dataSource={loading ? [] : payouts}
+          locale={{
+            emptyText: loading ? (
+              <div aria-busy="true" aria-label="Đang tải lịch sử thanh toán">
+                <Skeleton active title={false} paragraph={{ rows: 5 }} />
+              </div>
+            ) : (
+              <Empty
+                image={Empty.PRESENTED_IMAGE_SIMPLE}
+                description={
+                  <>
+                    <div style={{ fontWeight: 600 }}>Chưa có đợt thanh toán nào.</div>
+                    <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                      Các đợt thanh toán từ nền tảng sẽ xuất hiện tại đây khi được tạo.
+                    </Typography.Text>
+                  </>
+                }
+              />
+            ),
+          }}
+        />
+      </Card>
     </div>
   );
 }

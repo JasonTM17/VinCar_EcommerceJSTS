@@ -1,7 +1,15 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
+import { Avatar, Button, ConfigProvider, Layout, Menu, Space, Tag, theme } from "antd";
+import type { MenuProps } from "antd";
+import { LogoutOutlined, ShopOutlined } from "@ant-design/icons";
+import { useAuth } from "@/hooks/useAuth";
+
+/* ------------------------------------------------------------------ */
+/* Formatting helpers (vi-VN)                                          */
+/* ------------------------------------------------------------------ */
 
 /** Formats a VND money string (BigInt is serialized to string by the API). */
 export const vnd = (value: string) => `${Number(value).toLocaleString("vi-VN")} ₫`;
@@ -15,6 +23,21 @@ export const formatDateTime = (iso: string) => new Date(iso).toLocaleString("vi-
 
 /** vi-VN grouping for plain counters shown next to money values. */
 export const count = (value: number) => value.toLocaleString("vi-VN");
+
+/** 'YYYY-MM' -> 'MM/yyyy' (vi-VN), anything else stays as-is. */
+export function monthLabel(month: string): string {
+  const match = /^(\d{4})-(\d{2})$/.exec(month);
+  return match ? `${match[2]}/${match[1]}` : month;
+}
+
+/** Compact id shown in mono table cells: last 8 characters of the raw id. */
+export function shortId(id: string): string {
+  return id.slice(-8);
+}
+
+/* ------------------------------------------------------------------ */
+/* API row types (payload shapes — do not change)                      */
+/* ------------------------------------------------------------------ */
 
 /** Order row returned by GET /selling/orders (subset of fields used by the UI). */
 export type SellerOrder = {
@@ -90,206 +113,155 @@ export type MonthlyRevenue = {
 };
 
 /* ------------------------------------------------------------------ */
-/* Status badges — ONE shared color mapping for the whole portal       */
+/* Status chips — ONE shared color mapping for the whole portal        */
 /* ------------------------------------------------------------------ */
 
-const EMERALD_BADGE = "bg-emerald-50 text-emerald-700 border-emerald-200";
-const AMBER_BADGE = "bg-amber-50 text-amber-700 border-amber-200";
-const SKY_BADGE = "bg-sky-50 text-sky-700 border-sky-200";
-const SLATE_BADGE = "bg-slate-100 text-slate-600 border-slate-200";
-const RED_BADGE = "bg-red-50 text-red-700 border-red-200";
-
-/** Shared status → color mapping (orders, payouts, test drives, …). */
-const STATUS_BADGE_STYLES: Record<string, string> = {
-  // emerald — healthy / successful
-  RUNNING: EMERALD_BADGE,
-  ACTIVE: EMERALD_BADGE,
-  SUCCEEDED: EMERALD_BADGE,
-  PAID: EMERALD_BADGE,
-  PROCESSED: EMERALD_BADGE,
-  // amber — waiting on an action
-  PENDING: AMBER_BADGE,
-  PENDING_DEPOSIT: AMBER_BADGE,
-  REQUESTED: AMBER_BADGE,
-  CREATED: AMBER_BADGE,
-  // sky — approved / in progress
-  APPROVED: SKY_BADGE,
-  DEPOSIT_PAID: SKY_BADGE,
-  ALLOCATED: SKY_BADGE,
-  DELIVERED: SKY_BADGE,
-  CONFIRMED: SKY_BADGE,
-  // slate — inactive / hidden
-  PAUSED: SLATE_BADGE,
-  DISABLED: SLATE_BADGE,
-  HIDDEN: SLATE_BADGE,
-  DRAFT: SLATE_BADGE,
+/** Shared status → antd Tag color mapping (orders, payouts, test drives, …). */
+const STATUS_TAG_COLORS: Record<string, string> = {
+  // green — healthy / successful
+  RUNNING: "green",
+  ACTIVE: "green",
+  SUCCEEDED: "green",
+  PAID: "green",
+  PROCESSED: "green",
+  // gold — waiting on an action
+  PENDING: "gold",
+  PENDING_DEPOSIT: "gold",
+  REQUESTED: "gold",
+  CREATED: "gold",
+  // blue — approved / in progress
+  APPROVED: "blue",
+  DEPOSIT_PAID: "blue",
+  ALLOCATED: "blue",
+  DELIVERED: "blue",
+  CONFIRMED: "blue",
+  // default — inactive / hidden
+  PAUSED: "default",
+  DISABLED: "default",
+  HIDDEN: "default",
+  DRAFT: "default",
   // red — dead ends
-  CANCELLED: RED_BADGE,
-  REJECTED: RED_BADGE,
-  FAILED: RED_BADGE,
-  EXPIRED: RED_BADGE,
+  CANCELLED: "red",
+  REJECTED: "red",
+  FAILED: "red",
+  EXPIRED: "red",
 };
 
-/** The single badge helper reused by every seller page. */
-export function StatusBadge({ status }: { status: string }) {
-  return (
-    <span
-      className={`inline-block whitespace-nowrap rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${
-        STATUS_BADGE_STYLES[status] ?? SLATE_BADGE
-      }`}
-    >
-      {status}
-    </span>
-  );
+/** The single status chip helper reused by every seller page. */
+export function statusTag(status: string) {
+  return <Tag color={STATUS_TAG_COLORS[status] ?? "default"}>{status}</Tag>;
 }
 
 /* ------------------------------------------------------------------ */
-/* Loading skeletons — same layout as the real content                */
+/* Seller header (antd Layout) with active-route highlighting          */
 /* ------------------------------------------------------------------ */
 
-/** Generic pulsing block; pass width/height/rounding classes for the shape. */
-export function SkeletonBlock({ className = "" }: { className?: string }) {
-  return <div aria-hidden="true" className={`animate-pulse rounded-lg bg-slate-200 ${className}`} />;
-}
+const SELLER_MENU_ITEMS: MenuProps["items"] = [
+  { key: "/seller", label: <Link href="/seller">Tổng quan</Link> },
+  { key: "/seller/orders", label: <Link href="/seller/orders">Đơn hàng</Link> },
+  { key: "/seller/payouts", label: <Link href="/seller/payouts">Thanh toán</Link> },
+  { key: "/", label: <Link href="/">Về cửa hàng</Link> },
+];
 
-/** KPI card skeleton grid with the same card shape as the loaded one. */
-export function SkeletonKpiCards({
-  count: cardCount = 5,
-  className = "grid-cols-2 sm:grid-cols-3 xl:grid-cols-5",
-}: {
-  count?: number;
-  className?: string;
-}) {
-  return (
-    <div aria-hidden="true" className={`grid gap-4 ${className}`}>
-      {Array.from({ length: cardCount }, (_, index) => (
-        <div key={index} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-          <div className="flex items-center justify-between gap-2">
-            <SkeletonBlock className="h-3 w-20" />
-            <SkeletonBlock className="h-8 w-8 rounded-lg" />
-          </div>
-          <SkeletonBlock className="mt-3 h-6 w-28" />
-        </div>
-      ))}
-    </div>
-  );
-}
-
-/** Pulsing <tr> rows to render inside an existing table <tbody>. */
-export function SkeletonTableRows({ rows = 6, cols = 6 }: { rows?: number; cols?: number }) {
-  return (
-    <>
-      {Array.from({ length: rows }, (_, row) => (
-        <tr key={row} className="border-t border-slate-100">
-          {Array.from({ length: cols }, (_, col) => (
-            <td key={col} className="px-3 py-3">
-              <SkeletonBlock className="h-4 w-full max-w-[120px]" />
-            </td>
-          ))}
-        </tr>
-      ))}
-    </>
-  );
-}
-
-/* ------------------------------------------------------------------ */
-/* Empty states — friendly, never a bare empty table                  */
-/* ------------------------------------------------------------------ */
-
-/** Shared empty state: icon + title + one-line hint on how to get data. */
-export function EmptyState({
-  icon,
-  title,
-  hint,
-  className = "",
-}: {
-  icon: string;
-  title: string;
-  hint?: string;
-  className?: string;
-}) {
-  return (
-    <div className={`flex flex-col items-center justify-center gap-1.5 px-6 py-12 text-center ${className}`}>
-      <span className="material-symbols-outlined text-4xl text-slate-300" aria-hidden="true">
-        {icon}
-      </span>
-      <p className="text-sm font-bold text-slate-700">{title}</p>
-      {hint ? <p className="max-w-md text-xs text-slate-500">{hint}</p> : null}
-    </div>
-  );
-}
-
-/* ------------------------------------------------------------------ */
-/* Seller navigation with active-route highlighting                   */
-/* ------------------------------------------------------------------ */
-
-export type SellerNavLink = { href: string; label: string };
-
-/** "/seller" is exact-only so it does not stay active on child routes. */
-function isLinkActive(pathname: string, href: string): boolean {
-  if (href === "/seller") return pathname === "/seller";
-  return pathname === href || pathname.startsWith(`${href}/`);
-}
-
-/** Header nav links for the seller portal; highlights the active route. */
-export function SellerNavLinks({
-  links,
-  variant,
-}: {
-  links: SellerNavLink[];
-  variant: "desktop" | "mobile";
-}) {
-  const pathname = usePathname() ?? "";
-
-  if (variant === "mobile") {
-    return (
-      <nav
-        className="flex items-center gap-2 overflow-x-auto border-t border-slate-100 px-4 py-2.5 text-xs font-semibold md:hidden"
-        aria-label="Điều hướng cổng người bán"
-      >
-        {links.map((link) => {
-          const active = isLinkActive(pathname, link.href);
-          return (
-            <Link
-              key={link.href}
-              href={link.href}
-              aria-current={active ? "page" : undefined}
-              className={`whitespace-nowrap rounded-full px-3.5 py-1.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00B4D8]/60 ${
-                active
-                  ? "bg-[#003F87] text-white shadow-sm"
-                  : "bg-slate-100 text-slate-700 hover:bg-slate-200"
-              }`}
-            >
-              {link.label}
-            </Link>
-          );
-        })}
-      </nav>
-    );
+/**
+ * Active route for the header menu. "/seller" is exact-only so it does not
+ * stay highlighted on child routes (same rule as the previous portal nav).
+ */
+function activeMenuKey(pathname: string): string {
+  if (pathname === "/seller") return "/seller";
+  if (pathname === "/seller/orders" || pathname.startsWith("/seller/orders/")) {
+    return "/seller/orders";
   }
+  if (pathname === "/seller/payouts" || pathname.startsWith("/seller/payouts/")) {
+    return "/seller/payouts";
+  }
+  return "";
+}
+
+/**
+ * Dark antd header for the seller portal: brand on the left, horizontal
+ * Menu (Tổng quan / Đơn hàng / Thanh toán / Về cửa hàng) with the active
+ * route rendered as a solid colorPrimary chip. Uses a nested ConfigProvider
+ * (dark algorithm + colorPrimary #003F87) so the header theme is isolated
+ * from the light page content below it.
+ */
+export function SellerHeader() {
+  const pathname = usePathname() ?? "";
+  const router = useRouter();
+  const { user, logout } = useAuth();
+  const selectedKey = activeMenuKey(pathname);
 
   return (
-    <nav
-      className="hidden items-center gap-7 text-sm font-semibold md:flex"
-      aria-label="Điều hướng cổng người bán"
-    >
-      {links.map((link) => {
-        const active = isLinkActive(pathname, link.href);
-        return (
-          <Link
-            key={link.href}
-            href={link.href}
-            aria-current={active ? "page" : undefined}
-            className={`border-b-2 pb-0.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00B4D8]/60 ${
-              active
-                ? "border-[#00B4D8] text-[#003F87]"
-                : "border-transparent text-slate-800 hover:text-[#003F87]"
-            }`}
-          >
-            {link.label}
-          </Link>
-        );
-      })}
-    </nav>
+    <ConfigProvider theme={{ algorithm: theme.darkAlgorithm, token: { colorPrimary: "#003F87" } }}>
+      <Layout.Header
+        style={{
+          position: "sticky",
+          top: 0,
+          zIndex: 50,
+          display: "flex",
+          alignItems: "center",
+          gap: 16,
+          paddingInline: 24,
+        }}
+      >
+        <Link
+          href="/seller"
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 10,
+            color: "inherit",
+            whiteSpace: "nowrap",
+          }}
+        >
+          <ShopOutlined style={{ fontSize: 20 }} />
+          <span style={{ fontSize: 16, fontWeight: 800 }}>
+            Cổng người bán <span style={{ opacity: 0.45 }}>·</span> AutoNova
+          </span>
+        </Link>
+        <Menu
+          mode="horizontal"
+          theme="dark"
+          items={SELLER_MENU_ITEMS}
+          selectedKeys={selectedKey ? [selectedKey] : []}
+          style={{ flex: 1, minWidth: 0, background: "transparent", borderBottom: "none" }}
+        />
+        {user ? (
+          <Space size={8} align="center" style={{ flexShrink: 0 }}>
+            <Avatar size={28} style={{ backgroundColor: "#003F87", fontSize: 12, fontWeight: 800 }}>
+              {user.name.slice(0, 1).toUpperCase()}
+            </Avatar>
+            <span className="hidden max-w-32 truncate text-xs font-semibold text-slate-200 sm:inline">
+              {user.name}
+            </span>
+            <Button
+              type="text"
+              size="small"
+              aria-label="Đăng xuất"
+              icon={<LogoutOutlined />}
+              onClick={() => {
+                logout();
+                router.push("/login");
+              }}
+            />
+          </Space>
+        ) : null}
+      </Layout.Header>
+    </ConfigProvider>
+  );
+}
+
+/**
+ * Client-side Ant Design Layout shell for the seller portal so Layout.Content
+ * stays behind a "use client" boundary instead of being evaluated in an RSC layout.
+ */
+export function SellerShell({ children }: { children: React.ReactNode }) {
+  return (
+    <Layout style={{ minHeight: "100vh", background: "#f1f5f9" }}>
+      <SellerHeader />
+      <Layout.Content>
+        <div className="mx-auto w-full max-w-7xl px-4 py-8 sm:px-6 lg:px-8">{children}</div>
+      </Layout.Content>
+    </Layout>
   );
 }

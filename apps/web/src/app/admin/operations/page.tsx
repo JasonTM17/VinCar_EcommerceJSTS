@@ -1,171 +1,433 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { Alert, App, Button, Card, Form, Input, Modal, Popconfirm, Select, Space, Table, Typography } from "antd";
+import type { TableProps } from "antd";
+import { PlusOutlined, SendOutlined } from "@ant-design/icons";
 import { apiFetch } from "@/lib/api";
-import { StatusBadge } from "@/components/admin/finance-ui/StatusBadge";
-import { SkeletonKpiCards, SkeletonRows } from "@/components/admin/finance-ui/Skeleton";
-import { EmptyRow } from "@/components/admin/finance-ui/EmptyState";
+import { StatusTag } from "@/components/admin/antd/StatusTag";
+import { TableEmpty } from "@/components/admin/antd/TableEmpty";
+import { KpiCard } from "@/components/admin/antd/KpiCard";
 
 type Analytics = {
   orders: { total: number; byStatus: Record<string, number>; conversionRate: number; cancelled: number };
   money: { depositsCollectedVnd: string; refundsPendingVnd: string };
   testDrives: { total: number; byStatus: Record<string, number> };
 };
-type Unit = { id: string; vin: string | null; status: string; dealerId: string; modelId: string; createdAt: string };
-type Reservation = { id: string; status: string; orderId: string; vehicleUnitId: string | null; expiresAt: string; createdAt: string };
+type Dealer = { id: string; name: string };
+type Vehicle = { id: string; name: string; trims: { id: string; name: string }[] };
+type Unit = {
+  id: string;
+  vin: string | null;
+  status: string;
+  dealerId: string;
+  modelId: string;
+  trimId?: string | null;
+  model?: { name: string } | null;
+  trim?: { name: string } | null;
+  createdAt: string;
+};
+type Reservation = {
+  id: string;
+  status: string;
+  orderId: string;
+  vehicleUnitId: string | null;
+  expiresAt: string;
+  createdAt: string;
+};
+type OutboxEvent = {
+  id: string;
+  type: string;
+  status: string;
+  attempts: number;
+  createdAt: string;
+  processedAt: string | null;
+};
 
 const vnd = (value: string) => `${Number(value).toLocaleString("vi-VN")} ₫`;
 const token = () => localStorage.getItem("autonova_token");
 
 export default function AdminOperations() {
+  const { message } = App.useApp();
   const [analytics, setAnalytics] = useState<Analytics | null>(null);
   const [units, setUnits] = useState<Unit[]>([]);
   const [reservations, setReservations] = useState<Reservation[]>([]);
+  const [outbox, setOutbox] = useState<OutboxEvent[]>([]);
+  const [dealers, setDealers] = useState<Dealer[]>([]);
+  const [vehicles, setVehicles] = useState<Vehicle[]>([]);
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
+  const [dispatchBusy, setDispatchBusy] = useState(false);
   const [loaded, setLoaded] = useState(false);
+
+  const [showAddUnit, setShowAddUnit] = useState(false);
+  const [unitDealerId, setUnitDealerId] = useState("");
+  const [unitModelId, setUnitModelId] = useState("");
+  const [unitTrimId, setUnitTrimId] = useState("");
+  const [unitVin, setUnitVin] = useState("");
+  const [unitStatus, setUnitStatus] = useState("IN_STOCK");
+  const [createBusy, setCreateBusy] = useState(false);
 
   const load = useCallback(async () => {
     setError("");
     try {
       const auth = { token: token() };
-      const [a, u, r] = await Promise.all([
+      const [a, u, r, o, d, v] = await Promise.all([
         apiFetch<Analytics>("/admin/analytics", auth),
         apiFetch<Unit[]>("/admin/inventory", auth),
         apiFetch<Reservation[]>("/admin/inventory/reservations", auth),
+        apiFetch<OutboxEvent[]>("/admin/outbox", auth).catch(() => []),
+        apiFetch<Dealer[]>("/dealers"),
+        apiFetch<{ data: Vehicle[] }>("/vehicles?limit=50"),
       ]);
-      setAnalytics(a); setUnits(Array.isArray(u) ? u : []); setReservations(Array.isArray(r) ? r : []);
-    } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
-    finally { setLoaded(true); }
-  }, []);
+      setAnalytics(a);
+      setUnits(Array.isArray(u) ? u : []);
+      setReservations(Array.isArray(r) ? r : []);
+      setOutbox(Array.isArray(o) ? o : []);
+      const dList = Array.isArray(d) ? d : [];
+      setDealers(dList);
+      if (dList.length > 0 && !unitDealerId) setUnitDealerId(dList[0].id);
+      const vList = Array.isArray(v?.data) ? v.data : [];
+      setVehicles(vList);
+      if (vList.length > 0 && !unitModelId) {
+        setUnitModelId(vList[0].id);
+        setUnitTrimId(vList[0].trims?.[0]?.id ?? "");
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setLoaded(true);
+    }
+  }, [unitDealerId, unitModelId]);
 
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    void load();
+  }, [load]);
 
   async function releaseExpired() {
-    setBusy(true); setError(""); setNotice("");
+    setBusy(true);
+    setError("");
     try {
-      const result = await apiFetch<{ released: number }>("/admin/inventory/release-expired", { method: "POST", token: token() });
-      setNotice(`Đã giải phóng ${result.released} reservation hết hạn.`);
+      const result = await apiFetch<{ released: number }>("/admin/inventory/release-expired", {
+        method: "POST",
+        token: token(),
+      });
+      void message.success(`Đã giải phóng ${result.released} lượt giữ chỗ hết hạn.`);
       await load();
-    } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
-    finally { setBusy(false); }
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      setError(msg);
+      void message.error(msg);
+    } finally {
+      setBusy(false);
+    }
   }
 
-  const cards = analytics ? [
-    ["Tổng đơn", String(analytics.orders.total)],
-    ["Đã cọc", String(analytics.orders.byStatus.DEPOSIT_PAID ?? 0)],
-    ["Tiền cọc", vnd(analytics.money.depositsCollectedVnd)],
-    ["Chờ hoàn", vnd(analytics.money.refundsPendingVnd)],
-    ["Lái thử", String(analytics.testDrives.total)],
-    ["Tỉ lệ chuyển đổi", `${analytics.orders.conversionRate.toLocaleString("vi-VN", { maximumFractionDigits: 2 })}%`],
-  ] : [];
+  async function dispatchOutbox() {
+    setDispatchBusy(true);
+    try {
+      const result = await apiFetch<{ pending: number; processed: number }>("/admin/outbox/dispatch", {
+        method: "POST",
+        token: token(),
+      });
+      void message.success(`Đã xử lý ${result.processed}/${result.pending} sự kiện Outbox.`);
+      await load();
+    } catch (e) {
+      void message.error(e instanceof Error ? e.message : String(e));
+    } finally {
+      setDispatchBusy(false);
+    }
+  }
+
+  async function createUnit() {
+    if (!unitDealerId || !unitModelId) {
+      void message.warning("Vui lòng chọn đại lý và dòng xe.");
+      return;
+    }
+    setCreateBusy(true);
+    try {
+      await apiFetch("/admin/inventory/vehicle-units", {
+        method: "POST",
+        token: token(),
+        body: JSON.stringify({
+          dealerId: unitDealerId,
+          modelId: unitModelId,
+          ...(unitTrimId ? { trimId: unitTrimId } : {}),
+          ...(unitVin.trim() ? { vin: unitVin.trim() } : {}),
+          status: unitStatus,
+        }),
+      });
+      void message.success("Đã nhập thêm xe vào kho.");
+      setUnitVin("");
+      setShowAddUnit(false);
+      await load();
+    } catch (e) {
+      void message.error(e instanceof Error ? e.message : String(e));
+    } finally {
+      setCreateBusy(false);
+    }
+  }
+
+  const dealerNameById = new Map(dealers.map((d) => [d.id, d.name]));
+  const selectedVehicle = vehicles.find((v) => v.id === unitModelId);
+
+  const cards = analytics
+    ? [
+        ["Tổng đơn", String(analytics.orders.total)],
+        ["Đã cọc", String(analytics.orders.byStatus.DEPOSIT_PAID ?? 0)],
+        ["Tiền cọc", vnd(analytics.money.depositsCollectedVnd)],
+        ["Chờ hoàn", vnd(analytics.money.refundsPendingVnd)],
+        ["Lái thử", String(analytics.testDrives.total)],
+        ["Tỉ lệ chuyển đổi", `${analytics.orders.conversionRate.toLocaleString("vi-VN", { maximumFractionDigits: 2 })}%`],
+      ]
+    : [];
+
+  const reservationColumns: TableProps<Reservation>["columns"] = [
+    {
+      title: "Mã giữ chỗ",
+      dataIndex: "id",
+      render: (value: string) => <span className="font-mono text-xs">{value.slice(-8)}</span>,
+    },
+    {
+      title: "Đơn hàng",
+      dataIndex: "orderId",
+      render: (value: string) => <span className="font-mono text-xs">{value.slice(-8)}</span>,
+    },
+    {
+      title: "Mã xe",
+      dataIndex: "vehicleUnitId",
+      render: (value: string | null) => <span className="font-mono text-xs">{value?.slice(-8) ?? "—"}</span>,
+    },
+    { title: "Trạng thái", dataIndex: "status", render: (value: string) => <StatusTag status={value} /> },
+    {
+      title: "Hết hạn",
+      dataIndex: "expiresAt",
+      render: (value: string) => <span className="text-xs">{new Date(value).toLocaleString("vi-VN")}</span>,
+    },
+  ];
+
+  const unitColumns: TableProps<Unit>["columns"] = [
+    {
+      title: "Mã xe",
+      dataIndex: "id",
+      render: (value: string) => <span className="font-mono text-xs">{value.slice(-8)}</span>,
+    },
+    {
+      title: "Số khung (VIN)",
+      dataIndex: "vin",
+      render: (value: string | null) => <span className="font-mono text-xs">{value ?? "Chờ gán VIN"}</span>,
+    },
+    {
+      title: "Đại lý",
+      dataIndex: "dealerId",
+      render: (value: string) => dealerNameById.get(value) ?? <span className="font-mono text-xs">{value}</span>,
+    },
+    {
+      title: "Dòng xe & Phiên bản",
+      render: (_, u) => (
+        <Space orientation="vertical" size={0}>
+          <span className="font-medium">{u.model?.name ?? u.modelId.slice(-8)}</span>
+          {u.trim?.name && (
+            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+              {u.trim.name}
+            </Typography.Text>
+          )}
+        </Space>
+      ),
+    },
+    { title: "Trạng thái", dataIndex: "status", render: (value: string) => <StatusTag status={value} /> },
+  ];
+
+  const outboxColumns: TableProps<OutboxEvent>["columns"] = [
+    { title: "Loại sự kiện", dataIndex: "type", render: (v: string) => <span className="font-mono text-xs">{v}</span> },
+    { title: "Trạng thái", dataIndex: "status", render: (v: string) => <StatusTag status={v} /> },
+    { title: "Số lần thử", dataIndex: "attempts" },
+    {
+      title: "Tạo lúc",
+      dataIndex: "createdAt",
+      render: (v: string) => <span className="text-xs">{new Date(v).toLocaleString("vi-VN")}</span>,
+    },
+    {
+      title: "Hoàn tất",
+      dataIndex: "processedAt",
+      render: (v: string | null) =>
+        v ? <span className="text-xs">{new Date(v).toLocaleString("vi-VN")}</span> : <Typography.Text type="secondary">—</Typography.Text>,
+    },
+  ];
 
   return (
     <div className="space-y-6">
-      {error && <p role="alert" className="rounded-xl bg-red-50 px-4 py-3 text-sm font-semibold text-red-700">{error}</p>}
-      {notice && <p role="status" className="rounded-xl bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-700">{notice}</p>}
+      {error && <Alert type="error" showIcon message={error} />}
+      <Typography.Title level={3} style={{ marginTop: 0, marginBottom: 0 }}>
+        Vận hành &amp; Tồn kho
+      </Typography.Title>
       {!loaded ? (
-        <SkeletonKpiCards count={6} className="grid gap-4 sm:grid-cols-2 xl:grid-cols-6" />
+        <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-6" aria-hidden="true">
+          {Array.from({ length: 6 }, (_, i) => (
+            <KpiCard key={i} title="" value="" loading />
+          ))}
+        </section>
       ) : (
         <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-6">
-          {cards.map(([label, value]) => <div key={label} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"><p className="text-[11px] font-bold uppercase tracking-wide text-slate-500">{label}</p><strong className="mt-2 block text-xl font-extrabold text-slate-900">{value}</strong></div>)}
+          {cards.map(([label, value]) => (
+            <KpiCard key={label} title={label} value={value} />
+          ))}
         </section>
       )}
-      <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-        <div className="flex items-center justify-between gap-3">
-          <div>
-            <h2 className="text-lg font-extrabold text-slate-900">Inventory reservations</h2>
-            <p className="text-xs text-slate-500">{loaded ? `${reservations.length} reservation gần nhất` : "Đang tải dữ liệu…"}</p>
-          </div>
-          <button
-            disabled={busy}
-            onClick={releaseExpired}
-            title="Giải phóng các reservation đã quá hạn"
-            className="rounded-lg bg-[#003F87] px-4 py-2 text-xs font-bold text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00B4D8] disabled:cursor-not-allowed disabled:opacity-40"
-          >
-            {busy ? "Đang xử lý…" : "Giải phóng hết hạn"}
-          </button>
-        </div>
-        <div className="mt-4 overflow-x-auto">
-          <table className="w-full min-w-[680px] text-left text-sm">
-            <thead className="bg-slate-50 text-xs uppercase text-slate-500">
-              <tr>
-                <th className="px-3 py-2">Reservation</th>
-                <th className="px-3 py-2">Order</th>
-                <th className="px-3 py-2">Unit</th>
-                <th className="px-3 py-2">Trạng thái</th>
-                <th className="px-3 py-2">Hết hạn</th>
-              </tr>
-            </thead>
-            <tbody>
-              {!loaded ? (
-                <SkeletonRows rows={5} cols={5} />
-              ) : reservations.length === 0 ? (
-                <EmptyRow
-                  colSpan={5}
-                  icon="timer"
-                  title="Chưa có reservation nào"
-                  hint="Reservation được tạo khi khách đặt cọc giữ xe — nhấn “Giải phóng hết hạn” để dọn các reservation quá hạn."
-                />
-              ) : (
-                reservations.slice(0, 20).map((r) => (
-                  <tr key={r.id} className="border-t border-slate-100">
-                    <td className="px-3 py-2 font-mono text-xs">{r.id.slice(-8)}</td>
-                    <td className="px-3 py-2 font-mono text-xs">{r.orderId.slice(-8)}</td>
-                    <td className="px-3 py-2 font-mono text-xs">{r.vehicleUnitId?.slice(-8) ?? "—"}</td>
-                    <td className="px-3 py-2"><StatusBadge status={r.status} /></td>
-                    <td className="px-3 py-2 text-xs">{new Date(r.expiresAt).toLocaleString("vi-VN")}</td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-      </section>
-      <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-        <div className="flex items-center justify-between gap-3">
-          <div>
-            <h2 className="text-lg font-extrabold text-slate-900">Vehicle units</h2>
-            <p className="text-xs text-slate-500">{loaded ? `${units.length} vehicle unit trong kho` : "Đang tải dữ liệu…"}</p>
-          </div>
-        </div>
-        <div className="mt-4 overflow-x-auto">
-          <table className="w-full min-w-[620px] text-left text-sm">
-            <thead className="bg-slate-50 text-xs uppercase text-slate-500">
-              <tr>
-                <th className="px-3 py-2">Unit</th>
-                <th className="px-3 py-2">VIN</th>
-                <th className="px-3 py-2">Dealer</th>
-                <th className="px-3 py-2">Model</th>
-                <th className="px-3 py-2">Trạng thái</th>
-              </tr>
-            </thead>
-            <tbody>
-              {!loaded ? (
-                <SkeletonRows rows={6} cols={5} />
-              ) : units.length === 0 ? (
-                <EmptyRow
-                  colSpan={5}
-                  icon="directions_car"
-                  title="Chưa có vehicle unit nào"
-                  hint="Thêm xe vào kho từ trang danh mục để dữ liệu xuất hiện tại đây."
-                />
-              ) : (
-                units.slice(0, 30).map((u) => (
-                  <tr key={u.id} className="border-t border-slate-100">
-                    <td className="px-3 py-2 font-mono text-xs">{u.id.slice(-8)}</td>
-                    <td className="px-3 py-2 font-mono text-xs">{u.vin ?? "—"}</td>
-                    <td className="px-3 py-2 font-mono text-xs">{u.dealerId.slice(-8)}</td>
-                    <td className="px-3 py-2 font-mono text-xs">{u.modelId.slice(-8)}</td>
-                    <td className="px-3 py-2"><StatusBadge status={u.status} /></td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-      </section>
+
+      <Card
+        title="Giữ chỗ tồn kho"
+        extra={
+          <Space wrap>
+            <Typography.Text type="secondary">
+              {loaded ? `${reservations.length} lượt giữ chỗ gần nhất` : "Đang tải dữ liệu…"}
+            </Typography.Text>
+            <Popconfirm
+              title="Giải phóng các lượt giữ chỗ đã quá hạn?"
+              okText="Giải phóng"
+              cancelText="Hủy"
+              onConfirm={() => releaseExpired()}
+            >
+              <Button type="primary" loading={busy} title="Giải phóng các lượt giữ chỗ đã quá hạn">
+                Giải phóng hết hạn
+              </Button>
+            </Popconfirm>
+          </Space>
+        }
+      >
+        <Table<Reservation>
+          size="middle"
+          rowKey="id"
+          loading={!loaded}
+          pagination={{ pageSize: 10, hideOnSinglePage: true }}
+          scroll={{ x: 680 }}
+          locale={{
+            emptyText: (
+              <TableEmpty
+                title="Chưa có lượt giữ chỗ nào"
+                hint="Lượt giữ chỗ được tạo tự động khi khách hàng đặt cọc xe."
+              />
+            ),
+          }}
+          columns={reservationColumns}
+          dataSource={reservations.slice(0, 20)}
+        />
+      </Card>
+
+      <Card
+        title="Kho xe đại lý"
+        extra={
+          <Space wrap>
+            <Typography.Text type="secondary">
+              {loaded ? `${units.length} xe trong kho` : "Đang tải dữ liệu…"}
+            </Typography.Text>
+            <Button type="primary" icon={<PlusOutlined />} onClick={() => setShowAddUnit(true)}>
+              Nhập xe vào kho
+            </Button>
+          </Space>
+        }
+      >
+        <Table<Unit>
+          size="middle"
+          rowKey="id"
+          loading={!loaded}
+          pagination={{ pageSize: 10, hideOnSinglePage: true }}
+          scroll={{ x: 680 }}
+          locale={{
+            emptyText: (
+              <TableEmpty
+                title="Chưa có xe nào trong kho"
+                hint="Nhấn “Nhập xe vào kho” để bổ sung xe có sẵn cho showroom."
+              />
+            ),
+          }}
+          columns={unitColumns}
+          dataSource={units.slice(0, 30)}
+        />
+      </Card>
+
+      <Card
+        title="Hàng đợi sự kiện (Outbox)"
+        extra={
+          <Space wrap>
+            <Typography.Text type="secondary">
+              {loaded ? `${outbox.filter((e) => e.status === "PENDING").length} chờ xử lý` : "Đang tải…"}
+            </Typography.Text>
+            <Button icon={<SendOutlined />} loading={dispatchBusy} onClick={() => void dispatchOutbox()}>
+              Xử lý ngay
+            </Button>
+          </Space>
+        }
+      >
+        <Table<OutboxEvent>
+          size="middle"
+          rowKey="id"
+          loading={!loaded}
+          pagination={{ pageSize: 8, hideOnSinglePage: true }}
+          scroll={{ x: 640 }}
+          locale={{
+            emptyText: <TableEmpty title="Hàng đợi trống" hint="Các sự kiện thông báo đơn hàng & hoàn tiền sẽ hiển thị tại đây." />,
+          }}
+          columns={outboxColumns}
+          dataSource={outbox.slice(0, 20)}
+        />
+      </Card>
+
+      <Modal
+        open={showAddUnit}
+        title="Nhập xe mới vào kho"
+        okText="Thêm xe"
+        cancelText="Hủy"
+        confirmLoading={createBusy}
+        onOk={() => void createUnit()}
+        onCancel={() => setShowAddUnit(false)}
+      >
+        <Form layout="vertical" className="mt-4">
+          <Form.Item label="Showroom đại lý" required>
+            <Select
+              value={unitDealerId}
+              onChange={(v) => setUnitDealerId(v)}
+              options={dealers.map((d) => ({ label: d.name, value: d.id }))}
+            />
+          </Form.Item>
+          <Form.Item label="Dòng xe" required>
+            <Select
+              value={unitModelId}
+              onChange={(v) => {
+                setUnitModelId(v);
+                const found = vehicles.find((item) => item.id === v);
+                setUnitTrimId(found?.trims?.[0]?.id ?? "");
+              }}
+              options={vehicles.map((v) => ({ label: v.name, value: v.id }))}
+            />
+          </Form.Item>
+          <Form.Item label="Phiên bản">
+            <Select
+              value={unitTrimId}
+              onChange={(v) => setUnitTrimId(v)}
+              options={(selectedVehicle?.trims ?? []).map((t) => ({ label: t.name, value: t.id }))}
+            />
+          </Form.Item>
+          <Form.Item label="Số khung (VIN)">
+            <Input
+              value={unitVin}
+              onChange={(e) => setUnitVin(e.target.value)}
+              placeholder="Ví dụ: RLLV7P26ST000123 (không bắt buộc)"
+            />
+          </Form.Item>
+          <Form.Item label="Trạng thái ban đầu">
+            <Select
+              value={unitStatus}
+              onChange={(v) => setUnitStatus(v)}
+              options={[
+                { label: "Sẵn kho (IN_STOCK)", value: "IN_STOCK" },
+                { label: "Đang vận chuyển (IN_TRANSIT)", value: "IN_TRANSIT" },
+                { label: "Đặt trước (PREORDER)", value: "PREORDER" },
+              ]}
+            />
+          </Form.Item>
+        </Form>
+      </Modal>
     </div>
   );
 }

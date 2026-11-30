@@ -3,17 +3,15 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { Alert, App, Button, Card, Form, Input, Modal, Space, Table, Typography } from "antd";
+import type { TableProps } from "antd";
+import { EditOutlined, EyeOutlined, PlusOutlined } from "@ant-design/icons";
 import { apiFetch } from "@/lib/api";
 import type { AdminCmsPageSummary } from "@/lib/cms";
+import { StatusTag } from "@/components/admin/antd/StatusTag";
+import { TableEmpty } from "@/components/admin/antd/TableEmpty";
 
 type ListResponse = { data: AdminCmsPageSummary[]; meta: { total: number; page: number; pages: number } };
-
-const input = "rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-[#003F87]";
-const statusStyle: Record<string, string> = {
-  DRAFT: "bg-amber-100 text-amber-800",
-  PUBLISHED: "bg-emerald-100 text-emerald-800",
-  ARCHIVED: "bg-slate-200 text-slate-700",
-};
 
 function token() {
   return localStorage.getItem("autonova_token");
@@ -21,11 +19,13 @@ function token() {
 
 export default function AdminCmsPages() {
   const router = useRouter();
+  const { message } = App.useApp();
   const [pages, setPages] = useState<AdminCmsPageSummary[]>([]);
   const [slug, setSlug] = useState("");
   const [title, setTitle] = useState("");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [showCreateModal, setShowCreateModal] = useState(false);
   const [error, setError] = useState("");
 
   const load = useCallback(async () => {
@@ -33,7 +33,7 @@ export default function AdminCmsPages() {
     setError("");
     try {
       const response = await apiFetch<ListResponse>("/admin/cms/pages?limit=50", { token: token() });
-      setPages(response.data);
+      setPages(Array.isArray(response.data) ? response.data : []);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -41,60 +41,148 @@ export default function AdminCmsPages() {
     }
   }, []);
 
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    void load();
+  }, [load]);
 
-  async function createPage(event: React.FormEvent) {
-    event.preventDefault();
+  async function createPage() {
+    const trimmedSlug = slug.trim();
+    const trimmedTitle = title.trim();
+    if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(trimmedSlug) || !trimmedTitle) {
+      void message.error("Slug chỉ gồm chữ thường, số và dấu gạch ngang (vd: uu-dai-thang-12), và tiêu đề không được trống.");
+      return;
+    }
     setSaving(true);
-    setError("");
     try {
       const created = await apiFetch<AdminCmsPageSummary>("/admin/cms/pages", {
         method: "POST",
         token: token(),
-        body: JSON.stringify({ slug, title, blocks: [] }),
+        body: JSON.stringify({ slug: trimmedSlug, title: trimmedTitle, blocks: [] }),
       });
+      void message.success(`Đã tạo trang ${created.title}.`);
+      setShowCreateModal(false);
       router.push(`/admin/cms/${created.id}`);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      void message.error(e instanceof Error ? e.message : String(e));
       setSaving(false);
     }
   }
 
+  const columns: TableProps<AdminCmsPageSummary>["columns"] = [
+    {
+      title: "Trang",
+      dataIndex: "title",
+      render: (value: string) => <span className="font-bold text-slate-900">{value}</span>,
+    },
+    {
+      title: "Slug",
+      dataIndex: "slug",
+      render: (value: string) => <span className="font-mono text-xs text-slate-600">/cms/{value}</span>,
+    },
+    {
+      title: "Trạng thái",
+      dataIndex: "status",
+      render: (value: string) => <StatusTag status={value} />,
+    },
+    {
+      title: "Bản published",
+      dataIndex: "publishedVersion",
+      render: (value: number | null) => (value ? `v${value}` : "—"),
+    },
+    {
+      title: "Cập nhật",
+      dataIndex: "updatedAt",
+      render: (value: string) => <span className="text-xs text-slate-500">{new Date(value).toLocaleString("vi-VN")}</span>,
+    },
+    {
+      title: "Thao tác",
+      align: "right",
+      render: (_, page) => (
+        <Space size={8}>
+          <Link href={`/admin/cms/${page.id}`}>
+            <Button size="small" icon={<EditOutlined />}>
+              Sửa
+            </Button>
+          </Link>
+          {page.status === "PUBLISHED" && (
+            <Link href={`/cms/${page.slug}`} target="_blank">
+              <Button size="small" type="primary" ghost icon={<EyeOutlined />}>
+                Xem
+              </Button>
+            </Link>
+          )}
+        </Space>
+      ),
+    },
+  ];
+
   return (
     <div className="space-y-6">
-      <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-        <h2 className="text-lg font-extrabold text-slate-900">Tạo trang CMS</h2>
-        <form onSubmit={createPage} className="mt-4 grid gap-3 md:grid-cols-[1fr_1fr_auto]">
-          <input required pattern="[a-z0-9]+(-[a-z0-9]+)*" value={slug} onChange={(e) => setSlug(e.target.value)} placeholder="slug-trang" className={input} />
-          <input required value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Tiêu đề trang" className={input} />
-          <button disabled={saving} className="rounded-lg bg-[#003F87] px-5 py-2 text-sm font-bold text-white disabled:opacity-50">{saving ? "Đang tạo…" : "Tạo trang"}</button>
-        </form>
-        {error && <p role="alert" className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-sm font-semibold text-red-700">{error}</p>}
-      </section>
+      {error && <Alert type="error" showIcon message={error} />}
 
-      <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[760px] text-left text-sm">
-            <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
-              <tr><th className="px-4 py-3">Trang</th><th className="px-4 py-3">Slug</th><th className="px-4 py-3">Trạng thái</th><th className="px-4 py-3">Bản published</th><th className="px-4 py-3">Cập nhật</th><th className="px-4 py-3 text-right">Thao tác</th></tr>
-            </thead>
-            <tbody>
-              {loading && <tr><td colSpan={6} className="px-4 py-8 text-center text-slate-500">Đang tải…</td></tr>}
-              {!loading && pages.length === 0 && <tr><td colSpan={6} className="px-4 py-8 text-center text-slate-500">Chưa có trang CMS.</td></tr>}
-              {pages.map((page) => (
-                <tr key={page.id} className="border-t border-slate-100">
-                  <td className="px-4 py-3 font-bold text-slate-900">{page.title}</td>
-                  <td className="px-4 py-3 font-mono text-xs text-slate-600">/{page.slug}</td>
-                  <td className="px-4 py-3"><span className={`rounded-full px-2.5 py-1 text-xs font-bold ${statusStyle[page.status]}`}>{page.status}</span></td>
-                  <td className="px-4 py-3 text-slate-600">{page.publishedVersion ?? "—"}</td>
-                  <td className="px-4 py-3 text-xs text-slate-500">{new Date(page.updatedAt).toLocaleString("vi-VN")}</td>
-                  <td className="px-4 py-3"><div className="flex justify-end gap-2"><Link className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-bold text-slate-700" href={`/admin/cms/${page.id}`}>Sửa</Link>{page.status === "PUBLISHED" && <Link className="rounded-lg bg-slate-100 px-3 py-1.5 text-xs font-bold text-[#003F87]" href={`/cms/${page.slug}`} target="_blank">Xem</Link>}</div></td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <Typography.Title level={3} style={{ marginTop: 0, marginBottom: 4 }}>
+            Quản lý nội dung CMS
+          </Typography.Title>
+          <Typography.Text type="secondary">
+            Biên tập trang landing page, tin tức &amp; chiến dịch với lịch sử phiên bản và xuất bản trực tiếp.
+          </Typography.Text>
         </div>
-      </section>
+        <Button type="primary" icon={<PlusOutlined />} onClick={() => setShowCreateModal(true)}>
+          Tạo trang mới
+        </Button>
+      </div>
+
+      <Card
+        title="Danh sách trang CMS"
+        extra={
+          <Typography.Text type="secondary">
+            {loading ? "Đang tải dữ liệu…" : `${pages.length} trang`}
+          </Typography.Text>
+        }
+      >
+        <Table<AdminCmsPageSummary>
+          size="middle"
+          rowKey="id"
+          loading={loading}
+          pagination={{ pageSize: 10, hideOnSinglePage: true }}
+          scroll={{ x: 760 }}
+          locale={{
+            emptyText: (
+              <TableEmpty
+                title="Chưa có trang CMS"
+                hint="Nhấn “Tạo trang mới” ở góc trên bên phải để biên tập trang nội dung đầu tiên."
+              />
+            ),
+          }}
+          columns={columns}
+          dataSource={pages}
+        />
+      </Card>
+
+      <Modal
+        open={showCreateModal}
+        title="Tạo trang CMS mới"
+        okText="Tạo trang"
+        cancelText="Hủy"
+        confirmLoading={saving}
+        onOk={() => void createPage()}
+        onCancel={() => setShowCreateModal(false)}
+      >
+        <Form layout="vertical">
+          <Form.Item label="Slug URL" extra="Chỉ dùng chữ thường không dấu, số và dấu gạch ngang (vd: uu-dai-xanh).">
+            <Input
+              value={slug}
+              onChange={(e) => setSlug(e.target.value.toLowerCase())}
+              placeholder="uu-dai-thang-12"
+            />
+          </Form.Item>
+          <Form.Item label="Tiêu đề trang">
+            <Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Chương trình ưu đãi mới" />
+          </Form.Item>
+        </Form>
+      </Modal>
     </div>
   );
 }

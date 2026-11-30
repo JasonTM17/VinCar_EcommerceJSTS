@@ -4,6 +4,14 @@ Modular monolith: Next.js (apps/web) → NestJS REST API (apps/api) → PostgreS
 
 Modules in api: health, auth, users, catalog, recommendations, dealers, test-drives, quotes, orders, payments, notifications, admin, promotions, marketing, settlement, selling, inventory, analytics, finance, cms, chat.
 
+## Web design system
+
+`apps/web` mixes a bespoke Tailwind storefront (hero posters, campaign art) with an Ant Design v6 tooling layer: admin (`AdminShell` antd Layout + Sider/Menu) and the seller portal run on antd components (Table, Statistic, Modal+Form, Segmented, Tag, Skeleton, Empty, Alert, Popconfirm) via `AntdRegistry` + `ConfigProvider` (locale vi_VN, colorPrimary `#003F87`). All data logic, fetch calls and payloads stay framework-agnostic; only presentation differs. Status colors are centralized: green ok/gold pending/blue approved/slate inactive/red failure.
+
+## Storefront SEO
+
+Root metadata (metadataBase from `NEXT_PUBLIC_SITE_URL`, title template `%s | AutoNova`, OpenGraph/Twitter) plus per-route server `layout.tsx` files supply Vietnamese titles/descriptions and canonicals; `/me`, `/checkout`, `/login`, `/admin`, `/seller` are noindex. JSON-LD: Organization + WebSite (SearchAction `?q=`) site-wide and Product/Offer per vehicle detail, server-rendered. `app/robots.ts` disallows private/API paths and points at `app/sitemap.ts` (static storefront routes only; `/cms` is excluded because only `/cms/[slug]` exists).
+
 ## Marketing toolchain
 
 `MarketingCampaign` rows carry a `code` that doubles as the `utm_campaign` value; `POST /orders` accepts an optional `campaignCode` and writes a CONVERTED `MarketingEvent` with the net order value inside the order transaction, so attribution cannot drift from the sale. Campaign funnel events (SENT/OPENED/CLICKED/SUBSCRIBED) are ingested in batches: counts ≤ 50 become real rows, larger blasts collapse into one row with `metadata.batchCount` (stats multiply by it; SPEND and CONVERTED always carry money in `valueVnd`, never a count). Coupons are validated server-side at order creation (`MarketingService.validateCoupon` inside the order transaction) — the client only names a code; percentage coupons use basis points capped by `maxDiscountVnd`, redemptions are unique per order and limited per user and globally. The deposit is 10% of the net (post-coupon) amount. Banners (`HOME_STRIP` etc.), newsletter subscriptions, and public OPENED/CLICKED tracking complete the storefront surface; `GET /admin/marketing/overview` aggregates coupon/campaign/newsletter KPIs for the admin hub.

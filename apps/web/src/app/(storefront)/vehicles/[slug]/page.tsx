@@ -1,8 +1,12 @@
 import Link from "next/link";
 import { apiFetch, type Vehicle } from "@/lib/api";
 import { VehicleTurntable } from "@/components/vehicles/VehicleTurntable";
+import { JsonLd } from "@/components/seo/JsonLd";
+import { getHeroImage } from "@/lib/car-assets";
 
 export const dynamic = "force-dynamic";
+
+const SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000").replace(/\/+$/, "");
 
 export default async function Detail({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
@@ -30,8 +34,33 @@ export default async function Detail({ params }: { params: Promise<{ slug: strin
   const minPrice = vehicle.trims[0]?.basePriceVnd
     ? Number(vehicle.trims[0].basePriceVnd).toLocaleString("vi-VN")
     : "0";
+
+  // Product structured data: name, hero image, description, brand and offers
+  // are all derived from the vehicle already loaded above — no extra fetches.
+  const heroImage = getHeroImage(vehicle.slug)?.src;
+  const baseTrim = vehicle.trims[0];
+  const productJsonLd = {
+    "@context": "https://schema.org",
+    "@type": "Product",
+    name: vehicle.name,
+    ...(heroImage ? { image: `${SITE_URL}${heroImage}` } : {}),
+    description: `${vehicle.name} là mẫu xe điện ${vehicle.category} ${vehicle.seats} chỗ của ${vehicle.brand.name}, tầm di chuyển đến ${baseTrim?.rangeKm ?? 400} km mỗi lần sạc. Xem giá bán, đặt cọc trực tuyến và đăng ký lái thử tại AutoNova.`,
+    url: `${SITE_URL}/vehicles/${vehicle.slug}`,
+    brand: { "@type": "Brand", name: vehicle.brand.name },
+    ...(baseTrim
+      ? {
+          offers: {
+            "@type": "Offer",
+            price: Number(baseTrim.basePriceVnd),
+            priceCurrency: "VND",
+            availability: "https://schema.org/InStock",
+          },
+        }
+      : {}),
+  };
   return (
     <main className="min-h-screen bg-[#F8FAFC]">
+      <JsonLd data={productJsonLd} />
       {/* Top Breadcrumb Header */}
       <div className="bg-white border-b border-slate-200">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 flex items-center justify-between text-xs">

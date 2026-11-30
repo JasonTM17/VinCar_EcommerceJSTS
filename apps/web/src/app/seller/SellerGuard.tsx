@@ -2,12 +2,16 @@
 
 import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { Button, Card, Space, Spin, Typography } from "antd";
+import { LockOutlined, StopOutlined } from "@ant-design/icons";
 import { apiFetch, ApiError } from "@/lib/api";
 import { sellerToken } from "@/app/seller/_shared";
 
 type GuardStatus = "checking" | "anonymous" | "forbidden" | "allowed";
 
 export function SellerGuard({ children }: { children: ReactNode }) {
+  const pathname = usePathname();
   const [status, setStatus] = useState<GuardStatus>("checking");
 
   useEffect(() => {
@@ -38,49 +42,53 @@ export function SellerGuard({ children }: { children: ReactNode }) {
 
   if (status === "checking") {
     return (
-      <p className="py-16 text-center text-sm font-semibold text-slate-500">
-        Đang kiểm tra quyền người bán…
-      </p>
+      <div className="flex flex-col items-center justify-center gap-3 py-20">
+        <Spin size="large" />
+        <Typography.Text type="secondary" strong>
+          Đang kiểm tra quyền người bán…
+        </Typography.Text>
+      </div>
     );
   }
 
   if (status === "anonymous") {
     return (
-      <section className="mx-auto max-w-md rounded-2xl border border-slate-200 bg-white p-8 text-center shadow-sm">
-        <span className="material-symbols-outlined mx-auto mb-3 block text-3xl text-slate-400">
-          lock
-        </span>
-        <h2 className="text-xl font-extrabold text-slate-900">Yêu cầu đăng nhập</h2>
-        <p className="mt-2 text-sm text-slate-500">
+      <Card className="mx-auto max-w-md text-center" styles={{ body: { padding: 32 } }}>
+        <LockOutlined style={{ fontSize: 40, color: "#94a3b8" }} aria-hidden="true" />
+        <Typography.Title level={4} style={{ marginTop: 16, marginBottom: 4 }}>
+          Yêu cầu đăng nhập
+        </Typography.Title>
+        <Typography.Text type="secondary">
           Vui lòng đăng nhập để tiếp tục vào cổng người bán.
-        </p>
-        <Link
-          href="/login"
-          className="mt-6 inline-block rounded-lg bg-[#003F87] px-5 py-2.5 text-sm font-bold text-white transition-colors hover:bg-[#002D62]"
-        >
-          Đăng nhập
-        </Link>
-      </section>
+        </Typography.Text>
+        <div className="mt-6">
+          <Link href={`/login?next=${encodeURIComponent(pathname || "/seller")}`}>
+            <Button type="primary">Đăng nhập</Button>
+          </Link>
+        </div>
+      </Card>
     );
   }
 
   if (status === "forbidden") {
     return (
-      <section className="mx-auto max-w-md rounded-2xl border border-slate-200 bg-white p-8 text-center shadow-sm">
-        <span className="material-symbols-outlined mx-auto mb-3 block text-3xl text-red-500">
-          no_accounts
-        </span>
-        <h2 className="text-xl font-extrabold text-slate-900">Không có quyền truy cập</h2>
-        <p className="mt-2 text-sm font-semibold text-red-600">
+      <Card className="mx-auto max-w-md text-center" styles={{ body: { padding: 32 } }}>
+        <StopOutlined style={{ fontSize: 40, color: "#dc2626" }} aria-hidden="true" />
+        <Typography.Title level={4} style={{ marginTop: 16, marginBottom: 4 }}>
+          Không có quyền truy cập
+        </Typography.Title>
+        <Typography.Text type="danger">
           Tài khoản của bạn không có quyền người bán.
-        </p>
-        <Link
-          href="/"
-          className="mt-6 inline-block rounded-lg border-2 border-slate-200 px-5 py-2.5 text-sm font-bold text-slate-700 transition-colors hover:bg-slate-50"
-        >
-          Về cửa hàng
-        </Link>
-      </section>
+        </Typography.Text>
+        <Space className="mt-6" size={12}>
+          <Link href="/">
+            <Button>Về cửa hàng</Button>
+          </Link>
+          <Link href={`/login?next=${encodeURIComponent(pathname || "/seller")}`}>
+            <Button type="primary">Đổi tài khoản</Button>
+          </Link>
+        </Space>
+      </Card>
     );
   }
 

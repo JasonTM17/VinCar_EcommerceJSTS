@@ -1,14 +1,70 @@
 "use client";
-import { useCallback, useEffect, useState } from "react";
-import { apiFetch } from "@/lib/api";
 
-type Model = { id: string; brandId: string; name: string; slug: string; category: string; seats: number; status: string; brand: { name: string }; trims: { id: string; name: string; basePriceVnd: string }[] };
+import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
+import {
+  Alert,
+  App,
+  Button,
+  Card,
+  Form,
+  Input,
+  InputNumber,
+  Modal,
+  Popconfirm,
+  Select,
+  Space,
+  Table,
+  Tag,
+  Typography,
+} from "antd";
+import type { TableProps } from "antd";
+import { BgColorsOutlined, PlusOutlined } from "@ant-design/icons";
+import { apiFetch } from "@/lib/api";
+import { StatusTag } from "@/components/admin/antd/StatusTag";
+import { TableEmpty } from "@/components/admin/antd/TableEmpty";
+
+type TrimColor = { id: string; name: string; hex: string; surchargeVnd: string };
+type TrimOption = { id: string; name: string; priceVnd: string };
+type Trim = {
+  id: string;
+  name: string;
+  basePriceVnd: string;
+  rangeKm: number;
+  batteryKwh?: string | null;
+  colors: TrimColor[];
+  options: TrimOption[];
+};
+type Model = {
+  id: string;
+  brandId: string;
+  name: string;
+  slug: string;
+  category: string;
+  seats: number;
+  powertrain: string;
+  status: string;
+  brand: { name: string };
+  trims: Trim[];
+};
+
+const token = () => localStorage.getItem("autonova_token");
+const vnd = (value: string | number) => `${Number(value).toLocaleString("vi-VN")} ₫`;
 
 export default function AdminCatalog() {
+  const { message } = App.useApp();
   const [models, setModels] = useState<Model[]>([]);
+  const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [busyId, setBusyId] = useState("");
 
+  // Modal states
+  const [showModelModal, setShowModelModal] = useState(false);
+  const [showTrimModal, setShowTrimModal] = useState(false);
+  const [trimFeatureModal, setTrimFeatureModal] = useState<{ trim: Trim; modelName: string } | null>(null);
+
+  // Create model form
   const [brandId, setBrandId] = useState("");
   const [modelName, setModelName] = useState("");
   const [modelSlug, setModelSlug] = useState("");
@@ -16,139 +72,417 @@ export default function AdminCatalog() {
   const [seats, setSeats] = useState(5);
   const [powertrain, setPowertrain] = useState("Electric");
 
+  // Create trim form
   const [trimModelId, setTrimModelId] = useState("");
   const [trimName, setTrimName] = useState("");
   const [trimPrice, setTrimPrice] = useState("699000000");
   const [rangeKm, setRangeKm] = useState(420);
+  const [batteryKwh, setBatteryKwh] = useState("");
+
+  // Color & option form
+  const [colorName, setColorName] = useState("");
+  const [colorHex, setColorHex] = useState("#003F87");
+  const [colorSurcharge, setColorSurcharge] = useState("0");
+  const [optionName, setOptionName] = useState("");
+  const [optionPrice, setOptionPrice] = useState("15000000");
 
   const load = useCallback(async () => {
+    setError("");
     try {
       const data = await apiFetch<{ data: Model[] }>("/vehicles?limit=50");
-      setModels(data.data);
+      setModels(Array.isArray(data.data) ? data.data : []);
       const firstBrand = data.data[0]?.brandId;
-      if (firstBrand) setBrandId(firstBrand);
+      if (firstBrand) setBrandId((prev) => prev || firstBrand);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setLoaded(true);
     }
   }, []);
 
-  useEffect(() => { load(); }, [load]);
-
-  function withToken(init: RequestInit = {}): RequestInit {
-    const token = localStorage.getItem("autonova_token");
-    return { ...init, headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` } };
-  }
+  useEffect(() => {
+    void load();
+  }, [load]);
 
   async function createModel() {
-    setError("");
-    setNotice("");
+    if (!brandId || !modelName.trim() || !modelSlug.trim()) {
+      void message.error("Vui lòng nhập đầy đủ tên và slug mẫu xe.");
+      return;
+    }
+    setBusy(true);
     try {
       const created = await apiFetch<Model>("/admin/catalog/vehicle-models", {
         method: "POST",
-        ...withToken(),
-        body: JSON.stringify({ brandId, name: modelName, slug: modelSlug, category, seats: Number(seats), powertrain }),
+        token: token(),
+        body: JSON.stringify({
+          brandId,
+          name: modelName.trim(),
+          slug: modelSlug.trim(),
+          category,
+          seats: Number(seats),
+          powertrain: powertrain.trim() || "Electric",
+        }),
       });
-      setNotice(`Đã tạo mẫu xe ${created.name}.`);
+      void message.success(`Đã tạo mẫu xe ${created.name}.`);
       setModelName("");
       setModelSlug("");
+      setShowModelModal(false);
       await load();
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      void message.error(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
     }
   }
 
   async function createTrim() {
-    setError("");
-    setNotice("");
+    if (!trimModelId || !trimName.trim() || !trimPrice.trim()) {
+      void message.error("Vui lòng chọn mẫu xe, tên phiên bản và giá niêm yết.");
+      return;
+    }
+    setBusy(true);
     try {
-      const created = await apiFetch<{ id: string }>(`/admin/catalog/vehicle-models/${trimModelId}/trims`, {
+      await apiFetch<{ id: string }>(`/admin/catalog/vehicle-models/${trimModelId}/trims`, {
         method: "POST",
-        ...withToken(),
-        body: JSON.stringify({ name: trimName, basePriceVnd: trimPrice, rangeKm: Number(rangeKm) }),
+        token: token(),
+        body: JSON.stringify({
+          name: trimName.trim(),
+          basePriceVnd: trimPrice.trim(),
+          rangeKm: Number(rangeKm),
+          ...(batteryKwh.trim() ? { batteryKwh: batteryKwh.trim() } : {}),
+        }),
       });
-      setNotice(`Đã tạo phiên bản ${trimName} (${created.id}).`);
+      void message.success(`Đã thêm phiên bản ${trimName.trim()}.`);
       setTrimName("");
+      setBatteryKwh("");
+      setShowTrimModal(false);
       await load();
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      void message.error(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
     }
   }
 
-  async function archive(id: string) {
-    setError("");
-    setNotice("");
+  async function addColor() {
+    if (!trimFeatureModal || !colorName.trim()) {
+      void message.error("Vui lòng nhập tên màu sơn.");
+      return;
+    }
+    setBusy(true);
     try {
-      await apiFetch(`/admin/catalog/vehicle-models/${id}`, { method: "PATCH", ...withToken(), body: JSON.stringify({ status: "ARCHIVED" }) });
-      setNotice("Đã lưu trữ mẫu xe.");
+      await apiFetch(`/admin/catalog/trims/${trimFeatureModal.trim.id}/colors`, {
+        method: "POST",
+        token: token(),
+        body: JSON.stringify({
+          name: colorName.trim(),
+          hex: colorHex.trim() || "#003F87",
+          surchargeVnd: colorSurcharge.trim() || "0",
+        }),
+      });
+      void message.success(`Đã thêm màu ${colorName.trim()}.`);
+      setColorName("");
+      setColorSurcharge("0");
+      setTrimFeatureModal(null);
       await load();
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      void message.error(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
     }
   }
+
+  async function addOption() {
+    if (!trimFeatureModal || !optionName.trim()) {
+      void message.error("Vui lòng nhập tên phụ kiện / tùy chọn.");
+      return;
+    }
+    setBusy(true);
+    try {
+      await apiFetch(`/admin/catalog/trims/${trimFeatureModal.trim.id}/options`, {
+        method: "POST",
+        token: token(),
+        body: JSON.stringify({
+          name: optionName.trim(),
+          priceVnd: optionPrice.trim() || "0",
+        }),
+      });
+      void message.success(`Đã thêm tùy chọn ${optionName.trim()}.`);
+      setOptionName("");
+      setTrimFeatureModal(null);
+      await load();
+    } catch (e) {
+      void message.error(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function updateStatus(id: string, status: "PUBLISHED" | "ARCHIVED") {
+    setBusyId(id);
+    try {
+      await apiFetch(`/admin/catalog/vehicle-models/${id}`, {
+        method: "PATCH",
+        token: token(),
+        body: JSON.stringify({ status }),
+      });
+      void message.success(status === "ARCHIVED" ? "Đã lưu trữ mẫu xe." : "Đã khôi phục hiển thị mẫu xe.");
+      await load();
+    } catch (e) {
+      void message.error(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusyId("");
+    }
+  }
+
+  const columns: TableProps<Model>["columns"] = [
+    {
+      title: "Mẫu xe",
+      render: (_, m) => (
+        <div>
+          <span className="font-bold text-slate-900">
+            {m.brand.name} {m.name}
+          </span>
+          <div className="font-mono text-xs text-slate-500">/{m.slug}</div>
+        </div>
+      ),
+    },
+    {
+      title: "Phân khúc",
+      render: (_, m) => (
+        <Space size={6} wrap>
+          <Tag>{m.category}</Tag>
+          <span className="text-xs text-slate-600">{m.seats} chỗ</span>
+        </Space>
+      ),
+    },
+    {
+      title: "Trạng thái",
+      dataIndex: "status",
+      render: (value: string) => <StatusTag status={value} />,
+    },
+    {
+      title: "Phiên bản & Giá niêm yết",
+      render: (_, m) =>
+        m.trims.length === 0 ? (
+          <Typography.Text type="secondary">Chưa có phiên bản</Typography.Text>
+        ) : (
+          <div className="space-y-1.5">
+            {m.trims.map((t) => (
+              <div key={t.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-slate-50 px-2.5 py-1.5 text-xs">
+                <div>
+                  <span className="font-semibold text-slate-800">{t.name}</span>{" "}
+                  <span className="font-bold text-[#003F87]">{vnd(t.basePriceVnd)}</span>{" "}
+                  <span className="text-slate-500">· {t.rangeKm} km</span>
+                  <span className="ml-2 text-slate-400">
+                    ({t.colors.length} màu, {t.options.length} tùy chọn)
+                  </span>
+                </div>
+                <Button
+                  size="small"
+                  icon={<BgColorsOutlined />}
+                  onClick={() => setTrimFeatureModal({ trim: t, modelName: m.name })}
+                >
+                  Màu / Phụ kiện
+                </Button>
+              </div>
+            ))}
+          </div>
+        ),
+    },
+    {
+      title: "Thao tác",
+      width: 180,
+      render: (_, m) => (
+        <Space size={8} wrap>
+          <Link href={`/vehicles/${m.slug}`} target="_blank">
+            <Button size="small">Xem</Button>
+          </Link>
+          {m.status !== "ARCHIVED" ? (
+            <Popconfirm
+              title={`Lưu trữ mẫu xe ${m.name}?`}
+              description="Mẫu xe lưu trữ sẽ ẩn khỏi trang cửa hàng công khai."
+              okText="Lưu trữ"
+              cancelText="Hủy"
+              okButtonProps={{ danger: true }}
+              onConfirm={() => void updateStatus(m.id, "ARCHIVED")}
+            >
+              <Button size="small" danger loading={busyId === m.id}>
+                Lưu trữ
+              </Button>
+            </Popconfirm>
+          ) : (
+            <Button size="small" type="primary" loading={busyId === m.id} onClick={() => void updateStatus(m.id, "PUBLISHED")}>
+              Mở bán lại
+            </Button>
+          )}
+        </Space>
+      ),
+    },
+  ];
 
   return (
-    <main className="mx-auto max-w-7xl px-4 py-10">
-      <div className="flex items-center justify-between">
-        <h1 className="text-3xl font-bold">Quản lý danh mục</h1>
-        <a href="/admin" className="text-sm text-cyan-700">Về bảng điều hành</a>
-      </div>
-      {error && <p className="mt-4 rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>}
-      {notice && <p className="mt-4 rounded-lg bg-green-50 px-4 py-3 text-sm text-green-800">{notice}</p>}
+    <div className="space-y-6">
+      {error && <Alert type="error" showIcon message={error} />}
 
-      <div className="mt-8 grid gap-8 lg:grid-cols-2">
-        <section className="rounded-2xl border p-6">
-          <h2 className="text-lg font-semibold">Thêm mẫu xe</h2>
-          <div className="mt-4 space-y-3">
-            <input value={modelName} onChange={(e) => setModelName(e.target.value)} placeholder="Tên (vd: Nova V9)" className="w-full rounded-lg border px-3 py-2" />
-            <input value={modelSlug} onChange={(e) => setModelSlug(e.target.value)} placeholder="Slug (vd: nova-v9)" className="w-full rounded-lg border px-3 py-2" />
-            <div className="flex gap-3">
-              <select value={category} onChange={(e) => setCategory(e.target.value)} className="rounded-lg border px-3 py-2">
-                <option>SUV</option><option>Sedan</option><option>Van</option><option>Hatchback</option>
-              </select>
-              <input type="number" value={seats} onChange={(e) => setSeats(Number(e.target.value))} className="w-24 rounded-lg border px-3 py-2" placeholder="Chỗ ngồi" />
-              <input value={powertrain} onChange={(e) => setPowertrain(e.target.value)} className="rounded-lg border px-3 py-2" placeholder="Powertrain" />
-            </div>
-            <button onClick={createModel} className="rounded-full bg-[#0a1633] px-5 py-2 text-white">Tạo mẫu xe</button>
-          </div>
-        </section>
-
-        <section className="rounded-2xl border p-6">
-          <h2 className="text-lg font-semibold">Thêm phiên bản</h2>
-          <div className="mt-4 space-y-3">
-            <select value={trimModelId} onChange={(e) => setTrimModelId(e.target.value)} className="w-full rounded-lg border px-3 py-2">
-              <option value="">Chọn mẫu xe</option>
-              {models.map((m) => <option key={m.id} value={m.id}>{m.brand.name} {m.name}</option>)}
-            </select>
-            <input value={trimName} onChange={(e) => setTrimName(e.target.value)} placeholder="Tên phiên bản (vd: Plus)" className="w-full rounded-lg border px-3 py-2" />
-            <div className="flex gap-3">
-              <input value={trimPrice} onChange={(e) => setTrimPrice(e.target.value)} className="rounded-lg border px-3 py-2" placeholder="Giá cơ bản (VND)" />
-              <input type="number" value={rangeKm} onChange={(e) => setRangeKm(Number(e.target.value))} className="w-28 rounded-lg border px-3 py-2" placeholder="km" />
-            </div>
-            <button onClick={createTrim} disabled={!trimModelId} className="rounded-full bg-[#0a1633] px-5 py-2 text-white disabled:opacity-50">Tạo phiên bản</button>
-          </div>
-        </section>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <Typography.Title level={3} style={{ marginTop: 0, marginBottom: 4 }}>
+            Quản lý danh mục xe
+          </Typography.Title>
+          <Typography.Text type="secondary">
+            Quản lý mẫu xe đang mở bán, phiên bản pin, màu ngoại thất và phụ kiện tùy chọn.
+          </Typography.Text>
+        </div>
+        <Space wrap>
+          <Button icon={<PlusOutlined />} onClick={() => setShowTrimModal(true)} disabled={models.length === 0}>
+            Thêm phiên bản
+          </Button>
+          <Button type="primary" icon={<PlusOutlined />} onClick={() => setShowModelModal(true)}>
+            Thêm mẫu xe
+          </Button>
+        </Space>
       </div>
 
-      <section className="mt-8 overflow-x-auto rounded-2xl border">
-        <table className="w-full min-w-[720px] text-left text-sm">
-          <thead className="bg-neutral-50 text-neutral-500">
-            <tr><th className="px-4 py-3">Mẫu xe</th><th className="px-4 py-3">Slug</th><th className="px-4 py-3">Phân khúc</th><th className="px-4 py-3">Chỗ ngồi</th><th className="px-4 py-3">Trạng thái</th><th className="px-4 py-3">Phiên bản</th><th className="px-4 py-3"></th></tr>
-          </thead>
-          <tbody>
-            {models.map((m) => (
-              <tr key={m.id} className="border-t align-top">
-                <td className="px-4 py-3 font-medium">{m.brand.name} {m.name}</td>
-                <td className="px-4 py-3 font-mono text-xs">{m.slug}</td>
-                <td className="px-4 py-3">{m.category}</td>
-                <td className="px-4 py-3">{m.seats}</td>
-                <td className="px-4 py-3"><span className="rounded-full bg-neutral-100 px-2 py-1 text-xs">{m.status}</span></td>
-                <td className="px-4 py-3 text-xs">{m.trims.map((t) => `${t.name} (${Number(t.basePriceVnd).toLocaleString("vi-VN")} ₫)`).join(", ") || "—"}</td>
-                <td className="px-4 py-3"><button onClick={() => archive(m.id)} className="text-xs text-red-600">Lưu trữ</button></td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </section>
-    </main>
+      <Card
+        title="Danh sách mẫu xe"
+        extra={
+          <Typography.Text type="secondary">
+            {loaded ? `${models.length} mẫu xe` : "Đang tải dữ liệu…"}
+          </Typography.Text>
+        }
+      >
+        <Table<Model>
+          size="middle"
+          rowKey="id"
+          loading={!loaded}
+          pagination={{ pageSize: 10, hideOnSinglePage: true }}
+          scroll={{ x: 920 }}
+          locale={{
+            emptyText: (
+              <TableEmpty
+                title="Chưa có mẫu xe nào"
+                hint="Nhấn “Thêm mẫu xe” ở góc trên bên phải để thêm dòng xe đầu tiên."
+              />
+            ),
+          }}
+          columns={columns}
+          dataSource={models}
+        />
+      </Card>
+
+      <Modal
+        open={showModelModal}
+        title="Thêm mẫu xe mới"
+        okText="Tạo mẫu xe"
+        cancelText="Hủy"
+        confirmLoading={busy}
+        onOk={() => void createModel()}
+        onCancel={() => setShowModelModal(false)}
+        width={640}
+      >
+        <Form layout="vertical" className="grid gap-x-4 sm:grid-cols-2">
+          <Form.Item label="Tên mẫu xe">
+            <Input value={modelName} onChange={(e) => setModelName(e.target.value)} placeholder="Vd: VinFast VF 7" />
+          </Form.Item>
+          <Form.Item label="Slug URL">
+            <Input value={modelSlug} onChange={(e) => setModelSlug(e.target.value)} placeholder="Vd: vf-7" />
+          </Form.Item>
+          <Form.Item label="Phân khúc">
+            <Select
+              value={category}
+              onChange={(val) => setCategory(val)}
+              options={[
+                { label: "SUV", value: "SUV" },
+                { label: "Sedan", value: "Sedan" },
+                { label: "Van", value: "Van" },
+                { label: "Hatchback", value: "Hatchback" },
+              ]}
+            />
+          </Form.Item>
+          <Form.Item label="Số chỗ ngồi">
+            <InputNumber min={2} max={16} value={seats} onChange={(val) => setSeats(Number(val ?? 5))} className="w-full" />
+          </Form.Item>
+          <Form.Item label="Hệ truyền động" className="sm:col-span-2">
+            <Input value={powertrain} onChange={(e) => setPowertrain(e.target.value)} placeholder="Electric" />
+          </Form.Item>
+        </Form>
+      </Modal>
+
+      <Modal
+        open={showTrimModal}
+        title="Thêm phiên bản xe"
+        okText="Tạo phiên bản"
+        cancelText="Hủy"
+        confirmLoading={busy}
+        onOk={() => void createTrim()}
+        onCancel={() => setShowTrimModal(false)}
+        width={640}
+      >
+        <Form layout="vertical" className="grid gap-x-4 sm:grid-cols-2">
+          <Form.Item label="Mẫu xe" className="sm:col-span-2">
+            <Select
+              placeholder="Chọn mẫu xe"
+              value={trimModelId || undefined}
+              onChange={(val) => setTrimModelId(val)}
+              options={models.map((m) => ({ label: `${m.brand.name} ${m.name}`, value: m.id }))}
+            />
+          </Form.Item>
+          <Form.Item label="Tên phiên bản">
+            <Input value={trimName} onChange={(e) => setTrimName(e.target.value)} placeholder="Vd: Plus AWD" />
+          </Form.Item>
+          <Form.Item label="Giá niêm yết (₫)">
+            <Input type="number" min={0} value={trimPrice} onChange={(e) => setTrimPrice(e.target.value)} />
+          </Form.Item>
+          <Form.Item label="Tầm di chuyển (km)">
+            <InputNumber min={50} value={rangeKm} onChange={(val) => setRangeKm(Number(val ?? 400))} className="w-full" />
+          </Form.Item>
+          <Form.Item label="Dung lượng pin (kWh)">
+            <Input value={batteryKwh} onChange={(e) => setBatteryKwh(e.target.value)} placeholder="Vd: 75.30 (không bắt buộc)" />
+          </Form.Item>
+        </Form>
+      </Modal>
+
+      <Modal
+        open={!!trimFeatureModal}
+        title={trimFeatureModal ? `Thêm màu sơn & phụ kiện · ${trimFeatureModal.modelName} (${trimFeatureModal.trim.name})` : ""}
+        footer={null}
+        onCancel={() => setTrimFeatureModal(null)}
+        width={640}
+      >
+        <div className="space-y-6">
+          <Card size="small" title="Thêm màu ngoại thất">
+            <Form layout="vertical" className="grid gap-x-4 sm:grid-cols-3">
+              <Form.Item label="Tên màu">
+                <Input value={colorName} onChange={(e) => setColorName(e.target.value)} placeholder="VinFast Blue" />
+              </Form.Item>
+              <Form.Item label="Mã màu HEX">
+                <Input type="color" value={colorHex} onChange={(e) => setColorHex(e.target.value)} />
+              </Form.Item>
+              <Form.Item label="Phụ phí (₫)">
+                <Input type="number" min={0} value={colorSurcharge} onChange={(e) => setColorSurcharge(e.target.value)} />
+              </Form.Item>
+            </Form>
+            <Button type="primary" loading={busy} onClick={() => void addColor()}>
+              Lưu màu ngoại thất
+            </Button>
+          </Card>
+
+          <Card size="small" title="Thêm gói phụ kiện / tùy chọn">
+            <Form layout="vertical" className="grid gap-x-4 sm:grid-cols-2">
+              <Form.Item label="Tên phụ kiện">
+                <Input value={optionName} onChange={(e) => setOptionName(e.target.value)} placeholder="Trần kính Panorama" />
+              </Form.Item>
+              <Form.Item label="Đơn giá (₫)">
+                <Input type="number" min={0} value={optionPrice} onChange={(e) => setOptionPrice(e.target.value)} />
+              </Form.Item>
+            </Form>
+            <Button type="primary" loading={busy} onClick={() => void addOption()}>
+              Lưu gói phụ kiện
+            </Button>
+          </Card>
+        </div>
+      </Modal>
+    </div>
   );
 }

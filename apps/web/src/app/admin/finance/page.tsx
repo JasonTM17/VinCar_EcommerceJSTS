@@ -1,14 +1,32 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import {
+  Alert,
+  App,
+  Button,
+  Card,
+  Form,
+  Input,
+  Modal,
+  Popconfirm,
+  Segmented,
+  Select,
+  Skeleton,
+  Space,
+  Table,
+  Typography,
+} from "antd";
+import type { TableProps } from "antd";
+import { PlusOutlined } from "@ant-design/icons";
 import { apiFetch } from "@/lib/api";
 import { CsvDownloadButton } from "@/components/finance/CsvDownloadButton";
 import { RatioChip } from "@/components/finance/RatioChip";
 import { StatDeltaCard } from "@/components/finance/StatDeltaCard";
 import { TrendChart } from "@/components/finance/TrendChart";
-import { StatusBadge } from "@/components/admin/finance-ui/StatusBadge";
-import { Skeleton, SkeletonKpiCards, SkeletonRows } from "@/components/admin/finance-ui/Skeleton";
-import { EmptyRow, EmptyState } from "@/components/admin/finance-ui/EmptyState";
+import { StatusTag } from "@/components/admin/antd/StatusTag";
+import { TableEmpty } from "@/components/admin/antd/TableEmpty";
+import { KpiCard } from "@/components/admin/antd/KpiCard";
 
 type Dealer = { id: string; name: string; province?: string };
 
@@ -78,6 +96,16 @@ type LedgerEntry = {
   createdAt: string;
 };
 
+type RefundItem = {
+  id: string;
+  orderId: string;
+  amountVnd: string;
+  reason?: string | null;
+  status: string;
+  createdAt: string;
+  order?: { id: string; status: string; userId: string } | null;
+};
+
 type StatsGranularity = "MONTHLY" | "DAILY";
 
 /** GET /admin/settlement/stats — money as strings, bps as integers, pct as numbers-or-null. */
@@ -140,19 +168,10 @@ type SettlementStats = {
 };
 
 const PAYOUT_STATUSES = ["PENDING", "APPROVED", "PAID", "REJECTED"];
+const REFUND_STATUSES = ["REQUESTED", "PROCESSED", "REJECTED"];
 
 const vnd = (value: string | number | null | undefined) => `${Number(value ?? 0).toLocaleString("vi-VN")} ₫`;
 const token = () => localStorage.getItem("autonova_token");
-
-const inputClass =
-  "w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00B4D8]";
-const labelClass = "mb-1 block text-[11px] font-bold uppercase tracking-wide text-slate-500";
-const smallBtn =
-  "rounded-lg px-3 py-1.5 text-xs font-bold focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00B4D8] disabled:cursor-not-allowed disabled:opacity-40";
-const primaryBtn =
-  "rounded-lg bg-[#003F87] px-4 py-2 text-xs font-bold text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00B4D8] disabled:cursor-not-allowed disabled:opacity-40";
-const chipBtn =
-  "rounded-full px-3 py-1 text-xs font-bold focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00B4D8]";
 
 const todayIso = () => new Date().toISOString().slice(0, 10);
 const yearAgoIso = () => {
@@ -198,6 +217,7 @@ function dateText(value: string | null | undefined) {
 }
 
 export default function AdminFinance() {
+  const { message } = App.useApp();
   const [from, setFrom] = useState<string>(() => yearAgoIso());
   const [to, setTo] = useState<string>(() => todayIso());
   const [revenue, setRevenue] = useState<RevenueReport | null>(null);
@@ -221,6 +241,11 @@ export default function AdminFinance() {
   const [rulesLoaded, setRulesLoaded] = useState(false);
   const [payoutsLoaded, setPayoutsLoaded] = useState(false);
   const [ledgerLoaded, setLedgerLoaded] = useState(false);
+  const [refunds, setRefunds] = useState<RefundItem[]>([]);
+  const [refundFilter, setRefundFilter] = useState("REQUESTED");
+  const [refundsLoaded, setRefundsLoaded] = useState(false);
+  const [rejectRefundItem, setRejectRefundItem] = useState<RefundItem | null>(null);
+  const [refundNote, setRefundNote] = useState("");
 
   const [ruleDealerId, setRuleDealerId] = useState("");
   const [ruleCategory, setRuleCategory] = useState("ALL");
@@ -230,6 +255,9 @@ export default function AdminFinance() {
   const [payoutFrom, setPayoutFrom] = useState("");
   const [payoutTo, setPayoutTo] = useState("");
   const [payoutNote, setPayoutNote] = useState("");
+
+  const [showRuleForm, setShowRuleForm] = useState(false);
+  const [showPayoutForm, setShowPayoutForm] = useState(false);
 
   const loadRevenue = useCallback(async () => {
     setError("");
@@ -311,6 +339,18 @@ export default function AdminFinance() {
     }
   }, []);
 
+  const loadRefunds = useCallback(async () => {
+    try {
+      const query = refundFilter ? `?status=${encodeURIComponent(refundFilter)}` : "";
+      const list = await apiFetch<RefundItem[]>(`/admin/refunds${query}`, { token: token() });
+      setRefunds(Array.isArray(list) ? list : []);
+    } catch {
+      setRefunds([]);
+    } finally {
+      setRefundsLoaded(true);
+    }
+  }, [refundFilter]);
+
   useEffect(() => {
     void loadRevenue();
   }, [loadRevenue]);
@@ -329,6 +369,17 @@ export default function AdminFinance() {
   useEffect(() => {
     void loadDealers();
   }, [loadDealers]);
+  useEffect(() => {
+    void loadRefunds();
+  }, [loadRefunds]);
+
+  useEffect(() => {
+    if (error) void message.error(error);
+  }, [error, message]);
+
+  useEffect(() => {
+    if (notice) void message.success(notice);
+  }, [notice, message]);
 
   async function createRule() {
     const rate = Number(ruleRateBps);
@@ -357,6 +408,7 @@ export default function AdminFinance() {
       setRuleDealerId("");
       setRuleCategory("ALL");
       setRuleRateBps("");
+      setShowRuleForm(false);
       await loadRules();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -409,6 +461,7 @@ export default function AdminFinance() {
       setPayoutFrom("");
       setPayoutTo("");
       setPayoutNote("");
+      setShowPayoutForm(false);
       await loadPayouts();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -465,6 +518,29 @@ export default function AdminFinance() {
     }
   }
 
+  async function refundAction(id: string, action: "approve" | "reject", note?: string) {
+    setBusyId(id);
+    setBusyAction(`refund_${action}`);
+    setError("");
+    setNotice("");
+    try {
+      await apiFetch(`/admin/refunds/${id}/${action}`, {
+        method: "POST",
+        token: token(),
+        body: JSON.stringify(note?.trim() ? { note: note.trim() } : {}),
+      });
+      setNotice(action === "approve" ? "Đã duyệt hoàn tiền cho khách hàng." : "Đã từ chối yêu cầu hoàn tiền.");
+      setRejectRefundItem(null);
+      setRefundNote("");
+      await Promise.allSettled([loadRefunds(), loadRevenue(), loadStats(), loadLedger()]);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusyId("");
+      setBusyAction("");
+    }
+  }
+
   const statsTotals = stats?.totals;
   const statsDeltas = stats?.deltas;
   const statsFunnel = stats?.funnel;
@@ -493,125 +569,308 @@ export default function AdminFinance() {
       ]
     : [];
 
+  const activePreset = PERIOD_PRESETS.find(({ key }) => {
+    const range = presetRange(key);
+    return from === range.from && to === range.to;
+  })?.key;
+
+  const dealerOptions = dealers.map((d) => ({ label: d.name, value: d.id }));
+
+  const statsDealerColumns: TableProps<SettlementStats["dealers"][number]>["columns"] = [
+    {
+      title: "Đại lý",
+      render: (_, d) => <span className="font-semibold">{d.dealerName ?? (d.dealerId ? d.dealerId.slice(-8) : "—")}</span>,
+    },
+    { title: "Đơn hàng", dataIndex: "orders", render: (value: number) => Number(value ?? 0) },
+    { title: "GMV", dataIndex: "gmvVnd", render: (value: string) => vnd(value) },
+    { title: "Hoa hồng", dataIndex: "commissionVnd", render: (value: string) => vnd(value) },
+    {
+      title: "Take rate",
+      dataIndex: "takeRateBps",
+      render: (value: number) => (Number(value ?? 0) / 100).toLocaleString("vi-VN", { maximumFractionDigits: 2 }) + "%",
+    },
+    { title: "Số dư", dataIndex: "balanceVnd", render: (value: string) => vnd(value) },
+  ];
+
+  const revenueMonthColumns: TableProps<RevenueMonth>["columns"] = [
+    {
+      title: "Tháng",
+      dataIndex: "month",
+      render: (value: string | undefined) => <span className="font-semibold">{monthText(value)}</span>,
+    },
+    { title: "Đơn hàng", dataIndex: "orders", render: (value: number | undefined) => Number(value ?? 0) },
+    { title: "GMV", dataIndex: "gmvVnd", render: (value: string | number | undefined) => vnd(value) },
+    { title: "Thuần", dataIndex: "netVnd", render: (value: string | number | undefined) => vnd(value) },
+    { title: "Hoa hồng", dataIndex: "commissionVnd", render: (value: string | number | undefined) => vnd(value) },
+  ];
+
+  const revenueDealerColumns: TableProps<RevenueDealer>["columns"] = [
+    {
+      title: "Đại lý",
+      render: (_, d) => <span className="font-semibold">{dealerLabel(d.dealerId, d.dealer, d.dealerName)}</span>,
+    },
+    { title: "Đơn hàng", dataIndex: "orders", render: (value: number | undefined) => Number(value ?? 0) },
+    { title: "GMV", dataIndex: "gmvVnd", render: (value: string | number | undefined) => vnd(value) },
+    { title: "Hoa hồng", dataIndex: "commissionVnd", render: (value: string | number | undefined) => vnd(value) },
+    { title: "Số dư", dataIndex: "balanceVnd", render: (value: string | number | undefined) => vnd(value) },
+  ];
+
+  const ruleColumns: TableProps<CommissionRule>["columns"] = [
+    {
+      title: "Đại lý",
+      render: (_, r) => <span className="font-semibold">{dealerLabel(r.dealerId, r.dealer, r.dealerName)}</span>,
+    },
+    { title: "Hạng mục", dataIndex: "category", render: (value: string | undefined) => value ?? "ALL" },
+    {
+      title: "Tỷ lệ",
+      dataIndex: "rateBps",
+      render: (value: number | undefined) =>
+        (Number(value ?? 0) / 100).toLocaleString("vi-VN", { maximumFractionDigits: 2 }) + "%",
+    },
+    { title: "Trạng thái", dataIndex: "status", render: (value: string | undefined) => <StatusTag status={value} /> },
+    {
+      title: "Thao tác",
+      render: (_, r) =>
+        r.status === "ACTIVE" ? (
+          <Popconfirm
+            title="Tắt quy tắc hoa hồng này?"
+            okText="Tắt"
+            cancelText="Hủy"
+            okButtonProps={{ danger: true }}
+            onConfirm={() => toggleRule(r)}
+          >
+            <Button size="small" danger loading={busyId === r.id}>
+              Tắt
+            </Button>
+          </Popconfirm>
+        ) : (
+          <Button size="small" type="primary" loading={busyId === r.id} onClick={() => toggleRule(r)}>
+            Bật
+          </Button>
+        ),
+    },
+  ];
+
+  const payoutColumns: TableProps<Payout>["columns"] = [
+    {
+      title: "Đại lý",
+      render: (_, p) => <span className="font-semibold">{dealerLabel(p.dealerId, p.dealer, p.dealerName)}</span>,
+    },
+    {
+      title: "Kỳ thanh toán",
+      render: (_, p) => (
+        <span className="text-xs">
+          {dateText(p.periodStart)} → {dateText(p.periodEnd)}
+        </span>
+      ),
+    },
+    { title: "Số tiền", dataIndex: "amountVnd", render: (value: string | number | undefined) => vnd(value) },
+    { title: "Trạng thái", dataIndex: "status", render: (value: string) => <StatusTag status={value} /> },
+    {
+      title: "Người duyệt",
+      render: (_, p) => <span className="text-xs">{p.reviewedBy?.email ?? p.reviewedByEmail ?? "—"}</span>,
+    },
+    { title: "Ghi chú", dataIndex: "note", render: (value: string | null | undefined) => <span className="text-xs">{value ?? "—"}</span> },
+    {
+      title: "Thao tác",
+      render: (_, p) => (
+        <Space wrap size={8}>
+          <Button
+            size="small"
+            type="primary"
+            loading={busyId === p.id && busyAction === "approve"}
+            disabled={p.status !== "PENDING"}
+            title={p.status === "PENDING" ? "Duyệt yêu cầu thanh toán này" : "Chỉ payout đang chờ (PENDING) mới duyệt được"}
+            onClick={() => payoutAction(p.id, "approve")}
+          >
+            Duyệt
+          </Button>
+          <Popconfirm
+            title="Từ chối payout này?"
+            description="Cần nhập lý do từ chối ở bước tiếp theo."
+            okText="Từ chối"
+            cancelText="Hủy"
+            okButtonProps={{ danger: true }}
+            onConfirm={() => {
+              setRejectingId(p.id);
+              setRejectNote("");
+            }}
+          >
+            <Button
+              size="small"
+              danger
+              disabled={busyId === p.id || (p.status !== "PENDING" && p.status !== "APPROVED")}
+              title={p.status === "PENDING" || p.status === "APPROVED" ? "Từ chối payout (cần nhập lý do)" : "Chỉ payout PENDING hoặc APPROVED mới từ chối được"}
+            >
+              Từ chối
+            </Button>
+          </Popconfirm>
+          <Button
+            size="small"
+            color="green"
+            variant="solid"
+            loading={busyId === p.id && busyAction === "pay"}
+            disabled={p.status !== "APPROVED"}
+            title={p.status === "APPROVED" ? "Xác nhận đã chuyển tiền cho đại lý" : "Payout phải được duyệt (APPROVED) trước khi thanh toán"}
+            onClick={() => payoutAction(p.id, "pay")}
+          >
+            Thanh toán
+          </Button>
+        </Space>
+      ),
+    },
+  ];
+
+  const ledgerColumns: TableProps<LedgerEntry>["columns"] = [
+    {
+      title: "Thời gian",
+      dataIndex: "createdAt",
+      render: (value: string) => <span className="text-xs">{new Date(value).toLocaleString("vi-VN")}</span>,
+    },
+    {
+      title: "Đại lý",
+      render: (_, entry) => <span className="font-semibold">{dealerLabel(entry.dealerId, entry.dealer, entry.dealerName)}</span>,
+    },
+    { title: "Loại", dataIndex: "type" },
+    { title: "Hướng", dataIndex: "direction", render: (value: string) => <StatusTag status={value} /> },
+    { title: "Số tiền", dataIndex: "amountVnd", render: (value: string | number | undefined) => vnd(value) },
+    { title: "Ghi chú", dataIndex: "note", render: (value: string | null | undefined) => <span className="text-xs">{value ?? "—"}</span> },
+  ];
+
+  const refundColumns: TableProps<RefundItem>["columns"] = [
+    {
+      title: "Đơn hàng",
+      dataIndex: "orderId",
+      render: (value: string) => <span className="font-mono text-xs">{value.slice(-8)}</span>,
+    },
+    {
+      title: "Số tiền hoàn",
+      dataIndex: "amountVnd",
+      render: (value: string) => <span className="font-semibold">{vnd(value)}</span>,
+    },
+    {
+      title: "Lý do",
+      dataIndex: "reason",
+      render: (value: string | null | undefined) => <span className="text-xs">{value ?? "—"}</span>,
+    },
+    {
+      title: "Trạng thái",
+      dataIndex: "status",
+      render: (value: string) => <StatusTag status={value} />,
+    },
+    {
+      title: "Ngày tạo",
+      dataIndex: "createdAt",
+      render: (value: string) => <span className="text-xs">{new Date(value).toLocaleString("vi-VN")}</span>,
+    },
+    {
+      title: "Thao tác",
+      render: (_, rf) => (
+        <Space wrap size={8}>
+          <Popconfirm
+            title="Duyệt hoàn tiền cho khách hàng này?"
+            description={`Số tiền ${vnd(rf.amountVnd)} sẽ được chuyển sang trạng thái PROCESSED.`}
+            okText="Duyệt hoàn"
+            cancelText="Hủy"
+            disabled={rf.status !== "REQUESTED"}
+            onConfirm={() => void refundAction(rf.id, "approve")}
+          >
+            <Button
+              size="small"
+              type="primary"
+              loading={busyId === rf.id && busyAction === "refund_approve"}
+              disabled={rf.status !== "REQUESTED"}
+            >
+              Duyệt hoàn
+            </Button>
+          </Popconfirm>
+          <Button
+            size="small"
+            danger
+            disabled={rf.status !== "REQUESTED"}
+            loading={busyId === rf.id && busyAction === "refund_reject"}
+            onClick={() => {
+              setRejectRefundItem(rf);
+              setRefundNote("");
+            }}
+          >
+            Từ chối
+          </Button>
+        </Space>
+      ),
+    },
+  ];
+
   return (
     <div className="space-y-6">
-      {error && <p role="alert" className="rounded-xl bg-red-50 px-4 py-3 text-sm font-semibold text-red-700">{error}</p>}
-      {notice && <p role="status" className="rounded-xl bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-700">{notice}</p>}
-      <h1 className="text-xl font-extrabold text-slate-900">Tài chính &amp; Thanh toán</h1>
+      {error && <Alert type="error" showIcon message={error} />}
+      <Typography.Title level={3} style={{ marginTop: 0, marginBottom: 0 }}>Tài chính &amp; Thanh toán</Typography.Title>
 
-      <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-        <h2 className="text-lg font-extrabold text-slate-900">Kỳ báo cáo</h2>
-        <p className="text-xs text-slate-500">Chọn khoảng thời gian hoặc dùng nhanh một chu kỳ có sẵn</p>
-        <div className="mt-3 flex flex-wrap gap-2" role="group" aria-label="Chu kỳ nhanh">
-          {PERIOD_PRESETS.map(({ key, label }) => {
-            const range = presetRange(key);
-            const active = from === range.from && to === range.to;
-            return (
-              <button
-                key={key}
-                type="button"
-                aria-pressed={active}
-                onClick={() => {
-                  setFrom(range.from);
-                  setTo(range.to);
-                }}
-                className={`${chipBtn} ${active ? "bg-[#003F87] text-white" : "border border-slate-300 bg-white text-slate-600"}`}
-              >
-                {label}
-              </button>
-            );
-          })}
+      <Card title="Kỳ báo cáo">
+        <Typography.Paragraph type="secondary" style={{ margin: 0, fontSize: 12 }}>
+          Chọn khoảng thời gian hoặc dùng nhanh một chu kỳ có sẵn
+        </Typography.Paragraph>
+        <div className="mt-3">
+          <Segmented
+            aria-label="Chu kỳ nhanh"
+            value={activePreset}
+            onChange={(value) => {
+              const range = presetRange(value as PresetKey);
+              setFrom(range.from);
+              setTo(range.to);
+            }}
+            options={PERIOD_PRESETS.map(({ key, label }) => ({ label, value: key }))}
+          />
         </div>
-        <div className="mt-3 flex flex-wrap gap-3">
-          <label className="block">
-            <span className={labelClass}>Từ ngày</span>
-            <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className={inputClass} />
-          </label>
-          <label className="block">
-            <span className={labelClass}>Đến ngày</span>
-            <input type="date" value={to} onChange={(e) => setTo(e.target.value)} className={inputClass} />
-          </label>
-        </div>
-      </section>
+        <Form layout="vertical" className="mt-3 flex flex-wrap gap-3">
+          <Form.Item label="Từ ngày" style={{ marginBottom: 0 }}>
+            <Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} style={{ width: 176 }} />
+          </Form.Item>
+          <Form.Item label="Đến ngày" style={{ marginBottom: 0 }}>
+            <Input type="date" value={to} onChange={(e) => setTo(e.target.value)} style={{ width: 176 }} />
+          </Form.Item>
+        </Form>
+      </Card>
 
-      <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 className="text-lg font-extrabold text-slate-900">Thống kê tài chính</h2>
-            <p className="text-xs text-slate-500">So sánh với kỳ liền trước</p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            {(["MONTHLY", "DAILY"] as const).map((g) => (
-              <button
-                key={g}
-                type="button"
-                aria-pressed={granularity === g}
-                onClick={() => setGranularity(g)}
-                className={`${chipBtn} ${
-                  granularity === g ? "bg-[#003F87] text-white" : "border border-slate-300 bg-white text-slate-600"
-                }`}
-              >
-                {g === "MONTHLY" ? "THEO THÁNG" : "THEO NGÀY"}
-              </button>
-            ))}
+      <Card
+        title="Thống kê tài chính"
+        extra={
+          <Space wrap>
+            <Segmented
+              aria-label="Chế độ hiển thị"
+              value={granularity}
+              onChange={(value) => setGranularity(value as StatsGranularity)}
+              options={[
+                { label: "THEO THÁNG", value: "MONTHLY" },
+                { label: "THEO NGÀY", value: "DAILY" },
+              ]}
+            />
             <CsvDownloadButton
               path={`/admin/reports/finance.csv?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`}
               label="Tải CSV"
             />
-          </div>
-        </div>
+          </Space>
+        }
+      >
+        <Typography.Paragraph type="secondary" style={{ margin: 0, fontSize: 12 }}>
+          So sánh với kỳ liền trước
+        </Typography.Paragraph>
         {granularity === "DAILY" && (
-          <p className="mt-2 text-xs text-slate-500">
+          <Typography.Paragraph type="secondary" style={{ marginTop: 8, marginBottom: 0, fontSize: 12 }}>
             Chế độ theo ngày nên dùng khoảng ≤ 30 ngày (tối đa 92 ngày).
-          </p>
+          </Typography.Paragraph>
         )}
         {!statsLoaded ? (
-          <>
-            <div className="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-4" aria-hidden="true">
+          <div className="mt-4 space-y-4" aria-hidden="true">
+            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
               {Array.from({ length: 4 }, (_, i) => (
-                <div key={i} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-                  <Skeleton className="h-3 w-20" />
-                  <Skeleton className="mt-3 h-7 w-32" />
-                  <Skeleton className="mt-3 h-5 w-24" />
-                </div>
+                <Card key={i} size="small" styles={{ body: { padding: 16 } }}>
+                  <Skeleton active title={false} paragraph={{ rows: 2 }} />
+                </Card>
               ))}
             </div>
-            <div className="mt-4 flex flex-wrap gap-2" aria-hidden="true">
-              {Array.from({ length: 5 }, (_, i) => (
-                <Skeleton key={i} className="h-8 w-32 rounded-full" />
-              ))}
-            </div>
-            <div className="mt-5" aria-hidden="true">
-              <Skeleton className="h-4 w-36" />
-              <Skeleton className="mt-2 h-[280px] w-full" />
-            </div>
-            <div className="mt-5 grid gap-4 sm:grid-cols-2 xl:grid-cols-4" aria-hidden="true">
-              {Array.from({ length: 4 }, (_, i) => (
-                <div key={i} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-                  <Skeleton className="h-3 w-20" />
-                  <Skeleton className="mt-2 h-5 w-28" />
-                </div>
-              ))}
-            </div>
-            <h3 className="mt-6 text-sm font-extrabold text-slate-900">Đại lý nổi bật</h3>
-            <div className="mt-3 overflow-x-auto">
-              <table className="w-full min-w-[760px] text-left text-sm">
-                <thead className="bg-slate-50 text-xs uppercase text-slate-500">
-                  <tr>
-                    <th className="px-3 py-2">Đại lý</th>
-                    <th className="px-3 py-2">Đơn hàng</th>
-                    <th className="px-3 py-2">GMV</th>
-                    <th className="px-3 py-2">Hoa hồng</th>
-                    <th className="px-3 py-2">Take rate</th>
-                    <th className="px-3 py-2">Số dư</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <SkeletonRows rows={4} cols={6} />
-                </tbody>
-              </table>
-            </div>
-          </>
+            <Skeleton active title={false} paragraph={{ rows: 8 }} />
+          </div>
         ) : stats ? (
           <>
             <div className="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -642,15 +901,13 @@ export default function AdminFinance() {
                 <strong className="text-sm font-extrabold text-slate-900">{vnd(statsTotals?.avgOrderValueVnd)}</strong>
               </span>
             </div>
-            <p className="mt-2 text-xs text-slate-500">
+            <Typography.Paragraph type="secondary" style={{ marginTop: 8, fontSize: 12 }}>
               Các tỷ lệ được quy đổi từ basis points (100 bps = 1%): take rate là hoa hồng thu trên GMV, gánh nặng coupon
               là phần giảm giá tiêu hao trên GMV của kỳ báo cáo.
-            </p>
+            </Typography.Paragraph>
             <div className="mt-5">
-              <h3 className="text-sm font-extrabold text-slate-900">Xu hướng doanh thu</h3>
-              <div className="mt-2">
-                <TrendChart data={statsTrendData} height={280} />
-              </div>
+              <Typography.Title level={5} style={{ marginBottom: 8 }}>Xu hướng doanh thu</Typography.Title>
+              <TrendChart data={statsTrendData} height={280} />
             </div>
             <div className="mt-5 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
               {([
@@ -659,454 +916,360 @@ export default function AdminFinance() {
                 ["Đã giao", statsFunnel?.deliveredValueVnd],
                 ["Đã huỷ", statsFunnel?.cancelledValueVnd],
               ] as Array<[string, string | undefined]>).map(([label, value]) => (
-                <div key={label} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-                  <p className="text-[11px] font-bold uppercase tracking-wide text-slate-500">{label}</p>
-                  <strong className="mt-1 block text-lg font-extrabold text-slate-900">{vnd(value)}</strong>
-                </div>
+                <KpiCard key={label} title={label} value={vnd(value)} />
               ))}
             </div>
-            <h3 className="mt-6 text-sm font-extrabold text-slate-900">Đại lý nổi bật</h3>
-            <div className="mt-3 overflow-x-auto">
-              <table className="w-full min-w-[760px] text-left text-sm">
-                <thead className="bg-slate-50 text-xs uppercase text-slate-500">
-                  <tr>
-                    <th className="px-3 py-2">Đại lý</th>
-                    <th className="px-3 py-2">Đơn hàng</th>
-                    <th className="px-3 py-2">GMV</th>
-                    <th className="px-3 py-2">Hoa hồng</th>
-                    <th className="px-3 py-2">Take rate</th>
-                    <th className="px-3 py-2">Số dư</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {statsDealers.length === 0 ? (
-                    <EmptyRow
-                      colSpan={6}
-                      icon="storefront"
-                      title="Chưa có dữ liệu đại lý trong kỳ"
-                      hint="Đơn hàng phát sinh trong kỳ sẽ được tổng hợp theo đại lý tại đây."
-                    />
-                  ) : (
-                    statsDealers.map((d, i) => (
-                      <tr key={d.dealerId ?? i} className="border-t border-slate-100">
-                        <td className="px-3 py-2 font-semibold">
-                          {d.dealerName ?? (d.dealerId ? d.dealerId.slice(-8) : "—")}
-                        </td>
-                        <td className="px-3 py-2">{Number(d.orders ?? 0)}</td>
-                        <td className="px-3 py-2">{vnd(d.gmvVnd)}</td>
-                        <td className="px-3 py-2">{vnd(d.commissionVnd)}</td>
-                        <td className="px-3 py-2">
-                          {(Number(d.takeRateBps ?? 0) / 100).toLocaleString("vi-VN", { maximumFractionDigits: 2 })}%
-                        </td>
-                        <td className="px-3 py-2">{vnd(d.balanceVnd)}</td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </div>
+            <Typography.Title level={5} style={{ marginTop: 24 }}>Đại lý nổi bật</Typography.Title>
+            <Table<SettlementStats["dealers"][number]>
+              size="middle"
+              rowKey="dealerId"
+              loading={!statsLoaded}
+              pagination={{ pageSize: 10, hideOnSinglePage: true }}
+              scroll={{ x: 760 }}
+              locale={{
+                emptyText: (
+                  <TableEmpty
+                    title="Chưa có dữ liệu đại lý trong kỳ"
+                    hint="Đơn hàng phát sinh trong kỳ sẽ được tổng hợp theo đại lý tại đây."
+                  />
+                ),
+              }}
+              columns={statsDealerColumns}
+              dataSource={statsDealers}
+            />
           </>
         ) : (
           <div className="mt-4">
-            <EmptyState
-              icon="query_stats"
+            <TableEmpty
               title="Không tải được thống kê tài chính"
               hint="Thử thu hẹp khoảng thời gian (chế độ theo ngày tối đa 92 ngày) rồi chọn lại chế độ hiển thị."
             />
           </div>
         )}
-      </section>
+      </Card>
 
       {!revenueLoaded ? (
-        <SkeletonKpiCards count={7} className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4" />
+        <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4" aria-hidden="true">
+          {Array.from({ length: 7 }, (_, i) => (
+            <KpiCard key={i} title="" value="" loading />
+          ))}
+        </section>
       ) : (
         <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
           {cards.map(([label, value]) => (
-            <div key={label} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-              <p className="text-[11px] font-bold uppercase tracking-wide text-slate-500">{label}</p>
-              <strong className="mt-2 block text-xl font-extrabold text-slate-900">{value}</strong>
-            </div>
+            <KpiCard key={label} title={label} value={value} />
           ))}
         </section>
       )}
 
-      <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-        <h2 className="text-lg font-extrabold text-slate-900">Doanh thu theo kỳ</h2>
-        <p className="text-xs text-slate-500">Tổng hợp GMV, doanh thu thuần và hoa hồng theo tháng</p>
-        <div className="mt-4 overflow-x-auto">
-          <table className="w-full min-w-[680px] text-left text-sm">
-            <thead className="bg-slate-50 text-xs uppercase text-slate-500">
-              <tr>
-                <th className="px-3 py-2">Tháng</th>
-                <th className="px-3 py-2">Đơn hàng</th>
-                <th className="px-3 py-2">GMV</th>
-                <th className="px-3 py-2">Thuần</th>
-                <th className="px-3 py-2">Hoa hồng</th>
-              </tr>
-            </thead>
-            <tbody>
-              {!revenueLoaded ? (
-                <SkeletonRows rows={6} cols={5} />
-              ) : (revenue?.byMonth ?? []).length === 0 ? (
-                <EmptyRow
-                  colSpan={5}
-                  icon="calendar_month"
-                  title="Chưa có dữ liệu trong kỳ"
-                  hint="Mở rộng khoảng thời gian ở phần “Kỳ báo cáo” phía trên để thấy doanh thu theo tháng."
-                />
-              ) : (
-                (revenue?.byMonth ?? []).map((m, i) => (
-                  <tr key={`${m.month ?? i}`} className="border-t border-slate-100">
-                    <td className="px-3 py-2 font-semibold">{monthText(m.month)}</td>
-                    <td className="px-3 py-2">{Number(m.orders ?? 0)}</td>
-                    <td className="px-3 py-2">{vnd(m.gmvVnd)}</td>
-                    <td className="px-3 py-2">{vnd(m.netVnd)}</td>
-                    <td className="px-3 py-2">{vnd(m.commissionVnd)}</td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-        <h3 className="mt-6 text-sm font-extrabold text-slate-900">Theo đại lý</h3>
-        <div className="mt-3 overflow-x-auto">
-          <table className="w-full min-w-[720px] text-left text-sm">
-            <thead className="bg-slate-50 text-xs uppercase text-slate-500">
-              <tr>
-                <th className="px-3 py-2">Đại lý</th>
-                <th className="px-3 py-2">Đơn hàng</th>
-                <th className="px-3 py-2">GMV</th>
-                <th className="px-3 py-2">Hoa hồng</th>
-                <th className="px-3 py-2">Số dư</th>
-              </tr>
-            </thead>
-            <tbody>
-              {!revenueLoaded ? (
-                <SkeletonRows rows={4} cols={5} />
-              ) : (revenue?.byDealer ?? []).length === 0 ? (
-                <EmptyRow
-                  colSpan={5}
-                  icon="storefront"
-                  title="Chưa có dữ liệu trong kỳ"
-                  hint="Doanh thu theo đại lý sẽ xuất hiện tại đây khi có đơn hàng trong kỳ báo cáo."
-                />
-              ) : (
-                (revenue?.byDealer ?? []).map((d, i) => (
-                  <tr key={d.dealerId ?? i} className="border-t border-slate-100">
-                    <td className="px-3 py-2 font-semibold">{dealerLabel(d.dealerId, d.dealer, d.dealerName)}</td>
-                    <td className="px-3 py-2">{Number(d.orders ?? 0)}</td>
-                    <td className="px-3 py-2">{vnd(d.gmvVnd)}</td>
-                    <td className="px-3 py-2">{vnd(d.commissionVnd)}</td>
-                    <td className="px-3 py-2">{vnd(d.balanceVnd)}</td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-      </section>
+      <Card title="Doanh thu theo kỳ">
+        <Typography.Paragraph type="secondary" style={{ margin: 0, fontSize: 12 }}>
+          Tổng hợp GMV, doanh thu thuần và hoa hồng theo tháng
+        </Typography.Paragraph>
+        <Table<RevenueMonth>
+          className="mt-4"
+          size="middle"
+          rowKey={(record, index) => `${record.month ?? index}`}
+          loading={!revenueLoaded}
+          pagination={{ pageSize: 10, hideOnSinglePage: true }}
+          scroll={{ x: 680 }}
+          locale={{
+            emptyText: (
+              <TableEmpty
+                title="Chưa có dữ liệu trong kỳ"
+                hint="Mở rộng khoảng thời gian ở phần “Kỳ báo cáo” phía trên để thấy doanh thu theo tháng."
+              />
+            ),
+          }}
+          columns={revenueMonthColumns}
+          dataSource={revenue?.byMonth ?? []}
+        />
+        <Typography.Title level={5} style={{ marginTop: 24 }}>Theo đại lý</Typography.Title>
+        <Table<RevenueDealer>
+          size="middle"
+          rowKey={(record, index) => `${record.dealerId ?? index}`}
+          loading={!revenueLoaded}
+          pagination={{ pageSize: 10, hideOnSinglePage: true }}
+          scroll={{ x: 720 }}
+          locale={{
+            emptyText: (
+              <TableEmpty
+                title="Chưa có dữ liệu trong kỳ"
+                hint="Doanh thu theo đại lý sẽ xuất hiện tại đây khi có đơn hàng trong kỳ báo cáo."
+              />
+            ),
+          }}
+          columns={revenueDealerColumns}
+          dataSource={revenue?.byDealer ?? []}
+        />
+      </Card>
 
-      <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-        <div className="flex items-center justify-between gap-3">
-          <div>
-            <h2 className="text-lg font-extrabold text-slate-900">Quy tắc hoa hồng</h2>
-            <p className="text-xs text-slate-500">{rulesLoaded ? `${rules.length} quy tắc` : "Đang tải dữ liệu…"}</p>
-          </div>
-        </div>
-        <div className="mt-4 overflow-x-auto">
-          <table className="w-full min-w-[640px] text-left text-sm">
-            <thead className="bg-slate-50 text-xs uppercase text-slate-500">
-              <tr>
-                <th className="px-3 py-2">Đại lý</th>
-                <th className="px-3 py-2">Hạng mục</th>
-                <th className="px-3 py-2">Tỷ lệ</th>
-                <th className="px-3 py-2">Trạng thái</th>
-                <th className="px-3 py-2">Thao tác</th>
-              </tr>
-            </thead>
-            <tbody>
-              {!rulesLoaded ? (
-                <SkeletonRows rows={4} cols={5} />
-              ) : rules.length === 0 ? (
-                <EmptyRow
-                  colSpan={5}
-                  icon="percent"
-                  title="Chưa có quy tắc hoa hồng"
-                  hint="Tạo quy tắc đầu tiên ở biểu mẫu dưới đây để bắt đầu tích lũy hoa hồng cho đại lý."
-                />
-              ) : (
-                rules.map((r) => (
-                  <tr key={r.id} className="border-t border-slate-100">
-                    <td className="px-3 py-2 font-semibold">{dealerLabel(r.dealerId, r.dealer, r.dealerName)}</td>
-                    <td className="px-3 py-2">{r.category ?? "ALL"}</td>
-                    <td className="px-3 py-2">{(Number(r.rateBps ?? 0) / 100).toLocaleString("vi-VN", { maximumFractionDigits: 2 })}%</td>
-                    <td className="px-3 py-2"><StatusBadge status={r.status} /></td>
-                    <td className="px-3 py-2">
-                      <button
-                        type="button"
-                        disabled={busyId === r.id}
-                        onClick={() => toggleRule(r)}
-                        className={`${smallBtn} ${r.status === "ACTIVE" ? "border border-red-300 bg-red-50 text-red-700" : "bg-[#003F87] text-white"}`}
-                      >
-                        {busyId === r.id ? "Đang xử lý…" : r.status === "ACTIVE" ? "Tắt" : "Bật"}
-                      </button>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-        <div className="mt-5 border-t border-slate-100 pt-5">
-          <h3 className="text-sm font-extrabold text-slate-900">Tạo quy tắc hoa hồng</h3>
-          <p className="text-xs text-slate-500">Quy tắc áp dụng cho toàn nền tảng hoặc một đại lý cụ thể</p>
-          <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            <label className="block">
-              <span className={labelClass}>Đại lý</span>
-              <select value={ruleDealerId} onChange={(e) => setRuleDealerId(e.target.value)} className={inputClass}>
-                <option value="">Toàn nền tảng</option>
-                {dealers.map((d) => (
-                  <option key={d.id} value={d.id}>{d.name}</option>
-                ))}
-              </select>
-            </label>
-            <label className="block">
-              <span className={labelClass}>Hạng mục</span>
-              <input value={ruleCategory} onChange={(e) => setRuleCategory(e.target.value)} className={inputClass} placeholder="ALL" />
-            </label>
-            <label className="block">
-              <span className={labelClass}>Tỷ lệ (bps)</span>
-              <input type="number" min={0} max={10000} value={ruleRateBps} onChange={(e) => setRuleRateBps(e.target.value)} className={inputClass} placeholder="200 = 2%" />
-            </label>
-            <div className="flex items-end">
-              <button
-                type="button"
-                disabled={busy}
-                onClick={createRule}
-                className={primaryBtn}
-              >
-                {busy ? "Đang xử lý…" : "Tạo quy tắc"}
-              </button>
-            </div>
-          </div>
-        </div>
-      </section>
+      <Card
+        title="Quy tắc hoa hồng"
+        extra={
+          <Space wrap>
+            <Typography.Text type="secondary">
+              {rulesLoaded ? `${rules.length} quy tắc` : "Đang tải dữ liệu…"}
+            </Typography.Text>
+            <Button type="primary" icon={<PlusOutlined />} onClick={() => setShowRuleForm(true)}>
+              Tạo mới
+            </Button>
+          </Space>
+        }
+      >
+        <Table<CommissionRule>
+          size="middle"
+          rowKey="id"
+          loading={!rulesLoaded}
+          pagination={{ pageSize: 10, hideOnSinglePage: true }}
+          scroll={{ x: 640 }}
+          locale={{
+            emptyText: (
+              <TableEmpty
+                title="Chưa có quy tắc hoa hồng"
+                hint="Tạo quy tắc đầu tiên ở biểu mẫu “Tạo mới” để bắt đầu tích lũy hoa hồng cho đại lý."
+              />
+            ),
+          }}
+          columns={ruleColumns}
+          dataSource={rules}
+        />
+        <Modal
+          open={showRuleForm}
+          title="Tạo mới quy tắc hoa hồng"
+          okText="Tạo quy tắc"
+          cancelText="Hủy"
+          confirmLoading={busy}
+          onOk={() => void createRule()}
+          onCancel={() => setShowRuleForm(false)}
+          width={720}
+        >
+          <Typography.Paragraph type="secondary" style={{ fontSize: 12 }}>
+            Quy tắc áp dụng cho toàn nền tảng hoặc một đại lý cụ thể
+          </Typography.Paragraph>
+          <Form layout="vertical" className="grid gap-x-6 sm:grid-cols-3">
+            <Form.Item label="Đại lý">
+              <Select
+                value={ruleDealerId}
+                onChange={(value) => setRuleDealerId(value)}
+                options={[{ label: "Toàn nền tảng", value: "" }, ...dealerOptions]}
+              />
+            </Form.Item>
+            <Form.Item label="Hạng mục">
+              <Input value={ruleCategory} onChange={(e) => setRuleCategory(e.target.value)} placeholder="ALL" />
+            </Form.Item>
+            <Form.Item label="Tỷ lệ (bps)">
+              <Input
+                type="number"
+                min={0}
+                max={10000}
+                value={ruleRateBps}
+                onChange={(e) => setRuleRateBps(e.target.value)}
+                placeholder="200 = 2%"
+              />
+            </Form.Item>
+          </Form>
+        </Modal>
+      </Card>
 
-      <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-        <div className="flex items-center justify-between gap-3">
-          <div>
-            <h2 className="text-lg font-extrabold text-slate-900">Thanh toán đại lý</h2>
-            <p className="text-xs text-slate-500">{payoutsLoaded ? `${payouts.length} payout` : "Đang tải dữ liệu…"}</p>
-          </div>
-        </div>
-        <div className="mt-3 flex flex-wrap gap-2">
-          {["", ...PAYOUT_STATUSES].map((status) => (
-            <button
-              key={status || "ALL"}
-              type="button"
-              aria-pressed={payoutFilter === status}
-              onClick={() => setPayoutFilter(status)}
-              className={`${chipBtn} ${payoutFilter === status ? "bg-[#003F87] text-white" : "border border-slate-300 bg-white text-slate-600"}`}
-            >
-              {status === "" ? "TẤT CẢ" : status}
-            </button>
-          ))}
-        </div>
+      <Card
+        title="Thanh toán đại lý"
+        extra={
+          <Typography.Text type="secondary">
+            {payoutsLoaded ? `${payouts.length} payout` : "Đang tải dữ liệu…"}
+          </Typography.Text>
+        }
+      >
+        <Segmented
+          aria-label="Trạng thái payout"
+          value={payoutFilter}
+          onChange={(value) => setPayoutFilter(value as string)}
+          options={[{ label: "TẤT CẢ", value: "" }, ...PAYOUT_STATUSES.map((s) => ({ label: s, value: s }))]}
+        />
         {rejectingId && (
-          <div className="mt-4 flex flex-wrap items-end gap-3 rounded-xl bg-slate-50 p-3">
-            <label className="block min-w-[220px] flex-1">
-              <span className={labelClass}>Lý do từ chối</span>
-              <input value={rejectNote} onChange={(e) => setRejectNote(e.target.value)} className={inputClass} placeholder="Ví dụ: Sai kỳ thanh toán" />
-            </label>
-            <button
-              type="button"
-              disabled={busyId === rejectingId || !rejectNote.trim()}
-              onClick={() => rejectPayout(rejectingId)}
-              className="rounded-lg bg-red-600 px-4 py-2 text-xs font-bold text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00B4D8] disabled:cursor-not-allowed disabled:opacity-40"
-            >
-              {busyId === rejectingId && busyAction === "reject" ? "Đang xử lý…" : "Xác nhận từ chối"}
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setRejectingId("");
-                setRejectNote("");
-              }}
-              className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-bold text-slate-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00B4D8]"
-            >
-              Hủy
-            </button>
-          </div>
-        )}
-        <div className="mt-4 overflow-x-auto">
-          <table className="w-full min-w-[980px] text-left text-sm">
-            <thead className="bg-slate-50 text-xs uppercase text-slate-500">
-              <tr>
-                <th className="px-3 py-2">Đại lý</th>
-                <th className="px-3 py-2">Kỳ thanh toán</th>
-                <th className="px-3 py-2">Số tiền</th>
-                <th className="px-3 py-2">Trạng thái</th>
-                <th className="px-3 py-2">Người duyệt</th>
-                <th className="px-3 py-2">Ghi chú</th>
-                <th className="px-3 py-2">Thao tác</th>
-              </tr>
-            </thead>
-            <tbody>
-              {!payoutsLoaded ? (
-                <SkeletonRows rows={4} cols={7} />
-              ) : payouts.length === 0 ? (
-                <EmptyRow
-                  colSpan={7}
-                  icon="payments"
-                  title={payoutFilter ? `Không có payout ${payoutFilter}` : "Chưa có payout nào"}
-                  hint={payoutFilter
-                    ? "Thử đổi bộ lọc trạng thái phía trên hoặc tạo payout mới ở biểu mẫu dưới đây."
-                    : "Chọn đại lý và kỳ thanh toán ở biểu mẫu dưới đây để tạo payout đầu tiên."}
-                />
-              ) : (
-                payouts.map((p) => (
-                  <tr key={p.id} className="border-t border-slate-100">
-                    <td className="px-3 py-2 font-semibold">{dealerLabel(p.dealerId, p.dealer, p.dealerName)}</td>
-                    <td className="px-3 py-2 text-xs">{dateText(p.periodStart)} → {dateText(p.periodEnd)}</td>
-                    <td className="px-3 py-2">{vnd(p.amountVnd)}</td>
-                    <td className="px-3 py-2"><StatusBadge status={p.status} /></td>
-                    <td className="px-3 py-2 text-xs">{p.reviewedBy?.email ?? p.reviewedByEmail ?? "—"}</td>
-                    <td className="px-3 py-2 text-xs">{p.note ?? "—"}</td>
-                    <td className="px-3 py-2">
-                      <div className="flex flex-wrap gap-2">
-                        <button
-                          type="button"
-                          disabled={busyId === p.id || p.status !== "PENDING"}
-                          title={p.status === "PENDING" ? "Duyệt yêu cầu thanh toán này" : "Chỉ payout đang chờ (PENDING) mới duyệt được"}
-                          onClick={() => payoutAction(p.id, "approve")}
-                          className={`${smallBtn} bg-[#003F87] text-white`}
-                        >
-                          {busyId === p.id && busyAction === "approve" ? "Đang xử lý…" : "Duyệt"}
-                        </button>
-                        <button
-                          type="button"
-                          disabled={busyId === p.id || (p.status !== "PENDING" && p.status !== "APPROVED")}
-                          title={p.status === "PENDING" || p.status === "APPROVED"
-                            ? "Từ chối payout (cần nhập lý do)"
-                            : "Chỉ payout PENDING hoặc APPROVED mới từ chối được"}
-                          onClick={() => {
-                            setRejectingId(p.id);
-                            setRejectNote("");
-                          }}
-                          className={`${smallBtn} border border-red-300 bg-red-50 text-red-700`}
-                        >
-                          Từ chối
-                        </button>
-                        <button
-                          type="button"
-                          disabled={busyId === p.id || p.status !== "APPROVED"}
-                          title={p.status === "APPROVED" ? "Xác nhận đã chuyển tiền cho đại lý" : "Payout phải được duyệt (APPROVED) trước khi thanh toán"}
-                          onClick={() => payoutAction(p.id, "pay")}
-                          className={`${smallBtn} bg-emerald-600 text-white`}
-                        >
-                          {busyId === p.id && busyAction === "pay" ? "Đang xử lý…" : "Thanh toán"}
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-        <div className="mt-5 border-t border-slate-100 pt-5">
-          <h3 className="text-sm font-extrabold text-slate-900">Tạo payout</h3>
-          <p className="text-xs text-slate-500">Payout mới ở trạng thái PENDING, cần duyệt trước khi thanh toán</p>
-          <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            <label className="block">
-              <span className={labelClass}>Đại lý</span>
-              <select value={payoutDealerId} onChange={(e) => setPayoutDealerId(e.target.value)} className={inputClass}>
-                <option value="">— Chọn đại lý —</option>
-                {dealers.map((d) => (
-                  <option key={d.id} value={d.id}>{d.name}</option>
-                ))}
-              </select>
-            </label>
-            <label className="block">
-              <span className={labelClass}>Kỳ bắt đầu</span>
-              <input type="date" value={payoutFrom} onChange={(e) => setPayoutFrom(e.target.value)} className={inputClass} />
-            </label>
-            <label className="block">
-              <span className={labelClass}>Kỳ kết thúc</span>
-              <input type="date" value={payoutTo} onChange={(e) => setPayoutTo(e.target.value)} className={inputClass} />
-            </label>
-            <label className="block">
-              <span className={labelClass}>Ghi chú</span>
-              <input value={payoutNote} onChange={(e) => setPayoutNote(e.target.value)} className={inputClass} placeholder="Không bắt buộc" />
-            </label>
-            <div className="flex items-end">
-              <button
-                type="button"
-                disabled={busy}
-                onClick={createPayout}
-                className={primaryBtn}
+          <Form layout="vertical" className="mt-4 flex flex-wrap items-end gap-3 rounded-xl bg-slate-50 p-3">
+            <Form.Item label="Lý do từ chối" className="min-w-[220px] flex-1" style={{ marginBottom: 0 }}>
+              <Input
+                value={rejectNote}
+                onChange={(e) => setRejectNote(e.target.value)}
+                placeholder="Ví dụ: Sai kỳ thanh toán"
+              />
+            </Form.Item>
+            <Form.Item style={{ marginBottom: 0 }}>
+              <Button
+                danger
+                loading={busyId === rejectingId && busyAction === "reject"}
+                disabled={busyId === rejectingId || !rejectNote.trim()}
+                onClick={() => rejectPayout(rejectingId)}
               >
-                {busy ? "Đang xử lý…" : "Tạo payout"}
-              </button>
-            </div>
-          </div>
+                Xác nhận từ chối
+              </Button>
+            </Form.Item>
+            <Form.Item style={{ marginBottom: 0 }}>
+              <Button
+                onClick={() => {
+                  setRejectingId("");
+                  setRejectNote("");
+                }}
+              >
+                Hủy
+              </Button>
+            </Form.Item>
+          </Form>
+        )}
+        <Table<Payout>
+          className="mt-4"
+          size="middle"
+          rowKey="id"
+          loading={!payoutsLoaded}
+          pagination={{ pageSize: 10, hideOnSinglePage: true }}
+          scroll={{ x: 980 }}
+          locale={{
+            emptyText: (
+              <TableEmpty
+                title={payoutFilter ? `Không có payout ${payoutFilter}` : "Chưa có payout nào"}
+                hint={payoutFilter
+                  ? "Thử đổi bộ lọc trạng thái phía trên hoặc tạo payout mới ở biểu mẫu “Tạo mới” dưới đây."
+                  : "Chọn đại lý và kỳ thanh toán ở biểu mẫu “Tạo mới” dưới đây để tạo payout đầu tiên."}
+              />
+            ),
+          }}
+          columns={payoutColumns}
+          dataSource={payouts}
+        />
+        <div className="mt-5 border-t border-slate-100 pt-5">
+          <Typography.Title level={5} style={{ marginTop: 0 }}>Tạo payout</Typography.Title>
+          <Typography.Paragraph type="secondary" style={{ marginBottom: 16, fontSize: 12 }}>
+            Payout mới ở trạng thái PENDING, cần duyệt trước khi thanh toán
+          </Typography.Paragraph>
+          <Button type="primary" icon={<PlusOutlined />} onClick={() => setShowPayoutForm(true)}>
+            Tạo mới
+          </Button>
         </div>
-      </section>
+        <Modal
+          open={showPayoutForm}
+          title="Tạo mới payout"
+          okText="Tạo payout"
+          cancelText="Hủy"
+          confirmLoading={busy}
+          onOk={() => void createPayout()}
+          onCancel={() => setShowPayoutForm(false)}
+          width={720}
+        >
+          <Form layout="vertical" className="grid gap-x-6 sm:grid-cols-2">
+            <Form.Item label="Đại lý">
+              <Select
+                value={payoutDealerId}
+                onChange={(value) => setPayoutDealerId(value)}
+                options={[{ label: "— Chọn đại lý —", value: "" }, ...dealerOptions]}
+              />
+            </Form.Item>
+            <Form.Item label="Kỳ bắt đầu">
+              <Input type="date" value={payoutFrom} onChange={(e) => setPayoutFrom(e.target.value)} />
+            </Form.Item>
+            <Form.Item label="Kỳ kết thúc">
+              <Input type="date" value={payoutTo} onChange={(e) => setPayoutTo(e.target.value)} />
+            </Form.Item>
+            <Form.Item label="Ghi chú">
+              <Input value={payoutNote} onChange={(e) => setPayoutNote(e.target.value)} placeholder="Không bắt buộc" />
+            </Form.Item>
+          </Form>
+        </Modal>
+      </Card>
 
-      <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 className="text-lg font-extrabold text-slate-900">Sổ cái đại lý</h2>
-            <p className="text-xs text-slate-500">{ledgerLoaded ? `${ledger.length} bút toán` : "Đang tải dữ liệu…"}</p>
-          </div>
-          <label className="block min-w-[220px]">
-            <span className={labelClass}>Đại lý</span>
-            <select value={ledgerDealerId} onChange={(e) => setLedgerDealerId(e.target.value)} className={inputClass}>
-              <option value="">Tất cả đại lý</option>
-              {dealers.map((d) => (
-                <option key={d.id} value={d.id}>{d.name}</option>
-              ))}
-            </select>
-          </label>
-        </div>
-        <div className="mt-4 overflow-x-auto">
-          <table className="w-full min-w-[820px] text-left text-sm">
-            <thead className="bg-slate-50 text-xs uppercase text-slate-500">
-              <tr>
-                <th className="px-3 py-2">Thời gian</th>
-                <th className="px-3 py-2">Đại lý</th>
-                <th className="px-3 py-2">Loại</th>
-                <th className="px-3 py-2">Hướng</th>
-                <th className="px-3 py-2">Số tiền</th>
-                <th className="px-3 py-2">Ghi chú</th>
-              </tr>
-            </thead>
-            <tbody>
-              {!ledgerLoaded ? (
-                <SkeletonRows rows={5} cols={6} />
-              ) : ledger.length === 0 ? (
-                <EmptyRow
-                  colSpan={6}
-                  icon="receipt_long"
-                  title="Chưa có bút toán nào"
-                  hint="Bút toán xuất hiện khi có hoa hồng tích lũy, payout hoặc điều chỉnh số dư đại lý."
-                />
-              ) : (
-                ledger.map((entry) => (
-                  <tr key={entry.id} className="border-t border-slate-100">
-                    <td className="px-3 py-2 text-xs">{new Date(entry.createdAt).toLocaleString("vi-VN")}</td>
-                    <td className="px-3 py-2 font-semibold">{dealerLabel(entry.dealerId, entry.dealer, entry.dealerName)}</td>
-                    <td className="px-3 py-2">{entry.type}</td>
-                    <td className="px-3 py-2"><StatusBadge status={entry.direction} /></td>
-                    <td className="px-3 py-2">{vnd(entry.amountVnd)}</td>
-                    <td className="px-3 py-2 text-xs">{entry.note ?? "—"}</td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-      </section>
+      <Card
+        title="Hàng đợi hoàn tiền (Refunds)"
+        extra={
+          <Space wrap>
+            <Typography.Text type="secondary">
+              {refundsLoaded ? `${refunds.length} yêu cầu hoàn tiền` : "Đang tải dữ liệu…"}
+            </Typography.Text>
+            <Segmented
+              aria-label="Lọc trạng thái hoàn tiền"
+              value={refundFilter}
+              onChange={(value) => setRefundFilter(value as string)}
+              options={[{ label: "TẤT CẢ", value: "" }, ...REFUND_STATUSES.map((s) => ({ label: s, value: s }))]}
+            />
+          </Space>
+        }
+      >
+        <Table<RefundItem>
+          size="middle"
+          rowKey="id"
+          loading={!refundsLoaded}
+          pagination={{ pageSize: 10, hideOnSinglePage: true }}
+          scroll={{ x: 760 }}
+          locale={{
+            emptyText: (
+              <TableEmpty
+                title="Không có yêu cầu hoàn tiền"
+                hint="Các đơn hàng đã thanh toán cọc khi khách hủy sẽ tạo yêu cầu hoàn tiền tại đây."
+              />
+            ),
+          }}
+          columns={refundColumns}
+          dataSource={refunds}
+        />
+        <Modal
+          open={Boolean(rejectRefundItem)}
+          title={`Từ chối hoàn tiền đơn #${rejectRefundItem?.orderId.slice(-8) ?? ""}`}
+          okText="Xác nhận từ chối"
+          cancelText="Hủy"
+          okButtonProps={{ danger: true }}
+          confirmLoading={Boolean(rejectRefundItem && busyId === rejectRefundItem.id && busyAction === "refund_reject")}
+          onOk={() => rejectRefundItem && void refundAction(rejectRefundItem.id, "reject", refundNote)}
+          onCancel={() => {
+            setRejectRefundItem(null);
+            setRefundNote("");
+          }}
+        >
+          <Form layout="vertical" className="mt-3">
+            <Form.Item label="Lý do từ chối hoàn tiền">
+              <Input
+                value={refundNote}
+                onChange={(e) => setRefundNote(e.target.value)}
+                placeholder="Ví dụ: Đã quá thời hạn hoàn cọc theo điều khoản"
+              />
+            </Form.Item>
+          </Form>
+        </Modal>
+      </Card>
+
+      <Card
+        title="Sổ cái đại lý"
+        extra={
+          <Space wrap>
+            <Typography.Text type="secondary">
+              {ledgerLoaded ? `${ledger.length} bút toán` : "Đang tải dữ liệu…"}
+            </Typography.Text>
+            <Select
+              aria-label="Đại lý"
+              value={ledgerDealerId}
+              onChange={(value) => setLedgerDealerId(value)}
+              options={[{ label: "Tất cả đại lý", value: "" }, ...dealerOptions]}
+              style={{ minWidth: 220 }}
+            />
+          </Space>
+        }
+      >
+        <Table<LedgerEntry>
+          size="middle"
+          rowKey="id"
+          loading={!ledgerLoaded}
+          pagination={{ pageSize: 10, hideOnSinglePage: true }}
+          scroll={{ x: 820 }}
+          locale={{
+            emptyText: (
+              <TableEmpty
+                title="Chưa có bút toán nào"
+                hint="Bút toán xuất hiện khi có hoa hồng tích lũy, payout hoặc điều chỉnh số dư đại lý."
+              />
+            ),
+          }}
+          columns={ledgerColumns}
+          dataSource={ledger}
+        />
+      </Card>
     </div>
   );
 }

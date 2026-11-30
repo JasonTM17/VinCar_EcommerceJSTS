@@ -1,6 +1,8 @@
 "use client";
 
 import { useState } from "react";
+import { Button, Typography } from "antd";
+import { DownloadOutlined } from "@ant-design/icons";
 
 /**
  * Downloads a CSV report: authenticated fetch -> Blob -> object URL -> temporary <a>.
@@ -88,20 +90,19 @@ export function CsvDownloadButton({ path, label }: CsvDownloadButtonProps) {
 
   return (
     <span className="inline-flex flex-col items-start">
-      <button
-        type="button"
+      <Button
+        icon={<DownloadOutlined />}
+        loading={busy}
         onClick={() => {
           void download();
         }}
-        disabled={busy}
-        className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-40"
       >
         {busy ? "Đang tải…" : label}
-      </button>
+      </Button>
       {error && (
-        <span className="mt-1 max-w-[280px] text-left text-xs font-semibold text-red-600" role="alert">
+        <Typography.Text type="danger" role="alert" style={{ marginTop: 4, maxWidth: 280, fontSize: 12 }}>
           {error}
-        </span>
+        </Typography.Text>
       )}
     </span>
   );
