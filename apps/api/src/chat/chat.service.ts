@@ -12,6 +12,9 @@ import {
   formatVnd,
 } from './chat.constants';
 import { analyzeMessage, stripControlCharacters, type CatalogVehicle, type ChatUnderstanding } from './chat-nlu';
+import { FeatureFlagService } from '../rag/feature-flag.service';
+import { RagAnswerService, type RagAnswer } from '../rag/rag-answer.service';
+import { RAG_CHAT_FLAG } from '../rag/rag.constants';
 
 export type ChatAction = { label: string; href: string; type?: 'primary' | 'secondary' | 'external' };
 export type CompactVehicle = {
@@ -37,7 +40,11 @@ type DealerSummary = { name: string; province: string; city: string; address: st
 
 @Injectable()
 export class ChatService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly flags: FeatureFlagService,
+    private readonly rag: RagAnswerService,
+  ) {}
 
   async postMessage(input: { sessionId?: string; message: string; pageContext?: string }, userId?: string) {
     const message = stripControlCharacters(input.message).trim().slice(0, MAX_MESSAGE_LENGTH);
@@ -48,6 +55,31 @@ export class ChatService {
 
     const dealerSummaries = understanding.intent === 'DEALERS' ? await this.loadDealers() : [];
     const reply = buildReply(understanding, catalog, dealerSummaries);
+
+    // Feature-flagged RAG path: when enabled and retrieval is confident, the
+    // reply text comes from grounded knowledge (CMS Live + catalog + support
+    // facts) with citations; suggestions/actions/vehicle cards from the rule
+    // plan stay untouched, so turning the flag off restores the exact legacy
+    // reply byte for byte.
+    let ragEnabled = false;
+    try {
+      ragEnabled = await this.flags.isEnabled(RAG_CHAT_FLAG, process.env.RAG_CHAT_ENABLED === 'true');
+    } catch {
+      // The gate itself must fail closed to the deterministic reply: a
+      // missing FeatureFlag table or a transient DB error never 500s chat.
+      ragEnabled = false;
+    }
+    let ragAnswer: RagAnswer | null = null;
+    if (ragEnabled) {
+      try {
+        ragAnswer = await this.rag.answer(message);
+      } catch {
+        // The answer service already never throws; this guard keeps chat
+        // alive even if that contract regresses.
+        ragAnswer = null;
+      }
+    }
+    const content = ragAnswer?.content ?? reply.content;
 
     return this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
       let session = input.sessionId ? await this.findAccessibleSession(tx, input.sessionId, userId) : null;
@@ -71,16 +103,22 @@ export class ChatService {
         },
       });
 
+      const metadata: Record<string, unknown> = {
+        intent: understanding.intent,
+        actions: reply.actions,
+        vehicles: reply.vehicles.map((vehicle) => vehicle.slug),
+      };
+      if (ragAnswer) {
+        metadata.mode = 'rag';
+        metadata.ragMode = ragAnswer.mode;
+        metadata.citations = ragAnswer.citations;
+      }
       const assistantMessage = await tx.chatMessage.create({
         data: {
           sessionId: session.id,
           role: MessageRole.ASSISTANT,
-          content: reply.content,
-          metadata: {
-            intent: understanding.intent,
-            actions: reply.actions,
-            vehicles: reply.vehicles.map((vehicle) => vehicle.slug),
-          } as Prisma.InputJsonValue,
+          content,
+          metadata: metadata as unknown as Prisma.InputJsonValue,
         },
       });
       await tx.chatSession.update({ where: { id: session.id }, data: { updatedAt: new Date() } });
@@ -96,6 +134,7 @@ export class ChatService {
         suggestions: reply.suggestions,
         actions: reply.actions,
         ...(reply.vehicles.length > 0 ? { vehicles: reply.vehicles } : {}),
+        ...(ragAnswer ? { citations: ragAnswer.citations } : {}),
       };
     });
   }

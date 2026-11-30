@@ -1,0 +1,56 @@
+import { ForbiddenException, ServiceUnavailableException } from '@nestjs/common';
+import { AdminAssistantController } from './admin-assistant.controller';
+import type { AssistantService } from './assistant.service';
+import type { FeatureFlagService } from './feature-flag.service';
+
+function makeController(options: { flagEnabled?: boolean } = {}) {
+  const assistant = {
+    consult: jest.fn().mockResolvedValue({ answer: 'ok', mode: 'llm' }),
+    history: jest.fn().mockResolvedValue([]),
+    buildSnapshot: jest.fn().mockResolvedValue({ orderCount: 0 }),
+  };
+  const flags = {
+    isEnabled: jest.fn().mockResolvedValue(options.flagEnabled ?? true),
+  };
+  const controller = new AdminAssistantController(
+    assistant as unknown as AssistantService,
+    flags as unknown as FeatureFlagService,
+  );
+  return { controller, assistant, flags };
+}
+
+const FORBIDDEN_ROLES = ['CUSTOMER', 'SELLER', 'DEALER_MANAGER', undefined];
+
+describe('AdminAssistantController', () => {
+  it.each(FORBIDDEN_ROLES)('rejects role %s with 403 and no service call', (role) => {
+    const { controller, assistant, flags } = makeController();
+    const user = { sub: 'user-1', role };
+    expect(() => controller.consult(user as never, { question: 'Doanh thu tháng này?' })).toThrow(ForbiddenException);
+    expect(() => controller.history(user as never)).toThrow(ForbiddenException);
+    // snapshot() is async: the guard rejects instead of throwing synchronously.
+    expect(controller.snapshot(user as never)).rejects.toBeInstanceOf(ForbiddenException);
+    expect(assistant.consult).not.toHaveBeenCalled();
+    expect(assistant.history).not.toHaveBeenCalled();
+    expect(assistant.buildSnapshot).not.toHaveBeenCalled();
+    expect(flags.isEnabled).not.toHaveBeenCalled();
+  });
+
+  it('lets ADMIN consult, forwarding the actor id and question', async () => {
+    const { controller, assistant } = makeController();
+    const user = { sub: 'admin-1', role: 'ADMIN' };
+    await controller.consult(user, { question: 'Doanh thu tháng này?' });
+    expect(assistant.consult).toHaveBeenCalledWith('admin-1', 'Doanh thu tháng này?');
+    await controller.history(user);
+    await controller.snapshot(user);
+    expect(assistant.history).toHaveBeenCalled();
+    expect(assistant.buildSnapshot).toHaveBeenCalled();
+  });
+
+  it('serves the snapshot only while the assistant flag is on', async () => {
+    const { controller, assistant, flags } = makeController({ flagEnabled: false });
+    const user = { sub: 'admin-1', role: 'ADMIN' };
+    await expect(controller.snapshot(user)).rejects.toBeInstanceOf(ServiceUnavailableException);
+    expect(flags.isEnabled).toHaveBeenCalledWith('RAG_ADMIN_ASSISTANT_ENABLED', expect.any(Boolean));
+    expect(assistant.buildSnapshot).not.toHaveBeenCalled();
+  });
+});

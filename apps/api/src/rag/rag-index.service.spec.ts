@@ -1,0 +1,239 @@
+import type { CatalogVehicle } from '../chat/chat-nlu';
+import { CmsEventsService } from '../cms/cms-events.controller';
+import type { PrismaService } from '../prisma/prisma.service';
+import { builtinSupportFacts, contentHash, paragraphsToChunks, vehicleFactSheet } from './rag-chunker';
+import { RAG_EMBEDDING_DIMS } from './rag.constants';
+import { embedText } from './rag-embedding';
+import { RagIndexService } from './rag-index.service';
+
+const vf7: CatalogVehicle = {
+  id: 'model-vf7',
+  name: 'VF 7',
+  slug: 'vf-7',
+  category: 'C-SUV',
+  seats: 5,
+  powertrain: 'ELECTRIC',
+  brand: { name: 'VinFast' },
+  trims: [{ name: 'Eco', basePriceVnd: 850_000_000n, rangeKm: 431 }],
+};
+
+interface StoredDoc {
+  id: string;
+  sourceType: string;
+  sourceKey: string;
+  title: string;
+  href: string | null;
+  contentHash: string;
+}
+
+/**
+ * Programmable Prisma double: documents and chunks created inside the mocked
+ * transaction are stored so loadCache can serve them back, mirroring the
+ * real cascade between RagDocument and RagChunk. `raw` exposes the delegates
+ * so assertions never need casts.
+ */
+function makePrisma(options: {
+  cmsPages?: Array<{ id: string; slug: string; publishedVersion: number | null }>;
+  revisions?: Map<string, { title: string; blocks: unknown } | undefined>;
+  vehicles?: CatalogVehicle[];
+  existingDocs?: Map<string, StoredDoc>;
+  failVehicles?: boolean;
+}) {
+  const storedDocs = new Map<string, StoredDoc>(options.existingDocs ?? new Map());
+  const docsById = new Map<string, StoredDoc>();
+  for (const doc of storedDocs.values()) docsById.set(doc.id, doc);
+  const storedChunks: Array<{ documentId: string; ordinal: number; content: string; contentHash: string; embedding: number[] }> = [];
+  const raw = {
+    cmsPage: {
+      findUnique: jest.fn(async (): Promise<unknown> => null),
+      findMany: jest.fn(async () => options.cmsPages ?? []),
+    },
+    cmsRevision: {
+      findUnique: jest.fn(async ({ where }: { where: { pageId_version: { pageId: string; version: number } } }) =>
+        options.revisions?.get(`${where.pageId_version.pageId}:${where.pageId_version.version}`),
+      ),
+    },
+    vehicleModel: {
+      findMany: jest.fn(async () => {
+        if (options.failVehicles) throw new Error('catalog down');
+        return options.vehicles ?? [];
+      }),
+    },
+    ragDocument: {
+      findUnique: jest.fn(async ({ where }: { where: { sourceType_sourceKey: { sourceType: string; sourceKey: string } } }) =>
+        storedDocs.get(`${where.sourceType_sourceKey.sourceType}:${where.sourceType_sourceKey.sourceKey}`) ?? null,
+      ),
+      update: jest.fn(async ({ where }: { where: { id: string } }) => ({ id: where.id })),
+      deleteMany: jest.fn(async () => ({ count: 0 })),
+      groupBy: jest.fn(async () => [{ sourceType: 'cms', _count: { _all: 3 } }]),
+      findFirst: jest.fn(async () => ({ syncedAt: new Date('2026-11-30T00:00:00Z') })),
+    },
+    ragChunk: {
+      count: jest.fn(async () => storedChunks.length),
+      findMany: jest.fn(async () =>
+        storedChunks.map((chunk) => ({
+          ...chunk,
+          document: docsById.get(chunk.documentId) ?? { sourceType: 'builtin', sourceKey: 'unknown', title: 'unknown', href: null },
+        })),
+      ),
+    },
+    $transaction: jest.fn(async (fn: (client: unknown) => Promise<unknown>) =>
+      fn({
+        ragDocument: {
+          upsert: jest.fn(async ({
+            where,
+            create,
+          }: {
+            where: { sourceType_sourceKey: { sourceType: string; sourceKey: string } };
+            create: Omit<StoredDoc, 'id'>;
+          }) => {
+            const key = `${where.sourceType_sourceKey.sourceType}:${where.sourceType_sourceKey.sourceKey}`;
+            const id = storedDocs.get(key)?.id ?? `doc-${storedDocs.size + 1}`;
+            const doc = { ...create, id };
+            storedDocs.set(key, doc);
+            docsById.set(doc.id, doc);
+            return doc;
+          }),
+        },
+        ragChunk: {
+          deleteMany: jest.fn(async ({ where }: { where: { documentId: string } }) => {
+            for (let index = storedChunks.length - 1; index >= 0; index -= 1) {
+              if (storedChunks[index].documentId === where.documentId) storedChunks.splice(index, 1);
+            }
+            return { count: 0 };
+          }),
+          createMany: jest.fn(async ({ data }: { data: typeof storedChunks }) => {
+            storedChunks.push(...data);
+            return { count: data.length };
+          }),
+        },
+      }),
+    ),
+  };
+  return { raw, storedChunks, storedDocs };
+}
+
+function makeService(options: Parameters<typeof makePrisma>[0] = {}) {
+  const events = new CmsEventsService();
+  const { raw, storedChunks, storedDocs } = makePrisma(options);
+  const service = new RagIndexService(raw as unknown as PrismaService, events);
+  service.onModuleInit();
+  return { service, events, raw, storedChunks, storedDocs };
+}
+
+const flushAsync = () => new Promise((resolve) => setTimeout(resolve, 10));
+
+describe('RagIndexService', () => {
+  it('cold-start retrieve syncs sources, embeds chunks and ranks a matching query', async () => {
+    const { service, raw, storedChunks } = makeService({ vehicles: [vf7] });
+
+    const ranked = await service.retrieve('VF 7 giá bao nhiêu');
+
+    expect(ranked.length).toBeGreaterThan(0);
+    expect(ranked[0].chunk.sourceKey).toBe('vf-7');
+    // Vehicle fact sheet + builtin support facts are both indexed.
+    expect(raw.$transaction).toHaveBeenCalled();
+    expect(storedChunks.length).toBeGreaterThanOrEqual(2);
+    expect(storedChunks[0].embedding).toHaveLength(RAG_EMBEDDING_DIMS);
+    // Deterministic offline embedding: recomputing matches the stored vector.
+    expect(storedChunks[0].embedding).toEqual(embedText(storedChunks[0].content));
+  });
+
+  it('skips the chunk rewrite when the document hash is unchanged', async () => {
+    const vehicleHash = contentHash(paragraphsToChunks([vehicleFactSheet(vf7)]).join('\u0000'));
+    const builtinHash = contentHash(paragraphsToChunks([builtinSupportFacts()]).join('\u0000'));
+    const existing = new Map<string, StoredDoc>([
+      ['vehicle:vf-7', { id: 'doc-vf-7', sourceType: 'vehicle', sourceKey: 'vf-7', title: 'VF 7', href: '/vehicles/vf-7', contentHash: vehicleHash }],
+      ['builtin:support-facts', { id: 'doc-builtin', sourceType: 'builtin', sourceKey: 'support-facts', title: 'Thông tin hỗ trợ & bảo hành', href: null, contentHash: builtinHash }],
+    ]);
+    const { service, raw } = makeService({ vehicles: [vf7], existingDocs: existing });
+
+    await service.reindex();
+
+    // Only syncedAt refreshes: no transaction, no chunk rewrite.
+    expect(raw.ragDocument.update).toHaveBeenCalledTimes(2);
+    expect(raw.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('rewrites all chunks in one transaction when the content is new or changed', async () => {
+    const { service, raw, storedChunks } = makeService({ vehicles: [vf7] });
+
+    await service.reindex();
+
+    expect(raw.ragDocument.findUnique).toHaveBeenCalled();
+    expect(storedChunks.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('drops a published page whose revision row is missing (lifecycle path)', async () => {
+    const { service, events, raw } = makeService({
+      revisions: new Map(),
+    });
+    raw.cmsPage.findUnique.mockResolvedValue({ id: 'page-1', slug: 'chinh-sach', status: 'PUBLISHED', publishedVersion: 2 });
+
+    events.emit({
+      action: 'published',
+      pageId: 'page-1',
+      slug: 'chinh-sach',
+      status: 'PUBLISHED',
+      publishedVersion: 2,
+      publishedAt: new Date(),
+    });
+    await flushAsync();
+
+    expect(raw.ragDocument.deleteMany).toHaveBeenCalledWith({
+      where: { sourceType: 'cms', sourceKey: 'chinh-sach' },
+    });
+  });
+
+  it('deletes the document when a CMS page yields no indexable text', async () => {
+    const { service, raw } = makeService({
+      cmsPages: [{ id: 'page-2', slug: 'empty-page', publishedVersion: 1 }],
+      revisions: new Map([['page-2:1', { title: 'Empty', blocks: [{ type: 'image', url: '/x.webp', alt: '' }] }]]),
+    });
+
+    await service.reindex();
+
+    expect(raw.ragDocument.deleteMany).toHaveBeenCalledWith({
+      where: { sourceType: 'cms', sourceKey: 'empty-page' },
+    });
+  });
+
+  it('removes the indexed doc immediately on an unpublished lifecycle event', async () => {
+    const { service, events, raw } = makeService({ vehicles: [] });
+
+    events.emit({
+      action: 'unpublished',
+      pageId: 'p1',
+      slug: 'old-page',
+      status: 'DRAFT',
+      publishedVersion: 1,
+      publishedAt: new Date(),
+    });
+    await flushAsync();
+
+    expect(raw.ragDocument.deleteMany).toHaveBeenCalledWith({
+      where: { sourceType: 'cms', sourceKey: 'old-page' },
+    });
+  });
+
+  it('never rejects retrieval when a full sync fails', async () => {
+    const { service } = makeService({ failVehicles: true });
+
+    await expect(service.retrieve('VF 7 bảo hành')).resolves.toEqual([]);
+    // The backoff keeps retrying on later reads; it still never throws.
+    await expect(service.retrieve('VF 7 bảo hành')).resolves.toEqual([]);
+  });
+
+  it('reports document counts, chunk total and the cache capacity', async () => {
+    const { service } = makeService({ vehicles: [vf7] });
+
+    const status = await service.status();
+
+    expect(status).toMatchObject({
+      documents: [{ sourceType: 'cms', count: 3 }],
+      chunks: 0,
+      chunkCap: 5_000,
+      lastSyncedAt: new Date('2026-11-30T00:00:00Z'),
+    });
+  });
+});

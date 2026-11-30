@@ -28,6 +28,11 @@ export class CmsEventsService {
     this.subject.next(event);
   }
 
+  /** In-process lifecycle stream for internal listeners (RAG live indexing). */
+  get lifecycle(): Observable<CmsPageLifecycleEvent> {
+    return this.subject.asObservable();
+  }
+
   stream(): Observable<MessageEvent> {
     return merge(
       of<MessageEvent>({ type: 'ready', data: JSON.stringify({ type: 'ready' }) }),

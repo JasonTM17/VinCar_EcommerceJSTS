@@ -18,5 +18,6 @@ import { CmsService } from './cms.service';
   imports: [AuthModule, AuditModule],
   controllers: [CmsPublicController, CmsAdminController, CmsEventsController],
   providers: [CmsService, CmsEventsService, PrismaService],
+  exports: [CmsEventsService],
 })
 export class CmsModule {}

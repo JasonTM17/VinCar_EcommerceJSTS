@@ -1,0 +1,86 @@
+import { embedText } from './rag-embedding';
+import { RagAnswerService } from './rag-answer.service';
+import type { RagIndexService } from './rag-index.service';
+import type { RagLlmClient } from './rag-llm.client';
+import type { RankedChunk } from './rag-rank';
+
+function ranked(score: number, sourceKey = 'warranty', content = 'Pin được bảo hành 10 năm hoặc 200.000 km.'): RankedChunk {
+  return {
+    chunk: {
+      documentId: `doc-${sourceKey}`,
+      ordinal: 0,
+      content,
+      embedding: embedText(content),
+      sourceType: 'cms',
+      sourceKey,
+      title: 'Chính sách bảo hành',
+      href: '/cms/chinh-sach-bao-hanh',
+    },
+    score,
+    semantic: score,
+    lexical: 0,
+  };
+}
+
+function makeService(retrieve: jest.Mock, complete: jest.Mock) {
+  const index = { retrieve } as unknown as RagIndexService;
+  const llm = { complete } as unknown as RagLlmClient;
+  return new RagAnswerService(index, llm);
+}
+
+describe('RagAnswerService', () => {
+  it('returns null when retrieval finds nothing', async () => {
+    const service = makeService(jest.fn().mockResolvedValue([]), jest.fn());
+    await expect(service.answer('bảo hành pin')).resolves.toBeNull();
+  });
+
+  it('returns null below the confidence threshold', async () => {
+    const service = makeService(jest.fn().mockResolvedValue([ranked(0.05)]), jest.fn());
+    await expect(service.answer('cứu hộ')).resolves.toBeNull();
+  });
+
+  it('uses the LLM answer when generation succeeds and dedupes citations', async () => {
+    const retrieve = jest
+      .fn()
+      .mockResolvedValue([ranked(0.55), ranked(0.4, 'warranty', 'Suy giảm pin vượt ngưỡng được thay miễn phí.')]);
+    const complete = jest.fn().mockResolvedValue('Pin được bảo hành 10 năm [1].');
+    const service = makeService(retrieve, complete);
+
+    const answer = await service.answer('bảo hành pin mấy năm');
+
+    expect(answer?.mode).toBe('llm');
+    expect(answer?.content).toBe('Pin được bảo hành 10 năm [1].');
+    expect(answer?.citations).toEqual([
+      { sourceType: 'cms', sourceKey: 'warranty', title: 'Chính sách bảo hành', href: '/cms/chinh-sach-bao-hanh' },
+    ]);
+    expect(complete).toHaveBeenCalledWith(expect.any(String), expect.stringContaining('PHỤ LỤC NGỮ CẢNH'));
+  });
+
+  it('falls back to the deterministic extractive answer when the LLM is unavailable', async () => {
+    const retrieve = jest.fn().mockResolvedValue([ranked(0.55)]);
+    const complete = jest.fn().mockRejectedValue(new Error('provider down'));
+    const service = makeService(retrieve, complete);
+
+    const answer = await service.answer('bảo hành pin mấy năm');
+
+    expect(answer?.mode).toBe('extractive');
+    expect(answer?.content).toContain('Dựa trên thông tin đang công bố:');
+    expect(answer?.content).toContain('[1]');
+    expect(answer?.citations).toHaveLength(1);
+  });
+
+  it('rejects an empty LLM answer and falls back', async () => {
+    const retrieve = jest.fn().mockResolvedValue([ranked(0.55)]);
+    const complete = jest.fn().mockResolvedValue('   \u0000  ');
+    const service = makeService(retrieve, complete);
+
+    const answer = await service.answer('bảo hành pin');
+
+    expect(answer?.mode).toBe('extractive');
+  });
+
+  it('never throws: a retrieval failure degrades to null', async () => {
+    const service = makeService(jest.fn().mockRejectedValue(new Error('db down')), jest.fn());
+    await expect(service.answer('bảo hành pin')).resolves.toBeNull();
+  });
+});

@@ -1,4 +1,5 @@
 import { PrismaClient } from '@prisma/client';
+import type { Prisma } from '@prisma/client';
 import * as bcrypt from 'bcryptjs';
 
 const prisma = new PrismaClient();
@@ -353,6 +354,43 @@ async function main() {
           options: [
             { name: 'Ghế cơ trưởng massage đa điểm sưởi thông gió', priceVnd: 60_000_000n },
             { name: 'Màn hình giải trí hàng ghế sau 8 inch', priceVnd: 35_000_000n },
+          ],
+        },
+      ],
+    },
+    {
+      name: 'LV-Cargo V9',
+      slug: 'vf-cargo',
+      category: 'Van',
+      seats: 2,
+      powertrain: 'Electric',
+      trims: [
+        {
+          name: 'Tiêu chuẩn (Thuê pin)',
+          basePriceVnd: 245_000_000n,
+          rangeKm: 300,
+          batteryKwh: '42.00',
+          colors: [
+            { name: 'Xám Công nghiệp', hex: '#5A5D5E', surchargeVnd: 0n },
+            { name: 'Trắng Tiêu chuẩn', hex: '#F8FAFC', surchargeVnd: 0n },
+          ],
+          options: [
+            { name: 'Vách ngăn khoang hàng gia cường', priceVnd: 6_500_000n },
+            { name: 'Bộ sạc nhanh AC 7.4kW theo xe', priceVnd: 9_500_000n },
+          ],
+        },
+        {
+          name: 'Kèm pin (Tải 900 kg)',
+          basePriceVnd: 295_000_000n,
+          rangeKm: 300,
+          batteryKwh: '42.00',
+          colors: [
+            { name: 'Xám Công nghiệp', hex: '#5A5D5E', surchargeVnd: 0n },
+            { name: 'Trắng Tiêu chuẩn', hex: '#F8FAFC', surchargeVnd: 0n },
+          ],
+          options: [
+            { name: 'Sàn khoang hàng chống trượt hợp kim', priceVnd: 8_000_000n },
+            { name: 'Camera hành trình & cảm biến lùi', priceVnd: 4_500_000n },
           ],
         },
       ],
@@ -835,6 +873,121 @@ async function main() {
     update: {},
     create: { email: 'early.adopter@autonova.local', source: 'storefront' },
   });
+
+  // 15. Feature flags for the native RAG surface. Env values only bootstrap
+  // the first creation; the admin console owns runtime toggles afterwards.
+  const ragChatDefault = process.env.RAG_CHAT_ENABLED === 'true';
+  const assistantDefault = process.env.RAG_ADMIN_ASSISTANT_ENABLED === 'true';
+  await prisma.featureFlag.upsert({
+    where: { key: 'RAG_CHAT_ENABLED' },
+    update: {},
+    create: {
+      key: 'RAG_CHAT_ENABLED',
+      enabled: ragChatDefault,
+      description: 'Trả lời chatbot theo kiến thức CMS (RAG).',
+    },
+  });
+  await prisma.featureFlag.upsert({
+    where: { key: 'RAG_ADMIN_ASSISTANT_ENABLED' },
+    update: {},
+    create: {
+      key: 'RAG_ADMIN_ASSISTANT_ENABLED',
+      enabled: assistantDefault,
+      description: 'Trợ lý tư vấn AI cho quản trị.',
+    },
+  });
+
+  // 16. Knowledge CMS pages backing the RAG chatbot out of the box. Upserts
+  // keep them stable across re-seeds; the RAG index picks them up via the
+  // normal CMS publish lifecycle once the API is running.
+  const knowledgePages = [
+    {
+      slug: 'chinh-sach-bao-hanh',
+      title: 'Chính sách bảo hành & hậu mãi',
+      blocks: [
+        {
+          type: 'hero',
+          eyebrow: 'Hậu mãi',
+          title: 'Chính sách bảo hành & hậu mãi',
+          subtitle: 'Cam kết dài hạn cho mọi dòng xe điện',
+          description: 'Mọi xe điện được bảo hành 10 năm hoặc 200.000 km, tùy điều kiện nào đến trước.',
+          vehicleSlug: 'vf-7',
+          image: '/assets/cars/hero-transparent/vf-7.webp',
+          primaryCta: { label: 'Xem dòng xe', href: '/vehicles' },
+        },
+        {
+          type: 'rich-text',
+          heading: 'Bảo hành pin',
+          text: 'Pin xe điện được bảo hành 10 năm hoặc 200.000 km tùy điều kiện nào đến trước. Suy giảm dung lượng pin vượt ngưỡng cam kết sẽ được thay thế miễn phí tại các xưởng dịch vụ ủy quyền. Bảo hành áp dụng cho chủ xe đầu tiên và các chủ xe kế tiếp theo quy định hiện hành.',
+        },
+        {
+          type: 'rich-text',
+          heading: 'Dịch vụ cứu hộ & bảo dưỡng',
+          text: 'Khách hàng được cứu hộ miễn phí trong 3 năm đầu trên toàn quốc, hỗ trợ 24/7 qua tổng đài 1900 23 23 89. Bảo dưỡng định kỳ bắt đầu từ 8.000 km hoặc 6 tháng. Mạng lưới xưởng dịch vụ phủ 63 tỉnh thành.',
+        },
+      ],
+    },
+    {
+      slug: 'huong-dan-dat-coc',
+      title: 'Hướng dẫn đặt cọc & thanh toán',
+      blocks: [
+        {
+          type: 'hero',
+          eyebrow: 'Mua xe',
+          title: 'Hướng dẫn đặt cọc & thanh toán',
+          subtitle: 'Đặt cọc online trong 4 bước',
+          description: 'Chọn mẫu xe và phiên bản, dự toán chi phí lăn bánh, chọn showroom bàn giao rồi thanh toán tiền cọc 10% tổng báo giá.',
+          vehicleSlug: 'vf-8',
+          image: '/assets/cars/hero-transparent/vf-8.webp',
+          primaryCta: { label: 'Cấu hình xe', href: '/configurator' },
+        },
+        {
+          type: 'rich-text',
+          heading: 'Quy trình 4 bước',
+          text: 'Bước 1: cấu hình xe và tạo báo giá tại trang Cấu hình. Bước 2: kiểm tra chi phí lăn bánh và phương án trả góp. Bước 3: chọn showroom bàn giao xe trên toàn quốc. Bước 4: thanh toán tiền cọc bằng VNPAY-QR, thẻ ATM nội địa hoặc thẻ quốc tế; hệ thống giữ xe cho bạn trong 48 giờ.',
+        },
+        {
+          type: 'rich-text',
+          heading: 'Chính sách hoàn cọc',
+          text: 'Tiền cọc được hoàn lại đầy đủ khi khách hàng hủy đơn trước khi xe được phân bổ. Sau khi xe đã được phân bổ, việc hủy đơn xem xét theo chính sách của showroom bàn giao; yêu cầu hoàn cọc được quản trị viên duyệt trong mục Vận hành.',
+        },
+      ],
+    },
+  ];
+  for (const page of knowledgePages) {
+    const saved = await prisma.cmsPage.upsert({
+      where: { slug: page.slug },
+      update: {
+        title: page.title,
+        blocks: page.blocks as unknown as Prisma.InputJsonValue,
+        status: 'PUBLISHED',
+        publishedVersion: 1,
+        publishedAt: new Date(),
+      },
+      create: {
+        slug: page.slug,
+        title: page.title,
+        status: 'PUBLISHED',
+        blocks: page.blocks as unknown as Prisma.InputJsonValue,
+        publishedVersion: 1,
+        publishedAt: new Date(),
+        createdById: admin.id,
+        updatedById: admin.id,
+      },
+    });
+    await prisma.cmsRevision.upsert({
+      where: { pageId_version: { pageId: saved.id, version: 1 } },
+      update: { title: page.title, blocks: page.blocks as unknown as Prisma.InputJsonValue },
+      create: {
+        pageId: saved.id,
+        version: 1,
+        title: page.title,
+        blocks: page.blocks as unknown as Prisma.InputJsonValue,
+        note: 'Seeded knowledge page',
+        createdById: admin.id,
+      },
+    });
+  }
 
   console.log('VinFast seed completed successfully.');
 }

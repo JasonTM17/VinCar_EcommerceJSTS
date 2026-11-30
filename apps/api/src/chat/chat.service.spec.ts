@@ -1,0 +1,105 @@
+import type { FeatureFlagService } from '../rag/feature-flag.service';
+import type { RagAnswerService } from '../rag/rag-answer.service';
+import type { PrismaService } from '../prisma/prisma.service';
+import { ChatService } from './chat.service';
+
+interface ChatPrismaMock {
+  vehicleModel: { findMany: jest.Mock };
+  dealer: { findMany: jest.Mock };
+  chatSession: { create: jest.Mock; update: jest.Mock };
+  chatMessage: { create: jest.Mock };
+  $transaction: jest.Mock;
+}
+
+function makePrisma(): { prisma: PrismaService; mock: ChatPrismaMock } {
+  const mock: ChatPrismaMock = {
+    vehicleModel: { findMany: jest.fn().mockResolvedValue([]) },
+    dealer: { findMany: jest.fn().mockResolvedValue([]) },
+    chatSession: {
+      create: jest.fn().mockImplementation(async ({ data }: { data: Record<string, unknown> }) => ({
+        id: 'session-1',
+        createdAt: new Date(),
+        updatedAt: new Date(),
+        ...data,
+      })),
+      update: jest.fn().mockResolvedValue({ id: 'session-1' }),
+    },
+    chatMessage: {
+      create: jest.fn().mockImplementation(async ({ data }: { data: { role: string; metadata?: unknown } }) => ({
+        id: `msg-${data.role}`,
+        createdAt: new Date(),
+        ...data,
+      })),
+    },
+    $transaction: jest.fn(async (fn: (tx: unknown) => Promise<unknown>) => fn(mock)),
+  };
+  return { prisma: mock as unknown as PrismaService, mock };
+}
+
+function makeService(options: { flag: boolean; rag: 'answer' | 'null' | 'throw' }) {
+  const { prisma, mock } = makePrisma();
+  const flags = { isEnabled: jest.fn().mockResolvedValue(options.flag) } as unknown as FeatureFlagService;
+  const ragAnswer =
+    options.rag === 'answer'
+      ? {
+          content: 'Pin được bảo hành 10 năm theo chính sách công bố. [1]',
+          mode: 'llm' as const,
+          citations: [
+            { sourceType: 'cms', sourceKey: 'chinh-sach-bao-hanh', title: 'Chính sách bảo hành', href: '/cms/chinh-sach-bao-hanh' },
+          ],
+        }
+      : null;
+  const rag = {
+    answer:
+      options.rag === 'throw'
+        ? jest.fn().mockRejectedValue(new Error('retrieval down'))
+        : jest.fn().mockResolvedValue(ragAnswer),
+  } as unknown as RagAnswerService;
+  return { service: new ChatService(prisma, flags, rag), mock, flags, rag: rag as unknown as { answer: jest.Mock } };
+}
+
+describe('ChatService RAG hybrid (feature-flagged)', () => {
+  it('keeps the exact legacy reply while the flag is off', async () => {
+    const { service, mock, rag } = makeService({ flag: false, rag: 'answer' });
+    const result = await service.postMessage({ message: 'Xe dưới 700 triệu' });
+
+    expect(rag.answer).not.toHaveBeenCalled();
+    expect(result.message.content).toContain('Hiện chưa có mẫu xe đang mở bán');
+    expect(result.actions).toEqual([expect.objectContaining({ href: '/recommend' })]);
+    expect('citations' in result).toBe(false);
+    const assistantCreate = mock.chatMessage.create.mock.calls.find((call) => call[0].data.role === 'ASSISTANT');
+    expect(assistantCreate[0].data.metadata).not.toHaveProperty('mode');
+  });
+
+  it('uses the grounded RAG content with citations while the flag is on', async () => {
+    const { service, mock, rag } = makeService({ flag: true, rag: 'answer' });
+    const result = await service.postMessage({ message: 'Bảo hành pin bao nhiêu năm?' });
+
+    expect(rag.answer).toHaveBeenCalledWith('Bảo hành pin bao nhiêu năm?');
+    expect(result.message.content).toBe('Pin được bảo hành 10 năm theo chính sách công bố. [1]');
+    expect(result.citations).toEqual([
+      { sourceType: 'cms', sourceKey: 'chinh-sach-bao-hanh', title: 'Chính sách bảo hành', href: '/cms/chinh-sach-bao-hanh' },
+    ]);
+    // The rule plan still supplies suggestions and actions for the UI.
+    expect(Array.isArray(result.suggestions)).toBe(true);
+    expect(Array.isArray(result.actions)).toBe(true);
+    const assistantCreate = mock.chatMessage.create.mock.calls.find((call) => call[0].data.role === 'ASSISTANT');
+    expect(assistantCreate[0].data.metadata).toMatchObject({ mode: 'rag', ragMode: 'llm' });
+    expect(assistantCreate[0].data.metadata.citations).toHaveLength(1);
+  });
+
+  it('falls back to the legacy reply when retrieval is not confident', async () => {
+    const { service, rag } = makeService({ flag: true, rag: 'null' });
+    const result = await service.postMessage({ message: 'Xe dưới 700 triệu' });
+
+    expect(rag.answer).toHaveBeenCalled();
+    expect(result.message.content).toContain('Hiện chưa có mẫu xe đang mở bán');
+    expect('citations' in result).toBe(false);
+  });
+
+  it('never lets a retrieval failure break chat', async () => {
+    const { service } = makeService({ flag: true, rag: 'throw' });
+    const result = await service.postMessage({ message: 'Xe dưới 700 triệu' });
+    expect(result.message.content).toContain('Hiện chưa có mẫu xe đang mở bán');
+  });
+});

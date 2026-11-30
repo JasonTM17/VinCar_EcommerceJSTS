@@ -1,0 +1,48 @@
+import { Body, Controller, ForbiddenException, Get, Post, ServiceUnavailableException, UseGuards } from '@nestjs/common';
+import { Throttle, ThrottlerGuard } from '@nestjs/throttler';
+import { AuthGuard } from '../auth/auth.guard';
+import { CurrentUser } from '../auth/current-user.decorator';
+import { ASSISTANT_CONSULT_RATE_LIMIT, RAG_ASSISTANT_FLAG } from './rag.constants';
+import { ConsultQuestionDto } from './rag.dto';
+import { ASSISTANT_DISABLED_MESSAGE, AssistantService } from './assistant.service';
+import { FeatureFlagService } from './feature-flag.service';
+
+/**
+ * Deep-consulting endpoint for admins. ADMIN only: the snapshot aggregates
+ * platform-wide money figures, which dealer managers must not see. Both the
+ * consult and the snapshot read honor RAG_ADMIN_ASSISTANT_ENABLED, so the
+ * disabled state is consistent instead of half-live.
+ */
+@Controller('admin/assistant')
+@UseGuards(AuthGuard, ThrottlerGuard)
+export class AdminAssistantController {
+  constructor(
+    private readonly assistant: AssistantService,
+    private readonly flags: FeatureFlagService,
+  ) {}
+
+  private requireAdmin(user: { role?: string }) {
+    if (user?.role !== 'ADMIN') throw new ForbiddenException('Admin only');
+  }
+
+  @Post('consult')
+  @Throttle({ default: { limit: ASSISTANT_CONSULT_RATE_LIMIT, ttl: 60_000 } })
+  consult(@CurrentUser() user: { sub: string; role: string }, @Body() dto: ConsultQuestionDto) {
+    this.requireAdmin(user);
+    return this.assistant.consult(user.sub, dto.question);
+  }
+
+  @Get('consults')
+  history(@CurrentUser() user: { role?: string }) {
+    this.requireAdmin(user);
+    return this.assistant.history();
+  }
+
+  @Get('snapshot')
+  async snapshot(@CurrentUser() user: { role?: string }) {
+    this.requireAdmin(user);
+    const enabled = await this.flags.isEnabled(RAG_ASSISTANT_FLAG, process.env.RAG_ADMIN_ASSISTANT_ENABLED === 'true');
+    if (!enabled) throw new ServiceUnavailableException(ASSISTANT_DISABLED_MESSAGE);
+    return this.assistant.buildSnapshot();
+  }
+}

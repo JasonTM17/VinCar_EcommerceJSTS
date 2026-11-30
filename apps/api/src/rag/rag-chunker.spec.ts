@@ -1,0 +1,121 @@
+import type { CmsBlock } from '../cms/sanitizer';
+import type { CatalogVehicle } from '../chat/chat-nlu';
+import {
+  builtinSupportFacts,
+  chunkText,
+  cmsBlockParagraphs,
+  contentHash,
+  paragraphsToChunks,
+  vehicleFactSheet,
+} from './rag-chunker';
+
+const hero: CmsBlock = {
+  type: 'hero',
+  eyebrow: 'Hậu mãi',
+  title: 'Chính sách bảo hành',
+  subtitle: 'Cam kết dài hạn',
+  description: 'Bảo hành 10 năm hoặc 200.000 km.',
+  vehicleSlug: 'vf-7',
+  image: '/assets/cars/hero-transparent/vf-7.webp',
+  primaryCta: { label: 'Xem dòng xe', href: '/vehicles' },
+};
+
+const richText: CmsBlock = { type: 'rich-text', heading: 'Bảo hành pin', text: 'Pin được bảo hành 10 năm. Suy giảm vượt ngưỡng được thay miễn phí.' };
+const image: CmsBlock = { type: 'image', url: '/img.webp', alt: 'Trạm sạc V-GREEN', caption: 'Cổng sạc 360 kW' };
+const cta: CmsBlock = { type: 'cta', title: 'Đặt cọc ngay', text: 'Giữ xe 48 giờ sau khi đặt cọc thành công.', cta: { label: 'Đặt cọc', href: '/configurator' } };
+const grid: CmsBlock = { type: 'vehicle-grid', heading: 'Dòng xe nổi bật', subheading: 'Đang mở bán', vehicles: [{ slug: 'vf-7', label: 'VF 7' }, { slug: 'vf-9' }] };
+
+const vehicle: CatalogVehicle = {
+  id: 'model-1',
+  name: 'VF 7',
+  slug: 'vf-7',
+  category: 'C-SUV',
+  seats: 5,
+  powertrain: 'ELECTRIC',
+  brand: { name: 'VinFast' },
+  trims: [
+    { name: 'Eco', basePriceVnd: 850_000_000n, rangeKm: 431 },
+    { name: 'Plus', basePriceVnd: 999_000_000n, rangeKm: 431 },
+  ],
+};
+
+describe('cmsBlockParagraphs', () => {
+  it('extracts text from every supported block type', () => {
+    const paragraphs = cmsBlockParagraphs([hero, richText, image, cta, grid]);
+    expect(paragraphs).toHaveLength(5);
+    expect(paragraphs[0]).toContain('Chính sách bảo hành');
+    expect(paragraphs[1]).toContain('Pin được bảo hành');
+    expect(paragraphs[2]).toContain('Cổng sạc 360 kW');
+    expect(paragraphs[3]).toContain('Giữ xe 48 giờ');
+    expect(paragraphs[4]).toContain('VF 7');
+  });
+
+  it('drops blocks that carry no indexable text', () => {
+    const bare: CmsBlock = { type: 'image', url: '/x.webp', alt: '', caption: undefined };
+    expect(cmsBlockParagraphs([bare])).toHaveLength(0);
+  });
+});
+
+describe('vehicleFactSheet', () => {
+  it('renders Vietnamese facts with VND grouping from catalog rows', () => {
+    const sheet = vehicleFactSheet(vehicle);
+    expect(sheet).toContain('VF 7 — phân khúc C-SUV, 5 chỗ');
+    expect(sheet).toContain('Eco giá từ 850.000.000 ₫, tầm di chuyển 431 km');
+    expect(sheet).toContain('Plus giá từ 999.000.000 ₫');
+  });
+});
+
+describe('builtinSupportFacts', () => {
+  it('mirrors the SUPPORT constants instead of fabricated numbers', () => {
+    const facts = builtinSupportFacts();
+    expect(facts).toContain('bảo hành 10 năm');
+    expect(facts).toContain('1900 23 23 89');
+  });
+});
+
+describe('chunkText', () => {
+  it('keeps short text as one chunk', () => {
+    expect(chunkText('Bảo hành 10 năm. Phủ 63 tỉnh thành.')).toHaveLength(1);
+  });
+
+  it('packs sentences up to the cap then starts a new chunk', () => {
+    const sentence = 'Câu thứ nhất về bảo hành pin. ';
+    const text = sentence.repeat(60).trim();
+    const chunks = chunkText(text, 200);
+    expect(chunks.length).toBeGreaterThan(1);
+    for (const chunk of chunks) expect(chunk.length).toBeLessThanOrEqual(200);
+  });
+
+  it('splits an oversized single sentence at a word boundary', () => {
+    const text = `VF ${'5 '.repeat(120)}Plus`;
+    const chunks = chunkText(text, 100);
+    expect(chunks.length).toBeGreaterThan(1);
+    for (const chunk of chunks) {
+      expect(chunk.length).toBeLessThanOrEqual(100);
+      expect(chunk.startsWith('5') || chunk.includes('VF') || chunk.includes('Plus')).toBe(true);
+    }
+  });
+
+  it('returns nothing for empty input', () => {
+    expect(chunkText('   \n  ')).toEqual([]);
+  });
+});
+
+describe('paragraphsToChunks', () => {
+  it('never merges two paragraphs into one chunk', () => {
+    const chunks = paragraphsToChunks(['Bảo hành pin 10 năm.', 'Đặt cọc giữ xe 48 giờ.']);
+    expect(chunks).toEqual(['Bảo hành pin 10 năm.', 'Đặt cọc giữ xe 48 giờ.']);
+  });
+
+  it('deduplicates identical chunks', () => {
+    const chunks = paragraphsToChunks(['Giữ xe 48 giờ.', 'Giữ xe 48 giờ.']);
+    expect(chunks).toEqual(['Giữ xe 48 giờ.']);
+  });
+});
+
+describe('contentHash', () => {
+  it('is stable and content-sensitive', () => {
+    expect(contentHash('Bảo hành pin')).toBe(contentHash('Bảo hành pin'));
+    expect(contentHash('Bảo hành pin')).not.toBe(contentHash('Bảo hành pin 10 năm'));
+  });
+});

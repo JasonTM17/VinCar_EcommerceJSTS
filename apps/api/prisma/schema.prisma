@@ -25,6 +25,8 @@ model User {
   cmsPagesCreated  CmsPage[]     @relation("CmsPageCreatedBy")
   cmsPagesUpdated  CmsPage[]     @relation("CmsPageUpdatedBy")
   cmsRevisions     CmsRevision[]
+  flagsUpdated     FeatureFlag[] @relation("FeatureFlagUpdatedBy")
+  consults         AssistantConsult[]
 }
 
 model Brand {
@@ -581,4 +583,67 @@ model Payout {
 
   @@index([dealerId, status])
   @@index([status, createdAt])
+}
+
+/// Runtime feature switch toggled live from the admin console. DB rows are
+/// the source of truth; env values only bootstrap the seeded default and act
+/// as the pre-seed fallback. Every toggle is audit-logged.
+model FeatureFlag {
+  id          String   @id @default(cuid())
+  key         String   @unique
+  enabled     Boolean  @default(false)
+  description String?
+  updatedById String?
+  updatedBy   User?    @relation("FeatureFlagUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+  updatedAt   DateTime @updatedAt
+  createdAt   DateTime @default(now())
+}
+
+/// One indexed knowledge document (CMS page, vehicle fact sheet or builtin
+/// support facts). `contentHash` makes re-indexing idempotent: unchanged
+/// documents are skipped, stale chunks are deleted in the same transaction.
+model RagDocument {
+  id          String     @id @default(cuid())
+  sourceType  String // cms | vehicle | builtin
+  sourceKey   String // page slug / model slug / builtin key
+  title       String
+  href        String?
+  contentHash String
+  syncedAt    DateTime   @default(now())
+  chunks      RagChunk[]
+
+  @@unique([sourceType, sourceKey])
+  @@index([sourceType, syncedAt])
+}
+
+/// One retrieval chunk with its native hashed n-gram embedding (L2-normalized
+/// float array stored as JSON). Embeddings are deterministic, so a restart
+/// never invalidates the index.
+model RagChunk {
+  id          String      @id @default(cuid())
+  documentId  String
+  document    RagDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  ordinal     Int
+  content     String      @db.Text
+  contentHash String
+  embedding   Json
+  createdAt   DateTime    @default(now())
+
+  @@unique([documentId, ordinal])
+  @@index([documentId])
+}
+
+/// One admin consulting question/answer pair. Questions are staff-typed
+/// content, never customer PII; the answer carries its citations.
+model AssistantConsult {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id])
+  question  String   @db.Text
+  answer    String   @db.Text
+  mode      String // llm | extractive
+  citations Json?
+  createdAt DateTime @default(now())
+
+  @@index([userId, createdAt])
 }

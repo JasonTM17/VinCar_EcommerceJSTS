@@ -21,6 +21,7 @@ import { AnalyticsModule } from './analytics/analytics.module';
 import { TestDrivesModule } from './test-drives/test-drives.module';
 import { ChatModule } from './chat/chat.module';
 import { CmsModule } from './cms/cms.module';
+import { RagModule } from './rag/rag.module';
 import { MarketingModule } from './marketing/marketing.module';
 import { SettlementModule } from './settlement/settlement.module';
 import { SellingModule } from './selling/selling.module';
@@ -48,6 +49,7 @@ import { MyFinanceModule } from './my-finance/my-finance.module';
     TestDrivesModule,
     ChatModule,
     CmsModule,
+    RagModule,
     MarketingModule,
     SettlementModule,
     SellingModule,

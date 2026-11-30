@@ -1,0 +1,116 @@
+import { BadRequestException, ServiceUnavailableException } from '@nestjs/common';
+import type { AuditService } from '../audit/audit.service';
+import type { PrismaService } from '../prisma/prisma.service';
+import type { FeatureFlagService } from './feature-flag.service';
+import type { RagIndexService } from './rag-index.service';
+import type { RagLlmClient } from './rag-llm.client';
+import { AssistantService } from './assistant.service';
+
+function snapshotResult() {
+  return {
+    orderCount: 2,
+    grossValueVnd: '2000000000',
+    depositValueVnd: '200000000',
+  };
+}
+
+function makePrisma() {
+  const tx = {
+    assistantConsult: {
+      create: jest.fn().mockResolvedValue({ id: 'consult-1', createdAt: new Date() }),
+    },
+  };
+  const prisma = {
+    order: {
+      groupBy: jest.fn().mockResolvedValue([{ status: 'PENDING_DEPOSIT', _count: { _all: 2 } }]),
+      aggregate: jest.fn().mockResolvedValue({ _sum: { amountVnd: 2_000_000_000n, depositVnd: 200_000_000n } }),
+    },
+    vehicleUnit: { groupBy: jest.fn().mockResolvedValue([{ status: 'IN_STOCK', _count: { _all: 5 } }]) },
+    vehicleModel: { findMany: jest.fn().mockResolvedValue([]) },
+    refund: { count: jest.fn().mockResolvedValue(1) },
+    coupon: { count: jest.fn().mockResolvedValue(2) },
+    marketingCampaign: { count: jest.fn().mockResolvedValue(1) },
+    marketingEvent: { aggregate: jest.fn().mockResolvedValue({ _sum: { valueVnd: 500_000_000n } }) },
+    testDrive: { count: jest.fn().mockResolvedValue(4) },
+    chatMessage: { count: jest.fn().mockResolvedValue(30) },
+    assistantConsult: { findMany: jest.fn().mockResolvedValue([]) },
+    $transaction: jest.fn(async (fn: (client: unknown) => Promise<unknown>) => fn(tx)),
+  };
+  return { prisma: prisma as unknown as PrismaService, tx };
+}
+
+function makeService(options: { flagEnabled: boolean; llm: 'ok' | 'fail' }) {
+  const { prisma, tx } = makePrisma();
+  const audit = { record: jest.fn() } as unknown as AuditService;
+  const flags = { isEnabled: jest.fn().mockResolvedValue(options.flagEnabled) } as unknown as FeatureFlagService;
+  const index = {
+    retrieve: jest.fn().mockResolvedValue([
+      {
+        chunk: {
+          documentId: 'doc-1',
+          ordinal: 0,
+          content: 'Pin bảo hành 10 năm.',
+          embedding: [],
+          sourceType: 'cms',
+          sourceKey: 'chinh-sach-bao-hanh',
+          title: 'Chính sách bảo hành',
+          href: '/cms/chinh-sach-bao-hanh',
+        },
+        score: 0.5,
+        semantic: 0.4,
+        lexical: 0.6,
+      },
+    ]),
+  } as unknown as RagIndexService;
+  const llm = {
+    complete:
+      options.llm === 'ok'
+        ? jest.fn().mockResolvedValue('Nhận định: nên kiểm tra hoàn cọc. [1]')
+        : jest.fn().mockRejectedValue(new Error('provider down')),
+  } as unknown as RagLlmClient;
+  return { service: new AssistantService(prisma, audit, flags, index, llm), prisma, tx, audit, flags, llm };
+}
+
+describe('AssistantService', () => {
+  it('refuses to consult while the feature flag is off', async () => {
+    const { service, llm } = makeService({ flagEnabled: false, llm: 'ok' });
+    await expect(service.consult('admin-1', 'Nên đẩy khuyến mãi nào?')).rejects.toBeInstanceOf(ServiceUnavailableException);
+    expect((llm as unknown as { complete: jest.Mock }).complete).not.toHaveBeenCalled();
+  });
+
+  it('rejects a blank question', async () => {
+    const { service } = makeService({ flagEnabled: true, llm: 'ok' });
+    await expect(service.consult('admin-1', '   ')).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('answers via the LLM, persists the consult and audits it', async () => {
+    const { service, tx, audit } = makeService({ flagEnabled: true, llm: 'ok' });
+    const result = await service.consult('admin-1', 'Nên đẩy khuyến mãi nào?  ');
+
+    expect(result.mode).toBe('llm');
+    expect(result.answer).toContain('[1]');
+    expect(result.citations).toEqual([
+      expect.objectContaining({ sourceKey: 'chinh-sach-bao-hanh', href: '/cms/chinh-sach-bao-hanh' }),
+    ]);
+    expect(result.snapshot).toMatchObject(snapshotResult());
+    expect(tx.assistantConsult.create).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ userId: 'admin-1', mode: 'llm' }) }),
+    );
+    expect(audit.record).toHaveBeenCalledWith(
+      tx,
+      expect.objectContaining({ action: 'ASSISTANT_CONSULT', actorId: 'admin-1' }),
+    );
+  });
+
+  it('falls back to the deterministic snapshot summary when the LLM is down', async () => {
+    const { service, tx } = makeService({ flagEnabled: true, llm: 'fail' });
+    const result = await service.consult('admin-1', 'Tồn kho thế nào?');
+
+    expect(result.mode).toBe('extractive');
+    expect(result.answer).toContain('Nhận định 30 ngày');
+    expect(result.answer).toContain('2 đơn');
+    expect(tx.assistantConsult.create).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ mode: 'extractive' }) }),
+    );
+  });
+});
