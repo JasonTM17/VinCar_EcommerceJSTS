@@ -1,5 +1,5 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
-import { BadRequestException, Injectable, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { NotificationsService } from '../notifications/notifications.service';
 import { AuditService } from '../audit/audit.service';
@@ -13,6 +13,53 @@ export class PaymentsService {
     if (signature.length !== expected.length) return false;
     return timingSafeEqual(Buffer.from(signature), Buffer.from(expected));
   }
+
+  /**
+   * Development/demo checkout completion. Unlike the public webhook this endpoint
+   * requires the buyer's JWT and ownership of the order; production deployments must
+   * disable it explicitly unless they are still running the sandbox provider.
+   */
+  async completeMockPayment(userId: string, paymentId: string) {
+    if (process.env.NODE_ENV === 'production' && process.env.MOCK_PAYMENTS_ENABLED !== 'true') {
+      throw new NotFoundException('Mock payments are disabled');
+    }
+
+    return this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+      const payment = await tx.payment.findUnique({ where: { id: paymentId }, include: { order: true } });
+      if (!payment) throw new NotFoundException('Payment not found');
+      if (payment.order.userId !== userId) throw new ForbiddenException('Not your payment');
+
+      if (payment.status === 'SUCCEEDED' && payment.order.status === 'DEPOSIT_PAID') {
+        return { ok: true, alreadyPaid: true, paymentId: payment.id, orderId: payment.orderId };
+      }
+      if (payment.status !== 'CREATED' || payment.order.status !== 'PENDING_DEPOSIT') {
+        throw new BadRequestException(`Payment cannot be completed from status ${payment.status}/${payment.order.status}`);
+      }
+
+      const claimed = await tx.payment.updateMany({ where: { id: payment.id, status: 'CREATED' }, data: { status: 'SUCCEEDED' } });
+      if (claimed.count === 0) throw new BadRequestException('Payment state changed; refresh and retry');
+      await tx.order.update({ where: { id: payment.orderId }, data: { status: 'DEPOSIT_PAID' } });
+      const providerEventId = `mock-checkout-${payment.id}`;
+      const raw = { id: providerEventId, type: 'payment.succeeded', paymentId: payment.id, amountVnd: payment.amountVnd.toString(), source: 'mock-checkout' };
+      await tx.paymentEvent.create({
+        data: { paymentId: payment.id, providerEventId, type: 'payment.succeeded', raw },
+      });
+      await this.notifications.publish(tx, 'PAYMENT_SUCCEEDED', {
+        userId,
+        orderId: payment.orderId,
+        amountVnd: payment.amountVnd.toString(),
+      });
+      await this.audit.record(tx, {
+        actorId: userId,
+        action: 'PAYMENT_SUCCEEDED',
+        resource: 'Payment',
+        resourceId: payment.id,
+        meta: { providerEventId, amountVnd: payment.amountVnd.toString(), orderId: payment.orderId, source: 'mock-checkout' },
+      });
+      return { ok: true, paymentId: payment.id, orderId: payment.orderId, orderStatus: 'DEPOSIT_PAID' };
+    });
+  }
+
   async handleWebhook(rawBody: string, signature: string) {
     if (!this.verify(rawBody, signature)) throw new UnauthorizedException('Invalid signature');
     const evt = JSON.parse(rawBody) as { id: string; type: string; paymentId: string; amountVnd: string };

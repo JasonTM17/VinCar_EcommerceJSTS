@@ -150,6 +150,19 @@ const other = await call("/auth/register", { method: "POST", body: { email: `oth
 const forbiddenCancel = await call(`/orders/${order3.json.id}/cancel`, { method: "POST", token: other.json.token, body: {} });
 check("cross-user cancel forbidden", forbiddenCancel.status === 403, String(forbiddenCancel.status));
 
+// 20b. browser checkout uses the authenticated sandbox endpoint, not the public HMAC webhook
+const browserOrder = await call("/orders", { method: "POST", token, body: { quoteId, dealerId: dealer.id, idempotencyKey: `e2e-browser-${Date.now()}` } });
+check("browser checkout order created", [200, 201].includes(browserOrder.status) && browserOrder.json.status === "PENDING_DEPOSIT", JSON.stringify(browserOrder.json).slice(0, 240));
+const browserPaymentId = browserOrder.json?.payments?.[0]?.id;
+const mockNoAuth = await call(`/payments/${browserPaymentId}/mock-pay`, { method: "POST" });
+check("mock checkout requires auth", mockNoAuth.status === 401, String(mockNoAuth.status));
+const mockForeign = await call(`/payments/${browserPaymentId}/mock-pay`, { method: "POST", token: other.json.token });
+check("mock checkout rejects non-owner", mockForeign.status === 403, String(mockForeign.status));
+const mockPaid = await call(`/payments/${browserPaymentId}/mock-pay`, { method: "POST", token });
+check("mock checkout completes owner payment", [200, 201].includes(mockPaid.status) && mockPaid.json.orderStatus === "DEPOSIT_PAID", JSON.stringify(mockPaid.json));
+const mockRepeat = await call(`/payments/${browserPaymentId}/mock-pay`, { method: "POST", token });
+check("mock checkout repeat is idempotent", [200, 201].includes(mockRepeat.status) && mockRepeat.json.alreadyPaid === true, JSON.stringify(mockRepeat.json));
+
 // 21. transactional outbox -> notifications
 const notificationsBefore = await call("/me/notifications", { token });
 const dispatch = await call("/admin/outbox/dispatch", { method: "POST", token: adminLogin.json.token });
@@ -193,6 +206,13 @@ check("reservation converted to the allocated unit", allocated.json?.reservation
 const unitsAfter = await call("/admin/inventory", { token: adminLogin.json.token });
 const allocatedUnit = unitsAfter.json.find((u) => u.id === unit.json.id);
 check("unit status is ALLOCATED", allocatedUnit?.status === "ALLOCATED", JSON.stringify(allocatedUnit));
+
+const allocatedCancel = await call(`/orders/${order4.json.id}/cancel`, { method: "POST", token, body: { reason: "Inventory release regression" } });
+check("allocated order can be cancelled before delivery", [200, 201].includes(allocatedCancel.status) && allocatedCancel.json.status === "CANCELLED", JSON.stringify(allocatedCancel.json).slice(0, 240));
+check("cancellation releases converted reservation", allocatedCancel.json?.reservation?.status === "RELEASED", JSON.stringify(allocatedCancel.json?.reservation));
+const unitsAfterCancel = await call("/admin/inventory", { token: adminLogin.json.token });
+const releasedUnit = unitsAfterCancel.json.find((u) => u.id === unit.json.id);
+check("cancellation returns allocated unit to stock", releasedUnit?.status === "IN_STOCK", JSON.stringify(releasedUnit));
 
 const release = await call("/admin/inventory/release-expired", { method: "POST", token: adminLogin.json.token });
 check("release-expired is safe when nothing expired", [200, 201].includes(release.status) && release.json.released === 0, JSON.stringify(release.json));

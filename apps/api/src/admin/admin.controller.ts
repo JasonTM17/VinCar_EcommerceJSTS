@@ -32,7 +32,11 @@ export class AdminController {
   @Get('orders')
   orders(@CurrentUser() user: any) {
     this.requireAdmin(user);
-    return this.prisma.order.findMany({ include: { user: true, dealer: true, payments: true }, orderBy: { createdAt: 'desc' }, take: 100 });
+    return this.prisma.order.findMany({
+      include: { user: true, dealer: true, payments: true, refunds: true, quote: true, reservation: { include: { vehicleUnit: true } } },
+      orderBy: { createdAt: 'desc' },
+      take: 100,
+    });
   }
 
   @Get('audit-logs')

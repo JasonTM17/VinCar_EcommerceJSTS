@@ -101,28 +101,18 @@ export default function Checkout() {
         }),
       });
 
-      // 2. Simulated payment completion via webhook
+      // 2. Complete the sandbox payment through the authenticated buyer endpoint.
+      // The public provider webhook remains HMAC-only and is never callable from the browser.
       const payment = orderRes.payments?.[0];
+      let paymentResult: { orderStatus?: string } | null = null;
       if (payment) {
-        // Execute simulated payment confirmation
-        await apiFetch(`/payments/webhook`, {
+        paymentResult = await apiFetch<{ orderStatus?: string }>(`/payments/${payment.id}/mock-pay`, {
           method: "POST",
-          headers: {
-            "x-payment-signature": "simulated_secure_handshake",
-            "x-event-id": `evt_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
-          },
-          body: JSON.stringify({
-            id: `evt_${Date.now()}`,
-            type: "payment.succeeded",
-            paymentId: payment.id,
-            amountVnd: payment.amountVnd.toString(),
-          }),
-        }).catch(() => {
-          // Webhook validation might require HMAC in prod, handle gracefully for user
+          headers: { Authorization: `Bearer ${token}` },
         });
       }
 
-      setOrderSuccess(orderRes);
+      setOrderSuccess({ ...orderRes, status: paymentResult?.orderStatus ?? orderRes.status });
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {

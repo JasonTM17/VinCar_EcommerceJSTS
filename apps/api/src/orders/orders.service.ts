@@ -66,7 +66,7 @@ export class OrdersService {
   list(userId: string) {
     return this.prisma.order.findMany({
       where: { userId },
-      include: { dealer: true, payments: true, refunds: true },
+      include: { dealer: true, payments: true, refunds: true, quote: true },
       orderBy: { createdAt: 'desc' },
     });
   }
@@ -96,10 +96,23 @@ export class OrdersService {
         await tx.payment.update({ where: { id: paid.id }, data: { status: 'REFUND_PENDING' } });
       }
 
+      const reservation = await tx.inventoryReservation.findUnique({
+        where: { orderId: order.id },
+        include: { vehicleUnit: true },
+      });
+      let releasedUnitId: string | null = null;
+      if (reservation && ['HELD', 'CONVERTED'].includes(reservation.status)) {
+        await tx.inventoryReservation.update({ where: { id: reservation.id }, data: { status: 'RELEASED' } });
+        if (reservation.vehicleUnit && ['RESERVED', 'ALLOCATED'].includes(reservation.vehicleUnit.status)) {
+          await tx.vehicleUnit.update({ where: { id: reservation.vehicleUnit.id }, data: { status: 'IN_STOCK' } });
+          releasedUnitId = reservation.vehicleUnit.id;
+        }
+      }
+
       const cancelled = await tx.order.update({
         where: { id: order.id },
         data: { status: 'CANCELLED' },
-        include: { payments: true, refunds: true },
+        include: { payments: true, refunds: true, reservation: { include: { vehicleUnit: true } } },
       });
       await this.notifications.publish(tx, 'ORDER_CANCELLED', { userId, orderId: order.id, refundVnd: refundVnd.toString() });
       await this.audit.record(tx, {
@@ -107,7 +120,7 @@ export class OrdersService {
         action: 'ORDER_CANCELLED',
         resource: 'Order',
         resourceId: order.id,
-        meta: { reason: reason ?? null, refundVnd: refundVnd.toString(), byAdmin: ADMIN_ROLES.includes(role) },
+        meta: { reason: reason ?? null, refundVnd: refundVnd.toString(), releasedUnitId, byAdmin: ADMIN_ROLES.includes(role) },
       });
       return cancelled;
     });
