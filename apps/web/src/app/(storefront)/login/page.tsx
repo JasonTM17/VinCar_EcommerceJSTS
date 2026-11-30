@@ -7,8 +7,8 @@ import { apiFetch } from "@/lib/api";
 
 export default function Login() {
   const router = useRouter();
-  const [email, setEmail] = useState("customer@autonova.local");
-  const [password, setPassword] = useState("Customer123!");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
   const [msg, setMsg] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -28,22 +28,13 @@ export default function Login() {
       localStorage.setItem("autonova_user", JSON.stringify(res.user));
       setMsg(`Đăng nhập thành công! Xin chào ${res.user.name}`);
       setTimeout(() => {
-        router.push("/");
-      }, 800);
+        const next = new URLSearchParams(window.location.search).get("next");
+        router.push(next?.startsWith("/") && !next.startsWith("//") ? next : "/");
+      }, 500);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
       setLoading(false);
-    }
-  }
-
-  function fillDemo(role: "customer" | "admin") {
-    if (role === "customer") {
-      setEmail("customer@autonova.local");
-      setPassword("Customer123!");
-    } else {
-      setEmail("admin@autonova.local");
-      setPassword("Admin123!");
     }
   }
 
@@ -112,27 +103,6 @@ export default function Login() {
             {loading ? "Đang xác thực..." : "Đăng nhập ngay"}
           </button>
         </form>
-
-        {/* Quick Demo Accounts */}
-        <div className="border-t border-slate-100 pt-4 text-center">
-          <span className="text-[11px] text-slate-400 block mb-2">Đăng nhập nhanh bằng tài khoản thử nghiệm:</span>
-          <div className="grid grid-cols-2 gap-2 text-xs">
-            <button
-              type="button"
-              onClick={() => fillDemo("customer")}
-              className="py-1.5 px-3 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-700 font-medium"
-            >
-              Khách hàng
-            </button>
-            <button
-              type="button"
-              onClick={() => fillDemo("admin")}
-              className="py-1.5 px-3 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-700 font-medium"
-            >
-              Quản trị viên
-            </button>
-          </div>
-        </div>
 
         <div className="text-center pt-2">
           <Link href="/" className="text-xs text-[#003F87] font-semibold hover:underline">

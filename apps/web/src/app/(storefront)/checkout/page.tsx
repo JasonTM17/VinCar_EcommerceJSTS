@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { apiFetch } from "@/lib/api";
 import { getCarImage } from "@/lib/car-assets";
 
@@ -16,16 +17,17 @@ interface Dealer {
 const toVnd = (val: string | number | bigint) => `${Number(val).toLocaleString("vi-VN")} ₫`;
 
 export default function Checkout() {
+  const router = useRouter();
   const [dealers, setDealers] = useState<Dealer[]>([]);
   const [selectedDealerId, setSelectedDealerId] = useState("dealer-hcm");
   const [paymentMethod, setPaymentMethod] = useState<"VNPAY" | "ATM" | "CARD">("VNPAY");
 
   // Customer info
-  const [fullName, setFullName] = useState("Nguyễn Văn An");
-  const [citizenId, setCitizenId] = useState("079090012345");
-  const [phone, setPhone] = useState("0908123456");
-  const [email, setEmail] = useState("an.nguyen@gmail.com");
-  const [address, setAddress] = useState("720A Điện Biên Phủ, Phường 22, Bình Thạnh, TP.HCM");
+  const [fullName, setFullName] = useState("");
+  const [citizenId, setCitizenId] = useState("");
+  const [phone, setPhone] = useState("");
+  const [email, setEmail] = useState("");
+  const [address, setAddress] = useState("");
 
   // State from quote
   const [quoteId, setQuoteId] = useState("");
@@ -65,14 +67,9 @@ export default function Checkout() {
     try {
       let token = localStorage.getItem("autonova_token");
 
-      // Auto ensure session
       if (!token) {
-        const loginRes = await apiFetch<{ token: string }>("/auth/login", {
-          method: "POST",
-          body: JSON.stringify({ email: "customer@autonova.local", password: "Customer123!" }),
-        });
-        token = loginRes.token;
-        localStorage.setItem("autonova_token", token);
+        router.push("/login?next=/checkout");
+        return;
       }
 
       // If no quoteId, create a fallback quote for VF 7

@@ -95,7 +95,7 @@ export default function Configurator({
     .reduce((sum, o) => sum + BigInt(o.priceVnd), 0n);
 
   const estimatedTotal = basePrice + colorSurcharge + optionsSurcharge;
-  const requiredDeposit = estimatedTotal > 1_000_000_000n ? 50_000_000n : 10_000_000n;
+  const requiredDeposit = (estimatedTotal * 10n) / 100n;
 
   async function handleCreateQuoteAndProceed() {
     if (!selectedTrimId) return;
@@ -106,15 +106,9 @@ export default function Configurator({
       // Check if user is logged in
       let token = typeof window !== "undefined" ? localStorage.getItem("autonova_token") : null;
 
-      // If not logged in, auto sign-in with default customer account for frictionless commerce experience!
       if (!token) {
-        const loginRes = await apiFetch<{ token: string; user: any }>("/auth/login", {
-          method: "POST",
-          body: JSON.stringify({ email: "customer@autonova.local", password: "Customer123!" }),
-        });
-        token = loginRes.token;
-        localStorage.setItem("autonova_token", token);
-        localStorage.setItem("autonova_user", JSON.stringify(loginRes.user));
+        router.push("/login?next=/configurator");
+        return;
       }
 
       // Create official Quote

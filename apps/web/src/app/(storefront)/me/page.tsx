@@ -48,7 +48,7 @@ interface TestDriveBooking {
 }
 
 export default function CustomerPortalPage() {
-  const { user, token, isLoggedIn, login, logout, loading: authLoading } = useAuth();
+  const { user, token, isLoggedIn, logout, loading: authLoading } = useAuth();
   const [activeTab, setActiveTab] = useState<"orders" | "testdrives" | "vinclub">("orders");
   const [orders, setOrders] = useState<OrderItem[]>([]);
   const [testDrives, setTestDrives] = useState<TestDriveBooking[]>([]);
@@ -110,13 +110,6 @@ export default function CustomerPortalPage() {
             >
               Đến trang đăng nhập
             </Link>
-            <button
-              type="button"
-              onClick={() => login("customer@autonova.local", "Customer123!")}
-              className="w-full inline-flex items-center justify-center bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold py-3.5 rounded-xl transition-all"
-            >
-              1-Click Đăng nhập nhanh khách hàng mẫu
-            </button>
           </div>
         </div>
       </div>

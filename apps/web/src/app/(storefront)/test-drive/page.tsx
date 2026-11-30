@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { apiFetch, type Vehicle } from "@/lib/api";
 import { getCarImage } from "@/lib/car-assets";
 
@@ -9,6 +10,7 @@ type Dealer = { id: string; name: string; province: string; city: string; addres
 type Slot = { id: string; date: string; startTime: string; capacity: number; booked: number };
 
 export default function TestDrive() {
+  const router = useRouter();
   const [dealers, setDealers] = useState<Dealer[]>([]);
   const [dealerId, setDealerId] = useState("");
   const [date, setDate] = useState(() => {
@@ -21,9 +23,9 @@ export default function TestDrive() {
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
 
   // Driver info
-  const [fullName, setFullName] = useState("Nguyễn Văn An");
-  const [phone, setPhone] = useState("0908123456");
-  const [email, setEmail] = useState("an.nguyen@gmail.com");
+  const [fullName, setFullName] = useState("");
+  const [phone, setPhone] = useState("");
+  const [email, setEmail] = useState("");
   const [driveType, setDriveType] = useState<"SHOWROOM" | "HOME">("SHOWROOM");
 
   const [message, setMessage] = useState("");
@@ -67,13 +69,8 @@ export default function TestDrive() {
     try {
       let token = localStorage.getItem("autonova_token");
       if (!token) {
-        // Auto authenticate seamless session
-        const loginRes = await apiFetch<{ token: string }>("/auth/login", {
-          method: "POST",
-          body: JSON.stringify({ email: "customer@autonova.local", password: "Customer123!" }),
-        });
-        token = loginRes.token;
-        localStorage.setItem("autonova_token", token);
+        router.push("/login?next=/test-drive");
+        return;
       }
 
       const booking = await apiFetch<{ id: string; status: string }>("/test-drives", {
