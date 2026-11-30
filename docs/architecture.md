@@ -2,7 +2,7 @@
 
 Modular monolith: Next.js (apps/web) → NestJS REST API (apps/api) → PostgreSQL (Prisma) + Redis; BullMQ worker later. Shared pure-TS logic in packages/pricing + shared-js (JS/ESM with JSDoc).
 
-Modules in api: health, auth, users, catalog, recommendations, dealers, test-drives, quotes, orders, payments, notifications, admin, promotions, marketing, settlement, selling, inventory, analytics, finance, cms, chat.
+Modules in api: health, auth, users, catalog, recommendations, dealers, test-drives, quotes, orders, payments, notifications, admin, promotions, marketing, settlement, selling, inventory, analytics, finance, cms, chat, rag.
 
 ## Web design system
 
@@ -40,6 +40,18 @@ The current throttle uses Nest's default in-memory storage per API process and E
 
 Prisma then filters only `VehicleModel.status = PUBLISHED` and related trims. Budget applies to `VehicleTrim.basePriceVnd`; minimum range applies to `rangeKm`; seating, category, and powertrain apply to model fields. The API returns at most three distinct models with one eligible trim each. Vehicle facts and reason codes are derived from database rows and comparisons, not provider-authored names/specifications. No chat history or raw need/provider content is persisted or logged. A published catalog record does not guarantee dealer stock; displayed price is trim base price, excluding on-road fees/options/discounts/financing.
 
+## Native RAG AI (chatbot + admin assistant)
+
+The `rag` module owns a fully in-repo retrieval pipeline: no external vector store, no embedding API. Text is folded (diacritic-insensitive, shared with the chat NLU), featurized into word unigrams/bigrams plus char n-grams, hashed with FNV-1a into 384-dim L2-normalized vectors and stored as `RagChunk.embedding` JSON — deterministic, so a restart never invalidates the index. Retrieval is hybrid: `0.65 × cosine + 0.35 × IDF-weighted lexical overlap`, per-document chunk cap, and a confidence threshold below which the chatbot keeps its deterministic rule-based reply.
+
+Knowledge sources are reconciled idempotently by `contentHash`: published CMS revisions (never drafts), published vehicle fact sheets, and the builtin support facts. **CMS Live**: `CmsEventsService.lifecycle` fires on publish/unpublish/restore/archive and re-indexes that page immediately — publishing a page makes it answerable without a redeploy; a TTL pass (`RAG_REINDEX_TTL_MS`) reconciles catalog drift, and `POST /admin/rag/reindex` is the manual safety lever.
+
+The chatbot path is gated by the `RAG_CHAT_ENABLED` feature flag (`FeatureFlag` row, admin-toggleable at `PATCH /admin/feature-flags/:key`, 5s read cache, audited). Flag on: the reply text comes from retrieval (LLM via the existing LongCat-compatible endpoint when `LONGCAT_API_KEY` is set, deterministic extractive synthesis otherwise), while the rule engine still supplies suggestions/actions/vehicle cards; citations (`[{sourceType, sourceKey, title, href}]`) ride on the response and persist in `ChatMessage.metadata`. Flag off: the exact legacy reply, byte for byte.
+
+`POST /admin/assistant/consult` (ADMIN only, 10/min) is the deep-consulting surface: it retrieves knowledge for the question, attaches a bounded 30-day business snapshot (order counts/values, inventory by status, out-of-stock models, refunds requested, coupons/campaigns, marketing spend vs attributed value, test drives, chat volume — aggregates only, no row-level customer data), answers via the LLM with an offline extractive fallback, and persists + audits every consult as `AssistantConsult`. It is gated by `RAG_ADMIN_ASSISTANT_ENABLED`.
+
+The chunk cache, CMS lifecycle hub and flag cache are in-process state per replica (like the throttler): with multiple API replicas, publish events reindex only the replica that served the CMS write — run `POST /admin/rag/reindex` per replica or rely on the TTL pass to converge them.
+
 ## Production environment variables
 
 - `DATABASE_URL` — required (PostgreSQL connection string); the API and worker refuse to start without it.
@@ -48,6 +60,10 @@ Prisma then filters only `VehicleModel.status = PUBLISHED` and related trims. Bu
 - `WEB_ORIGIN` — allowed storefront origin for CORS (default `http://localhost:3000`).
 - `PORT` — API listen port (default `4000`).
 - `OUTBOX_POLL_MS` — outbox worker poll interval in ms (default `15000`, plus a small random jitter per tick).
+- `LONGCAT_API_KEY` — optional; enables LLM generation for recommendations and both RAG surfaces (chatbot + admin assistant). Without it the RAG answers fall back to deterministic extractive synthesis with the same citations.
+- `RAG_CHAT_ENABLED` / `RAG_ADMIN_ASSISTANT_ENABLED` — optional; bootstrap the seeded default for the two RAG feature flags (`true`/`false`). Runtime toggling happens through the admin console, not env changes.
+- `RAG_TOP_K` — retrieved chunks per answer, clamped to 1–8 (default 4).
+- `RAG_REINDEX_TTL_MS` — full index reconciliation interval, clamped 5s–10min (default 60s); CMS publishes re-index immediately regardless.
 
 ## Security
 

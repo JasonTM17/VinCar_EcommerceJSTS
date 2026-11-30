@@ -158,6 +158,20 @@ Truy cập:
 
 ---
 
+## 🤖 Native RAG AI (Chatbot Tư Vấn + Trợ Lý Quản Trị)
+
+Toàn bộ pipeline RAG chạy **native trong repo** — không vector DB ngoài, không embedding API bên thứ ba:
+
+- **Embedding native**: text được fold tiếng Việt (không phân biệt dấu), tách đặc trưng unigram/bigram + char n-gram, hash FNV-1a thành vector 384 chiều chuẩn hóa L2, lưu trong PostgreSQL (`RagChunk.embedding`). Deterministic — restart không làm mất chỉ mục.
+- **Hybrid retrieval**: `0.65 × cosine + 0.35 × lexical IDF`, giới hạn 2 chunk/tài liệu, ngưỡng tin cậy — dưới ngưỡng chatbot giữ nguyên câu trả lời rule-based cũ.
+- **CMS Live**: publish/unpublish/restore/archive trang CMS → chỉ mục kiến thức cập nhật **ngay lập tức** theo event (không cần redeploy); TTL reconcile cho catalog + nút "Dựng lại" trong admin.
+- **Feature flags**: `RAG_CHAT_ENABLED` và `RAG_ADMIN_ASSISTANT_ENABLED` là các dòng `FeatureFlag` trong DB, bật/tắt **live** từ trang quản trị `Feature flags` (cache đọc 5 giây, mỗi lần đổi được audit log). Tắt flag = chatbot quay về đúng hành vi cũ.
+- **Generation**: đặt `LONGCAT_API_KEY` để có câu trả lời LLM tiếng Việt có trích dẫn `[n]`; không có key thì tự động dùng chế độ **trích xuất deterministic** từ các chunk đã truy hồi — vẫn có citations đầy đủ.
+- **Chatbot**: câu trả lời RAG kèm **citations** (link về trang CMS/xe) hiển thị trong widget chat; suggestions/actions/thẻ xe vẫn do rule engine cung cấp.
+- **Trợ lý quản trị** (`/admin/assistant`, ADMIN only): hỏi câu kinh doanh → trả lời dựa trên retrieval kiến thức + **snapshot số liệu live 30 ngày** (đơn hàng, tồn kho, hoàn cọc chờ duyệt, marketing spend vs giá trị quy đổi…), có citations, lưu lịch sử + audit.
+
+Quản trị: `/admin/assistant` (Trợ lý AI) và `/admin/feature-flags` (Feature flags + trạng thái chỉ mục RAG). Kiểm thử e2e: `node scripts/e2e-rag.mjs` (chứng minh đầy đủ flag toggle → CMS publish → chatbot trả lời grounded ngay → tắt flag → legacy).
+
 ## ⚙️ Biến Môi Trường Khi Chạy Production
 
 - `DATABASE_URL` — **bắt buộc** (chuỗi kết nối PostgreSQL); API và worker sẽ không khởi động nếu thiếu.
@@ -166,6 +180,10 @@ Truy cập:
 - `WEB_ORIGIN` — origin của storefront được phép qua CORS (mặc định `http://localhost:3000`).
 - `PORT` — cổng lắng nghe của API (mặc định `4000`).
 - `OUTBOX_POLL_MS` — chu kỳ poll của worker outbox tính bằng ms (mặc định `15000`, cộng thêm jitter ngẫu nhiên nhỏ mỗi lượt).
+- `LONGCAT_API_KEY` — tùy chọn; bật sinh câu trả lời LLM cho recommendations và cả hai bề mặt RAG (chatbot + trợ lý quản trị). Thiếu key, RAG tự chuyển sang chế độ trích xuất deterministic với citations như nhau.
+- `RAG_CHAT_ENABLED` / `RAG_ADMIN_ASSISTANT_ENABLED` — tùy chọn; chỉ đặt giá trị khởi tạo khi seed cho hai feature flag (`true`/`false`). Bật/tắt runtime thực hiện qua trang quản trị Feature flags.
+- `RAG_TOP_K` — số chunk truy hồi mỗi câu trả lời, chặn 1–8 (mặc định 4).
+- `RAG_REINDEX_TTL_MS` — chu kỳ reconcile toàn bộ chỉ mục, chặn 5s–10 phút (mặc định 60s); publish CMS luôn re-index tức thì bất kể giá trị này.
 
 ## 🔒 Bảo Mật
 
