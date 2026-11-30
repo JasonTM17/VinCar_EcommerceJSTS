@@ -5,9 +5,11 @@
   "packageManager": "pnpm@11.0.9",
   "scripts": {
     "dev": "pnpm -r --parallel dev",
-    "build": "pnpm -r build",
-    "test": "pnpm -r test",
-    "typecheck": "pnpm -r typecheck",
+    "build:packages": "pnpm --filter @autonova/outbox build && pnpm --filter @autonova/pricing build",
+    "prisma:generate": "pnpm --filter @autonova/api exec prisma generate",
+    "build": "pnpm prisma:generate && pnpm -r build",
+    "test": "pnpm build:packages && pnpm prisma:generate && pnpm -r test",
+    "typecheck": "pnpm build:packages && pnpm prisma:generate && pnpm -r typecheck",
     "test:e2e": "node scripts/e2e-checkout.mjs && node scripts/e2e-presales.mjs && node scripts/e2e-rate-limit.mjs",
     "db:push": "pnpm --filter @autonova/api exec prisma db push",
     "db:seed": "pnpm --filter @autonova/api exec ts-node prisma/seed.ts"
