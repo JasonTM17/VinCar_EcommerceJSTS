@@ -3,6 +3,8 @@ import {
   CarOutlined,
   DashboardOutlined,
   FileTextOutlined,
+  FlagOutlined,
+  RobotOutlined,
   RocketOutlined,
   SettingOutlined,
   ShopOutlined,
@@ -24,5 +26,7 @@ export const ADMIN_NAV_ITEMS: AdminNavItem[] = [
   { href: "/admin/finance", label: "Tài chính", antdIcon: WalletOutlined },
   { href: "/admin/sellers", label: "Người bán", antdIcon: ShopOutlined },
   { href: "/admin/cms", label: "Nội dung CMS", antdIcon: FileTextOutlined },
+  { href: "/admin/assistant", label: "Trợ lý AI", antdIcon: RobotOutlined },
+  { href: "/admin/feature-flags", label: "Feature flags", antdIcon: FlagOutlined },
   { href: "/admin/operations", label: "Vận hành", antdIcon: SettingOutlined },
 ];

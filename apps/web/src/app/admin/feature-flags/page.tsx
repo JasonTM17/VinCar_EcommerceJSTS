@@ -1,0 +1,169 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import { Alert, App, Button, Card, Space, Switch, Table, Tag, Typography } from "antd";
+import type { TableProps } from "antd";
+import { SyncOutlined } from "@ant-design/icons";
+import { apiFetch } from "@/lib/api";
+import { TableEmpty } from "@/components/admin/antd/TableEmpty";
+
+const token = () => localStorage.getItem("autonova_token");
+
+type FeatureFlag = {
+  key: string;
+  enabled: boolean;
+  description: string | null;
+  updatedAt: string;
+};
+
+type RagStatus = {
+  documents: Array<{ sourceType: string; count: number }>;
+  chunks: number;
+  lastSyncedAt: string | null;
+  fullSyncAt: string | null;
+};
+
+const SOURCE_LABELS: Record<string, string> = {
+  cms: "Trang CMS",
+  vehicle: "Dòng xe",
+  builtin: "Nội dung gốc",
+};
+
+const formatDate = (value: string | null) => (value ? new Date(value).toLocaleString("vi-VN") : "—");
+
+export default function AdminFeatureFlagsPage() {
+  const { message } = App.useApp();
+  const [flags, setFlags] = useState<FeatureFlag[]>([]);
+  const [status, setStatus] = useState<RagStatus | null>(null);
+  const [loaded, setLoaded] = useState(false);
+  const [error, setError] = useState("");
+  const [toggling, setToggling] = useState<string | null>(null);
+  const [reindexing, setReindexing] = useState(false);
+
+  const load = useCallback(async () => {
+    setError("");
+    try {
+      const [rows, rag] = await Promise.all([
+        apiFetch<FeatureFlag[]>("/admin/feature-flags", { token: token() }),
+        apiFetch<RagStatus>("/admin/rag/status", { token: token() }),
+      ]);
+      setFlags(Array.isArray(rows) ? rows : []);
+      setStatus(rag);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setLoaded(true);
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  useEffect(() => {
+    if (error) void message.error(error);
+  }, [error, message]);
+
+  async function toggleFlag(flag: FeatureFlag, enabled: boolean) {
+    setToggling(flag.key);
+    setError("");
+    try {
+      await apiFetch(`/admin/feature-flags/${flag.key}`, {
+        method: "PATCH",
+        token: token(),
+        body: JSON.stringify({ enabled }),
+      });
+      setFlags((current) => current.map((row) => (row.key === flag.key ? { ...row, enabled } : row)));
+      void message.success(`${flag.key} → ${enabled ? "BẬT" : "TẮT"}`);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setToggling(null);
+    }
+  }
+
+  async function reindex() {
+    setReindexing(true);
+    setError("");
+    try {
+      const next = await apiFetch<RagStatus>("/admin/rag/reindex", { method: "POST", token: token(), timeoutMs: 60_000 });
+      setStatus(next);
+      void message.success("Đã dựng lại chỉ mục kiến thức.");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setReindexing(false);
+    }
+  }
+
+  const columns: TableProps<FeatureFlag>["columns"] = [
+    {
+      title: "Khóa",
+      dataIndex: "key",
+      render: (value: string) => <span className="font-mono text-xs">{value}</span>,
+    },
+    { title: "Mô tả", dataIndex: "description", ellipsis: true },
+    {
+      title: "Trạng thái",
+      dataIndex: "enabled",
+      width: 120,
+      render: (value: boolean, row: FeatureFlag) => (
+        <Switch
+          checked={value}
+          checkedChildren="Bật"
+          unCheckedChildren="Tắt"
+          loading={toggling === row.key}
+          disabled={toggling !== null && toggling !== row.key}
+          onChange={(checked) => void toggleFlag(row, checked)}
+          aria-label={`Bật tắt ${row.key}`}
+        />
+      ),
+    },
+    {
+      title: "Cập nhật",
+      dataIndex: "updatedAt",
+      width: 170,
+      render: (value: string) => formatDate(value),
+    },
+  ];
+
+  return (
+    <Space orientation="vertical" size={16} style={{ width: "100%" }}>
+      {error ? <Alert type="error" showIcon message={error} /> : null}
+
+      <Card title="Chỉ mục kiến thức RAG" size="small" extra={<Button icon={<SyncOutlined />} loading={reindexing} onClick={() => void reindex()}>Dựng lại</Button>}>
+        {status ? (
+          <Space orientation="vertical" size={4}>
+            <Space wrap size={8}>
+              {status.documents.map((entry) => (
+                <Tag key={entry.sourceType}>
+                  {SOURCE_LABELS[entry.sourceType] ?? entry.sourceType}: {entry.count.toLocaleString("vi-VN")}
+                </Tag>
+              ))}
+              <Tag color="blue">{status.chunks.toLocaleString("vi-VN")} đoạn</Tag>
+            </Space>
+            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+              Đồng bộ gần nhất: {formatDate(status.lastSyncedAt)}
+            </Typography.Text>
+          </Space>
+        ) : (
+          <Typography.Text type="secondary">Đang tải trạng thái chỉ mục…</Typography.Text>
+        )}
+      </Card>
+
+      <Card title="Feature flags" size="small">
+        <Table<FeatureFlag>
+          rowKey="key"
+          size="small"
+          loading={!loaded}
+          columns={columns}
+          dataSource={flags}
+          pagination={false}
+          locale={{
+            emptyText: loaded ? <TableEmpty title="Chưa có feature flag nào" hint="Chạy pnpm db:seed để tạo các flag mặc định." /> : undefined,
+          }}
+        />
+      </Card>
+    </Space>
+  );
+}

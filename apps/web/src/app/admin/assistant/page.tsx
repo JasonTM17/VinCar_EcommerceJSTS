@@ -1,0 +1,282 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import { Alert, App, Button, Card, Descriptions, Input, Space, Table, Tag, Typography } from "antd";
+import type { TableProps } from "antd";
+import { SendOutlined } from "@ant-design/icons";
+import Link from "next/link";
+import { apiFetch } from "@/lib/api";
+import { TableEmpty } from "@/components/admin/antd/TableEmpty";
+
+const token = () => localStorage.getItem("autonova_token");
+
+type Citation = { sourceType: string; sourceKey: string; title: string; href: string | null };
+
+type ConsultResult = {
+  id: string;
+  createdAt: string;
+  question: string;
+  answer: string;
+  mode: "llm" | "extractive";
+  citations: Citation[] | null;
+  snapshot: Snapshot;
+};
+
+type Snapshot = {
+  windowDays: number;
+  orderCount: number;
+  grossValueVnd: string;
+  depositValueVnd: string;
+  outOfStockModels: string[];
+  refundsRequested: number;
+  activeCoupons: number;
+  runningCampaigns: number;
+  marketingSpendVnd: string;
+  attributedValueVnd: string;
+  testDriveBookings: number;
+  chatMessages: number;
+};
+
+type ConsultRow = {
+  id: string;
+  question: string;
+  answer: string;
+  mode: string;
+  citations: Citation[] | null;
+  createdAt: string;
+  user: { name: string } | null;
+};
+
+const EXAMPLES = [
+  "Nên ưu tiên dòng xe nào đang thiếu tồn kho?",
+  "Chi marketing so với giá trị đơn quy đổi thế nào?",
+  "Số hoàn cọc chờ duyệt và các rủi ro cần theo dõi?",
+];
+
+const vnd = (value: string) => `${Number(value).toLocaleString("vi-VN")} ₫`;
+
+export default function AdminAssistantPage() {
+  const { message } = App.useApp();
+  const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
+  const [consults, setConsults] = useState<ConsultRow[]>([]);
+  const [question, setQuestion] = useState("");
+  const [result, setResult] = useState<ConsultResult | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [loaded, setLoaded] = useState(false);
+  const [error, setError] = useState("");
+
+  const load = useCallback(async () => {
+    setError("");
+    try {
+      const [snap, rows] = await Promise.all([
+        apiFetch<Snapshot>("/admin/assistant/snapshot", { token: token() }),
+        apiFetch<ConsultRow[]>("/admin/assistant/consults", { token: token() }),
+      ]);
+      setSnapshot(snap);
+      setConsults(Array.isArray(rows) ? rows : []);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setLoaded(true);
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  useEffect(() => {
+    if (error) void message.error(error);
+  }, [error, message]);
+
+  async function ask(text: string) {
+    const trimmed = text.trim();
+    if (!trimmed || busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      const response = await apiFetch<ConsultResult>("/admin/assistant/consult", {
+        method: "POST",
+        token: token(),
+        timeoutMs: 30_000,
+        body: JSON.stringify({ question: trimmed }),
+      });
+      setResult(response);
+      setQuestion("");
+      setSnapshot(response.snapshot);
+      const rows = await apiFetch<ConsultRow[]>("/admin/assistant/consults", { token: token() });
+      setConsults(Array.isArray(rows) ? rows : []);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const columns: TableProps<ConsultRow>["columns"] = [
+    {
+      title: "Thời gian",
+      dataIndex: "createdAt",
+      width: 160,
+      render: (value: string) => new Date(value).toLocaleString("vi-VN"),
+    },
+    { title: "Câu hỏi", dataIndex: "question", ellipsis: true },
+    {
+      title: "Chế độ",
+      dataIndex: "mode",
+      width: 120,
+      render: (value: string) =>
+        value === "llm" ? <Tag color="blue">LLM</Tag> : <Tag color="default">Trích xuất</Tag>,
+    },
+    {
+      title: "Người hỏi",
+      dataIndex: ["user", "name"],
+      width: 140,
+      render: (value: string | null) => value ?? "—",
+    },
+  ];
+
+  return (
+    <Space orientation="vertical" size={16} style={{ width: "100%" }}>
+      <Card
+        title="Trợ lý AI quản trị"
+        extra={snapshot ? <Tag color={snapshot.refundsRequested > 0 ? "orange" : "green"}>{snapshot.refundsRequested} hoàn cọc chờ duyệt</Tag> : null}
+      >
+        <Space orientation="vertical" size={12} style={{ width: "100%" }}>
+          <Input.TextArea
+            aria-label="Câu hỏi cho trợ lý AI"
+            value={question}
+            onChange={(event) => setQuestion(event.target.value)}
+            maxLength={800}
+            rows={3}
+            placeholder="Đặt câu hỏi về số liệu kinh doanh, tồn kho, marketing hoặc chính sách nội bộ…"
+            disabled={busy}
+          />
+          <Space wrap>
+            <Button
+              type="primary"
+              icon={<SendOutlined />}
+              loading={busy}
+              disabled={question.trim().length === 0}
+              onClick={() => void ask(question)}
+            >
+              Tư vấn
+            </Button>
+            {EXAMPLES.map((example) => (
+              <Button key={example} size="small" onClick={() => setQuestion(example)} disabled={busy}>
+                {example}
+              </Button>
+            ))}
+          </Space>
+        </Space>
+      </Card>
+
+      {loaded && error && !snapshot ? (
+        <Alert type="warning" showIcon message={error} description="Bật feature flag RAG_ADMIN_ASSISTANT_ENABLED trong mục Feature flags để sử dụng trợ lý." />
+      ) : null}
+
+      {snapshot ? (
+        <Card title={`Số liệu ${snapshot.windowDays} ngày gần nhất`} size="small">
+          <Descriptions size="small" column={{ xs: 1, sm: 2, lg: 3 }}>
+            <Descriptions.Item label="Đơn hàng">{snapshot.orderCount.toLocaleString("vi-VN")}</Descriptions.Item>
+            <Descriptions.Item label="Giá trị gross">{vnd(snapshot.grossValueVnd)}</Descriptions.Item>
+            <Descriptions.Item label="Tiền cọc">{vnd(snapshot.depositValueVnd)}</Descriptions.Item>
+            <Descriptions.Item label="Lái thử">{snapshot.testDriveBookings.toLocaleString("vi-VN")}</Descriptions.Item>
+            <Descriptions.Item label="Tin nhắn tư vấn">{snapshot.chatMessages.toLocaleString("vi-VN")}</Descriptions.Item>
+            <Descriptions.Item label="Chi marketing">{vnd(snapshot.marketingSpendVnd)}</Descriptions.Item>
+            <Descriptions.Item label="Giá trị quy đổi">{vnd(snapshot.attributedValueVnd)}</Descriptions.Item>
+            <Descriptions.Item label="Coupon đang chạy">{snapshot.activeCoupons}</Descriptions.Item>
+            <Descriptions.Item label="Chiến dịch RUNNING">{snapshot.runningCampaigns}</Descriptions.Item>
+            <Descriptions.Item label="Dòng chưa có xe tồn" span={3}>
+              {snapshot.outOfStockModels.length > 0 ? snapshot.outOfStockModels.join(", ") : "—"}
+            </Descriptions.Item>
+          </Descriptions>
+        </Card>
+      ) : null}
+
+      {result ? (
+        <Card
+          title="Kết quả tư vấn"
+          extra={result.mode === "llm" ? <Tag color="blue">LLM</Tag> : <Tag color="default">Trích xuất</Tag>}
+        >
+          <Typography.Paragraph
+            style={{ whiteSpace: "pre-line", marginBottom: result.citations && result.citations.length > 0 ? 12 : 0 }}
+          >
+            {result.answer}
+          </Typography.Paragraph>
+          {result.citations && result.citations.length > 0 ? (
+            <div role="list" aria-label="Nguồn tham chiếu" className="flex flex-wrap gap-1.5">
+              {result.citations.map((citation) =>
+                citation.href && citation.href.startsWith("/") ? (
+                  <Link
+                    key={`${citation.sourceType}-${citation.sourceKey}`}
+                    role="listitem"
+                    href={citation.href}
+                    className="rounded-full border border-slate-200 px-2.5 py-1 text-xs font-semibold text-slate-600 hover:border-[#0066CC] hover:text-[#0066CC]"
+                  >
+                    {citation.title}
+                  </Link>
+                ) : (
+                  <span
+                    key={`${citation.sourceType}-${citation.sourceKey}`}
+                    role="listitem"
+                    className="rounded-full border border-slate-200 px-2.5 py-1 text-xs font-semibold text-slate-500"
+                  >
+                    {citation.title}
+                  </span>
+                ),
+              )}
+            </div>
+          ) : null}
+        </Card>
+      ) : null}
+
+      <Card title="Lịch sử tư vấn" size="small">
+        <Table<ConsultRow>
+          rowKey="id"
+          size="small"
+          loading={!loaded}
+          columns={columns}
+          dataSource={consults}
+          pagination={{ pageSize: 10, hideOnSinglePage: true }}
+          expandable={{
+            expandedRowRender: (row) => (
+              <div className="max-w-2xl">
+                <Typography.Paragraph style={{ whiteSpace: "pre-line", marginBottom: row.citations?.length ? 8 : 0 }}>
+                  {row.answer}
+                </Typography.Paragraph>
+                {row.citations && row.citations.length > 0 ? (
+                  <div role="list" aria-label="Nguồn tham chiếu" className="flex flex-wrap gap-1.5">
+                    {row.citations.map((citation) =>
+                      citation.href && citation.href.startsWith("/") ? (
+                        <Link
+                          key={`${citation.sourceType}-${citation.sourceKey}`}
+                          role="listitem"
+                          href={citation.href}
+                          className="rounded-full border border-slate-200 px-2.5 py-1 text-xs font-semibold text-slate-600 hover:border-[#0066CC] hover:text-[#0066CC]"
+                        >
+                          {citation.title}
+                        </Link>
+                      ) : (
+                        <span
+                          key={`${citation.sourceType}-${citation.sourceKey}`}
+                          role="listitem"
+                          className="rounded-full border border-slate-200 px-2.5 py-1 text-xs font-semibold text-slate-500"
+                        >
+                          {citation.title}
+                        </span>
+                      ),
+                    )}
+                  </div>
+                ) : null}
+              </div>
+            ),
+          }}
+          locale={{
+            emptyText: loaded ? <TableEmpty title="Chưa có lượt tư vấn nào" hint="Đặt câu hỏi phía trên để bắt đầu." /> : undefined,
+          }}
+        />
+      </Card>
+    </Space>
+  );
+}
