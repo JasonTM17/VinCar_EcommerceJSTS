@@ -41,6 +41,7 @@ export type EditorialMeta = {
 const HERO_DIR = "/assets/cars/hero-transparent";
 const SPIN_DIR = "/assets/cars/spin-dark";
 const CAMPAIGN_DIR = "/assets/cars/campaign";
+const REAL_DIR = "/assets/cars/real";
 
 export const EDITORIAL_VEHICLES: Record<VehicleAssetSlug, EditorialMeta> = {
   "vf-7": {
@@ -58,7 +59,7 @@ export const EDITORIAL_VEHICLES: Record<VehicleAssetSlug, EditorialMeta> = {
     rangeKm: 540,
     cardImage: "/assets/cars/lv-sport-gt.webp",
     heroTransparent: `${HERO_DIR}/vf-7.webp`,
-    heroDarkBanner: "/assets/cars/vf-7-hero-dark.webp",
+    heroDarkBanner: `${REAL_DIR}/vf-7-showroom-1.jpg`,
   },
   "vf-5-plus": {
     slug: "vf-5-plus",
@@ -75,7 +76,7 @@ export const EDITORIAL_VEHICLES: Record<VehicleAssetSlug, EditorialMeta> = {
     rangeKm: 410,
     cardImage: "/assets/cars/lv-urban-c5.webp",
     heroTransparent: `${HERO_DIR}/vf-5-plus.webp`,
-    heroDarkBanner: `${SPIN_DIR}/vf-5-plus-34right.webp`,
+    heroDarkBanner: `${REAL_DIR}/vf-5-plus-1.jpg`,
   },
   "vf-3": {
     slug: "vf-3",
@@ -92,7 +93,7 @@ export const EDITORIAL_VEHICLES: Record<VehicleAssetSlug, EditorialMeta> = {
     rangeKm: 235,
     cardImage: "/assets/cars/lv-mini-m4.webp",
     heroTransparent: `${HERO_DIR}/vf-3.webp`,
-    heroDarkBanner: `${SPIN_DIR}/vf-3-34right.webp`,
+    heroDarkBanner: `${REAL_DIR}/vf-3-1.jpg`,
   },
   "vf-6": {
     slug: "vf-6",
@@ -109,7 +110,7 @@ export const EDITORIAL_VEHICLES: Record<VehicleAssetSlug, EditorialMeta> = {
     rangeKm: 440,
     cardImage: "/assets/cars/lv-5-suv.webp",
     heroTransparent: `${HERO_DIR}/vf-6.webp`,
-    heroDarkBanner: `${SPIN_DIR}/vf-6-34right.webp`,
+    heroDarkBanner: `${REAL_DIR}/vf-6-1.jpg`,
   },
   "vf-9": {
     slug: "vf-9",
@@ -126,7 +127,7 @@ export const EDITORIAL_VEHICLES: Record<VehicleAssetSlug, EditorialMeta> = {
     rangeKm: 626,
     cardImage: "/assets/cars/lv-7-mpv.webp",
     heroTransparent: `${HERO_DIR}/vf-9.webp`,
-    heroDarkBanner: `${SPIN_DIR}/vf-9-34right.webp`,
+    heroDarkBanner: `${REAL_DIR}/vf-9-1.jpg`,
   },
   "vf-cargo": {
     slug: "vf-cargo",
@@ -143,7 +144,7 @@ export const EDITORIAL_VEHICLES: Record<VehicleAssetSlug, EditorialMeta> = {
     rangeKm: 300,
     cardImage: "/assets/cars/lv-cargo-v9.webp",
     heroTransparent: `${HERO_DIR}/vf-cargo.webp`,
-    heroDarkBanner: `${SPIN_DIR}/vf-cargo-34right.webp`,
+    heroDarkBanner: `${REAL_DIR}/vf-cargo-1.jpg`,
   },
 };
 
@@ -191,8 +192,6 @@ export const SPIN_VIEWS: Record<VehicleAssetSlug, SpinView[]> = {
   "vf-cargo": buildSpinViews("vf-cargo"),
 };
 
-const REAL_DIR = "/assets/cars/real";
-
 export const REAL_GALLERY_VIEWS: Record<VehicleAssetSlug, RealPhotoView[]> = {
   "vf-7": [
     { id: "exterior-34", src: `${REAL_DIR}/vf-7-showroom-1.jpg`, width: 1280, height: 853, label: "Showroom Đỏ Crimson", category: "Ảnh Lạc Việt" },
@@ -232,7 +231,7 @@ export const CAMPAIGN_ASSETS = {
   video: { src: "/assets/videos/ev-intro.mp4", poster: `${CAMPAIGN_DIR}/story-motion.webp` },
 };
 
-export const HERO_VF7_IMAGE = "/assets/cars/vf-7-hero-dark.webp";
+export const HERO_VF7_IMAGE = `${REAL_DIR}/vf-7-showroom-1.jpg`;
 export const BRAND_MARK_IMAGE = "/assets/cars/ev-brand-mark.webp";
 export const VGREEN_MAP_IMAGE = `${CAMPAIGN_DIR}/story-charging.webp`;
 
