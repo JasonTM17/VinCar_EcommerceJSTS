@@ -1,8 +1,5 @@
 import type { ReactNode } from "react";
 import "./globals.css";
-import { TopBanner } from "@/components/common/TopBanner";
-import { Header } from "@/components/common/Header";
-import { Footer } from "@/components/common/Footer";
 
 export const metadata = {
   title: "VinFast Auto Vietnam — Mãnh liệt Tinh thần Việt Nam | Trang chủ chính thức",
@@ -12,12 +9,7 @@ export const metadata = {
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="vi" className="scroll-smooth">
-      <body className="min-h-screen flex flex-col bg-[#F8FAFC] text-[#191C1E] antialiased">
-        <TopBanner />
-        <Header />
-        <div className="flex-1">{children}</div>
-        <Footer />
-      </body>
+      <body className="min-h-screen bg-[#F8FAFC] text-[#191C1E] antialiased">{children}</body>
     </html>
   );
 }
