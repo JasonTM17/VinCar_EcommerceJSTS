@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { apiFetch, type Vehicle } from "@/lib/api";
-import { getCarImage } from "@/lib/car-assets";
+import { VehicleTurntable } from "@/components/vehicles/VehicleTurntable";
 
 export const dynamic = "force-dynamic";
 
@@ -30,8 +30,6 @@ export default async function Detail({ params }: { params: Promise<{ slug: strin
   const minPrice = vehicle.trims[0]?.basePriceVnd
     ? Number(vehicle.trims[0].basePriceVnd).toLocaleString("vi-VN")
     : "0";
-  const carImage = getCarImage(vehicle.slug);
-
   return (
     <main className="min-h-screen bg-[#F8FAFC]">
       {/* Top Breadcrumb Header */}
@@ -59,19 +57,11 @@ export default async function Detail({ params }: { params: Promise<{ slug: strin
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-10">
           {/* Left Column: Visual Showcase (7 cols) */}
           <div className="lg:col-span-7 space-y-6">
-            <div className="bg-white rounded-2xl border border-slate-200 p-8 shadow-sm flex items-center justify-center relative overflow-hidden min-h-[360px] sm:min-h-[460px]">
-              <span className="absolute top-4 left-4 bg-[#003F87] text-white text-[10px] font-bold px-2.5 py-1 rounded tracking-wider">
+            <div className="relative">
+              <VehicleTurntable slug={vehicle.slug} vehicleName={vehicle.name} />
+              <span className="absolute left-4 top-4 z-20 rounded bg-[#003F87] px-2.5 py-1 text-[10px] font-bold tracking-wider text-white">
                 {vehicle.category} • {vehicle.seats} CHỖ
               </span>
-              <img
-                src={carImage}
-                alt={vehicle.name}
-                className="max-h-72 sm:max-h-80 w-auto object-contain transition-transform duration-500 hover:scale-105"
-              />
-              <div className="absolute bottom-4 right-4 bg-slate-900/80 backdrop-blur text-white text-[11px] px-3 py-1.5 rounded-full flex items-center gap-1.5">
-                <span className="material-symbols-outlined text-sm text-[#00B4D8]">360</span>
-                <span>Góc nhìn 360 độ</span>
-              </div>
             </div>
 
             {/* Core Tech Specs Strip */}

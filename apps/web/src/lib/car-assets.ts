@@ -1,17 +1,111 @@
-export const CAR_IMAGES: Record<string, string> = {
-  "vf-3": "https://lh3.googleusercontent.com/aida-public/AB6AXuC4KKxOITuXF53BvaxSd4iiu8zFtP4DXDvJiYM3vWwf4l3ky68q4yHuwWz6Ds1kalEiG1LQkSo13jPqi6iPqYjs5Xroqw0K5Zy7QKg-EJdvOYpA-K9QBy1L1R5mO-WjCJR5IidZfPdnO5pkqBfeu-Ign-3EiZmDeCxHjLxD7LAcnrO9pjkLbOUBXZlNygc9fiaaRFhf8Jmwxy3p32ZC96hVijbJY5diUrohvTqcXdXKGbLbwbLsJFdUqIh4Z31R3CanbikyUZ6Gn7A",
-  "vf-5-plus": "https://lh3.googleusercontent.com/aida-public/AB6AXuCmXRBbj8frctSRUC3tqcSqJ66zawDrUMp1p8IoY4zVhG_dM0y1u1lHF9Fk8MlokCw5nOkOkQH1x922iipklmnI1YaxPe_jrB7j4DCTw5L_1am-GyRuchSH1mOfccAlyHBGXRegPZ_Eu-s8M7n5NcB6bORwiLZX3kj8P9FwuyXmPRqxbaKZw6ZJ2F86SUy48XSV2cNWZZp7Qp5UVDBKmYOXbCil0b-XTyvvqhpmRZshSHiK6ODrj47rwKd9OREKBOo3OBXUACByTbo",
-  "vf-6": "https://lh3.googleusercontent.com/aida-public/AB6AXuA85hTqCgKDSdwh7hWbIG4WWsr4Yn5FRiBhBlrF4xhQSdz8lk3hxNiRnJ0ng3kNYiT6oeh5apRSGO9tHrJV8EAHM6PyIhEe0X-hAeMy6t8V82ZTwEOqFnXKFzvx-XLyZrtEfJ3D_YnwHYVg2WVtRNaktDyQnVzfGJ98MmDIo18GTMv3qU1IvJptTL2AAXHLmYrdGjzev6TjCapJYOTdC8yJPqCuQjmuaT-Va0w0V4zX_UpD1ca4YLfx5ZjyVhtT5eKcSKvvXZlkDRc",
-  "vf-7": "https://lh3.googleusercontent.com/aida-public/AB6AXuAWYZYmc5pq8FfSOe4jgstJ2WKCED7XlkEdVyVTkQ1Hmk8f5rvm6dXJKRA9LP1q2I8u89mvs5I2WGU0crr3JOJ-RgskdFtyVbf5KFC_djtBO4mIbSzVLvb1qYRIqIpGuWow-Ywc3cJ8JbBi55ioPk8mumKM5fqA07YDaQmHo22x8V-o2iiFDCgDJ5eoLtpEcpnsbpx7-CeOeTTGvLQNfpPS47GgmWvl2F7mgXv0LaKMFTjbIdAxYUkZtp0oCP7OJ3L5xaQ4s66gwmE",
-  "vf-8": "https://lh3.googleusercontent.com/aida-public/AB6AXuB0UwqbszuL6Xg2akVkRIDwLHwxUXDvCpRbdukOTiUkPXhX6-qfrWpOuw6Xk-RCz57cU_7K8enJupzkrqXZIJtjbDhqu_z2KLevl-mXkbCRLGwBXPl5DHOq9NlRuNMP8QbSv3XdQ-1T562n88_wzKlaJ4-ge3n8yww6JRX2_qRBhmhdG2xHK9vFjKNfKbLoNjyHpNr9nRFiIzPYhXOUTDGO-hIkCK5Z9vSuKdWsE_YeHm0n5Gn_53DwAIwvvvytq30ZcPIFADSzxQQ",
-  "vf-9": "https://lh3.googleusercontent.com/aida-public/AB6AXuAGo97YGAy4v8teayb5IbDjcGihDAEe9egRcUFUES6tK2Un0aIlfi52NLg7tYbul_Alwtrnj3Xu_8SIiYKn8shLjGXJ2MzfQbDdpp84pTJHxNJ-VKY6M_tf2CjUp5GAFJ37D9ZDoK-j09DmB3ORWapu0LjuklY4Bd_x3ZMBK-6OH1b-WHS4nWWWZQIvh7w_LIYV1cb74VBOt-K_rEivrPnA_z0gCrzkx2pyF7yriawCc0elwTF7-TBytBofFzZ2h7knzeVbf4WBp1A",
-  "nova-v8": "https://lh3.googleusercontent.com/aida-public/AB6AXuBLTuoaGaQh5PfhlSlWkIVMbYzuF3ROB5neHa4vOoEOH1-fR9aFWLtRoFkwlTTXyBfLuPt26GnXfFDAEex-vH3SFFCddl87ujZWGOxpjTZpzNyubsj_YdKHxEYSg8wJTN0PebQalRi7mCWCQi3lwPG-7Z70kFdSGWvy1-zZPbjpFZG2wGU5ULQM1gTWUfi_bkr4RpUTsfC79ZQ9EjE42bxuQc3XoEK5eUSjjsNC-uw-PqOyVu0Qisg9wRjDD_nBuPqqBJxzmj8mKYY",
+// Local storefront media for the VinFast lineup. The six mapped models ship
+// with full local assets; other slugs fall back to VF 7 art. No remote URLs
+// are used for the mapped models.
+
+export type VehicleAssetSlug = "vf-3" | "vf-5-plus" | "vf-6" | "vf-7" | "vf-9" | "vf-cargo";
+
+export type ImageAsset = {
+  src: string;
+  width: number;
+  height: number;
 };
 
-export const HERO_VF7_IMAGE = "https://lh3.googleusercontent.com/aida-public/AB6AXuBLTuoaGaQh5PfhlSlWkIVMbYzuF3ROB5neHa4vOoEOH1-fR9aFWLtRoFkwlTTXyBfLuPt26GnXfFDAEex-vH3SFFCddl87ujZWGOxpjTZpzNyubsj_YdKHxEYSg8wJTN0PebQalRi7mCWCQi3lwPG-7Z70kFdSGWvy1-zZPbjpFZG2wGU5ULQM1gTWUfi_bkr4RpUTsfC79ZQ9EjE42bxuQc3XoEK5eUSjjsNC-uw-PqOyVu0Qisg9wRjDD_nBuPqqBJxzmj8mKYY";
+export type HeroImage = ImageAsset & { alt: string };
 
-export const VGREEN_MAP_IMAGE = "https://lh3.googleusercontent.com/aida-public/AB6AXuDJfK84haKqRL67MGdR1tVcnaWpgy82gc--RJu9Cx2v66Inqv4BKQFYoD4ZmjVyrfw-ojSqjvP7x5uk65Rv06ymBKfao-RN_EQjFjnKtroFoal-RqoyKNPRoUVjt_ODrBl8R48-ArCo-CgkVLt6X8VN8zHXg5-SiSyxDoziIpju-Fo-GTYSC8HL9I74Bb3hwnJ0POmzbNwgueCtwvB-3sh7VgT4jG-DYiSAmC1nh5nwkLLrDTzxkT4px1hopoLwq3wFm894taUBRFM";
+export type SpinView = ImageAsset & { label: string };
+
+const HERO_DIR = "/assets/cars/hero-transparent";
+const SPIN_DIR = "/assets/cars/spin-dark";
+const CAMPAIGN_DIR = "/assets/cars/campaign";
+
+export const HERO_IMAGES: Record<VehicleAssetSlug, HeroImage> = {
+  "vf-3": { src: `${HERO_DIR}/vf-3.webp`, width: 1206, height: 548, alt: "VinFast VF 3" },
+  "vf-5-plus": { src: `${HERO_DIR}/vf-5-plus.webp`, width: 1267, height: 473, alt: "VinFast VF 5 Plus" },
+  "vf-6": { src: `${HERO_DIR}/vf-6.webp`, width: 1248, height: 501, alt: "VinFast VF 6" },
+  "vf-7": { src: `${HERO_DIR}/vf-7.webp`, width: 1280, height: 424, alt: "VinFast VF 7" },
+  "vf-9": { src: `${HERO_DIR}/vf-9.webp`, width: 1261, height: 491, alt: "VinFast VF 9" },
+  "vf-cargo": { src: `${HERO_DIR}/vf-cargo.webp`, width: 1280, height: 705, alt: "VinFast VF Cargo" },
+};
+
+const SPIN_ANGLES = [
+  { suffix: "left", label: "Bên trái" },
+  { suffix: "34left", label: "3/4 trái" },
+  { suffix: "34right", label: "3/4 phải" },
+  { suffix: "right", label: "Bên phải" },
+] as const;
+
+function buildSpinViews(slug: VehicleAssetSlug): SpinView[] {
+  return SPIN_ANGLES.map((angle) => ({
+    src: `${SPIN_DIR}/${slug}-${angle.suffix}.webp`,
+    width: 1100,
+    height: 613,
+    label: `Góc nhìn ${angle.label}`,
+  }));
+}
+
+export const SPIN_VIEWS: Record<VehicleAssetSlug, SpinView[]> = {
+  "vf-3": buildSpinViews("vf-3"),
+  "vf-5-plus": buildSpinViews("vf-5-plus"),
+  "vf-6": buildSpinViews("vf-6"),
+  "vf-7": buildSpinViews("vf-7"),
+  "vf-9": buildSpinViews("vf-9"),
+  "vf-cargo": buildSpinViews("vf-cargo"),
+};
+
+export type CampaignStoryImage = ImageAsset & { alt: string };
+
+export type CampaignAssets = {
+  stories: {
+    charging: CampaignStoryImage;
+    detail: CampaignStoryImage;
+    motion: CampaignStoryImage;
+  };
+  video: { src: string; poster: string };
+};
+
+export const CAMPAIGN_ASSETS: CampaignAssets = {
+  stories: {
+    charging: { src: `${CAMPAIGN_DIR}/story-charging.webp`, width: 1000, height: 746, alt: "Trạm sạc VinFast cho xe điện" },
+    detail: { src: `${CAMPAIGN_DIR}/story-detail.webp`, width: 1000, height: 746, alt: "Chi tiết thiết kế xe điện VinFast" },
+    motion: { src: `${CAMPAIGN_DIR}/story-motion.webp`, width: 1000, height: 746, alt: "Xe điện VinFast đang lăn bánh" },
+  },
+  video: { src: "/assets/videos/ev-intro.mp4", poster: `${CAMPAIGN_DIR}/story-motion.webp` },
+};
+
+const FALLBACK_IMAGE = HERO_IMAGES["vf-7"];
+
+// Backward-compatible card image map. vf-8 / nova-v8 have no local art yet, so
+// they resolve to the VF 7 cutout instead of a remote URL.
+export const CAR_IMAGES: Record<string, string> = {
+  "vf-3": HERO_IMAGES["vf-3"].src,
+  "vf-5-plus": HERO_IMAGES["vf-5-plus"].src,
+  "vf-6": HERO_IMAGES["vf-6"].src,
+  "vf-7": HERO_IMAGES["vf-7"].src,
+  "vf-8": FALLBACK_IMAGE.src,
+  "vf-9": HERO_IMAGES["vf-9"].src,
+  "nova-v8": FALLBACK_IMAGE.src,
+  "vf-cargo": HERO_IMAGES["vf-cargo"].src,
+};
+
+export const HERO_VF7_IMAGE = "/assets/cars/vf-7-hero-dark.webp";
+
+// Charging network map only: no local replacement exists yet, and this asset is
+// not one of the six mapped model images.
+export const VGREEN_MAP_IMAGE =
+  "https://lh3.googleusercontent.com/aida-public/AB6AXuDJfK84haKqRL67MGdR1tVcnaWpgy82gc--RJu9Cx2v66Inqv4BKQFYoD4ZmjVyrfw-ojSqjvP7x5uk65Rv06ymBKfao-RN_EQjFjnKtroFoal-RqoyKNPRoUVjt_ODrBl8R48-ArCo-CgkVLt6X8VN8zHXg5-SiSyxDoziIpju-Fo-GTYSC8HL9I74Bb3hwnJ0POmzbNwgueCtwvB-3sh7VgT4jG-DYiSAmC1nh5nwkLLrDTzxkT4px1hopoLwq3wFm894taUBRFM";
+
+export function isVehicleAssetSlug(slug: string): slug is VehicleAssetSlug {
+  return slug in HERO_IMAGES;
+}
+
+export function getHeroImage(slug: string): HeroImage | null {
+  return isVehicleAssetSlug(slug) ? HERO_IMAGES[slug] : null;
+}
+
+export function getSpinViews(slug: string): SpinView[] | null {
+  return isVehicleAssetSlug(slug) ? SPIN_VIEWS[slug] : null;
+}
 
 export function getCarImage(slug: string): string {
-  return CAR_IMAGES[slug] || CAR_IMAGES["vf-7"];
+  return CAR_IMAGES[slug] || FALLBACK_IMAGE.src;
 }
