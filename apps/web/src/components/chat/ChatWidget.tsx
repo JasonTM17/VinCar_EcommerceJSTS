@@ -1,0 +1,230 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { usePathname } from "next/navigation";
+import { apiFetch } from "@/lib/api";
+import { ChatMessageList } from "./ChatMessageList";
+import type { ChatHistoryResponse, ChatMessageResponse, ChatMessageView } from "./chat-types";
+
+const SESSION_KEY = "autonova_chat_session_id";
+
+const WELCOME: ChatMessageView = {
+  id: "welcome",
+  role: "ASSISTANT",
+  content: "Xin chào! Anh/chị cần tư vấn mẫu xe, giá, tầm di chuyển hay lịch lái thử?",
+};
+
+const DEFAULT_SUGGESTIONS = ["Xe dưới 700 triệu", "Xe 7 chỗ", "So sánh VF 7 và VF 9", "Đặt lái thử"];
+
+export function ChatWidget() {
+  const pathname = usePathname();
+  const [open, setOpen] = useState(false);
+  const [messages, setMessages] = useState<ChatMessageView[]>([WELCOME]);
+  const [suggestions, setSuggestions] = useState(DEFAULT_SUGGESTIONS);
+  const [sessionId, setSessionId] = useState<string | null>(null);
+  const [input, setInput] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+  const inputRef = useRef<HTMLInputElement>(null);
+  const bottomRef = useRef<HTMLDivElement>(null);
+  const loadedSessionRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    setSessionId(window.localStorage.getItem(SESSION_KEY));
+  }, []);
+
+  useEffect(() => {
+    if (!open || !sessionId || loadedSessionRef.current === sessionId) return;
+    loadedSessionRef.current = sessionId;
+    const token = window.localStorage.getItem("autonova_token");
+    apiFetch<ChatHistoryResponse>(`/chat/sessions/${sessionId}/messages`, { token })
+      .then((history) => {
+        if (history.messages.length === 0) return;
+        setMessages(history.messages.map((message) => ({
+          id: message.id,
+          role: message.role,
+          content: message.content,
+          createdAt: message.createdAt,
+          actions: message.metadata?.actions,
+        })));
+      })
+      .catch(() => {
+        window.localStorage.removeItem(SESSION_KEY);
+        setSessionId(null);
+      });
+  }, [open, sessionId]);
+
+  useEffect(() => {
+    if (!open) return;
+    inputRef.current?.focus();
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpen(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [open]);
+
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ block: "end", behavior: "smooth" });
+  }, [messages, loading, open]);
+
+  const resetConversation = useCallback(() => {
+    window.localStorage.removeItem(SESSION_KEY);
+    loadedSessionRef.current = null;
+    setSessionId(null);
+    setMessages([WELCOME]);
+    setSuggestions(DEFAULT_SUGGESTIONS);
+    setError("");
+  }, []);
+
+  async function sendMessage(rawText: string) {
+    const text = rawText.trim();
+    if (!text || loading) return;
+    setError("");
+    setInput("");
+    setLoading(true);
+    const userMessage: ChatMessageView = {
+      id: `local-user-${Date.now()}`,
+      role: "USER",
+      content: text,
+    };
+    setMessages((current) => [...current, userMessage]);
+
+    try {
+      const token = window.localStorage.getItem("autonova_token");
+      const response = await apiFetch<ChatMessageResponse>("/chat/messages", {
+        method: "POST",
+        token,
+        body: JSON.stringify({
+          ...(sessionId ? { sessionId } : {}),
+          message: text,
+          pageContext: pathname,
+        }),
+      });
+      window.localStorage.setItem(SESSION_KEY, response.sessionId);
+      loadedSessionRef.current = response.sessionId;
+      setSessionId(response.sessionId);
+      setSuggestions(response.suggestions);
+      setMessages((current) => [...current, {
+        id: response.message.id,
+        role: "ASSISTANT",
+        content: response.message.content,
+        createdAt: response.message.createdAt,
+        actions: response.actions,
+        vehicles: response.vehicles,
+      }]);
+    } catch {
+      setError("Không gửi được tin nhắn. Vui lòng thử lại.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function deleteConversation() {
+    if (!sessionId) {
+      resetConversation();
+      return;
+    }
+    if (!window.confirm("Xóa toàn bộ cuộc trò chuyện này?")) return;
+    try {
+      const token = window.localStorage.getItem("autonova_token");
+      await apiFetch(`/chat/sessions/${sessionId}`, { method: "DELETE", token });
+      resetConversation();
+    } catch {
+      setError("Không xóa được cuộc trò chuyện.");
+    }
+  }
+
+  return (
+    <>
+      {open && (
+        <section
+          aria-label="Tư vấn xe"
+          className="fixed bottom-24 right-4 z-[70] flex h-[min(680px,calc(100dvh-7.5rem))] w-[min(430px,calc(100vw-2rem))] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-[#F8FAFC] shadow-2xl"
+        >
+          <header className="flex items-center gap-3 bg-[#071326] px-4 py-3 text-white">
+            <span className="flex h-9 w-9 items-center justify-center rounded-full bg-[#003F87]">
+              <span className="material-symbols-outlined text-xl">smart_toy</span>
+            </span>
+            <div className="min-w-0 flex-1">
+              <h2 className="text-sm font-extrabold">Tư vấn xe</h2>
+              <p className="text-[11px] text-slate-300">Trả lời theo dữ liệu đang mở bán</p>
+            </div>
+            <button type="button" onClick={deleteConversation} aria-label="Xóa cuộc trò chuyện" className="rounded-full p-2 text-slate-300 hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00B4D8]">
+              <span className="material-symbols-outlined text-xl">delete</span>
+            </button>
+            <button type="button" onClick={() => setOpen(false)} aria-label="Đóng tư vấn" className="rounded-full p-2 text-slate-300 hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00B4D8]">
+              <span className="material-symbols-outlined text-xl">close</span>
+            </button>
+          </header>
+
+          <div className="custom-scrollbar flex-1 space-y-4 overflow-y-auto px-4 py-4">
+            <ChatMessageList messages={messages} />
+            {loading && (
+              <div className="flex justify-start" aria-live="polite">
+                <div className="rounded-2xl rounded-bl-md border border-slate-200 bg-white px-4 py-3 text-sm text-slate-500 shadow-sm">
+                  Đang trả lời<span className="animate-pulse">…</span>
+                </div>
+              </div>
+            )}
+            <div ref={bottomRef} />
+          </div>
+
+          {error && <p role="alert" className="border-t border-red-100 bg-red-50 px-4 py-2 text-xs font-semibold text-red-700">{error}</p>}
+
+          <div className="border-t border-slate-200 bg-white px-3 py-2">
+            <div className="mb-2 flex gap-2 overflow-x-auto pb-1">
+              {suggestions.map((suggestion) => (
+                <button
+                  key={suggestion}
+                  type="button"
+                  onClick={() => void sendMessage(suggestion)}
+                  disabled={loading}
+                  className="shrink-0 rounded-full border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-[#003F87] hover:border-[#003F87] disabled:opacity-50"
+                >
+                  {suggestion}
+                </button>
+              ))}
+            </div>
+            <form
+              className="flex items-center gap-2"
+              onSubmit={(event) => {
+                event.preventDefault();
+                void sendMessage(input);
+              }}
+            >
+              <label htmlFor="chat-message-input" className="sr-only">Nội dung tin nhắn</label>
+              <input
+                id="chat-message-input"
+                ref={inputRef}
+                value={input}
+                onChange={(event) => setInput(event.target.value)}
+                maxLength={800}
+                placeholder="Nhập câu hỏi…"
+                className="h-11 min-w-0 flex-1 rounded-xl border border-slate-200 px-3 text-sm outline-none transition-colors focus:border-[#003F87] focus:ring-2 focus:ring-[#003F87]/10"
+              />
+              <button
+                type="submit"
+                disabled={loading || input.trim().length === 0}
+                aria-label="Gửi tin nhắn"
+                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#003F87] text-white transition-colors hover:bg-[#002D62] disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                <span className="material-symbols-outlined">send</span>
+              </button>
+            </form>
+          </div>
+        </section>
+      )}
+
+      <button
+        type="button"
+        onClick={() => setOpen((value) => !value)}
+        aria-expanded={open}
+        aria-label={open ? "Đóng tư vấn xe" : "Mở tư vấn xe"}
+        className="fixed bottom-5 right-5 z-[70] flex h-14 w-14 items-center justify-center rounded-full bg-[#003F87] text-white shadow-2xl transition-transform hover:scale-105 hover:bg-[#002D62] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[#00B4D8]/50"
+      >
+        <span className="material-symbols-outlined text-2xl">{open ? "close" : "chat"}</span>
+      </button>
+    </>
+  );
+}

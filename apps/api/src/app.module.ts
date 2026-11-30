@@ -19,6 +19,7 @@ import { InventoryModule } from './inventory/inventory.module';
 import { AuditModule } from './audit/audit.module';
 import { AnalyticsModule } from './analytics/analytics.module';
 import { TestDrivesModule } from './test-drives/test-drives.module';
+import { ChatModule } from './chat/chat.module';
 
 @Module({
   imports: [
@@ -40,6 +41,7 @@ import { TestDrivesModule } from './test-drives/test-drives.module';
     PaymentsModule,
     DealersModule,
     TestDrivesModule,
+    ChatModule,
     AdminModule,
   ],
   controllers: [HealthController],

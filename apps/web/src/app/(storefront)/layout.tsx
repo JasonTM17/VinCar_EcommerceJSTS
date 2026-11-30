@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { TopBanner } from "@/components/common/TopBanner";
 import { Header } from "@/components/common/Header";
 import { Footer } from "@/components/common/Footer";
+import { ChatWidget } from "@/components/chat/ChatWidget";
 
 export default function StorefrontLayout({ children }: { children: ReactNode }) {
   return (
@@ -10,6 +11,7 @@ export default function StorefrontLayout({ children }: { children: ReactNode }) 
       <Header />
       <div className="flex-1">{children}</div>
       <Footer />
+      <ChatWidget />
     </div>
   );
 }

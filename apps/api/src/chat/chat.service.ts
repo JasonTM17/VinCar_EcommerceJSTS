@@ -1,0 +1,403 @@
+import { Injectable } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+import { PrismaService } from '../prisma/prisma.service';
+import {
+  MAX_LISTED_DEALERS,
+  MAX_LISTED_VEHICLES,
+  MAX_MESSAGE_LENGTH,
+  MAX_SUGGESTIONS,
+  MESSAGE_WINDOW,
+  MessageRole,
+  SUPPORT,
+  formatVnd,
+} from './chat.constants';
+import { analyzeMessage, stripControlCharacters, type CatalogVehicle, type ChatUnderstanding } from './chat-nlu';
+
+export type ChatAction = { label: string; href: string; type?: 'primary' | 'secondary' | 'external' };
+export type CompactVehicle = {
+  id: string;
+  slug: string;
+  name: string;
+  category: string;
+  seats: number;
+  powertrain: string;
+  priceFromVnd: string | null;
+  rangeUpToKm: number | null;
+  href: string;
+};
+
+type ReplyPlan = {
+  content: string;
+  suggestions: string[];
+  actions: ChatAction[];
+  vehicles: CompactVehicle[];
+};
+
+type DealerSummary = { name: string; province: string; city: string; address: string; phone: string };
+
+@Injectable()
+export class ChatService {
+  constructor(private readonly prisma: PrismaService) {}
+
+  async postMessage(input: { sessionId?: string; message: string; pageContext?: string }, userId?: string) {
+    const message = stripControlCharacters(input.message).trim().slice(0, MAX_MESSAGE_LENGTH);
+    const pageContext = input.pageContext ? stripControlCharacters(input.pageContext).trim() : undefined;
+    const catalog = await this.loadCatalog();
+    const understanding = analyzeMessage(message, catalog);
+    this.applyPageContext(pageContext, understanding, catalog);
+
+    const dealerSummaries = understanding.intent === 'DEALERS' ? await this.loadDealers() : [];
+    const reply = buildReply(understanding, catalog, dealerSummaries);
+
+    return this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+      let session = input.sessionId ? await this.findAccessibleSession(tx, input.sessionId, userId) : null;
+      if (!session) {
+        session = await tx.chatSession.create({
+          data: {
+            userId: userId ?? null,
+            title: deriveTitle(message),
+          },
+        });
+      } else if (!session.userId && userId) {
+        session = await tx.chatSession.update({ where: { id: session.id }, data: { userId } });
+      }
+
+      await tx.chatMessage.create({
+        data: {
+          sessionId: session.id,
+          role: MessageRole.USER,
+          content: message,
+          ...(pageContext ? { metadata: { pageContext } as Prisma.InputJsonValue } : {}),
+        },
+      });
+
+      const assistantMessage = await tx.chatMessage.create({
+        data: {
+          sessionId: session.id,
+          role: MessageRole.ASSISTANT,
+          content: reply.content,
+          metadata: {
+            intent: understanding.intent,
+            actions: reply.actions,
+            vehicles: reply.vehicles.map((vehicle) => vehicle.slug),
+          } as Prisma.InputJsonValue,
+        },
+      });
+      await tx.chatSession.update({ where: { id: session.id }, data: { updatedAt: new Date() } });
+
+      return {
+        sessionId: session.id,
+        message: {
+          id: assistantMessage.id,
+          role: assistantMessage.role,
+          content: assistantMessage.content,
+          createdAt: assistantMessage.createdAt,
+        },
+        suggestions: reply.suggestions,
+        actions: reply.actions,
+        ...(reply.vehicles.length > 0 ? { vehicles: reply.vehicles } : {}),
+      };
+    });
+  }
+
+  async listMessages(sessionId: string, userId?: string) {
+    const session = await this.findAccessibleSession(this.prisma, sessionId, userId);
+    if (!session) return { sessionId, messages: [] };
+    const newestFirst = await this.prisma.chatMessage.findMany({
+      where: { sessionId: session.id },
+      orderBy: { createdAt: 'desc' },
+      take: MESSAGE_WINDOW,
+      select: { id: true, role: true, content: true, metadata: true, createdAt: true },
+    });
+    return { sessionId: session.id, messages: newestFirst.reverse() };
+  }
+
+  async deleteSession(sessionId: string, userId?: string) {
+    const session = await this.findAccessibleSession(this.prisma, sessionId, userId);
+    if (!session) return { ok: true, deleted: false };
+    await this.prisma.chatSession.delete({ where: { id: session.id } });
+    return { ok: true, deleted: true };
+  }
+
+  private async findAccessibleSession(client: Prisma.TransactionClient | PrismaService, sessionId: string, userId?: string) {
+    if (!/^[A-Za-z0-9_-]{1,64}$/.test(sessionId)) return null;
+    const session = await client.chatSession.findUnique({ where: { id: sessionId } });
+    if (!session) return null;
+    if (session.userId && session.userId !== userId) return null;
+    return session;
+  }
+
+  private async loadCatalog(): Promise<CatalogVehicle[]> {
+    return this.prisma.vehicleModel.findMany({
+      where: { status: 'PUBLISHED' },
+      select: {
+        id: true,
+        name: true,
+        slug: true,
+        category: true,
+        seats: true,
+        powertrain: true,
+        brand: { select: { name: true } },
+        trims: {
+          orderBy: [{ basePriceVnd: 'asc' }, { rangeKm: 'desc' }],
+          select: { name: true, basePriceVnd: true, rangeKm: true },
+        },
+      },
+      orderBy: { slug: 'asc' },
+    });
+  }
+
+  private async loadDealers(): Promise<DealerSummary[]> {
+    return this.prisma.dealer.findMany({
+      where: { status: 'ACTIVE' },
+      select: { name: true, province: true, city: true, address: true, phone: true },
+      orderBy: [{ province: 'asc' }, { city: 'asc' }, { name: 'asc' }],
+      take: MAX_LISTED_DEALERS,
+    });
+  }
+
+  private applyPageContext(pageContext: string | undefined, understanding: ChatUnderstanding, catalog: CatalogVehicle[]) {
+    if (!pageContext || understanding.referencedModels.length > 0) return;
+    const match = /\/vehicles\/([a-z0-9-]+)/i.exec(pageContext);
+    if (!match) return;
+    const vehicle = catalog.find((entry) => entry.slug === match[1].toLowerCase());
+    if (vehicle) {
+      understanding.referencedModels.push(vehicle);
+      if (understanding.intent === 'FALLBACK') understanding.intent = 'MODEL_INFO';
+    }
+  }
+}
+
+function buildReply(understanding: ChatUnderstanding, catalog: CatalogVehicle[], dealers: DealerSummary[]): ReplyPlan {
+  const compactCatalog = catalog.map(compactVehicle);
+  const referenced = understanding.referencedModels.map(compactVehicle);
+  const matching = selectMatchingVehicles(catalog, understanding).map(compactVehicle);
+  const primaryVehicles = referenced.length > 0 ? referenced : matching;
+  const fallbackVehicles = primaryVehicles.length > 0 ? primaryVehicles : compactCatalog.slice(0, MAX_LISTED_VEHICLES);
+
+  switch (understanding.intent) {
+    case 'GREETING':
+      return {
+        content: 'Xin chào! Tôi có thể giúp anh/chị so sánh giá, tầm di chuyển, số chỗ ngồi, đặt cọc, trả góp, trạm sạc và lịch lái thử của các mẫu xe điện đang mở bán.',
+        suggestions: boundedSuggestions(['Tư vấn xe dưới 700 triệu', 'So sánh VF 7 và VF 9', 'Xe nào có 7 chỗ?', 'Đặt lịch lái thử']),
+        actions: [{ label: 'Xem toàn bộ dòng xe', href: '/vehicles', type: 'primary' }],
+        vehicles: [],
+      };
+    case 'PRICE': {
+      const vehicles = primaryVehicles.slice(0, MAX_LISTED_VEHICLES);
+      if (vehicles.length === 0) return noMatchReply(understanding);
+      return {
+        content: [
+          budgetPhrase(understanding),
+          ...vehicles.map((vehicle) => `• ${vehicle.name}: từ ${formatOptionalVnd(vehicle.priceFromVnd)}, tầm di chuyển tối đa ${formatRange(vehicle.rangeUpToKm)}.`),
+          'Giá trên là giá niêm yết cơ bản, chưa gồm ưu đãi theo thời điểm và chi phí lăn bánh.',
+        ].join('\n'),
+        suggestions: boundedSuggestions(['Dự toán giá lăn bánh', 'Tư vấn trả góp', 'So sánh các mẫu vừa nêu', 'Đặt lịch lái thử']),
+        actions: [
+          { label: 'Dự toán lăn bánh', href: '/on-road', type: 'primary' },
+          { label: 'Xem chi tiết xe', href: vehicles[0].href, type: 'secondary' },
+        ],
+        vehicles,
+      };
+    }
+    case 'RANGE': {
+      const vehicles = primaryVehicles.slice(0, MAX_LISTED_VEHICLES);
+      if (vehicles.length === 0) return noMatchReply(understanding);
+      return {
+        content: [
+          'Tầm di chuyển tối đa theo phiên bản đang công bố:',
+          ...vehicles.map((vehicle) => `• ${vehicle.name}: ${formatRange(vehicle.rangeUpToKm)} cho một lần sạc, giá từ ${formatOptionalVnd(vehicle.priceFromVnd)}.`),
+          'Tầm di chuyển thực tế phụ thuộc tốc độ, tải trọng, điều hòa và điều kiện đường.',
+        ].join('\n'),
+        suggestions: boundedSuggestions(['Xe nào chạy xa nhất?', 'So sánh tầm di chuyển và giá', 'Tìm trạm sạc gần tôi', 'Đặt lịch lái thử']),
+        actions: [
+          { label: 'Pin & trạm sạc', href: '/charging', type: 'secondary' },
+          { label: 'Xem chi tiết xe', href: vehicles[0].href, type: 'primary' },
+        ],
+        vehicles,
+      };
+    }
+    case 'SEATING': {
+      const vehicles = primaryVehicles.slice(0, MAX_LISTED_VEHICLES);
+      if (vehicles.length === 0) return noMatchReply(understanding);
+      return {
+        content: [
+          understanding.minSeats ? `Các mẫu đáp ứng nhu cầu từ ${understanding.minSeats} chỗ:` : 'Số chỗ ngồi theo từng mẫu:',
+          ...vehicles.map((vehicle) => `• ${vehicle.name}: ${vehicle.seats} chỗ, giá từ ${formatOptionalVnd(vehicle.priceFromVnd)}.`),
+        ].join('\n'),
+        suggestions: boundedSuggestions(['Xe 7 chỗ giá bao nhiêu?', 'So sánh xe gia đình', 'Tư vấn xe dưới 1 tỷ', 'Đặt lịch lái thử']),
+        actions: [{ label: 'So sánh dòng xe', href: '/compare', type: 'primary' }],
+        vehicles,
+      };
+    }
+    case 'COMPARISON': {
+      const vehicles = (referenced.length >= 2 ? referenced : fallbackVehicles).slice(0, MAX_LISTED_VEHICLES);
+      return {
+        content: [
+          vehicles.length >= 2 ? 'Điểm khác biệt chính:' : 'Mẫu xe phù hợp để bắt đầu so sánh:',
+          ...vehicles.map((vehicle) => `• ${vehicle.name}: ${vehicle.seats} chỗ, tầm di chuyển tối đa ${formatRange(vehicle.rangeUpToKm)}, giá từ ${formatOptionalVnd(vehicle.priceFromVnd)}.`),
+          'Bảng so sánh chi tiết sẽ hiển thị đầy đủ theo phiên bản và trang bị.',
+        ].join('\n'),
+        suggestions: boundedSuggestions(['So sánh VF 7 và VF 9', 'Xe nào phù hợp gia đình?', 'Tư vấn theo ngân sách', 'Đặt lịch lái thử']),
+        actions: [{ label: 'Mở bảng so sánh', href: '/compare', type: 'primary' }],
+        vehicles,
+      };
+    }
+    case 'MODEL_INFO': {
+      const vehicles = primaryVehicles.slice(0, MAX_LISTED_VEHICLES);
+      if (vehicles.length === 0) return noMatchReply(understanding);
+      return {
+        content: [
+          'Thông tin nổi bật:',
+          ...vehicles.map((vehicle) => `• ${vehicle.name}: phân khúc ${vehicle.category}, ${vehicle.seats} chỗ, tầm di chuyển tối đa ${formatRange(vehicle.rangeUpToKm)}, giá từ ${formatOptionalVnd(vehicle.priceFromVnd)}.`),
+        ].join('\n'),
+        suggestions: boundedSuggestions(['Giá lăn bánh bao nhiêu?', 'So sánh với mẫu khác', 'Đặt cọc mẫu xe này', 'Đặt lịch lái thử']),
+        actions: [
+          { label: 'Xem chi tiết xe', href: vehicles[0].href, type: 'primary' },
+          { label: 'Cấu hình & đặt cọc', href: `/configurator?model=${vehicles[0].slug}`, type: 'secondary' },
+        ],
+        vehicles,
+      };
+    }
+    case 'TEST_DRIVE':
+      return {
+        content: 'Anh/chị có thể đặt lịch lái thử trực tuyến theo showroom, ngày và khung giờ còn trống. Sau khi đặt, lịch có thể xem hoặc hủy trong mục tài khoản.',
+        suggestions: boundedSuggestions(['Showroom gần tôi ở đâu?', 'Tôi nên lái thử mẫu nào?', 'Xe 7 chỗ nào phù hợp?', 'Đặt cọc sau lái thử']),
+        actions: [
+          { label: 'Đặt lịch lái thử', href: '/test-drive', type: 'primary' },
+          { label: 'Xem showroom', href: '/dealers', type: 'secondary' },
+        ],
+        vehicles: referenced.slice(0, MAX_LISTED_VEHICLES),
+      };
+    case 'ORDER_DEPOSIT':
+      return {
+        content: 'Quy trình đặt xe gồm chọn mẫu xe và phiên bản, tạo báo giá, chọn showroom rồi thanh toán tiền cọc. Hệ thống hiện tính tiền cọc bằng 10% tổng báo giá dự kiến; số tiền chính xác luôn hiển thị trước khi xác nhận.',
+        suggestions: boundedSuggestions(['Dự toán giá lăn bánh', 'Tư vấn trả góp', 'Chọn xe phù hợp', 'Đặt lịch lái thử']),
+        actions: [
+          { label: 'Cấu hình & đặt cọc', href: '/configurator', type: 'primary' },
+          { label: 'Dự toán lăn bánh', href: '/on-road', type: 'secondary' },
+        ],
+        vehicles: referenced.slice(0, MAX_LISTED_VEHICLES),
+      };
+    case 'FINANCING':
+      return {
+        content: 'Công cụ trả góp cho phép mô phỏng khoản trả trước, thời hạn và số tiền hằng tháng trước khi đặt xe. Kết quả là tham khảo; phương án cuối cùng phụ thuộc hồ sơ và đơn vị tài chính.',
+        suggestions: boundedSuggestions(['Mô phỏng trả góp VF 7', 'Cần trả trước bao nhiêu?', 'Tư vấn xe dưới 1 tỷ', 'Đặt cọc xe']),
+        actions: [{ label: 'Mô phỏng trả góp', href: '/finance', type: 'primary' }],
+        vehicles: referenced.slice(0, MAX_LISTED_VEHICLES),
+      };
+    case 'CHARGING':
+      return {
+        content: `${SUPPORT.brandName} công bố mạng lưới hơn ${SUPPORT.chargingPorts} cổng sạc trên toàn quốc. Trang Pin & Trạm sạc có thông tin về sạc nhanh, sạc tại nhà và bản đồ mạng lưới.`,
+        suggestions: boundedSuggestions(['Thời gian sạc bao lâu?', 'Xe nào tầm xa nhất?', 'Tìm showroom gần tôi', 'Đặt lịch lái thử']),
+        actions: [{ label: 'Pin & trạm sạc', href: '/charging', type: 'primary' }],
+        vehicles: referenced.slice(0, MAX_LISTED_VEHICLES),
+      };
+    case 'WARRANTY':
+      return {
+        content: `${SUPPORT.brandName} đang công bố bảo hành ${SUPPORT.warrantyYears} năm hoặc ${SUPPORT.warrantyKm.toLocaleString('vi-VN')} km tùy điều kiện nào đến trước, cùng dịch vụ hậu mãi tại ${SUPPORT.serviceProvinces} tỉnh thành. Điều khoản chi tiết phụ thuộc mẫu xe và thời điểm mua.`,
+        suggestions: boundedSuggestions(['Dịch vụ hậu mãi gồm gì?', 'Tìm showroom gần tôi', 'Đặt lịch lái thử', 'Tư vấn chọn xe']),
+        actions: [
+          { label: 'Dịch vụ hậu mãi', href: '/services', type: 'primary' },
+          { label: `Gọi ${SUPPORT.hotlineDisplay}`, href: SUPPORT.hotlineHref, type: 'external' },
+        ],
+        vehicles: [],
+      };
+    case 'DEALERS': {
+      const lines = dealers.length > 0
+        ? dealers.map((dealer) => `• ${dealer.name} — ${dealer.address}, ${dealer.city}, ${dealer.province}. Điện thoại: ${dealer.phone}.`)
+        : ['Hiện chưa có showroom hoạt động trong dữ liệu hệ thống.'];
+      return {
+        content: [
+          'Một số showroom đang hoạt động:',
+          ...lines,
+          `Tổng đài hỗ trợ: ${SUPPORT.hotlineDisplay}.`,
+        ].join('\n'),
+        suggestions: boundedSuggestions(['Đặt lịch lái thử', 'Showroom ở Hà Nội', 'Showroom ở TP.HCM', 'Tư vấn chọn xe']),
+        actions: [{ label: 'Xem tất cả showroom', href: '/dealers', type: 'primary' }],
+        vehicles: [],
+      };
+    }
+    case 'FALLBACK':
+    default:
+      return {
+        content: 'Tôi chưa hiểu đủ ý anh/chị. Anh/chị có thể hỏi theo ngân sách, số chỗ, tầm di chuyển, tên mẫu xe, đặt cọc, trả góp, trạm sạc hoặc lịch lái thử.',
+        suggestions: boundedSuggestions(['Tư vấn xe dưới 700 triệu', 'Xe 7 chỗ nào phù hợp?', 'So sánh VF 7 và VF 9', 'Đặt lịch lái thử']),
+        actions: [{ label: 'Nhận tư vấn chọn xe', href: '/recommend', type: 'primary' }],
+        vehicles: [],
+      };
+  }
+}
+
+function compactVehicle(vehicle: CatalogVehicle): CompactVehicle {
+  const minPrice = vehicle.trims.reduce<bigint | null>((lowest, trim) => (lowest === null || trim.basePriceVnd < lowest ? trim.basePriceVnd : lowest), null);
+  const maxRange = vehicle.trims.reduce<number | null>((highest, trim) => Math.max(highest ?? 0, trim.rangeKm), null);
+  return {
+    id: vehicle.id,
+    slug: vehicle.slug,
+    name: vehicle.name,
+    category: vehicle.category,
+    seats: vehicle.seats,
+    powertrain: vehicle.powertrain,
+    priceFromVnd: minPrice?.toString() ?? null,
+    rangeUpToKm: maxRange,
+    href: `/vehicles/${vehicle.slug}`,
+  };
+}
+
+function selectMatchingVehicles(catalog: CatalogVehicle[], understanding: ChatUnderstanding): CatalogVehicle[] {
+  return catalog
+    .filter((vehicle) => {
+      if (understanding.minSeats !== undefined && vehicle.seats < understanding.minSeats) return false;
+      const minPrice = vehicle.trims.reduce<bigint | null>((lowest, trim) => (lowest === null || trim.basePriceVnd < lowest ? trim.basePriceVnd : lowest), null);
+      if (understanding.maxBudgetVnd !== undefined && (minPrice === null || minPrice > understanding.maxBudgetVnd)) return false;
+      if (understanding.minBudgetVnd !== undefined && (minPrice === null || minPrice < understanding.minBudgetVnd)) return false;
+      const maxRange = vehicle.trims.reduce((highest, trim) => Math.max(highest, trim.rangeKm), 0);
+      if (understanding.minRangeKm !== undefined && maxRange < understanding.minRangeKm) return false;
+      return true;
+    })
+    .sort((a, b) => {
+      const priceA = a.trims[0]?.basePriceVnd ?? 0n;
+      const priceB = b.trims[0]?.basePriceVnd ?? 0n;
+      if (priceA !== priceB) return priceA < priceB ? -1 : 1;
+      return a.slug.localeCompare(b.slug);
+    })
+    .slice(0, MAX_LISTED_VEHICLES);
+}
+
+function noMatchReply(understanding: ChatUnderstanding): ReplyPlan {
+  const criteria: string[] = [];
+  if (understanding.maxBudgetVnd !== undefined) criteria.push(`ngân sách tối đa ${formatVnd(understanding.maxBudgetVnd)} ₫`);
+  if (understanding.minBudgetVnd !== undefined) criteria.push(`ngân sách tối thiểu ${formatVnd(understanding.minBudgetVnd)} ₫`);
+  if (understanding.minSeats !== undefined) criteria.push(`từ ${understanding.minSeats} chỗ`);
+  if (understanding.minRangeKm !== undefined) criteria.push(`tầm di chuyển từ ${understanding.minRangeKm} km`);
+  return {
+    content: `Hiện chưa có mẫu xe đang mở bán đáp ứng đủ ${criteria.join(', ') || 'tiêu chí này'}. Anh/chị có thể nới ngân sách, giảm yêu cầu tầm di chuyển hoặc để tôi gợi ý mẫu gần nhất.`,
+    suggestions: boundedSuggestions(['Tư vấn xe dưới 1 tỷ', 'Xe nào chạy xa nhất?', 'Xe 7 chỗ giá bao nhiêu?', 'Đặt lịch lái thử']),
+    actions: [{ label: 'Nhận tư vấn chọn xe', href: '/recommend', type: 'primary' }],
+    vehicles: [],
+  };
+}
+
+function budgetPhrase(understanding: ChatUnderstanding): string {
+  if (understanding.maxBudgetVnd !== undefined) return `Các lựa chọn phù hợp ngân sách khoảng ${formatVnd(understanding.maxBudgetVnd)} ₫:`;
+  if (understanding.minBudgetVnd !== undefined) return `Các lựa chọn từ khoảng ${formatVnd(understanding.minBudgetVnd)} ₫:`;
+  return 'Giá khởi điểm của các mẫu xe phù hợp:';
+}
+
+function formatOptionalVnd(value: string | null): string {
+  return value ? `${formatVnd(BigInt(value))} ₫` : 'đang cập nhật';
+}
+
+function formatRange(value: number | null): string {
+  return value ? `${value.toLocaleString('vi-VN')} km` : 'đang cập nhật';
+}
+
+function boundedSuggestions(suggestions: string[]): string[] {
+  return suggestions.slice(0, MAX_SUGGESTIONS);
+}
+
+function deriveTitle(message: string): string {
+  const compact = message.replace(/\s+/g, ' ').trim();
+  return compact.length <= 80 ? compact : `${compact.slice(0, 77)}…`;
+}
