@@ -4,7 +4,13 @@ import { useState } from "react";
 import Link from "next/link";
 import { ChevronDown } from "lucide-react";
 import type { Vehicle } from "@/lib/api";
-import { CAMPAIGN_ASSETS, getDisplayVehicleName, getEditorialVehicle, getHeroBannerImage } from "@/lib/car-assets";
+import {
+  CAMPAIGN_ASSETS,
+  getDisplayColorName,
+  getDisplayVehicleName,
+  getEditorialVehicle,
+  getHeroBannerImage,
+} from "@/lib/car-assets";
 import { formatVND } from "@/lib/formatters";
 import { VehicleTurntable } from "./VehicleTurntable";
 
@@ -305,17 +311,18 @@ export function VehicleDetailClient({ vehicle }: VehicleDetailClientProps) {
                 <div>
                   <div className="text-[11px] uppercase tracking-[0.18em] text-[#C9C5BD] mb-3">
                     2. Màu sơn ngoại thất:{" "}
-                    <span className="text-[#F5F3EE]">{activeColor?.name ?? "Mặc định"}</span>
+                    <span className="text-[#F5F3EE]">{getDisplayColorName(activeColor?.name)}</span>
                   </div>
                   <div className="flex flex-wrap gap-3">
                     {activeTrim.colors.map((color) => {
                       const selected = color.id === activeColor?.id;
+                      const colorLabel = getDisplayColorName(color.name);
                       return (
                         <button
                           key={color.id}
                           type="button"
                           onClick={() => setSelectedColorId(color.id)}
-                          title={`${color.name}${color.surchargeVnd !== "0" ? ` (+${formatVND(color.surchargeVnd)})` : ""}`}
+                          title={`${colorLabel}${color.surchargeVnd !== "0" ? ` (+${formatVND(color.surchargeVnd)})` : ""}`}
                           className={`flex items-center gap-2 px-3 py-2 rounded-[2px] border text-xs transition cursor-pointer ${
                             selected
                               ? "border-[#F5F3EE] bg-white/10 text-[#F5F3EE]"
@@ -326,7 +333,7 @@ export function VehicleDetailClient({ vehicle }: VehicleDetailClientProps) {
                             className="w-4 h-4 rounded-full border border-white/40"
                             style={{ backgroundColor: color.hex }}
                           />
-                          <span>{color.name}</span>
+                          <span>{colorLabel}</span>
                         </button>
                       );
                     })}

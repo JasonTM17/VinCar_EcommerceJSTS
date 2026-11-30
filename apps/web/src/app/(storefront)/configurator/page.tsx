@@ -4,7 +4,7 @@ import { use, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowRight, Loader2 } from "lucide-react";
 import { apiFetch, type Vehicle } from "@/lib/api";
-import { getDisplayVehicleName, isShowroomVehicle } from "@/lib/car-assets";
+import { getDisplayColorName, getDisplayVehicleName, isShowroomVehicle } from "@/lib/car-assets";
 import { VehicleTurntable } from "@/components/vehicles/VehicleTurntable";
 
 const toVnd = (val: string | number | bigint) => `${Number(val).toLocaleString("vi-VN")} ₫`;
@@ -129,7 +129,7 @@ export default function Configurator({
         JSON.stringify({
           vehicleName: displayName,
           trimName: currentTrim?.name,
-          colorName: currentColor?.name,
+          colorName: getDisplayColorName(currentColor?.name),
           totalVnd: quoteRes.totalVnd,
           depositVnd: String((BigInt(quoteRes.totalVnd) * 10n) / 100n),
           slug: selectedVehicle?.slug,
@@ -189,7 +189,7 @@ export default function Configurator({
                   className="w-4 h-4 rounded-full border border-slate-300 inline-block"
                   style={{ backgroundColor: currentColor?.hex || "#ffffff" }}
                 />
-                Màu ngoại thất: <strong>{currentColor?.name || "Mặc định"}</strong>
+                Màu ngoại thất: <strong>{getDisplayColorName(currentColor?.name)}</strong>
               </span>
             </div>
           </div>
@@ -283,7 +283,7 @@ export default function Configurator({
                       style={{ backgroundColor: c.hex }}
                     />
                     <div className="text-left text-xs">
-                      <span className="text-slate-900 block font-semibold">{c.name}</span>
+                      <span className="text-slate-900 block font-semibold">{getDisplayColorName(c.name)}</span>
                       <span className="text-[11px] text-slate-500">
                         {c.surchargeVnd !== "0" ? `+${toVnd(c.surchargeVnd)}` : "Đã bao gồm"}
                       </span>
@@ -360,7 +360,7 @@ export default function Configurator({
             <div>
               <h2 className="font-display text-3xl font-medium text-slate-950">{displayName}</h2>
               <p className="text-xs text-slate-500">
-                Phiên bản {currentTrim?.name} • Màu {currentColor?.name || "Mặc định"}
+                Phiên bản {currentTrim?.name} • Màu {getDisplayColorName(currentColor?.name)}
               </p>
             </div>
 
@@ -372,7 +372,7 @@ export default function Configurator({
 
               {colorSurcharge > 0n && (
                 <div className="flex justify-between">
-                  <span className="text-slate-600">Phụ phí màu sơn ({currentColor?.name}):</span>
+                  <span className="text-slate-600">Phụ phí màu sơn ({getDisplayColorName(currentColor?.name)}):</span>
                   <strong className="text-slate-800">+{toVnd(colorSurcharge)}</strong>
                 </div>
               )}

@@ -60,10 +60,11 @@ export function VehicleTurntable({
   const spinViews = getSpinViews(slug);
   const name = getDisplayVehicleName(slug, vehicleName ?? "Lạc Việt EV");
 
-  const [viewMode, setViewMode] = useState<ViewMode>(realViews ? "real" : "studio");
+  const [viewMode, setViewMode] = useState<ViewMode>("3d");
   const [preset, setPreset] = useState<CameraPresetId>("hero34");
   const [resetSeq, setResetSeq] = useState(0);
   const [zoomTrigger, setZoomTrigger] = useState({ delta: 0, seq: 0 });
+  const [rotateTrigger, setRotateTrigger] = useState({ deltaRad: 0, seq: 0 });
   const [xrayMode, setXrayMode] = useState(false);
   const [studioTheme, setStudioTheme] = useState<"dark" | "light">("dark");
   const [showHotspots, setShowHotspots] = useState(false);
@@ -170,10 +171,10 @@ export function VehicleTurntable({
 
     if (viewMode === "studio" && spinViews?.length) {
       const count = spinViews.length;
-      const steps = Math.round(dx / 65);
+      const steps = Math.round(dx / 42);
       const nextIdx = (((startAngleRef.current + steps) % count) + count) % count;
       if (nextIdx !== angleIdx) setAngleIdx(nextIdx);
-      setTiltDeg(Math.max(-6, Math.min(6, (dx % 65) * 0.09)));
+      setTiltDeg(Math.max(-6, Math.min(6, (dx % 42) * 0.14)));
     } else if (viewMode === "real" && !swipeDoneRef.current && Math.abs(dx) > 56) {
       swipeDoneRef.current = true;
       stepReal(dx < 0 ? 1 : -1);
@@ -190,8 +191,27 @@ export function VehicleTurntable({
     setZoom((z) => (z > 1.05 ? 1 : 1.65));
   };
 
+  const rotate3d = (deltaRad: number) => {
+    setAutoSpin(false);
+    setRotateTrigger((prev) => ({ deltaRad, seq: prev.seq + 1 }));
+  };
+
+  const stepStudio = (delta: number) => {
+    if (!spinViews?.length) return;
+    setAutoSpin(false);
+    setAngleIdx((p) => (p + delta + spinViews.length) % spinViews.length);
+  };
+
   const handleKeyDown = (e: React.KeyboardEvent<HTMLElement>) => {
-    if (viewMode === "real" && realViews?.length) {
+    if (viewMode === "3d") {
+      if (e.key === "ArrowLeft") {
+        e.preventDefault();
+        rotate3d(-Math.PI / 5);
+      } else if (e.key === "ArrowRight") {
+        e.preventDefault();
+        rotate3d(Math.PI / 5);
+      }
+    } else if (viewMode === "real" && realViews?.length) {
       if (e.key === "ArrowLeft") {
         e.preventDefault();
         stepReal(-1);
@@ -202,10 +222,10 @@ export function VehicleTurntable({
     } else if (viewMode === "studio" && spinViews?.length) {
       if (e.key === "ArrowLeft") {
         e.preventDefault();
-        setAngleIdx((p) => (p - 1 + spinViews.length) % spinViews.length);
+        stepStudio(-1);
       } else if (e.key === "ArrowRight") {
         e.preventDefault();
-        setAngleIdx((p) => (p + 1) % spinViews.length);
+        stepStudio(1);
       }
     }
   };
@@ -220,6 +240,18 @@ export function VehicleTurntable({
       {/* Top Mode Selector Bar */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#C9C5BD]/15 bg-[#0E0E10] px-4 py-2.5">
         <div className="inline-flex rounded-full bg-white/5 p-0.5 border border-[#C9C5BD]/15">
+          <button
+            type="button"
+            onClick={() => setViewMode("3d")}
+            className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-semibold transition cursor-pointer ${
+              viewMode === "3d"
+                ? "bg-[#C9C5BD] text-[#0B0B0C]"
+                : "text-[#C9C5BD] hover:text-white"
+            }`}
+          >
+            <Box className="w-3.5 h-3.5" />
+            <span>Mô hình 3D</span>
+          </button>
           {realViews && (
             <button
               type="button"
@@ -253,18 +285,6 @@ export function VehicleTurntable({
           >
             <Camera className="w-3.5 h-3.5" />
             <span>Studio 360°</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setViewMode("3d")}
-            className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-semibold transition cursor-pointer ${
-              viewMode === "3d"
-                ? "bg-[#C9C5BD] text-[#0B0B0C]"
-                : "text-[#C9C5BD] hover:text-white"
-            }`}
-          >
-            <Box className="w-3.5 h-3.5" />
-            <span>Mô hình 3D</span>
           </button>
         </div>
 
@@ -345,9 +365,28 @@ export function VehicleTurntable({
               studioTheme={studioTheme}
               preset={preset}
               zoomTrigger={zoomTrigger}
+              rotateTrigger={rotateTrigger}
               resetSeq={resetSeq}
               onWebglFallback={() => setViewMode(realViews ? "real" : "studio")}
             />
+            <button
+              type="button"
+              onClick={() => rotate3d(-Math.PI / 5)}
+              aria-label="Xoay trái"
+              title="Xoay xe sang trái"
+              className="absolute left-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-black/55 hover:bg-black/80 text-white border border-white/15 backdrop-blur-sm flex items-center justify-center transition cursor-pointer"
+            >
+              <ChevronLeft className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => rotate3d(Math.PI / 5)}
+              aria-label="Xoay phải"
+              title="Xoay xe sang phải"
+              className="absolute right-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-black/55 hover:bg-black/80 text-white border border-white/15 backdrop-blur-sm flex items-center justify-center transition cursor-pointer"
+            >
+              <ChevronRight className="w-4 h-4" />
+            </button>
             {showHotspots && (
               <div className="pointer-events-none absolute inset-0 p-4 flex flex-col justify-between">
                 <div className="flex justify-between gap-2">
@@ -451,15 +490,17 @@ export function VehicleTurntable({
               )}
             </div>
 
-            {viewMode === "real" && realViews && realViews.length > 1 && (
+            {(viewMode === "real" ? (realViews?.length ?? 0) > 1 : (spinViews?.length ?? 0) > 1) && (
               <>
                 <button
                   type="button"
                   onClick={(e) => {
                     e.stopPropagation();
-                    stepReal(-1);
+                    if (viewMode === "real") stepReal(-1);
+                    else stepStudio(-1);
                   }}
-                  aria-label="Ảnh trước"
+                  aria-label={viewMode === "real" ? "Ảnh trước" : "Xoay trái"}
+                  title={viewMode === "real" ? "Ảnh trước" : "Xoay góc trước"}
                   className="absolute left-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-black/55 hover:bg-black/80 text-white border border-white/15 backdrop-blur-sm flex items-center justify-center transition cursor-pointer"
                 >
                   <ChevronLeft className="w-4 h-4" />
@@ -468,9 +509,11 @@ export function VehicleTurntable({
                   type="button"
                   onClick={(e) => {
                     e.stopPropagation();
-                    stepReal(1);
+                    if (viewMode === "real") stepReal(1);
+                    else stepStudio(1);
                   }}
-                  aria-label="Ảnh sau"
+                  aria-label={viewMode === "real" ? "Ảnh sau" : "Xoay phải"}
+                  title={viewMode === "real" ? "Ảnh sau" : "Xoay góc tiếp theo"}
                   className="absolute right-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-black/55 hover:bg-black/80 text-white border border-white/15 backdrop-blur-sm flex items-center justify-center transition cursor-pointer"
                 >
                   <ChevronRight className="w-4 h-4" />

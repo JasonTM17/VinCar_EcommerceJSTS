@@ -411,6 +411,7 @@ export interface Vehicle3DCanvasProps {
   studioTheme?: "dark" | "light";
   preset: CameraPresetId;
   zoomTrigger: { delta: number; seq: number };
+  rotateTrigger?: { deltaRad: number; seq: number };
   resetSeq: number;
   onWebglFallback?: () => void;
 }
@@ -424,6 +425,7 @@ export function Vehicle3DCanvas({
   studioTheme = "dark",
   preset,
   zoomTrigger,
+  rotateTrigger,
   resetSeq,
   onWebglFallback,
 }: Vehicle3DCanvasProps) {
@@ -519,6 +521,7 @@ export function Vehicle3DCanvas({
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
     controls.dampingFactor = 0.065;
+    controls.rotateSpeed = 0.85;
     controls.enablePan = false;
     controls.minDistance = 3.6;
     controls.maxDistance = 10.5;
@@ -526,6 +529,12 @@ export function Vehicle3DCanvas({
     controls.maxPolarAngle = Math.PI / 2 - 0.05;
     controls.target.set(...defaultPreset.target);
     controls.update();
+
+    const clearCamTarget = () => {
+      runtimeRef.current.targetCamPos = undefined;
+      runtimeRef.current.targetLookAt = undefined;
+    };
+    controls.addEventListener("start", clearCamTarget);
 
     const isLight = stateRef.current.studioTheme === "light";
 
@@ -1109,6 +1118,7 @@ export function Vehicle3DCanvas({
       dracoLoader.dispose();
       cancelAnimationFrame(animId);
       resizeObserver.disconnect();
+      controls.removeEventListener("start", clearCamTarget);
       controls.dispose();
       shadowTex.dispose();
       envTarget.dispose();
@@ -1231,6 +1241,20 @@ export function Vehicle3DCanvas({
     rt.targetCamPos = rt.controls.target.clone().add(dir);
     rt.targetLookAt = rt.controls.target.clone();
   }, [zoomTrigger]);
+
+  // Smooth horizontal orbit left/right (cumulative when clicked rapidly)
+  useEffect(() => {
+    if (!rotateTrigger?.seq) return;
+    const rt = runtimeRef.current;
+    if (!rt.camera || !rt.controls) return;
+    const basePos = rt.targetCamPos ?? rt.camera.position;
+    const offset = basePos.clone().sub(rt.controls.target);
+    const spherical = new THREE.Spherical().setFromVector3(offset);
+    spherical.theta += rotateTrigger.deltaRad;
+    offset.setFromSpherical(spherical);
+    rt.targetCamPos = rt.controls.target.clone().add(offset);
+    rt.targetLookAt = rt.controls.target.clone();
+  }, [rotateTrigger]);
 
   if (!webglReady) {
     return null;

@@ -195,40 +195,31 @@ const REAL_DIR = "/assets/cars/real";
 
 export const REAL_GALLERY_VIEWS: Record<VehicleAssetSlug, RealPhotoView[]> = {
   "vf-7": [
-    { id: "exterior-34", src: `${REAL_DIR}/vf-7-showroom-1.jpg`, width: 1280, height: 960, label: "Ngoại thất Showroom", category: "Ảnh thực tế" },
-    { id: "exterior-blue", src: `${REAL_DIR}/vf-7-showroom-2.jpg`, width: 1280, height: 823, label: "Góc 3/4 Phải", category: "Ảnh thực tế" },
-    { id: "front-led", src: `${REAL_DIR}/vf-7-front.jpg`, width: 1280, height: 960, label: "Đầu xe & Dải LED V", category: "Ảnh thực tế" },
-    { id: "interior", src: `${REAL_DIR}/vf-7-interior.jpg`, width: 1280, height: 853, label: "Khoang lái & Màn hình", category: "Nội thất" },
+    { id: "exterior-34", src: `${REAL_DIR}/vf-7-showroom-1.jpg`, width: 1280, height: 853, label: "Showroom Đỏ Crimson", category: "Ảnh Lạc Việt" },
+    { id: "exterior-blue", src: `${REAL_DIR}/vf-7-showroom-2.jpg`, width: 1280, height: 853, label: "Xanh Sapphire Đô Thị", category: "Ảnh Lạc Việt" },
+    { id: "interior", src: `${REAL_DIR}/vf-7-interior.jpg`, width: 1280, height: 853, label: "Khoang lái Alcantara OLED", category: "Nội thất" },
   ],
   "vf-5-plus": [
-    { id: "exterior-fl", src: `${REAL_DIR}/vf-5-plus-1.jpg`, width: 1280, height: 823, label: "Góc 3/4 Trước Trái", category: "Ảnh thực tế" },
-    { id: "exterior-rr", src: `${REAL_DIR}/vf-5-plus-2.jpg`, width: 1280, height: 823, label: "Đuôi xe & Đèn hậu", category: "Ảnh thực tế" },
-    { id: "crimson-fl", src: `${REAL_DIR}/vf-5-plus-3.jpg`, width: 1280, height: 960, label: "Phiên bản Đỏ Crimson", category: "Ảnh thực tế" },
-    { id: "crimson-rl", src: `${REAL_DIR}/vf-5-plus-4.jpg`, width: 1280, height: 960, label: "Góc Sau Crimson", category: "Ảnh thực tế" },
+    { id: "exterior-fl", src: `${REAL_DIR}/vf-5-plus-1.jpg`, width: 1280, height: 853, label: "Góc 3/4 Showroom Sáng", category: "Ảnh Lạc Việt" },
+    { id: "exterior-rr", src: `${REAL_DIR}/vf-5-plus-2.jpg`, width: 1280, height: 853, label: "Đuôi xe & Dải LED Hậu", category: "Ảnh Lạc Việt" },
+    { id: "interior", src: `${REAL_DIR}/vf-5-plus-4.jpg`, width: 1280, height: 853, label: "Khoang lái & Nội thất", category: "Nội thất" },
   ],
   "vf-3": [
-    { id: "turntable", src: `${REAL_DIR}/vf-3-1.jpg`, width: 1280, height: 960, label: "Ngoại thất Showroom", category: "Ảnh thực tế" },
-    { id: "rear-view", src: `${REAL_DIR}/vf-3-2.jpg`, width: 1280, height: 960, label: "Đuôi xe & Vòm bánh", category: "Ảnh thực tế" },
-    { id: "yellow-edition", src: `${REAL_DIR}/vf-3-3.jpg`, width: 1280, height: 1102, label: "Bản Vàng Nóc Trắng", category: "Ảnh thực tế" },
-    { id: "interior", src: `${REAL_DIR}/vf-3-interior.jpg`, width: 1280, height: 960, label: "Vô lăng & Bảng táp-lô", category: "Nội thất" },
+    { id: "turntable", src: `${REAL_DIR}/vf-3-1.jpg`, width: 1280, height: 853, label: "Ngoại thất Vàng Cát", category: "Ảnh Lạc Việt" },
+    { id: "rear-view", src: `${REAL_DIR}/vf-3-2.jpg`, width: 1280, height: 853, label: "Đuôi xe & Đèn Pixel LED", category: "Ảnh Lạc Việt" },
+    { id: "interior", src: `${REAL_DIR}/vf-3-interior.jpg`, width: 1280, height: 853, label: "Khoang lái Tối Giản", category: "Nội thất" },
   ],
   "vf-6": [
-    { id: "show-front", src: `${REAL_DIR}/vf-6-1.jpg`, width: 1280, height: 823, label: "Sân khấu Triển lãm", category: "Ảnh thực tế" },
-    { id: "show-side", src: `${REAL_DIR}/vf-6-2.jpg`, width: 1280, height: 823, label: "Góc Nghiêng Đèn LED", category: "Ảnh thực tế" },
-    { id: "emerald", src: `${REAL_DIR}/vf-6-3.jpg`, width: 1280, height: 853, label: "Bản Xanh Emerald", category: "Ảnh thực tế" },
-    { id: "interior", src: `${REAL_DIR}/vf-6-interior.jpg`, width: 1280, height: 960, label: "Nội thất Da Cao Cấp", category: "Nội thất" },
+    { id: "show-front", src: `${REAL_DIR}/vf-6-1.jpg`, width: 1280, height: 853, label: "Showroom Xanh Hải Quân", category: "Ảnh Lạc Việt" },
+    { id: "show-side", src: `${REAL_DIR}/vf-6-2.jpg`, width: 1280, height: 853, label: "Góc Nghiêng Đèn LED", category: "Ảnh Lạc Việt" },
   ],
   "vf-9": [
-    { id: "showroom-side", src: `${REAL_DIR}/vf-9-1.jpg`, width: 1280, height: 960, label: "Showroom Trưng bày", category: "Ảnh thực tế" },
-    { id: "showroom-rear", src: `${REAL_DIR}/vf-9-2.jpg`, width: 1280, height: 960, label: "Cụm Đèn Hậu Full-LED", category: "Ảnh thực tế" },
-    { id: "obsidian-34", src: `${REAL_DIR}/vf-9-3.jpg`, width: 1280, height: 800, label: "Bản Đen Bóng Đầu Xe", category: "Ảnh thực tế" },
-    { id: "emerald-rear", src: `${REAL_DIR}/vf-9-4.jpg`, width: 1280, height: 880, label: "Góc Sau Cỡ Lớn 7 Chỗ", category: "Ảnh thực tế" },
+    { id: "showroom-side", src: `${REAL_DIR}/vf-9-1.jpg`, width: 1280, height: 853, label: "Showroom Xám Titan", category: "Ảnh Lạc Việt" },
+    { id: "showroom-rear", src: `${REAL_DIR}/vf-9-2.jpg`, width: 1280, height: 853, label: "Góc Sau Cỡ Lớn 7 Chỗ", category: "Ảnh Lạc Việt" },
   ],
   "vf-cargo": [
-    { id: "silver-showroom", src: `${REAL_DIR}/vf-cargo-1.jpg`, width: 1280, height: 960, label: "Van Điện Bạc Showroom", category: "Ảnh thực tế" },
-    { id: "white-panel", src: `${REAL_DIR}/vf-cargo-2.jpg`, width: 1280, height: 736, label: "Khoang Hàng Thùng Kín", category: "Ảnh thực tế" },
-    { id: "expo-floor", src: `${REAL_DIR}/vf-cargo-3.jpg`, width: 1280, height: 960, label: "Đội Xe Vận Tải Đô Thị", category: "Ảnh thực tế" },
-    { id: "commercial-ev", src: `${REAL_DIR}/vf-cargo-4.jpg`, width: 1280, height: 960, label: "Phiên Bản Thương Mại", category: "Ảnh thực tế" },
+    { id: "silver-showroom", src: `${REAL_DIR}/vf-cargo-1.jpg`, width: 1280, height: 853, label: "Van Điện Bạc Showroom", category: "Ảnh Lạc Việt" },
+    { id: "white-panel", src: `${REAL_DIR}/vf-cargo-2.jpg`, width: 1280, height: 853, label: "Khoang Hàng Thùng Kín", category: "Ảnh Lạc Việt" },
   ],
 };
 
@@ -260,6 +251,11 @@ export function getEditorialVehicle(slug: string): EditorialMeta | null {
 
 export function getDisplayVehicleName(slug: string, fallbackName: string): string {
   return getEditorialVehicle(slug)?.displayName ?? fallbackName;
+}
+
+export function getDisplayColorName(name?: string | null): string {
+  if (!name) return "Mặc định";
+  return name.replace(/VinFast/gi, "Lạc Việt");
 }
 
 export function getHeroImage(slug: string): HeroImage | null {
