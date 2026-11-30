@@ -1,10 +1,12 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { Avatar, Button, ConfigProvider, Layout, Menu, Space, Tag, theme } from "antd";
+import { Avatar, Button, ConfigProvider, Layout, Menu, Select, Space, Tag, theme, Typography } from "antd";
 import type { MenuProps } from "antd";
-import { LogoutOutlined, ShopOutlined } from "@ant-design/icons";
+import { DashboardOutlined, LogoutOutlined, ShopOutlined } from "@ant-design/icons";
+import { apiFetch } from "@/lib/api";
 import { useAuth } from "@/hooks/useAuth";
 
 /* ------------------------------------------------------------------ */
@@ -33,6 +35,144 @@ export function monthLabel(month: string): string {
 /** Compact id shown in mono table cells: last 8 characters of the raw id. */
 export function shortId(id: string): string {
   return id.slice(-8);
+}
+
+/** Downloads an array of string/number rows as UTF-8 BOM CSV for Excel. */
+export function downloadCsvFile(
+  filename: string,
+  headers: string[],
+  rows: Array<Array<string | number | null | undefined>>,
+): void {
+  const escapeCell = (v: string | number | null | undefined) => {
+    const s = String(v ?? "");
+    return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  };
+  const csv = [headers.map(escapeCell).join(","), ...rows.map((r) => r.map(escapeCell).join(","))].join("\r\n");
+  const blob = new Blob([`\uFEFF${csv}`], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
+export type DealerOption = { id: string; name: string; province?: string; city?: string };
+
+const SELLER_SCOPE_STORAGE_KEY = "autonova_seller_scope_dealer";
+
+/**
+ * Resolves dealer scope across `/seller`, `/seller/orders`, and `/seller/payouts`:
+ * - SELLER uses their JWT-bound dealer directly (needsManagerScope = false).
+ * - ADMIN / DEALER_MANAGER pick which dealer showroom to inspect via URL `?dealerId=`
+ *   or persisted localStorage preference.
+ */
+export function useSellerDealerScope() {
+  const { user } = useAuth();
+  const needsManagerScope = user?.role === "ADMIN" || user?.role === "DEALER_MANAGER";
+  const [dealers, setDealers] = useState<DealerOption[]>([]);
+  const [dealerId, setDealerId] = useState<string>("");
+  const [ready, setReady] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (!user) return;
+    if (!needsManagerScope) {
+      setReady(true);
+      return;
+    }
+    let cancelled = false;
+    apiFetch<DealerOption[]>("/dealers")
+      .then((list) => {
+        if (cancelled) return;
+        const rows = Array.isArray(list) ? list : [];
+        setDealers(rows);
+        const urlDealer = new URLSearchParams(window.location.search).get("dealerId") ?? "";
+        const stored = localStorage.getItem(SELLER_SCOPE_STORAGE_KEY) ?? "";
+        const picked =
+          (urlDealer && rows.some((d) => d.id === urlDealer) && urlDealer) ||
+          (stored && rows.some((d) => d.id === stored) && stored) ||
+          rows[0]?.id ||
+          "dealer-hcm";
+        setDealerId(picked);
+        localStorage.setItem(SELLER_SCOPE_STORAGE_KEY, picked);
+        setReady(true);
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setDealerId("dealer-hcm");
+          setReady(true);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [user, needsManagerScope]);
+
+  const selectDealer = (nextId: string) => {
+    setDealerId(nextId);
+    if (typeof window !== "undefined") {
+      localStorage.setItem(SELLER_SCOPE_STORAGE_KEY, nextId);
+    }
+  };
+
+  return {
+    role: user?.role ?? null,
+    needsManagerScope,
+    dealers,
+    dealerId,
+    selectDealer,
+    ready: needsManagerScope ? ready && Boolean(dealerId) : Boolean(user),
+  };
+}
+
+/** Appends `dealerId` for ADMIN / DEALER_MANAGER callers of `/selling/*`. */
+export function buildSellingPath(
+  path: string,
+  dealerId: string | undefined,
+  params?: Record<string, string | number | undefined>,
+): string {
+  const sp = new URLSearchParams();
+  if (dealerId) sp.set("dealerId", dealerId);
+  if (params) {
+    for (const [k, v] of Object.entries(params)) {
+      if (v !== undefined && v !== "") sp.set(k, String(v));
+    }
+  }
+  const qs = sp.toString();
+  return qs ? `${path}?${qs}` : path;
+}
+
+export function DealerScopeBar({
+  dealers,
+  dealerId,
+  onSelect,
+}: {
+  dealers: DealerOption[];
+  dealerId: string;
+  onSelect: (id: string) => void;
+}) {
+  if (dealers.length === 0) return null;
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-blue-200 bg-blue-50/70 px-4 py-2.5">
+      <div className="flex items-center gap-2 text-xs text-slate-700">
+        <Tag color="blue" style={{ marginInlineEnd: 0 }}>
+          Chế độ Giám sát Đại lý
+        </Tag>
+        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+          Đang xem số liệu bán hàng theo từng Showroom:
+        </Typography.Text>
+      </div>
+      <Select
+        value={dealerId}
+        onChange={onSelect}
+        options={dealers.map((d) => ({ label: d.name, value: d.id }))}
+        style={{ minWidth: 260 }}
+        aria-label="Chọn showroom theo dõi"
+      />
+    </div>
+  );
 }
 
 /* ------------------------------------------------------------------ */
@@ -190,6 +330,13 @@ export function SellerHeader() {
   const router = useRouter();
   const { user, logout } = useAuth();
   const selectedKey = activeMenuKey(pathname);
+  const canViewAdmin = user?.role === "ADMIN" || user?.role === "DEALER_MANAGER";
+  const menuItems: MenuProps["items"] = [
+    ...SELLER_MENU_ITEMS!,
+    ...(canViewAdmin
+      ? [{ key: "/admin", icon: <DashboardOutlined />, label: <Link href="/admin">Bảng Quản trị</Link> }]
+      : []),
+  ];
 
   return (
     <ConfigProvider theme={{ algorithm: theme.darkAlgorithm, token: { colorPrimary: "#003F87" } }}>
@@ -223,12 +370,15 @@ export function SellerHeader() {
         <Menu
           mode="horizontal"
           theme="dark"
-          items={SELLER_MENU_ITEMS}
+          items={menuItems}
           selectedKeys={selectedKey ? [selectedKey] : []}
           style={{ flex: 1, minWidth: 0, background: "transparent", borderBottom: "none" }}
         />
         {user ? (
           <Space size={8} align="center" style={{ flexShrink: 0 }}>
+            <Tag color={user.role === "ADMIN" ? "blue" : user.role === "DEALER_MANAGER" ? "cyan" : "green"} style={{ marginInlineEnd: 0 }}>
+              {user.role === "ADMIN" ? "Admin" : user.role === "DEALER_MANAGER" ? "Quản lý đại lý" : "Seller"}
+            </Tag>
             <Avatar size={28} style={{ backgroundColor: "#0066CC", fontSize: 12, fontWeight: 800 }}>
               {user.name.slice(0, 1).toUpperCase()}
             </Avatar>

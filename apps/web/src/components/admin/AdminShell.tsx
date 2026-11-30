@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { Avatar, Button, Card, Grid, Layout, Menu, Spin, Typography } from "antd";
+import { Avatar, Button, Card, Grid, Layout, Menu, Spin, Tag, Typography } from "antd";
 import { LockOutlined, LogoutOutlined, MenuFoldOutlined, MenuUnfoldOutlined, ShopOutlined } from "@ant-design/icons";
 import { useAuth } from "@/hooks/useAuth";
 import { ADMIN_NAV_ITEMS } from "./admin-nav";
@@ -38,9 +38,14 @@ export function AdminShell({ children }: { children: ReactNode }) {
     }
   }, [loading, token, router, pathname]);
 
+  const visibleNavItems = useMemo(
+    () => ADMIN_NAV_ITEMS.filter((item) => !item.roles || (user?.role ? item.roles.includes(user.role) : false)),
+    [user?.role],
+  );
+
   const menuItems = useMemo(
     () => [
-      ...ADMIN_NAV_ITEMS.map((item) => ({
+      ...visibleNavItems.map((item) => ({
         key: item.href,
         icon: <item.antdIcon />,
         label: <Link href={item.href}>{item.label}</Link>,
@@ -52,7 +57,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
         label: <Link href="/">Cửa hàng</Link>,
       },
     ],
-    [],
+    [visibleNavItems],
   );
 
   const selectedKey = useMemo(() => {
@@ -156,6 +161,9 @@ export function AdminShell({ children }: { children: ReactNode }) {
               {user?.name.slice(0, 1).toUpperCase()}
             </Avatar>
             <span className="max-w-40 truncate text-xs font-bold text-slate-700">{user?.name}</span>
+            <Tag color={user?.role === "ADMIN" ? "blue" : "cyan"} style={{ marginInlineEnd: 0, fontSize: 10 }}>
+              {user?.role === "ADMIN" ? "Hệ thống" : "Quản lý đại lý"}
+            </Tag>
           </div>
           <Button
             type="text"

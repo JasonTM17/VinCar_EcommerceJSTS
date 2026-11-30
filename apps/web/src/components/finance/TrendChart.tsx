@@ -1,8 +1,10 @@
 "use client";
 
+import { useState } from "react";
+
 /**
- * Dependency-free SVG trend chart (smooth line + translucent area per series).
- * Built by hand for the finance dashboards: no chart library, no hover state.
+ * Dependency-free SVG trend chart (smooth line + translucent area per series)
+ * with interactive hover crosshair & tooltip.
  */
 
 export type TrendSeriesValue = {
@@ -101,6 +103,7 @@ function labelIndexesFor(count: number): number[] {
 }
 
 export function TrendChart({ data, height = 280 }: TrendChartProps) {
+  const [hoverIdx, setHoverIdx] = useState<number | null>(null);
   const buckets = (Array.isArray(data) ? data : []).filter(
     (b) => b != null && typeof b.bucket === "string",
   );
@@ -154,23 +157,40 @@ export function TrendChart({ data, height = 280 }: TrendChartProps) {
   });
 
   const xLabels = labelIndexesFor(buckets.length);
+  const activeIdx = hoverIdx !== null && hoverIdx < buckets.length ? hoverIdx : null;
+  const colWidth = buckets.length > 0 ? plotW / buckets.length : plotW;
 
   return (
-    <div className="w-full">
-      <div className="mb-2 flex flex-wrap gap-x-4 gap-y-1">
-        {series.map((s) => (
-          <span key={s.label} className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-600">
-            <span aria-hidden className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: s.color }} />
-            {s.label}
-          </span>
-        ))}
+    <div className="relative w-full">
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap gap-x-4 gap-y-1">
+          {series.map((s) => (
+            <span key={s.label} className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-600">
+              <span aria-hidden className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: s.color }} />
+              {s.label}
+            </span>
+          ))}
+        </div>
+        {activeIdx !== null && (
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-slate-200 bg-slate-900 px-3 py-1 text-[11px] text-white shadow-sm">
+            <span className="font-bold text-slate-300">{bucketText(buckets[activeIdx]?.bucket ?? "")}:</span>
+            {series.map((s) => (
+              <span key={s.label} className="inline-flex items-center gap-1">
+                <span className="h-2 w-2 rounded-full" style={{ backgroundColor: s.color }} />
+                <span className="text-slate-300">{s.label}:</span>
+                <strong>{compactVnd(valueFor(s.label, activeIdx))}</strong>
+              </span>
+            ))}
+          </div>
+        )}
       </div>
       <svg
         viewBox={`0 0 ${VIEW_WIDTH} ${viewHeight}`}
-        className="h-auto w-full"
+        className="h-auto w-full select-none"
         role="img"
         aria-label="Biểu đồ xu hướng tài chính"
         preserveAspectRatio="xMidYMid meet"
+        onMouseLeave={() => setHoverIdx(null)}
       >
         {gridlines.map((g, i) => (
           <g key={`grid-${i}`}>
@@ -201,6 +221,17 @@ export function TrendChart({ data, height = 280 }: TrendChartProps) {
           stroke="#cbd5e1"
           strokeWidth={1.5}
         />
+        {activeIdx !== null && (
+          <line
+            x1={round2(xFor(activeIdx))}
+            y1={PAD_TOP}
+            x2={round2(xFor(activeIdx))}
+            y2={round2(baselineY)}
+            stroke="#94a3b8"
+            strokeDasharray="3 3"
+            strokeWidth={1.2}
+          />
+        )}
         {series.map((s) => {
           const points = buckets.map((_, idx) => ({ x: xFor(idx), y: yFor(valueFor(s.label, idx)) }));
           const line = smoothPath(points);
@@ -224,7 +255,15 @@ export function TrendChart({ data, height = 280 }: TrendChartProps) {
                 />
               )}
               {points.map((p, idx) => (
-                <circle key={`pt-${idx}`} cx={round2(p.x)} cy={round2(p.y)} r={3} fill={s.color} />
+                <circle
+                  key={`pt-${idx}`}
+                  cx={round2(p.x)}
+                  cy={round2(p.y)}
+                  r={activeIdx === idx ? 5 : 3}
+                  fill={s.color}
+                  stroke={activeIdx === idx ? "#ffffff" : "none"}
+                  strokeWidth={activeIdx === idx ? 2 : 0}
+                />
               ))}
             </g>
           );
@@ -240,6 +279,20 @@ export function TrendChart({ data, height = 280 }: TrendChartProps) {
             {bucketText(buckets[idx]?.bucket ?? "")}
           </text>
         ))}
+        {buckets.map((b, idx) => {
+          const cx = xFor(idx);
+          return (
+            <rect
+              key={`hit-${b.bucket}`}
+              x={round2(Math.max(PAD_LEFT, cx - colWidth / 2))}
+              y={PAD_TOP}
+              width={round2(colWidth)}
+              height={round2(plotH)}
+              fill="transparent"
+              onMouseEnter={() => setHoverIdx(idx)}
+            />
+          );
+        })}
       </svg>
     </div>
   );

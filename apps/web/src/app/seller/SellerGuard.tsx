@@ -21,7 +21,26 @@ export function SellerGuard({ children }: { children: ReactNode }) {
       setStatus("anonymous");
       return;
     }
-    apiFetch<unknown>("/selling/overview", { token })
+
+    let role = "";
+    try {
+      const rawUser = localStorage.getItem("autonova_user");
+      role = rawUser ? String((JSON.parse(rawUser) as { role?: string }).role ?? "") : "";
+    } catch {
+      role = "";
+    }
+
+    const verifyAccess = async () => {
+      if (role === "ADMIN" || role === "DEALER_MANAGER") {
+        const dealers = await apiFetch<Array<{ id: string }>>("/dealers").catch(() => []);
+        const firstId = Array.isArray(dealers) && dealers.length > 0 ? dealers[0].id : "dealer-hcm";
+        await apiFetch<unknown>(`/selling/overview?dealerId=${encodeURIComponent(firstId)}`, { token });
+      } else {
+        await apiFetch<unknown>("/selling/overview", { token });
+      }
+    };
+
+    verifyAccess()
       .then(() => {
         if (!cancelled) setStatus("allowed");
       })

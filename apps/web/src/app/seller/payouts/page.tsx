@@ -1,17 +1,22 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Alert, Card, Col, Empty, Row, Skeleton, Statistic, Table, Typography } from "antd";
+import { Alert, Button, Card, Col, Empty, Row, Skeleton, Statistic, Table, Typography } from "antd";
 import type { TableColumnsType } from "antd";
+import { DownloadOutlined } from "@ant-design/icons";
 import { apiFetch } from "@/lib/api";
 import { SellerGuard } from "@/app/seller/SellerGuard";
 import {
+  DealerScopeBar,
   type SellerPayout,
+  buildSellingPath,
+  downloadCsvFile,
   formatDate,
   formatDateTime,
   sellerToken,
   shortId,
   statusTag,
+  useSellerDealerScope,
   vnd,
 } from "@/app/seller/_shared";
 
@@ -65,64 +70,101 @@ export default function SellerPayoutsPage() {
 }
 
 function SellerPayoutsContent() {
+  const scope = useSellerDealerScope();
+  const scopeDealerId = scope.needsManagerScope ? scope.dealerId : undefined;
+
   const [payouts, setPayouts] = useState<SellerPayout[]>([]);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
 
   const load = useCallback(async () => {
+    if (!scope.ready) return;
     setLoading(true);
     setError("");
     try {
-      const list = await apiFetch<SellerPayout[]>("/selling/payouts", {
-        token: sellerToken(),
-      });
+      const list = await apiFetch<SellerPayout[]>(
+        buildSellingPath("/selling/payouts", scopeDealerId),
+        { token: sellerToken() },
+      );
       setPayouts(list);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [scope.ready, scopeDealerId]);
 
   useEffect(() => {
     void load();
   }, [load]);
 
-  // Total received so far = sum of the PAID payouts (money strings from the API).
-  const paidPayouts = payouts.filter((payout) => payout.status === "PAID");
-  const totalPaidVnd = paidPayouts.reduce((sum, payout) => {
-    const amount = Number(payout.amountVnd ?? 0);
-    return sum + (Number.isFinite(amount) ? amount : 0);
-  }, 0);
+  const paidPayouts = payouts.filter((p) => p.status === "PAID");
+  const pendingPayouts = payouts.filter((p) => p.status === "PENDING" || p.status === "APPROVED");
+  const sumAmount = (rows: SellerPayout[]) =>
+    rows.reduce((sum, p) => {
+      const a = Number(p.amountVnd ?? 0);
+      return sum + (Number.isFinite(a) ? a : 0);
+    }, 0);
+
+  const totalPaidVnd = sumAmount(paidPayouts);
+  const totalPendingVnd = sumAmount(pendingPayouts);
+
+  const exportCsv = () => {
+    downloadCsvFile(
+      `lacviet-payouts-${scopeDealerId ?? "seller"}.csv`,
+      ["Ma_Payout", "Ky_Bat_Dau", "Ky_Ket_Thuc", "So_Tien_VND", "Trang_Thai", "Ghi_Chu", "Ngay_Tao"],
+      payouts.map((p) => [p.id, p.periodStart, p.periodEnd, p.amountVnd, p.status, p.note ?? "", p.createdAt]),
+    );
+  };
 
   return (
     <div className="space-y-6">
-      <div>
-        <Typography.Title level={3} style={{ marginTop: 0, marginBottom: 4 }}>
-          Thanh toán
-        </Typography.Title>
-        <Typography.Text type="secondary">
-          Lịch sử các đợt thanh toán (payout) từ nền tảng.
-        </Typography.Text>
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <Typography.Title level={3} style={{ marginTop: 0, marginBottom: 4 }}>
+            Thanh toán &amp; Đối soát hoa hồng
+          </Typography.Title>
+          <Typography.Text type="secondary">
+            Lịch sử các đợt thanh toán (payout) từ nền tảng Lạc Việt EV.
+          </Typography.Text>
+        </div>
+        <Button icon={<DownloadOutlined />} onClick={exportCsv} disabled={payouts.length === 0}>
+          Xuất CSV ({payouts.length})
+        </Button>
       </div>
+
+      {scope.needsManagerScope && (
+        <DealerScopeBar
+          dealers={scope.dealers}
+          dealerId={scope.dealerId}
+          onSelect={scope.selectDealer}
+        />
+      )}
 
       {error && <Alert type="error" showIcon message={error} />}
 
       {!loading && payouts.length > 0 && (
-        <Card size="small">
-          <Row gutter={[16, 16]} align="middle">
-            <Col xs={24} sm={12}>
-              <Statistic title="Tổng đã thanh toán" value={vnd(String(totalPaidVnd))} />
-            </Col>
-            <Col xs={24} sm={12}>
+        <Row gutter={[16, 16]}>
+          <Col xs={24} sm={8}>
+            <Card size="small">
+              <Statistic title="Tổng đã thanh toán (PAID)" value={vnd(String(totalPaidVnd))} />
+            </Card>
+          </Col>
+          <Col xs={24} sm={8}>
+            <Card size="small">
+              <Statistic title="Đang chờ duyệt / chi" value={vnd(String(totalPendingVnd))} />
+            </Card>
+          </Col>
+          <Col xs={24} sm={8}>
+            <Card size="small">
               <Statistic
-                title="Đợt PAID"
-                value={`${paidPayouts.length}/${payouts.length}`}
+                title="Tỷ lệ giải ngân"
+                value={`${paidPayouts.length}/${payouts.length} đợt`}
                 styles={{ content: { color: "#003F87" } }}
               />
-            </Col>
-          </Row>
-        </Card>
+            </Card>
+          </Col>
+        </Row>
       )}
 
       <Card>
@@ -130,6 +172,7 @@ function SellerPayoutsContent() {
           rowKey="id"
           columns={PAYOUT_COLUMNS}
           dataSource={loading ? [] : payouts}
+          scroll={{ x: 720 }}
           locale={{
             emptyText: loading ? (
               <div aria-busy="true" aria-label="Đang tải lịch sử thanh toán">

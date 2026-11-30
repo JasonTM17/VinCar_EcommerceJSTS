@@ -1,16 +1,22 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
-import { Alert, Card, Empty, Segmented, Skeleton, Table, Typography } from "antd";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Alert, Button, Card, Col, Empty, Input, Row, Segmented, Skeleton, Space, Statistic, Table, Typography } from "antd";
 import type { TableColumnsType } from "antd";
+import { DownloadOutlined } from "@ant-design/icons";
 import { apiFetch } from "@/lib/api";
 import { SellerGuard } from "@/app/seller/SellerGuard";
 import {
+  DealerScopeBar,
   type SellerOrder,
+  buildSellingPath,
+  count,
+  downloadCsvFile,
   formatDateTime,
   sellerToken,
   shortId,
   statusTag,
+  useSellerDealerScope,
   vnd,
 } from "@/app/seller/_shared";
 
@@ -80,18 +86,23 @@ export default function SellerOrdersPage() {
 }
 
 function SellerOrdersContent() {
+  const scope = useSellerDealerScope();
+  const scopeDealerId = scope.needsManagerScope ? scope.dealerId : undefined;
+
   const [status, setStatus] = useState("");
+  const [searchText, setSearchText] = useState("");
   const [orders, setOrders] = useState<SellerOrder[]>([]);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
 
   const load = useCallback(async () => {
+    if (!scope.ready) return;
     setLoading(true);
     setError("");
     try {
       const list = await apiFetch<SellerOrder[]>(
-        status ? `/selling/orders?status=${encodeURIComponent(status)}` : "/selling/orders",
-        { token: sellerToken() }
+        buildSellingPath("/selling/orders", scopeDealerId, status ? { status } : undefined),
+        { token: sellerToken() },
       );
       setOrders(list);
     } catch (e) {
@@ -99,37 +110,131 @@ function SellerOrdersContent() {
     } finally {
       setLoading(false);
     }
-  }, [status]);
+  }, [scope.ready, scopeDealerId, status]);
 
   useEffect(() => {
     void load();
   }, [load]);
 
+  const filteredOrders = useMemo(() => {
+    const q = searchText.trim().toLowerCase();
+    if (!q) return orders;
+    return orders.filter(
+      (o) =>
+        o.id.toLowerCase().includes(q) ||
+        (o.couponRedemption?.coupon.code ?? "").toLowerCase().includes(q) ||
+        o.status.toLowerCase().includes(q),
+    );
+  }, [orders, searchText]);
+
+  const summary = useMemo(() => {
+    let totalAmount = 0n;
+    let totalDeposit = 0n;
+    let totalDiscount = 0n;
+    for (const o of filteredOrders) {
+      totalAmount += BigInt(o.amountVnd || 0);
+      totalDeposit += BigInt(o.depositVnd || 0);
+      totalDiscount += BigInt(o.discountVnd || 0);
+    }
+    return {
+      count: filteredOrders.length,
+      totalAmount: totalAmount.toString(),
+      totalDeposit: totalDeposit.toString(),
+      totalDiscount: totalDiscount.toString(),
+    };
+  }, [filteredOrders]);
+
+  const exportCsv = () => {
+    downloadCsvFile(
+      `lacviet-orders-${scopeDealerId ?? "seller"}-${status || "all"}.csv`,
+      ["Ma_Don", "Trang_Thai", "Gia_Tri_VND", "Chiet_Khau_VND", "Coupon", "Tien_Coc_VND", "Ngay_Tao"],
+      filteredOrders.map((o) => [
+        o.id,
+        o.status,
+        o.amountVnd,
+        o.discountVnd,
+        o.couponRedemption?.coupon.code ?? "",
+        o.depositVnd,
+        o.createdAt,
+      ]),
+    );
+  };
+
   return (
     <div className="space-y-6">
-      <div>
-        <Typography.Title level={3} style={{ marginTop: 0, marginBottom: 4 }}>
-          Đơn hàng
-        </Typography.Title>
-        <Typography.Text type="secondary">
-          Theo dõi và quản lý toàn bộ đơn hàng của đại lý.
-        </Typography.Text>
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <Typography.Title level={3} style={{ marginTop: 0, marginBottom: 4 }}>
+            Đơn hàng &amp; Doanh số chi tiết
+          </Typography.Title>
+          <Typography.Text type="secondary">
+            Theo dõi, tìm kiếm và xuất báo cáo toàn bộ đơn hàng của Showroom.
+          </Typography.Text>
+        </div>
+        <Button icon={<DownloadOutlined />} onClick={exportCsv} disabled={filteredOrders.length === 0}>
+          Xuất CSV ({filteredOrders.length})
+        </Button>
       </div>
+
+      {scope.needsManagerScope && (
+        <DealerScopeBar
+          dealers={scope.dealers}
+          dealerId={scope.dealerId}
+          onSelect={scope.selectDealer}
+        />
+      )}
 
       {error && <Alert type="error" showIcon message={error} />}
 
-      <Segmented
-        options={STATUS_FILTERS}
-        value={status}
-        onChange={(value) => setStatus(String(value))}
-        aria-label="Lọc đơn hàng theo trạng thái"
-      />
+      {!loading && (
+        <Row gutter={[16, 16]}>
+          <Col xs={12} md={6}>
+            <Card size="small">
+              <Statistic title="Số đơn khớp" value={count(summary.count)} />
+            </Card>
+          </Col>
+          <Col xs={12} md={6}>
+            <Card size="small">
+              <Statistic title="Tổng giá trị đơn" value={vnd(summary.totalAmount)} styles={{ content: { fontSize: 16, fontWeight: 700 } }} />
+            </Card>
+          </Col>
+          <Col xs={12} md={6}>
+            <Card size="small">
+              <Statistic title="Tổng tiền cọc" value={vnd(summary.totalDeposit)} styles={{ content: { fontSize: 16, fontWeight: 700 } }} />
+            </Card>
+          </Col>
+          <Col xs={12} md={6}>
+            <Card size="small">
+              <Statistic title="Tổng chiết khấu" value={vnd(summary.totalDiscount)} styles={{ content: { fontSize: 16, fontWeight: 700 } }} />
+            </Card>
+          </Col>
+        </Row>
+      )}
+
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <Segmented
+          options={STATUS_FILTERS}
+          value={status}
+          onChange={(value) => setStatus(String(value))}
+          aria-label="Lọc đơn hàng theo trạng thái"
+        />
+        <Space>
+          <Input.Search
+            allowClear
+            placeholder="Tìm mã đơn hoặc mã coupon..."
+            value={searchText}
+            onChange={(e) => setSearchText(e.target.value)}
+            style={{ width: 250 }}
+          />
+        </Space>
+      </div>
 
       <Card>
         <Table<SellerOrder>
           rowKey="id"
           columns={ORDER_COLUMNS}
-          dataSource={loading ? [] : orders}
+          dataSource={loading ? [] : filteredOrders}
+          scroll={{ x: 760 }}
           locale={{
             emptyText: loading ? (
               <div aria-busy="true" aria-label="Đang tải đơn hàng">
@@ -140,9 +245,9 @@ function SellerOrdersContent() {
                 image={Empty.PRESENTED_IMAGE_SIMPLE}
                 description={
                   <>
-                    <div style={{ fontWeight: 600 }}>Chưa có đơn hàng nào trong trạng thái này.</div>
+                    <div style={{ fontWeight: 600 }}>Chưa có đơn hàng nào khớp bộ lọc.</div>
                     <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                      Hãy thử chọn trạng thái khác, hoặc chờ đơn hàng mới từ khách hàng.
+                      Hãy thử đổi trạng thái hoặc từ khóa tìm kiếm.
                     </Typography.Text>
                   </>
                 }

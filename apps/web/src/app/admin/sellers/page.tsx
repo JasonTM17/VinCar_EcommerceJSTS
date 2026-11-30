@@ -1,9 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Alert, App, Button, Card, Form, Input, Modal, Select, Space, Table, Tag, Typography } from "antd";
+import Link from "next/link";
+import { Alert, App, Button, Card, Col, Form, Input, Modal, Row, Select, Space, Statistic, Table, Tag, Typography } from "antd";
 import type { TableProps } from "antd";
-import { PlusOutlined } from "@ant-design/icons";
+import { BarChartOutlined, PlusOutlined } from "@ant-design/icons";
 import { apiFetch } from "@/lib/api";
 import { TableEmpty } from "@/components/admin/antd/TableEmpty";
 
@@ -33,6 +34,8 @@ export default function AdminSellers() {
   const [busy, setBusy] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [showSellerForm, setShowSellerForm] = useState(false);
+  const [searchText, setSearchText] = useState("");
+  const [filterDealerId, setFilterDealerId] = useState("");
   /** Email của người bán vừa tạo — được làm nổi bật ở đầu danh sách. */
   const [highlightEmail, setHighlightEmail] = useState("");
 
@@ -103,11 +106,24 @@ export default function AdminSellers() {
   }
 
   // Người bán vừa tạo luôn nổi ở đầu danh sách (giữ thứ tự gốc của phần còn lại).
-  const orderedSellers = [...sellers].sort((a, b) => {
-    if (a.email === highlightEmail) return -1;
-    if (b.email === highlightEmail) return 1;
-    return 0;
-  });
+  const q = searchText.trim().toLowerCase();
+  const orderedSellers = [...sellers]
+    .filter((s) => {
+      if (filterDealerId && s.dealer?.id !== filterDealerId) return false;
+      if (!q) return true;
+      return (
+        s.name.toLowerCase().includes(q) ||
+        s.email.toLowerCase().includes(q) ||
+        (s.dealer?.name ?? "").toLowerCase().includes(q)
+      );
+    })
+    .sort((a, b) => {
+      if (a.email === highlightEmail) return -1;
+      if (b.email === highlightEmail) return 1;
+      return 0;
+    });
+
+  const coveredDealerCount = new Set(sellers.map((s) => s.dealer?.id).filter(Boolean)).size;
 
   const sellerColumns: TableProps<Seller>["columns"] = [
     {
@@ -135,20 +151,63 @@ export default function AdminSellers() {
       dataIndex: "createdAt",
       render: (value: string) => <span className="text-xs">{new Date(value).toLocaleString("vi-VN")}</span>,
     },
+    {
+      title: "Hiệu suất Showroom",
+      render: (_, s) =>
+        s.dealer?.id ? (
+          <Link href={`/seller?dealerId=${encodeURIComponent(s.dealer.id)}`}>
+            <Button size="small" icon={<BarChartOutlined />}>
+              Xem KPI bán hàng
+            </Button>
+          </Link>
+        ) : (
+          <Typography.Text type="secondary">—</Typography.Text>
+        ),
+    },
   ];
 
   return (
     <div className="space-y-6">
       {error && <Alert type="error" showIcon message={error} />}
-      <Typography.Title level={3} style={{ marginTop: 0, marginBottom: 0 }}>Quản lý người bán</Typography.Title>
+      <Typography.Title level={3} style={{ marginTop: 0, marginBottom: 0 }}>Quản lý đội ngũ bán hàng &amp; Showroom</Typography.Title>
+
+      {loaded && (
+        <Row gutter={[16, 16]}>
+          <Col xs={24} sm={8}>
+            <Card size="small">
+              <Statistic title="Tổng tài khoản Seller" value={sellers.length} />
+            </Card>
+          </Col>
+          <Col xs={24} sm={8}>
+            <Card size="small">
+              <Statistic title="Showroom có nhân sự phụ trách" value={`${coveredDealerCount}/${dealers.length}`} />
+            </Card>
+          </Col>
+          <Col xs={24} sm={8}>
+            <Card size="small">
+              <Statistic title="Kết quả đang hiển thị" value={orderedSellers.length} />
+            </Card>
+          </Col>
+        </Row>
+      )}
 
       <Card
         title="Người bán"
         extra={
           <Space wrap>
-            <Typography.Text type="secondary">
-              {loaded ? `${sellers.length} người bán` : "Đang tải dữ liệu…"}
-            </Typography.Text>
+            <Input.Search
+              allowClear
+              placeholder="Tìm tên, email hoặc showroom..."
+              value={searchText}
+              onChange={(e) => setSearchText(e.target.value)}
+              style={{ width: 220 }}
+            />
+            <Select
+              value={filterDealerId}
+              onChange={(v) => setFilterDealerId(v)}
+              style={{ minWidth: 200 }}
+              options={[{ label: "Tất cả Showroom", value: "" }, ...dealers.map((d) => ({ label: d.name, value: d.id }))]}
+            />
             <Button type="primary" icon={<PlusOutlined />} onClick={() => setShowSellerForm(true)}>
               Tạo mới
             </Button>

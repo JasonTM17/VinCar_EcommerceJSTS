@@ -25,6 +25,7 @@ export function VehicleDetailClient({ vehicle }: VehicleDetailClientProps) {
 
   const [selectedTrimId, setSelectedTrimId] = useState(vehicle.trims[0]?.id ?? "");
   const [selectedColorId, setSelectedColorId] = useState(vehicle.trims[0]?.colors[0]?.id ?? "");
+  const [colorChangeSeq, setColorChangeSeq] = useState(0);
   const [openSection, setOpenSection] = useState<string | null>("powertrain");
 
   const activeTrim = vehicle.trims.find((t) => t.id === selectedTrimId) ?? vehicle.trims[0];
@@ -256,11 +257,13 @@ export function VehicleDetailClient({ vehicle }: VehicleDetailClientProps) {
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-start">
-            <div className="lg:col-span-7">
+            <div className="lg:col-span-7 lg:sticky lg:top-24">
               <VehicleTurntable
                 slug={vehicle.slug}
                 vehicleName={displayName}
                 accentHex={activeColor?.hex}
+                colorName={getDisplayColorName(activeColor?.name)}
+                colorChangeSeq={colorChangeSeq}
                 specs={{
                   rangeKm: activeTrim?.rangeKm ?? maxRange,
                   powerHp: editorial?.powerHp,
@@ -321,7 +324,10 @@ export function VehicleDetailClient({ vehicle }: VehicleDetailClientProps) {
                         <button
                           key={color.id}
                           type="button"
-                          onClick={() => setSelectedColorId(color.id)}
+                          onClick={() => {
+                            setSelectedColorId(color.id);
+                            setColorChangeSeq((s) => s + 1);
+                          }}
                           title={`${colorLabel}${color.surchargeVnd !== "0" ? ` (+${formatVND(color.surchargeVnd)})` : ""}`}
                           className={`flex items-center gap-2 px-3 py-2 rounded-[2px] border text-xs transition cursor-pointer ${
                             selected

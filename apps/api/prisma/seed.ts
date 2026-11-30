@@ -730,7 +730,7 @@ async function main() {
     },
   });
 
-  // 10. Seller account bound to the flagship dealer (seller portal demo login)
+  // 10. Seller and Dealer Manager accounts bound to the flagship dealer
   await prisma.user.upsert({
     where: { email: 'seller@autonova.local' },
     update: { dealerId: dealer.id },
@@ -739,6 +739,18 @@ async function main() {
       passwordHash: await bcrypt.hash('Seller123!', 12),
       name: 'Trần Văn Bán',
       role: 'SELLER',
+      dealerId: dealer.id,
+    },
+  });
+
+  await prisma.user.upsert({
+    where: { email: 'manager@autonova.local' },
+    update: { dealerId: dealer.id },
+    create: {
+      email: 'manager@autonova.local',
+      passwordHash: await bcrypt.hash('Manager123!', 12),
+      name: 'Lê Minh Quản Lý',
+      role: 'DEALER_MANAGER',
       dealerId: dealer.id,
     },
   });

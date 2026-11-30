@@ -271,7 +271,20 @@ export function Header() {
                 {userMenuOpen && (
                   <div className="absolute right-0 mt-2 w-60 bg-white text-slate-800 rounded-xl shadow-2xl border border-slate-200 py-2 z-50 text-xs">
                     <div className="px-4 py-2 border-b border-slate-100">
-                      <p className="font-bold text-slate-900 truncate">{user?.name}</p>
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="font-bold text-slate-900 truncate">{user?.name}</p>
+                        {user?.role && (
+                          <span className="shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-600">
+                            {user.role === "ADMIN"
+                              ? "Admin"
+                              : user.role === "DEALER_MANAGER"
+                                ? "Quản lý"
+                                : user.role === "SELLER"
+                                  ? "Seller"
+                                  : "Khách"}
+                          </span>
+                        )}
+                      </div>
                       <p className="text-[11px] text-slate-500 truncate">{user?.email}</p>
                     </div>
                     <Link
@@ -291,14 +304,24 @@ export function Header() {
                       <span>Lịch hẹn lái thử</span>
                     </Link>
                     {(user?.role === "ADMIN" || user?.role === "DEALER_MANAGER") && (
-                      <Link
-                        href="/admin"
-                        onClick={() => setUserMenuOpen(false)}
-                        className="flex items-center gap-2 px-4 py-2.5 text-[#0066CC] font-semibold hover:bg-blue-50"
-                      >
-                        <ShieldCheck className="w-4 h-4" />
-                        <span>Bảng điều hành Admin</span>
-                      </Link>
+                      <>
+                        <Link
+                          href="/admin"
+                          onClick={() => setUserMenuOpen(false)}
+                          className="flex items-center gap-2 px-4 py-2.5 text-[#0066CC] font-semibold hover:bg-blue-50"
+                        >
+                          <ShieldCheck className="w-4 h-4" />
+                          <span>{user?.role === "ADMIN" ? "Trung tâm Điều hành & Doanh số" : "Bảng điều hành Khu vực"}</span>
+                        </Link>
+                        <Link
+                          href="/seller"
+                          onClick={() => setUserMenuOpen(false)}
+                          className="flex items-center gap-2 px-4 py-2.5 text-slate-700 font-semibold hover:bg-blue-50 hover:text-[#0066CC]"
+                        >
+                          <Store className="w-4 h-4" />
+                          <span>Theo dõi KPI từng Showroom</span>
+                        </Link>
+                      </>
                     )}
                     {user?.role === "SELLER" && (
                       <Link
@@ -307,7 +330,7 @@ export function Header() {
                         className="flex items-center gap-2 px-4 py-2.5 text-[#0066CC] font-semibold hover:bg-blue-50"
                       >
                         <Store className="w-4 h-4" />
-                        <span>Cổng đối tác Seller</span>
+                        <span>Cổng chỉ số bán hàng Seller</span>
                       </Link>
                     )}
                     <div className="border-t border-slate-100 my-1" />

@@ -39,6 +39,8 @@ export type VehicleTurntableProps = {
   slug: string;
   vehicleName?: string;
   accentHex?: string;
+  colorName?: string;
+  colorChangeSeq?: number;
   specs?: {
     rangeKm?: number;
     powerHp?: number;
@@ -53,6 +55,8 @@ export function VehicleTurntable({
   slug,
   vehicleName,
   accentHex,
+  colorName,
+  colorChangeSeq = 0,
   specs,
   className = "",
 }: VehicleTurntableProps) {
@@ -83,6 +87,12 @@ export function VehicleTurntable({
   const dragStartRef = useRef({ x: 0, y: 0, ox: 0, oy: 0 });
   const startAngleRef = useRef(2);
   const swipeDoneRef = useRef(false);
+
+  useEffect(() => {
+    if (colorChangeSeq > 0) {
+      setViewMode("3d");
+    }
+  }, [colorChangeSeq]);
 
   useEffect(() => {
     setRealIdx(0);
@@ -369,6 +379,22 @@ export function VehicleTurntable({
               resetSeq={resetSeq}
               onWebglFallback={() => setViewMode(realViews ? "real" : "studio")}
             />
+            {colorName && accentHex && (
+              <div
+                aria-live="polite"
+                className={`pointer-events-none absolute top-3 right-3 inline-flex items-center gap-2 rounded-full border px-3 py-1 text-[11px] font-medium backdrop-blur-md shadow-sm transition-all ${
+                  studioTheme === "light"
+                    ? "border-slate-300/80 bg-white/85 text-slate-800"
+                    : "border-white/15 bg-[#0B0B0C]/80 text-[#F5F3EE]"
+                }`}
+              >
+                <span
+                  className="h-3 w-3 rounded-full border border-white/50 shadow-inner shrink-0"
+                  style={{ backgroundColor: accentHex }}
+                />
+                <span>{colorName}</span>
+              </div>
+            )}
             <button
               type="button"
               onClick={() => rotate3d(-Math.PI / 5)}
@@ -396,7 +422,7 @@ export function VehicleTurntable({
                   </div>
                   <div className="rounded-xl border border-white/15 bg-[#0B0B0C]/80 px-3 py-2 text-[11px] text-[#F5F3EE] backdrop-blur-md shadow-lg text-right">
                     <p className="font-semibold text-amber-300">Đèn LED Matrix Signature</p>
-                    <p className="text-[#C9C5BD]">Dải định vị cánh chim đồng bộ toàn thân</p>
+                    <p className="text-[#C9C5BD]">Dải định vị LED đồng bộ toàn thân</p>
                   </div>
                 </div>
                 <div className="flex justify-between gap-2 pb-5">

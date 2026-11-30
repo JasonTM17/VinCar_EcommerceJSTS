@@ -21,6 +21,7 @@ export default function Configurator({
   const [selectedVehicle, setSelectedVehicle] = useState<Vehicle | null>(null);
   const [selectedTrimId, setSelectedTrimId] = useState("");
   const [selectedColorId, setSelectedColorId] = useState("");
+  const [colorChangeSeq, setColorChangeSeq] = useState(0);
   const [selectedOptionIds, setSelectedOptionIds] = useState<string[]>([]);
   const [province, setProvince] = useState("Ho Chi Minh");
 
@@ -174,6 +175,8 @@ export default function Configurator({
                 slug={selectedVehicle.slug}
                 vehicleName={displayName}
                 accentHex={currentColor?.hex}
+                colorName={getDisplayColorName(currentColor?.name)}
+                colorChangeSeq={colorChangeSeq}
                 specs={{
                   rangeKm: currentTrim?.rangeKm,
                   batteryKwh: currentTrim?.batteryKwh ? String(currentTrim.batteryKwh) : undefined,
@@ -271,7 +274,10 @@ export default function Configurator({
                   <button
                     key={c.id}
                     type="button"
-                    onClick={() => setSelectedColorId(c.id)}
+                    onClick={() => {
+                      setSelectedColorId(c.id);
+                      setColorChangeSeq((s) => s + 1);
+                    }}
                     className={`p-3 rounded-2xl border flex items-center gap-3 transition-all cursor-pointer ${
                       selectedColorId === c.id
                         ? "border-[#0066CC] bg-blue-50/50 shadow-sm font-bold"

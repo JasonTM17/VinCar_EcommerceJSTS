@@ -5,21 +5,26 @@ import type { ReactNode } from "react";
 import {
   Alert,
   Avatar,
+  Button,
   Card,
   Col,
   Empty,
   List,
+  Progress,
   Row,
+  Segmented,
   Skeleton,
   Space,
   Statistic,
   Table,
+  Tag,
   Typography,
 } from "antd";
 import type { TableColumnsType } from "antd";
 import {
   AccountBookOutlined,
   CalendarOutlined,
+  DownloadOutlined,
   HourglassOutlined,
   PercentageOutlined,
   RiseOutlined,
@@ -28,23 +33,27 @@ import {
 import { apiFetch } from "@/lib/api";
 import { SellerGuard } from "@/app/seller/SellerGuard";
 import { DeltaPctChip } from "@/components/finance/StatDeltaCard";
-import { MiniBarChart } from "@/components/finance/MiniBarChart";
+import { TrendChart } from "@/components/finance/TrendChart";
 import {
+  DealerScopeBar,
   type MonthlyRevenue,
   type SellerOverview,
   type SellerOverviewOrder,
   type SellerTestDrive,
+  buildSellingPath,
   count,
+  downloadCsvFile,
   formatDate,
   formatDateTime,
   monthLabel,
   sellerToken,
   shortId,
   statusTag,
+  useSellerDealerScope,
   vnd,
 } from "@/app/seller/_shared";
 
-/** GET /selling/stats?months=6 — money as strings, pct as numbers-or-null. */
+/** GET /selling/stats?months=N — money as strings, pct as numbers-or-null. */
 type SellerStats = {
   dealerId: string;
   months: number;
@@ -76,8 +85,7 @@ type SellerStats = {
   }>;
 };
 
-/** KPI card: uppercase label, formatted money value, antd icon. */
-type KpiCard = { label: string; value: string; icon: ReactNode };
+type KpiCard = { label: string; value: string; sub?: string; icon: ReactNode };
 
 const RECENT_ORDER_COLUMNS: TableColumnsType<SellerOverviewOrder> = [
   {
@@ -142,9 +150,22 @@ const REVENUE_COLUMNS: TableColumnsType<MonthlyRevenue> = [
     align: "right",
     render: (value: string) => vnd(value),
   },
+  {
+    title: "Hoa hồng",
+    dataIndex: "commissionVnd",
+    key: "commissionVnd",
+    align: "right",
+    render: (value: string) => vnd(value),
+  },
 ];
 
-/** Shared empty state (antd Empty): bold title + one-line secondary hint. */
+const MONTHS_OPTIONS = [
+  { label: "3 tháng", value: 3 },
+  { label: "6 tháng", value: 6 },
+  { label: "12 tháng", value: 12 },
+  { label: "24 tháng", value: 24 },
+];
+
 function EmptyHint({ title, hint }: { title: string; hint?: string }) {
   return (
     <Empty
@@ -172,6 +193,10 @@ export default function SellerOverviewPage() {
 }
 
 function SellerOverviewContent() {
+  const scope = useSellerDealerScope();
+  const scopeDealerId = scope.needsManagerScope ? scope.dealerId : undefined;
+
+  const [months, setMonths] = useState<number>(6);
   const [overview, setOverview] = useState<SellerOverview | null>(null);
   const [revenue, setRevenue] = useState<MonthlyRevenue[]>([]);
   const [testDrives, setTestDrives] = useState<SellerTestDrive[]>([]);
@@ -179,13 +204,14 @@ function SellerOverviewContent() {
   const [error, setError] = useState("");
 
   const load = useCallback(async () => {
+    if (!scope.ready) return;
     setError("");
     const auth = { token: sellerToken() };
     try {
       const [o, r, t] = await Promise.all([
-        apiFetch<SellerOverview>("/selling/overview", auth),
-        apiFetch<MonthlyRevenue[]>("/selling/revenue?months=6", auth),
-        apiFetch<SellerTestDrive[]>("/selling/test-drives", auth),
+        apiFetch<SellerOverview>(buildSellingPath("/selling/overview", scopeDealerId), auth),
+        apiFetch<MonthlyRevenue[]>(buildSellingPath("/selling/revenue", scopeDealerId, { months }), auth),
+        apiFetch<SellerTestDrive[]>(buildSellingPath("/selling/test-drives", scopeDealerId), auth),
       ]);
       setOverview(o);
       setRevenue(r);
@@ -193,88 +219,164 @@ function SellerOverviewContent() {
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     }
-  }, []);
+  }, [scope.ready, scopeDealerId, months]);
 
   useEffect(() => {
     void load();
   }, [load]);
 
-  // Loaded separately so a stats failure cannot tear down the rest of the page.
   const loadStats = useCallback(async () => {
+    if (!scope.ready) return;
     try {
-      const s = await apiFetch<SellerStats>("/selling/stats?months=6", { token: sellerToken() });
+      const s = await apiFetch<SellerStats>(
+        buildSellingPath("/selling/stats", scopeDealerId, { months }),
+        { token: sellerToken() },
+      );
       setStats(s);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     }
-  }, []);
+  }, [scope.ready, scopeDealerId, months]);
 
   useEffect(() => {
     void loadStats();
   }, [loadStats]);
 
+  const gmvNum = Number(overview?.money.gmvVnd ?? 0);
+  const commNum = Number(overview?.money.commissionVnd ?? 0);
+  const effectiveTakeRate = gmvNum > 0 ? ((commNum / gmvNum) * 100).toFixed(2) : "0.00";
+
   const kpiCards: KpiCard[] = overview
     ? [
-        { label: "GMV", value: vnd(overview.money.gmvVnd), icon: <RiseOutlined /> },
-        { label: "Doanh thu netto", value: vnd(overview.money.netRevenueVnd), icon: <WalletOutlined /> },
-        { label: "Hoa hồng nền tảng", value: vnd(overview.money.commissionVnd), icon: <PercentageOutlined /> },
-        { label: "Số dư", value: vnd(overview.money.balanceVnd), icon: <AccountBookOutlined /> },
-        { label: "Payout đang chờ", value: vnd(overview.money.pendingPayoutsVnd), icon: <HourglassOutlined /> },
+        { label: "GMV tổng giá trị", value: vnd(overview.money.gmvVnd), sub: `${count(overview.orders.total)} đơn tổng`, icon: <RiseOutlined /> },
+        { label: "Doanh thu netto", value: vnd(overview.money.netRevenueVnd), sub: "Sau chiết khấu & coupon", icon: <WalletOutlined /> },
+        { label: "Hoa hồng nền tảng", value: vnd(overview.money.commissionVnd), sub: `Take rate ~ ${effectiveTakeRate}%`, icon: <PercentageOutlined /> },
+        { label: "Số dư khả dụng", value: vnd(overview.money.balanceVnd), sub: "Số dư đối soát trên sổ cái", icon: <AccountBookOutlined /> },
+        { label: "Payout đang chờ", value: vnd(overview.money.pendingPayoutsVnd), sub: `${count(overview.testDrives.upcoming)} lái thử sắp tới`, icon: <HourglassOutlined /> },
       ]
     : [];
 
-  const inventoryEntries: Array<[string, number]> = overview
+  const totalOrders = overview?.orders.total ?? 0;
+  const pendingOrders = overview?.orders.byStatus.PENDING_DEPOSIT ?? 0;
+  const depositPaidOrders = overview?.orders.depositPaid ?? 0;
+  const deliveredOrders = overview?.orders.delivered ?? 0;
+  const cancelledOrders = overview?.orders.cancelled ?? 0;
+  const depositRate = totalOrders > 0 ? Math.round(((depositPaidOrders + deliveredOrders) / totalOrders) * 100) : 0;
+  const deliveryRate = totalOrders > 0 ? Math.round((deliveredOrders / totalOrders) * 100) : 0;
+  const cancelRate = totalOrders > 0 ? Math.round((cancelledOrders / totalOrders) * 100) : 0;
+
+  const inventoryEntries: Array<{ key: string; label: string; countVal: number; color: string }> = overview
     ? [
-        ["IN_STOCK", overview.inventory.inStock],
-        ["IN_TRANSIT", overview.inventory.inTransit],
-        ["PREORDER", overview.inventory.preorder],
-        ["RESERVED", overview.inventory.reserved],
-        ["ALLOCATED", overview.inventory.allocated],
-        ["SOLD", overview.inventory.sold],
+        { key: "IN_STOCK", label: "Sẵn kho (IN_STOCK)", countVal: overview.inventory.inStock, color: "#10b981" },
+        { key: "RESERVED", label: "Đang giữ chỗ", countVal: overview.inventory.reserved, color: "#f59e0b" },
+        { key: "ALLOCATED", label: "Đã gắn VIN", countVal: overview.inventory.allocated, color: "#3b82f6" },
+        { key: "IN_TRANSIT", label: "Đang vận chuyển", countVal: overview.inventory.inTransit, color: "#06b6d4" },
+        { key: "PREORDER", label: "Đặt trước", countVal: overview.inventory.preorder, color: "#8b5cf6" },
+        { key: "SOLD", label: "Đã giao", countVal: overview.inventory.sold, color: "#64748b" },
       ]
     : [];
-  const inventoryTotal = inventoryEntries.reduce((sum, [, value]) => sum + value, 0);
+  const inventoryTotal = inventoryEntries.reduce((sum, item) => sum + item.countVal, 0);
 
   const statsTotals = stats?.totals;
-  const rawStatsSeries = stats?.series;
-  const statsSeries = Array.isArray(rawStatsSeries) ? rawStatsSeries : [];
-  const netRevenueBars = statsSeries.map((row) => ({
-    label: monthLabel(row.month),
-    value: Number(row.netRevenueVnd ?? 0),
+  const statsSeries = Array.isArray(stats?.series) ? stats.series : [];
+  const trendData = statsSeries.map((row) => ({
+    bucket: row.month,
+    values: [
+      { label: "GMV", value: Number(row.gmvVnd ?? 0), color: "#003F87" },
+      { label: "Doanh thu netto", value: Number(row.netRevenueVnd ?? 0), color: "#00B4D8" },
+      { label: "Hoa hồng", value: Number(row.commissionVnd ?? 0), color: "#F59E0B" },
+    ],
   }));
-  const rawTopModels = stats?.topModels;
-  const topModels = Array.isArray(rawTopModels) ? rawTopModels.slice(0, 5) : [];
+
+  const topModels = Array.isArray(stats?.topModels) ? stats.topModels.slice(0, 5) : [];
+  const totalTopGmv = topModels.reduce((sum, m) => sum + Number(m.gmvVnd ?? 0), 0);
   const statsTiles: Array<[string, string]> = statsTotals
     ? [
-        ["GMV", vnd(statsTotals.gmvVnd ?? "0")],
-        ["Doanh thu netto", vnd(statsTotals.netRevenueVnd ?? "0")],
+        [`GMV (${months}T)`, vnd(statsTotals.gmvVnd ?? "0")],
+        [`Doanh thu netto (${months}T)`, vnd(statsTotals.netRevenueVnd ?? "0")],
         ["Hoa hồng nền tảng", vnd(statsTotals.commissionVnd ?? "0")],
-        ["Chiết khấu đã dùng", vnd(statsTotals.discountAbsorbedVnd ?? "0")],
+        ["Chiết khấu hấp thụ", vnd(statsTotals.discountAbsorbedVnd ?? "0")],
         ["Payout đã nhận", vnd(statsTotals.payoutPaidVnd ?? "0")],
-        ["Số dư", vnd(statsTotals.balanceVnd ?? "0")],
+        ["Số dư đối soát", vnd(statsTotals.balanceVnd ?? "0")],
         ["AOV (giá trị đơn TB)", vnd(statsTotals.avgOrderValueVnd ?? "0")],
+        [`Đơn trong ${months} tháng`, count(statsTotals.orders ?? 0)],
       ]
     : [];
+
+  const handleExportMonthlyCsv = () => {
+    if (!revenue.length && !statsSeries.length) return;
+    const rows: Array<Array<string | number>> = statsSeries.length
+      ? statsSeries.map((row) => [
+          row.month,
+          row.orders,
+          row.gmvVnd,
+          row.netRevenueVnd,
+          row.commissionVnd,
+          row.discountVnd,
+          row.payoutsVnd,
+        ])
+      : revenue.map((row) => [
+          row.month,
+          row.orders,
+          row.gmvVnd,
+          row.netRevenueVnd,
+          row.commissionVnd,
+          "0",
+          "0",
+        ]);
+    downloadCsvFile(
+      `lacviet-dealer-stats-${overview?.dealer.id ?? "showroom"}-${months}m.csv`,
+      ["Thang", "So_Don", "GMV_VND", "Doanh_Thu_Netto_VND", "Hoa_Hong_VND", "Chiet_Khau_VND", "Payout_VND"],
+      rows,
+    );
+  };
 
   return (
     <div className="space-y-6">
-      <div>
-        <Typography.Title level={3} style={{ marginTop: 0, marginBottom: 4 }}>
-          Tổng quan
-        </Typography.Title>
-        <Typography.Text type="secondary">
-          {overview ? (
-            <>
-              Đại lý:{" "}
-              <Typography.Text strong style={{ color: "#003F87" }}>
-                {overview.dealer.name}
-              </Typography.Text>
-            </>
-          ) : (
-            "Số liệu kinh doanh của đại lý, cập nhật theo thời gian thực."
-          )}
-        </Typography.Text>
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <Typography.Title level={3} style={{ marginTop: 0, marginBottom: 4 }}>
+            Trung tâm Chỉ số Bán hàng Showroom
+          </Typography.Title>
+          <Typography.Text type="secondary">
+            {overview ? (
+              <>
+                Showroom:{" "}
+                <Typography.Text strong style={{ color: "#003F87" }}>
+                  {overview.dealer.name}
+                </Typography.Text>{" "}
+                · {overview.dealer.city}
+              </>
+            ) : (
+              "Theo dõi hiệu suất kinh doanh, phễu chuyển đổi và đối soát đại lý theo thời gian thực."
+            )}
+          </Typography.Text>
+        </div>
+
+        <Space wrap>
+          <Segmented
+            aria-label="Khoảng thời gian thống kê"
+            options={MONTHS_OPTIONS}
+            value={months}
+            onChange={(val) => setMonths(Number(val))}
+          />
+          <Button
+            icon={<DownloadOutlined />}
+            onClick={handleExportMonthlyCsv}
+            disabled={!revenue.length && !statsSeries.length}
+          >
+            Xuất CSV doanh thu
+          </Button>
+        </Space>
       </div>
+
+      {scope.needsManagerScope && (
+        <DealerScopeBar
+          dealers={scope.dealers}
+          dealerId={scope.dealerId}
+          onSelect={scope.selectDealer}
+        />
+      )}
 
       {error && <Alert type="error" showIcon message={error} />}
 
@@ -290,22 +392,7 @@ function SellerOverviewContent() {
             ))}
           </Row>
           <Card>
-            <Skeleton active title={{ width: 180 }} paragraph={{ rows: 2 }} />
-          </Card>
-          <Row gutter={[16, 16]}>
-            <Col xs={24} lg={16}>
-              <Card>
-                <Skeleton active title={{ width: 160 }} paragraph={{ rows: 6 }} />
-              </Card>
-            </Col>
-            <Col xs={24} lg={8}>
-              <Card>
-                <Skeleton active title={{ width: 140 }} paragraph={{ rows: 4 }} />
-              </Card>
-            </Col>
-          </Row>
-          <Card>
-            <Skeleton active title={{ width: 150 }} paragraph={{ rows: 6 }} />
+            <Skeleton active title={{ width: 180 }} paragraph={{ rows: 4 }} />
           </Card>
         </div>
       )}
@@ -314,48 +401,192 @@ function SellerOverviewContent() {
         <>
           <Row gutter={[16, 16]}>
             {kpiCards.map((card) => (
-              <Col key={card.label} xs={24} sm={12} md={8}>
-                <Card>
-                  <Statistic title={card.label} value={card.value} prefix={card.icon} />
+              <Col key={card.label} xs={24} sm={12} lg={8} xl={4} style={{ flex: "1 1 190px" }}>
+                <Card size="small" styles={{ body: { padding: 16 } }}>
+                  <Statistic title={card.label} value={card.value} prefix={card.icon} styles={{ content: { fontSize: 18, fontWeight: 700 } }} />
+                  {card.sub && (
+                    <Typography.Text type="secondary" style={{ fontSize: 11, display: "block", marginTop: 4 }}>
+                      {card.sub}
+                    </Typography.Text>
+                  )}
                 </Card>
               </Col>
             ))}
           </Row>
 
+          {/* Sales Conversion Funnel & Inventory Health */}
+          <Row gutter={[16, 16]}>
+            <Col xs={24} lg={12}>
+              <Card
+                title="Phễu chuyển đổi & Hiệu suất đơn hàng"
+                extra={<Tag color="blue">{count(totalOrders)} đơn lũy kế</Tag>}
+              >
+                <div className="space-y-3">
+                  <div>
+                    <div className="flex justify-between text-xs mb-1">
+                      <span>Tỷ lệ đã đặt cọc + bàn giao</span>
+                      <strong>{depositRate}% ({count(depositPaidOrders + deliveredOrders)}/{count(totalOrders)})</strong>
+                    </div>
+                    <Progress percent={depositRate} strokeColor="#0066CC" showInfo={false} size="small" />
+                  </div>
+                  <div>
+                    <div className="flex justify-between text-xs mb-1">
+                      <span>Tỷ lệ hoàn tất bàn giao xe</span>
+                      <strong>{deliveryRate}% ({count(deliveredOrders)} xe)</strong>
+                    </div>
+                    <Progress percent={deliveryRate} strokeColor="#10b981" showInfo={false} size="small" />
+                  </div>
+                  <div>
+                    <div className="flex justify-between text-xs mb-1">
+                      <span>Tỷ lệ đơn bị hủy</span>
+                      <strong>{cancelRate}% ({count(cancelledOrders)} đơn)</strong>
+                    </div>
+                    <Progress percent={cancelRate} strokeColor="#ef4444" showInfo={false} size="small" />
+                  </div>
+                </div>
+                <div className="mt-4 pt-3 border-t border-slate-100 flex flex-wrap gap-2 text-xs">
+                  <Tag color="gold">Chờ cọc: {count(pendingOrders)}</Tag>
+                  <Tag color="blue">Đã cọc: {count(depositPaidOrders)}</Tag>
+                  <Tag color="green">Đã giao: {count(deliveredOrders)}</Tag>
+                  <Tag color="red">Đã huỷ: {count(cancelledOrders)}</Tag>
+                </div>
+              </Card>
+            </Col>
+
+            <Col xs={24} lg={12}>
+              <Card
+                title="Cơ cấu kho xe Showroom"
+                extra={
+                  overview.inventory.inStock === 0 ? (
+                    <Tag color="warning">Hết xe sẵn giao</Tag>
+                  ) : (
+                    <Tag color="green">{count(overview.inventory.inStock)} xe sẵn sàng</Tag>
+                  )
+                }
+              >
+                <Typography.Paragraph type="secondary" style={{ fontSize: 12, marginBottom: 12 }}>
+                  Tổng quy mô kho ghi nhận: <strong>{count(inventoryTotal)}</strong> xe ·{" "}
+                  Lịch lái thử: <strong>{count(overview.testDrives.upcoming)}</strong> sắp tới /{" "}
+                  <strong>{count(overview.testDrives.total)}</strong> tổng
+                </Typography.Paragraph>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                  {inventoryEntries.map((item) => (
+                    <div key={item.key} className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2">
+                      <span className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-600">
+                        <span className="h-2 w-2 rounded-full" style={{ backgroundColor: item.color }} />
+                        {item.label}
+                      </span>
+                      <strong className="mt-1 block text-base font-extrabold text-slate-900">
+                        {count(item.countVal)}
+                      </strong>
+                    </div>
+                  ))}
+                </div>
+              </Card>
+            </Col>
+          </Row>
+
+          {/* Financial Analytics + Interactive Trend Chart */}
           <Card
-            title="Đơn hàng & kho xe"
-            extra={<Typography.Text type="secondary">Phân bố trạng thái đơn hàng và tồn kho hiện tại</Typography.Text>}
+            title={`Phân tích tài chính (${months} tháng)`}
+            extra={
+              stats ? (
+                <Space>
+                  <DeltaPctChip deltaPct={stats.growth?.netRevenueMoMPct ?? null} />
+                  <Typography.Text type="secondary">
+                    Doanh thu netto MoM
+                  </Typography.Text>
+                </Space>
+              ) : (
+                <Typography.Text type="secondary">{months} tháng gần nhất</Typography.Text>
+              )
+            }
           >
-            {Object.keys(overview.orders.byStatus).length === 0 ? (
-              <Typography.Text type="secondary">
-                Chưa có đơn hàng nào — trạng thái sẽ xuất hiện khi có đơn hàng đầu tiên.
-              </Typography.Text>
+            {!stats ? (
+              error ? (
+                <Alert type="error" showIcon message="Không tải được thống kê tài chính." />
+              ) : (
+                <div aria-busy="true" aria-label="Đang tải thống kê tài chính">
+                  <Skeleton active title={{ width: "30%" }} paragraph={{ rows: 6 }} />
+                </div>
+              )
             ) : (
-              <Space wrap size={[16, 12]}>
-                {Object.entries(overview.orders.byStatus).map(([status, statusCount]) => (
-                  <span key={status}>
-                    {statusTag(status)}{" "}
-                    <Typography.Text strong>{count(statusCount)}</Typography.Text>
-                  </span>
-                ))}
-              </Space>
+              <>
+                <Row gutter={[16, { xs: 16, sm: 20 }]}>
+                  {statsTiles.map(([label, value]) => (
+                    <Col key={label} xs={12} md={6}>
+                      <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-3">
+                        <Typography.Text type="secondary" style={{ fontSize: 11, fontWeight: 700, textTransform: "uppercase" }}>
+                          {label}
+                        </Typography.Text>
+                        <div className="mt-1 text-base font-extrabold text-slate-900">{value}</div>
+                      </div>
+                    </Col>
+                  ))}
+                </Row>
+                <Row gutter={[20, 20]} style={{ marginTop: 24 }}>
+                  <Col xs={24} lg={14}>
+                    <Typography.Text strong style={{ display: "block", marginBottom: 8 }}>
+                      Xu hướng GMV · Doanh thu netto · Hoa hồng (di chuột xem số liệu)
+                    </Typography.Text>
+                    <TrendChart data={trendData} height={240} />
+                  </Col>
+                  <Col xs={24} lg={10}>
+                    <Typography.Text strong style={{ display: "block", marginBottom: 8 }}>
+                      Top mẫu xe đóng góp doanh số
+                    </Typography.Text>
+                    {topModels.length === 0 ? (
+                      <EmptyHint
+                        title="Chưa có dữ liệu mẫu xe."
+                        hint="Mẫu xe bán chạy sẽ xuất hiện khi phát sinh đơn hàng trong kỳ."
+                      />
+                    ) : (
+                      <List
+                        dataSource={topModels}
+                        renderItem={(model, index) => {
+                          const modelGmv = Number(model.gmvVnd ?? 0);
+                          const sharePct = totalTopGmv > 0 ? Math.round((modelGmv / totalTopGmv) * 100) : 0;
+                          const aovModel = model.orders > 0 ? Math.round(modelGmv / model.orders) : 0;
+                          return (
+                            <List.Item>
+                              <div className="w-full space-y-1">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <Space>
+                                    <Avatar
+                                      size={22}
+                                      style={{ backgroundColor: "#003F87", color: "#fff", fontSize: 11, fontWeight: 800 }}
+                                    >
+                                      {index + 1}
+                                    </Avatar>
+                                    <Typography.Text strong>{model.modelName ?? "—"}</Typography.Text>
+                                  </Space>
+                                  <Typography.Text style={{ fontSize: 12 }}>
+                                    <strong>{count(Number(model.orders ?? 0))}</strong> đơn ·{" "}
+                                    <strong>{vnd(model.gmvVnd ?? "0")}</strong>
+                                  </Typography.Text>
+                                </div>
+                                <Progress percent={sharePct} strokeColor="#0066CC" size="small" showInfo={false} />
+                                <div className="flex justify-between text-[11px] text-slate-500">
+                                  <span>Tỷ trọng doanh số: {sharePct}%</span>
+                                  <span>AOV TB: {vnd(String(aovModel))}</span>
+                                </div>
+                              </div>
+                            </List.Item>
+                          );
+                        }}
+                      />
+                    )}
+                  </Col>
+                </Row>
+              </>
             )}
-            <Typography.Paragraph type="secondary" style={{ marginTop: 16, marginBottom: 0 }}>
-              Kho xe của đại lý: <Typography.Text strong>{count(inventoryTotal)}</Typography.Text> xe
-              {inventoryEntries.map(([label, value]) => (
-                <span key={label}>
-                  {" "}
-                  · {label}: <Typography.Text strong>{count(value)}</Typography.Text>
-                </span>
-              ))}
-            </Typography.Paragraph>
           </Card>
 
           <Row gutter={[16, 16]}>
-            <Col xs={24} lg={16}>
+            <Col xs={24} lg={15}>
               <Card
                 title="Đơn hàng gần đây"
-                extra={<Typography.Text type="secondary">Các đơn hàng mới nhất của đại lý</Typography.Text>}
+                extra={<Typography.Text type="secondary">Mới nhất của Showroom</Typography.Text>}
               >
                 {overview.recentOrders.length === 0 ? (
                   <EmptyHint
@@ -368,14 +599,15 @@ function SellerOverviewContent() {
                     columns={RECENT_ORDER_COLUMNS}
                     dataSource={overview.recentOrders}
                     pagination={{ pageSize: 8, hideOnSinglePage: true }}
+                    scroll={{ x: 600 }}
                   />
                 )}
               </Card>
             </Col>
-            <Col xs={24} lg={8}>
+            <Col xs={24} lg={9}>
               <Card
                 title="Lái thử sắp tới"
-                extra={<Typography.Text type="secondary">Lịch lái thử của khách hàng từ hôm nay trở đi</Typography.Text>}
+                extra={<Tag color="cyan">{count(testDrives.length)} lịch hẹn</Tag>}
               >
                 <List
                   dataSource={testDrives}
@@ -389,16 +621,7 @@ function SellerOverviewContent() {
                   }}
                   renderItem={(drive) => (
                     <List.Item>
-                      <div
-                        style={{
-                          display: "flex",
-                          flexWrap: "wrap",
-                          alignItems: "center",
-                          justifyContent: "space-between",
-                          gap: 8,
-                          width: "100%",
-                        }}
-                      >
+                      <div className="flex w-full flex-wrap items-center justify-between gap-2">
                         <Space>
                           <CalendarOutlined style={{ color: "#00B4D8" }} />
                           <Typography.Text strong>
@@ -415,8 +638,8 @@ function SellerOverviewContent() {
           </Row>
 
           <Card
-            title="Doanh thu theo tháng"
-            extra={<Typography.Text type="secondary">6 tháng gần nhất</Typography.Text>}
+            title="Bảng kê doanh thu theo tháng"
+            extra={<Typography.Text type="secondary">{months} tháng gần nhất</Typography.Text>}
           >
             {revenue.length === 0 ? (
               <EmptyHint
@@ -429,92 +652,8 @@ function SellerOverviewContent() {
                 columns={REVENUE_COLUMNS}
                 dataSource={revenue}
                 pagination={false}
+                scroll={{ x: 640 }}
               />
-            )}
-          </Card>
-
-          <Card
-            title="Thống kê tài chính"
-            extra={
-              stats ? (
-                <Space>
-                  <DeltaPctChip deltaPct={stats.growth?.netRevenueMoMPct ?? null} />
-                  <Typography.Text type="secondary">
-                    Doanh thu netto so với tháng trước
-                  </Typography.Text>
-                </Space>
-              ) : (
-                <Typography.Text type="secondary">6 tháng gần nhất</Typography.Text>
-              )
-            }
-          >
-            {!stats ? (
-              error ? (
-                <Alert type="error" showIcon message="Không tải được thống kê tài chính." />
-              ) : (
-                <div aria-busy="true" aria-label="Đang tải thống kê tài chính">
-                  <Skeleton active title={{ width: "30%" }} paragraph={{ rows: 7 }} />
-                </div>
-              )
-            ) : (
-              <>
-                <Row gutter={[16, { xs: 16, sm: 24 }]}>
-                  {statsTiles.map(([label, value]) => (
-                    <Col key={label} xs={12} md={8} lg={6}>
-                      <Statistic title={label} value={value} styles={{ content: { fontWeight: 600 } }} />
-                    </Col>
-                  ))}
-                </Row>
-                <Row gutter={[16, 16]} style={{ marginTop: 24 }}>
-                  <Col xs={24} lg={12}>
-                    <Typography.Text strong>Doanh thu netto theo tháng</Typography.Text>
-                    <div style={{ marginTop: 8 }}>
-                      <MiniBarChart data={netRevenueBars} />
-                    </div>
-                  </Col>
-                  <Col xs={24} lg={12}>
-                    <Typography.Text strong>Mẫu xe bán chạy</Typography.Text>
-                    {topModels.length === 0 ? (
-                      <EmptyHint
-                        title="Chưa có dữ liệu mẫu xe."
-                        hint="Mẫu xe bán chạy sẽ xuất hiện khi có đơn hàng hoàn tất."
-                      />
-                    ) : (
-                      <List
-                        dataSource={topModels}
-                        renderItem={(model, index) => (
-                          <List.Item>
-                            <div
-                              style={{
-                                display: "flex",
-                                flexWrap: "wrap",
-                                alignItems: "center",
-                                justifyContent: "space-between",
-                                gap: 8,
-                                width: "100%",
-                              }}
-                            >
-                              <Space>
-                                <Avatar
-                                  size={24}
-                                  style={{ backgroundColor: "#f1f5f9", color: "#475569", fontSize: 12, fontWeight: 800 }}
-                                >
-                                  {index + 1}
-                                </Avatar>
-                                <Typography.Text strong>{model.modelName ?? "—"}</Typography.Text>
-                              </Space>
-                              <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                                {count(Number(model.orders ?? 0))} đơn ·{" "}
-                                <Typography.Text strong>{vnd(model.gmvVnd ?? "0")}</Typography.Text>
-                              </Typography.Text>
-                            </div>
-                          </List.Item>
-                        )}
-                      />
-                    )}
-                  </Col>
-                </Row>
-              </>
             )}
           </Card>
         </>
