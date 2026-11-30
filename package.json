@@ -10,7 +10,7 @@
     "build": "pnpm prisma:generate && pnpm -r build",
     "test": "pnpm build:packages && pnpm prisma:generate && pnpm -r test",
     "typecheck": "pnpm build:packages && pnpm prisma:generate && pnpm -r typecheck",
-    "test:e2e": "node scripts/e2e-checkout.mjs && node scripts/e2e-presales.mjs && node scripts/e2e-rate-limit.mjs && node scripts/e2e-chat.mjs",
+    "test:e2e": "node scripts/e2e-checkout.mjs && node scripts/e2e-presales.mjs && node scripts/e2e-rate-limit.mjs && node scripts/e2e-chat.mjs && node scripts/e2e-chat-cms.mjs",
     "db:push": "pnpm --filter @autonova/api exec prisma db push",
     "db:seed": "pnpm --filter @autonova/api exec ts-node prisma/seed.ts"
   },

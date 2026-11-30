@@ -282,6 +282,8 @@ model CmsRevision {
   version     Int
   title       String
   blocks      Json
+  seoTitle    String?
+  seoDescription String?
   note        String?
   createdById String?
   createdBy   User?    @relation(fields: [createdById], references: [id], onDelete: SetNull)
