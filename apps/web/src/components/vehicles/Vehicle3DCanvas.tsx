@@ -6,8 +6,80 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { DRACOLoader } from "three/examples/jsm/loaders/DRACOLoader.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
 
 export type CameraPresetId = "hero34" | "side" | "front" | "rear" | "top";
+
+type GlbModelConfig = {
+  url: string;
+  targetLength: number;
+  rotationY: number;
+  bodyMatMatchers: RegExp[];
+  glassMatMatchers: RegExp[];
+  headLightMatchers: RegExp[];
+  tailLightMatchers: RegExp[];
+  wheelNames?: string[];
+  wheelAxis?: "x" | "z";
+};
+
+const GLB_MODEL_CONFIG: Record<string, GlbModelConfig> = {
+  "vf-7": {
+    url: "/assets/models/lv-sport-gt.glb",
+    targetLength: 4.5,
+    rotationY: -Math.PI / 2,
+    bodyMatMatchers: [/^Body_Color$/i],
+    glassMatMatchers: [/^Glass_Gray$/i],
+    headLightMatchers: [/^Projector_Glass$/i],
+    tailLightMatchers: [/^Taillight_Glass$/i, /^Turn_Signal_LED$/i],
+    wheelNames: ["wheel_fl", "wheel_fr", "wheel_rl", "wheel_rr"],
+    wheelAxis: "x",
+  },
+  "vf-5-plus": {
+    url: "/assets/models/lv-urban-c5.glb",
+    targetLength: 4.45,
+    rotationY: -Math.PI / 2,
+    bodyMatMatchers: [/^primary(\.\d+)?$/i],
+    glassMatMatchers: [/^glass\.\d+$/i],
+    headLightMatchers: [/pantulan/i],
+    tailLightMatchers: [/rear_light/i, /breaklight/i, /tembus_red/i],
+  },
+  "vf-3": {
+    url: "/assets/models/lv-mini-m4.glb",
+    targetLength: 3.95,
+    rotationY: Math.PI / 2,
+    bodyMatMatchers: [/^bodypaint/i],
+    glassMatMatchers: [/WindowsGlass/i, /IntWindows/i],
+    headLightMatchers: [],
+    tailLightMatchers: [],
+  },
+  "vf-6": {
+    url: "/assets/models/lv-5-suv.glb",
+    targetLength: 4.55,
+    rotationY: Math.PI / 2,
+    bodyMatMatchers: [/^AO_CarPaint/i],
+    glassMatMatchers: [/^D_glass$/i],
+    headLightMatchers: [/^q3Hl_Cover/i, /^Lamp$/i],
+    tailLightMatchers: [/^q3Tail_Cover/i, /^Emiss$/i],
+  },
+  "vf-9": {
+    url: "/assets/models/lv-7-mpv.glb",
+    targetLength: 4.7,
+    rotationY: Math.PI / 2,
+    bodyMatMatchers: [/^Paint 1/i],
+    glassMatMatchers: [/^Glass$/i],
+    headLightMatchers: [/^Headlight$/i],
+    tailLightMatchers: [/^Brakelight$/i, /^Signallight$/i],
+  },
+  "vf-cargo": {
+    url: "/assets/models/lv-cargo-v9.glb",
+    targetLength: 4.45,
+    rotationY: 0,
+    bodyMatMatchers: [/^Body_MT$/i],
+    glassMatMatchers: [/^ftc_glass/i],
+    headLightMatchers: [],
+    tailLightMatchers: [],
+  },
+};
 
 export const CAMERA_PRESETS: ReadonlyArray<{
   id: CameraPresetId;
@@ -357,19 +429,28 @@ export function Vehicle3DCanvas({
 }: Vehicle3DCanvasProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const [webglReady, setWebglReady] = useState(true);
-  const [modelLoading, setModelLoading] = useState(false);
+  const [modelLoading, setModelLoading] = useState(true);
+  const [loadProgress, setLoadProgress] = useState<number | null>(null);
+
+  const onWebglFallbackRef = useRef(onWebglFallback);
+  onWebglFallbackRef.current = onWebglFallback;
 
   const stateRef = useRef({
     lightsOn,
     xrayMode,
     autoSpin,
     studioTheme,
+    accentHex,
+    slug,
   });
-  stateRef.current = { lightsOn, xrayMode, autoSpin, studioTheme };
+  stateRef.current = { lightsOn, xrayMode, autoSpin, studioTheme, accentHex, slug };
 
   const runtimeRef = useRef<{
     paintMat?: THREE.MeshPhysicalMaterial;
     glassMat?: THREE.MeshPhysicalMaterial;
+    extraPaintMats?: THREE.MeshStandardMaterial[];
+    extraGlassMats?: THREE.MeshStandardMaterial[];
+    chassisGroup?: THREE.Group;
     headLightMat?: THREE.MeshStandardMaterial;
     tailLightMat?: THREE.MeshStandardMaterial;
     extraHeadMats?: THREE.MeshStandardMaterial[];
@@ -404,13 +485,14 @@ export function Vehicle3DCanvas({
       });
     } catch {
       setWebglReady(false);
-      onWebglFallback?.();
+      onWebglFallbackRef.current?.();
       return;
     }
 
     setWebglReady(true);
-    const usesGlb = slug === "vf-7";
-    setModelLoading(usesGlb);
+    const glbConfig = GLB_MODEL_CONFIG[slug] ?? GLB_MODEL_CONFIG["vf-6"];
+    setModelLoading(true);
+    setLoadProgress(null);
 
     const width = Math.max(container.clientWidth, 320);
     const height = Math.max(container.clientHeight, 260);
@@ -754,6 +836,7 @@ export function Vehicle3DCanvas({
 
     // Underfloor LFP Battery Pack + HV Harness + Dual Electric Drive Units (revealed in X-Ray mode)
     const chassisGroup = new THREE.Group();
+    chassisGroup.visible = stateRef.current.xrayMode;
     const batteryPack = new THREE.Mesh(
       new THREE.BoxGeometry(p.wheelBase * 0.72, 0.14, p.halfWidth * 1.34),
       batteryMat,
@@ -827,85 +910,140 @@ export function Vehicle3DCanvas({
     }
 
     let cancelled = false;
-    let dracoLoader: DRACOLoader | null = null;
+    const dracoLoader = new DRACOLoader();
+    dracoLoader.setDecoderPath("/draco/gltf/");
+    const gltfLoader = new GLTFLoader();
+    gltfLoader.setDRACOLoader(dracoLoader);
+    gltfLoader.setMeshoptDecoder(MeshoptDecoder);
+
     const extraHeadMats: THREE.MeshStandardMaterial[] = [];
     const extraTailMats: THREE.MeshStandardMaterial[] = [];
+    const extraPaintMats: THREE.MeshStandardMaterial[] = [];
+    const extraGlassMats: THREE.MeshStandardMaterial[] = [];
 
-    if (usesGlb) {
-      dracoLoader = new DRACOLoader();
-      dracoLoader.setDecoderPath("/draco/gltf/");
-      const gltfLoader = new GLTFLoader();
-      gltfLoader.setDRACOLoader(dracoLoader);
-      gltfLoader.load(
-        "/assets/models/lv-sport-gt.glb",
-        (gltf) => {
-          const gltfScene = gltf.scene;
-          if (cancelled) {
-            gltfScene.traverse((obj) => {
-              if (obj instanceof THREE.Mesh) obj.geometry.dispose();
-            });
-            return;
-          }
+    const matchesAny = (name: string, patterns: RegExp[]) =>
+      patterns.some((re) => re.test(name));
 
-          // lv-sport-gt.glb has front along -Z; -Math.PI/2 around Y aligns front to +X
-          gltfScene.rotation.y = -Math.PI / 2;
-          gltfScene.updateMatrixWorld(true);
-
-          const box = new THREE.Box3().setFromObject(gltfScene);
-          const center = new THREE.Vector3();
-          box.getCenter(center);
-          gltfScene.position.set(-center.x, -box.min.y + 0.002, -center.z);
-
-          gltfScene.traverse((child) => {
-            if (child instanceof THREE.Mesh) {
-              child.castShadow = true;
-              const mats = Array.isArray(child.material) ? child.material : [child.material];
-              const mapped = mats.map((mat) => {
-                if (!mat) return mat;
-                if (mat.name === "Body_Color") {
-                  mat.dispose();
-                  return paintMat;
-                }
-                if (mat.name === "Glass_Gray") {
-                  mat.dispose();
-                  return glassMat;
-                }
-                if (mat instanceof THREE.MeshStandardMaterial && mat.name === "Projector_Glass") {
-                  extraHeadMats.push(mat);
-                }
-                if (mat instanceof THREE.MeshStandardMaterial && mat.name === "Taillight_Glass") {
-                  extraTailMats.push(mat);
-                }
-                return mat;
-              });
-              child.material = Array.isArray(child.material) ? mapped : mapped[0];
-            }
+    gltfLoader.load(
+      glbConfig.url,
+      (gltf) => {
+        const gltfScene = gltf.scene;
+        if (cancelled) {
+          gltfScene.traverse((obj) => {
+            if (obj instanceof THREE.Mesh) obj.geometry.dispose();
           });
+          return;
+        }
 
-          for (const wName of ["wheel_fl", "wheel_fr", "wheel_rl", "wheel_rr"]) {
-            const wObj = gltfScene.getObjectByName(wName);
-            if (wObj) glbWheels.push(wObj);
+        // Orient front toward +X and normalize scale to showroom turntable (~targetLength m)
+        gltfScene.rotation.y = glbConfig.rotationY;
+        gltfScene.updateMatrixWorld(true);
+
+        const rawBox = new THREE.Box3().setFromObject(gltfScene);
+        const rawSize = new THREE.Vector3();
+        rawBox.getSize(rawSize);
+        const span = Math.max(rawSize.x, rawSize.z, 0.001);
+        const normScale = glbConfig.targetLength / span;
+        gltfScene.scale.multiplyScalar(normScale);
+        gltfScene.updateMatrixWorld(true);
+
+        const box = new THREE.Box3().setFromObject(gltfScene);
+        const center = new THREE.Vector3();
+        box.getCenter(center);
+        gltfScene.position.set(-center.x, -box.min.y + 0.002, -center.z);
+
+        const curPaintHex =
+          stateRef.current.accentHex || DEFAULT_PAINT[stateRef.current.slug] || "#B91C1C";
+        const curXray = stateRef.current.xrayMode;
+        const curLights = stateRef.current.lightsOn;
+
+        gltfScene.traverse((child) => {
+          if (child instanceof THREE.Mesh) {
+            child.castShadow = true;
+            const mats = Array.isArray(child.material) ? child.material : [child.material];
+            const mapped = mats.map((mat) => {
+              if (!mat) return mat;
+              const matName = mat.name || "";
+
+              if (matchesAny(matName, glbConfig.bodyMatMatchers)) {
+                if (mat instanceof THREE.MeshStandardMaterial && mat.map) {
+                  mat.color.set(curPaintHex);
+                  mat.transparent = curXray;
+                  mat.depthWrite = !curXray;
+                  mat.opacity = curXray ? 0.22 : 1;
+                  mat.needsUpdate = true;
+                  extraPaintMats.push(mat);
+                  return mat;
+                }
+                mat.dispose();
+                return paintMat;
+              }
+
+              if (matchesAny(matName, glbConfig.glassMatMatchers)) {
+                if (mat instanceof THREE.MeshStandardMaterial && mat.map) {
+                  mat.transparent = true;
+                  mat.depthWrite = !curXray;
+                  mat.opacity = curXray ? 0.14 : 0.84;
+                  mat.needsUpdate = true;
+                  extraGlassMats.push(mat);
+                  return mat;
+                }
+                mat.dispose();
+                return glassMat;
+              }
+
+              if (
+                mat instanceof THREE.MeshStandardMaterial &&
+                matchesAny(matName, glbConfig.headLightMatchers)
+              ) {
+                mat.emissiveIntensity = curLights ? 2.4 : 0.25;
+                extraHeadMats.push(mat);
+              }
+
+              if (
+                mat instanceof THREE.MeshStandardMaterial &&
+                matchesAny(matName, glbConfig.tailLightMatchers)
+              ) {
+                mat.emissiveIntensity = curLights ? 2.2 : 0.25;
+                extraTailMats.push(mat);
+              }
+
+              return mat;
+            });
+            child.material = Array.isArray(child.material) ? mapped : mapped[0];
           }
+        });
 
-          carGroup.add(gltfScene);
+        for (const wName of glbConfig.wheelNames ?? []) {
+          const wObj = gltfScene.getObjectByName(wName);
+          if (wObj) glbWheels.push(wObj);
+        }
+
+        carGroup.add(gltfScene);
+        setModelLoading(false);
+        setLoadProgress(null);
+      },
+      (progress) => {
+        if (!cancelled && progress.lengthComputable && progress.total > 0) {
+          setLoadProgress(Math.min(99, Math.round((progress.loaded / progress.total) * 100)));
+        }
+      },
+      () => {
+        if (!cancelled) {
+          carGroup.add(shellGroup);
           setModelLoading(false);
-        },
-        undefined,
-        () => {
-          if (!cancelled) {
-            carGroup.add(shellGroup);
-            setModelLoading(false);
-          }
-        },
-      );
-    } else {
-      carGroup.add(shellGroup);
-    }
+          setLoadProgress(null);
+        }
+      },
+    );
 
     scene.add(carGroup);
     runtimeRef.current = {
       paintMat,
       glassMat,
+      extraPaintMats,
+      extraGlassMats,
+      chassisGroup,
       headLightMat,
       tailLightMat,
       extraHeadMats,
@@ -968,7 +1106,7 @@ export function Vehicle3DCanvas({
 
     return () => {
       cancelled = true;
-      dracoLoader?.dispose();
+      dracoLoader.dispose();
       cancelAnimationFrame(animId);
       resizeObserver.disconnect();
       controls.dispose();
@@ -993,13 +1131,16 @@ export function Vehicle3DCanvas({
       container.innerHTML = "";
       runtimeRef.current = {};
     };
-  }, [slug, onWebglFallback]);
+  }, [slug]);
 
   // Live update paint color without recreating WebGL context
   useEffect(() => {
     const rt = runtimeRef.current;
-    if (!rt.paintMat) return;
-    rt.paintMat.color.set(accentHex || DEFAULT_PAINT[slug] || "#B91C1C");
+    const targetHex = accentHex || DEFAULT_PAINT[slug] || "#B91C1C";
+    if (rt.paintMat) rt.paintMat.color.set(targetHex);
+    for (const m of rt.extraPaintMats ?? []) {
+      m.color.set(targetHex);
+    }
   }, [accentHex, slug]);
 
   // Live update headlights & taillights
@@ -1042,19 +1183,32 @@ export function Vehicle3DCanvas({
   // Live update EV Chassis / Battery X-Ray mode
   useEffect(() => {
     const rt = runtimeRef.current;
-    if (!rt.paintMat || !rt.batteryMat) return;
-    rt.paintMat.transparent = xrayMode;
-    rt.paintMat.depthWrite = !xrayMode;
-    rt.paintMat.opacity = xrayMode ? 0.2 : 1;
-    rt.paintMat.needsUpdate = true;
+    if (rt.chassisGroup) rt.chassisGroup.visible = xrayMode;
+    if (rt.paintMat) {
+      rt.paintMat.transparent = xrayMode;
+      rt.paintMat.depthWrite = !xrayMode;
+      rt.paintMat.opacity = xrayMode ? 0.2 : 1;
+      rt.paintMat.needsUpdate = true;
+    }
+    for (const m of rt.extraPaintMats ?? []) {
+      m.transparent = xrayMode;
+      m.depthWrite = !xrayMode;
+      m.opacity = xrayMode ? 0.2 : 1;
+      m.needsUpdate = true;
+    }
     if (rt.glassMat) {
       rt.glassMat.opacity = xrayMode ? 0.14 : 0.84;
       rt.glassMat.depthWrite = !xrayMode;
       rt.glassMat.needsUpdate = true;
     }
-    rt.batteryMat.emissiveIntensity = xrayMode ? 1.15 : 0.15;
+    for (const m of rt.extraGlassMats ?? []) {
+      m.opacity = xrayMode ? 0.14 : 0.84;
+      m.depthWrite = !xrayMode;
+      m.needsUpdate = true;
+    }
+    if (rt.batteryMat) rt.batteryMat.emissiveIntensity = xrayMode ? 1.45 : 0.15;
     if (rt.hvCableMat) {
-      rt.hvCableMat.emissiveIntensity = xrayMode ? 1.25 : 0.12;
+      rt.hvCableMat.emissiveIntensity = xrayMode ? 1.45 : 0.12;
     }
   }, [xrayMode]);
 
@@ -1095,7 +1249,11 @@ export function Vehicle3DCanvas({
           className="pointer-events-none absolute top-3 left-3 inline-flex items-center gap-2 rounded-full border border-[#C9C5BD]/25 bg-[#0E0E10]/85 px-3 py-1 text-[11px] font-medium text-[#F5F3EE] backdrop-blur-md"
         >
           <span className="h-2 w-2 rounded-full bg-sky-400 animate-ping" />
-          <span>Đang tải mô hình 3D PBR...</span>
+          <span>
+            {loadProgress !== null
+              ? `Đang tải mô hình 3D PBR... ${loadProgress}%`
+              : "Đang tải mô hình 3D PBR..."}
+          </span>
         </div>
       )}
     </div>
