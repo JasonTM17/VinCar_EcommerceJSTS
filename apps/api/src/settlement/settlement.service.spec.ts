@@ -221,6 +221,7 @@ describe('SettlementService.createPayout', () => {
   function makePrisma(creditVnd: bigint, debitVnd: bigint, reserved: bigint[]) {
     const payoutCreate = jest.fn().mockResolvedValue({ id: 'po1', status: 'PENDING' });
     const tx = {
+      $queryRaw: jest.fn().mockResolvedValue([]),
       dealer: { findUnique: jest.fn().mockResolvedValue({ id: 'd1', name: 'Ha Noi EV' }) },
       ledgerEntry: {
         groupBy: jest.fn().mockResolvedValue([
@@ -263,38 +264,65 @@ describe('SettlementService.createPayout', () => {
 describe('SettlementService payout transition claims', () => {
   const payout = { id: 'po1', dealerId: 'd1', amountVnd: 500_000n, status: 'APPROVED' };
 
+  function makeTx(opts: { updateManyCount?: number; credit?: bigint; debit?: bigint; reserved?: bigint[] } = {}) {
+    const ledgerCreate = jest.fn().mockResolvedValue({});
+    const tx = {
+      $queryRaw: jest.fn().mockResolvedValue([]),
+      payout: {
+        findUnique: jest.fn().mockResolvedValue(payout),
+        findMany: jest.fn().mockResolvedValue((opts.reserved ?? []).map((amountVnd) => ({ amountVnd }))),
+        updateMany: jest.fn().mockResolvedValue({ count: opts.updateManyCount ?? 1 }),
+      },
+      ledgerEntry: {
+        groupBy: jest.fn().mockResolvedValue([
+          { direction: 'CREDIT', _sum: { amountVnd: opts.credit ?? 600_000n } },
+          { direction: 'DEBIT', _sum: { amountVnd: opts.debit ?? 0n } },
+        ]),
+        create: ledgerCreate,
+      },
+    };
+    return { tx, ledgerCreate };
+  }
+
+  function makeService(tx: Record<string, unknown>) {
+    const prisma = {
+      $transaction: jest.fn().mockImplementation(async (fn: (tx: unknown) => unknown) => fn(tx)),
+    } as unknown as PrismaService;
+    return new SettlementService(prisma);
+  }
+
   it('approve claims PENDING -> APPROVED and stamps the reviewer', async () => {
-    const updateMany = jest.fn().mockResolvedValue({ count: 1 });
-    const prisma = { payout: { updateMany, findUnique: jest.fn().mockResolvedValue(payout) } } as unknown as PrismaService;
-    const service = new SettlementService(prisma);
+    const { tx } = makeTx();
+    const service = makeService(tx);
 
     await service.approvePayout('admin-1', 'po1');
 
-    expect(updateMany).toHaveBeenCalledWith({
+    expect(tx.payout.updateMany).toHaveBeenCalledWith({
       where: { id: 'po1', status: 'PENDING' },
       data: expect.objectContaining({ status: 'APPROVED', reviewedById: 'admin-1', reviewedAt: expect.any(Date) }),
     });
   });
 
   it('refuses to approve a payout that is not PENDING', async () => {
-    const updateMany = jest.fn().mockResolvedValue({ count: 0 });
-    const prisma = { payout: { updateMany, findUnique: jest.fn() } } as unknown as PrismaService;
-    const service = new SettlementService(prisma);
+    const { tx } = makeTx({ updateManyCount: 0 });
+    const service = makeService(tx);
 
-    await expect(service.approvePayout('admin-1', 'po1')).rejects.toThrow(BadRequestException);
     await expect(service.approvePayout('admin-1', 'po1')).rejects.toThrow('Payout is not PENDING');
   });
 
+  it('refuses to approve a payout whose balance was reversed away after creation', async () => {
+    // Cancellation reversal drained the ledger to 100_000; the 500_000 payout
+    // can no longer be approved against money the dealer does not have.
+    const { tx } = makeTx({ credit: 100_000n });
+    const service = makeService(tx);
+
+    await expect(service.approvePayout('admin-1', 'po1')).rejects.toThrow('exceeds available balance');
+    expect(tx.payout.updateMany).not.toHaveBeenCalled();
+  });
+
   it('pay claims APPROVED -> PAID and writes the debit ledger entry in the same transaction', async () => {
-    const ledgerCreate = jest.fn().mockResolvedValue({});
-    const tx = {
-      payout: { findUnique: jest.fn().mockResolvedValue(payout), updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
-      ledgerEntry: { create: ledgerCreate },
-    };
-    const prisma = {
-      $transaction: jest.fn().mockImplementation(async (fn: (tx: unknown) => unknown) => fn(tx)),
-    } as unknown as PrismaService;
-    const service = new SettlementService(prisma);
+    const { tx, ledgerCreate } = makeTx();
+    const service = makeService(tx);
 
     await service.payPayout('admin-1', 'po1');
 
@@ -304,18 +332,20 @@ describe('SettlementService payout transition claims', () => {
   });
 
   it('refuses to pay a payout that is not APPROVED and never writes a ledger entry', async () => {
-    const ledgerCreate = jest.fn();
-    const tx = {
-      payout: { findUnique: jest.fn().mockResolvedValue(payout), updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
-      ledgerEntry: { create: ledgerCreate },
-    };
-    const prisma = {
-      $transaction: jest.fn().mockImplementation(async (fn: (tx: unknown) => unknown) => fn(tx)),
-    } as unknown as PrismaService;
-    const service = new SettlementService(prisma);
+    const { tx, ledgerCreate } = makeTx({ updateManyCount: 0 });
+    const service = makeService(tx);
 
     await expect(service.payPayout('admin-1', 'po1')).rejects.toThrow('Payout is not APPROVED');
     expect(ledgerCreate).not.toHaveBeenCalled();
+  });
+
+  it('refuses to pay out money a reversal took away, even while still APPROVED', async () => {
+    const { tx, ledgerCreate } = makeTx({ credit: 100_000n });
+    const service = makeService(tx);
+
+    await expect(service.payPayout('admin-1', 'po1')).rejects.toThrow('exceeds available balance');
+    expect(ledgerCreate).not.toHaveBeenCalled();
+    expect(tx.payout.updateMany).not.toHaveBeenCalled();
   });
 
   it('reject claims PENDING or APPROVED -> REJECTED and never creates a ledger entry', async () => {
@@ -382,7 +412,11 @@ describe('SettlementService.revenue', () => {
     expect(report.couponDiscountVnd).toBe('100000');
     expect(report.depositsCollectedVnd).toBe('900000');
     expect(report.refundsVnd).toBe('50000');
-    expect(report.commissionAccruedVnd).toBe('900000');
+    // Platform commission comes from the order snapshots, NOT from the ledger
+    // (a COMMISSION_ACCRUAL row stores the dealer's earning, not the commission).
+    expect(report.commissionAccruedVnd).toBe('135000');
+    // Dealer-side ledger flow in the window: accrual credits minus reversals.
+    expect(report.dealerEarningsAccruedVnd).toBe('900000');
     expect(report.paidOutVnd).toBe('400000');
     expect(report.byMonth).toEqual([
       { month: '2025-01', orders: 2, gmvVnd: '3000000', netRevenueVnd: '2900000', commissionVnd: '90000' },

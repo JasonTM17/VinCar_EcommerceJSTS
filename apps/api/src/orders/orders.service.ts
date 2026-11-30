@@ -90,7 +90,12 @@ export class OrdersService {
       // idempotent reply instead of surfacing a 500.
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
         const retry = await this.prisma.order.findUnique({ where: { idempotencyKey: input.idempotencyKey }, include: { payments: true } });
-        if (retry && retry.userId === userId) return retry;
+        if (retry) {
+          // Same conflict semantics as the pre-check: never leak whether the
+          // key exists for someone else beyond the 400 itself.
+          if (retry.userId === userId) return retry;
+          throw new BadRequestException('Idempotency key conflict');
+        }
       }
       throw error;
     });
@@ -151,6 +156,12 @@ export class OrdersService {
       // A cancelled order must not leave an accrued dealer balance behind.
       // No-ops when the order never reached DEPOSIT_PAID (nothing was accrued).
       await this.settlement.reverseForOrder(tx, order.id, reason ?? 'Order cancelled');
+
+      // Release the buyer's coupon capacity and the campaign conversion: a
+      // cancelled order must never burn usage limits or keep inflating
+      // attribution value.
+      await tx.couponRedemption.deleteMany({ where: { orderId: order.id } });
+      await tx.marketingEvent.deleteMany({ where: { orderId: order.id, type: 'CONVERTED' } });
 
       const cancelled = await tx.order.update({
         where: { id: order.id },

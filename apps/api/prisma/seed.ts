@@ -637,7 +637,11 @@ async function main() {
 
   await prisma.promotion.upsert({
     where: { code: 'NOVA5' },
-    update: { status: 'ACTIVE' },
+    update: {
+      status: 'ACTIVE',
+      startsAt: new Date(Date.now() - DAY),
+      endsAt: new Date(Date.now() + 30 * DAY),
+    },
     create: {
       code: 'NOVA5',
       name: 'Nova V8 5% off',
@@ -719,10 +723,16 @@ async function main() {
     create: { id: 'commission-hcm-all', dealerId: dealer.id, category: 'ALL', rateBps: 250 },
   });
 
-  // 12. Coupons (order-level marketing; discounts are computed server-side)
+  // 12. Coupons (order-level marketing; discounts are computed server-side).
+  // Windows are refreshed on re-seed so the demo data (and the e2e suite that
+  // depends on it) never ages out of validity.
   await prisma.coupon.upsert({
     where: { code: 'WELCOME500' },
-    update: { status: 'ACTIVE' },
+    update: {
+      status: 'ACTIVE',
+      startsAt: new Date(Date.now() - DAY),
+      endsAt: new Date(Date.now() + 90 * DAY),
+    },
     create: {
       code: 'WELCOME500',
       name: 'Giảm 5 triệu cho đơn đầu tiên',
@@ -738,7 +748,11 @@ async function main() {
   });
   await prisma.coupon.upsert({
     where: { code: 'TET5PERCENT' },
-    update: { status: 'ACTIVE' },
+    update: {
+      status: 'ACTIVE',
+      startsAt: new Date(Date.now() - DAY),
+      endsAt: new Date(Date.now() + 45 * DAY),
+    },
     create: {
       code: 'TET5PERCENT',
       name: 'Tết giảm 5%',
@@ -770,7 +784,11 @@ async function main() {
   // 13. Marketing campaigns (utm codes) + storefront banner
   await prisma.marketingCampaign.upsert({
     where: { code: 'TET-2026' },
-    update: { status: 'RUNNING' },
+    update: {
+      status: 'RUNNING',
+      startsAt: new Date(Date.now() - 7 * DAY),
+      endsAt: new Date(Date.now() + 60 * DAY),
+    },
     create: {
       code: 'TET-2026',
       name: 'Chiến dịch Tết 2026',

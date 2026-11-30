@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { FinanceSummaryCard, type FinanceSummary } from "@/components/customer/FinanceSummaryCard";
 import { useAuth } from "@/hooks/useAuth";
 import { apiFetch } from "@/lib/api";
 import { formatVND } from "@/lib/formatters";
@@ -54,6 +55,7 @@ export default function CustomerPortalPage() {
   const [testDrives, setTestDrives] = useState<TestDriveBooking[]>([]);
   const [loading, setLoading] = useState(false);
   const [selectedOrderForCert, setSelectedOrderForCert] = useState<OrderItem | null>(null);
+  const [finance, setFinance] = useState<FinanceSummary | null>(null);
 
   useEffect(() => {
     if (!token) return;
@@ -61,10 +63,12 @@ export default function CustomerPortalPage() {
     Promise.all([
       apiFetch<OrderItem[]>("/orders", { token }).catch(() => []),
       apiFetch<TestDriveBooking[]>("/me/test-drives", { token }).catch(() => []),
+      apiFetch<FinanceSummary>("/me/finance", { token }).catch(() => null),
     ])
-      .then(([ordersRes, testDrivesRes]) => {
+      .then(([ordersRes, testDrivesRes, financeRes]) => {
         setOrders(ordersRes);
         setTestDrives(testDrivesRes);
+        setFinance(financeRes && typeof financeRes === "object" ? financeRes : null);
       })
       .finally(() => setLoading(false));
   }, [token]);
@@ -153,6 +157,13 @@ export default function CustomerPortalPage() {
           </div>
         </div>
       </section>
+
+      {/* Finance Summary */}
+      {finance && (
+        <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-6">
+          <FinanceSummaryCard finance={finance} />
+        </section>
+      )}
 
       {/* Navigation Tabs */}
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-6">

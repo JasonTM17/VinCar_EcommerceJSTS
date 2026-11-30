@@ -18,6 +18,8 @@ export interface RevenueReport {
   depositsCollectedVnd: string;
   refundsVnd: string;
   commissionAccruedVnd: string;
+  /** Dealer-side ledger flow in the window: accrual credits minus reversals. */
+  dealerEarningsAccruedVnd: string;
   paidOutVnd: string;
   byMonth: Array<{ month: string; orders: number; gmvVnd: string; netRevenueVnd: string; commissionVnd: string }>;
   byDealer: Array<{ dealerId: string; dealerName: string; orders: number; gmvVnd: string; commissionVnd: string; balanceVnd: string }>;
@@ -166,6 +168,36 @@ export class SettlementService {
     return credit - debit;
   }
 
+  /**
+   * Balance still available to a dealer after subtracting payouts that are
+   * already PENDING or APPROVED. `excludePayoutId` leaves the payout being
+   * approved/paid out of the reserved sum, because that payout's own money is
+   * exactly what is being validated.
+   */
+  private async availableBalanceOf(
+    tx: Prisma.TransactionClient,
+    dealerId: string,
+    excludePayoutId?: string,
+  ): Promise<bigint> {
+    const balance = await this.balanceOf(tx, dealerId);
+    const reserved = await tx.payout.findMany({
+      where: { dealerId, status: { in: ['PENDING', 'APPROVED'] }, ...(excludePayoutId ? { id: { not: excludePayoutId } } : {}) },
+      select: { amountVnd: true },
+      orderBy: { createdAt: 'desc' },
+      take: 200,
+    });
+    return balance - reserved.reduce((sum, payout) => sum + payout.amountVnd, 0n);
+  }
+
+  /**
+   * Serializes every payout mutation for one dealer. Two concurrent creates,
+   * approves or pays otherwise race past each other's read of the ledger and
+   * can both pass validation for the same money.
+   */
+  private async lockDealer(tx: Prisma.TransactionClient, dealerId: string): Promise<void> {
+    await tx.$queryRaw`SELECT "id" FROM "Dealer" WHERE "id" = ${dealerId} FOR UPDATE`;
+  }
+
   // ---------------------------------------------------------------------------
   // Admin reporting
   // ---------------------------------------------------------------------------
@@ -233,9 +265,16 @@ export class SettlementService {
 
     const depositsCollectedVnd = payments.reduce((sum, payment) => sum + payment.amountVnd, 0n);
     const refundsVnd = refunds.reduce((sum, refund) => sum + refund.amountVnd, 0n);
-    const commissionAccruedVnd = ledger
-      .filter((entry) => entry.type === 'COMMISSION_ACCRUAL' && entry.direction === 'CREDIT')
-      .reduce((sum, entry) => sum + entry.amountVnd, 0n);
+    // Platform commission must come from the order snapshots (netted: the
+    // window's orders are already non-CANCELLED), never from the ledger —
+    // a COMMISSION_ACCRUAL row stores the DEALER's earning (net - commission),
+    // so summing it here would report dealer income as platform income.
+    const commissionAccruedVnd = orders.reduce((sum, order) => sum + order.commissionVnd, 0n);
+    // The dealer-side ledger flow in the window: accruals minus cancellation
+    // reversals.
+    const dealerEarningsAccruedVnd = ledger
+      .filter((entry) => entry.type === 'COMMISSION_ACCRUAL' || entry.type === 'ADJUSTMENT')
+      .reduce((sum, entry) => sum + (entry.direction === 'CREDIT' ? entry.amountVnd : -entry.amountVnd), 0n);
     const paidOutVnd = ledger
       .filter((entry) => entry.type === 'PAYOUT' && entry.direction === 'DEBIT')
       .reduce((sum, entry) => sum + entry.amountVnd, 0n);
@@ -268,6 +307,7 @@ export class SettlementService {
       depositsCollectedVnd: depositsCollectedVnd.toString(),
       refundsVnd: refundsVnd.toString(),
       commissionAccruedVnd: commissionAccruedVnd.toString(),
+      dealerEarningsAccruedVnd: dealerEarningsAccruedVnd.toString(),
       paidOutVnd: paidOutVnd.toString(),
       byMonth: [...byMonth.entries()]
         .sort(([a], [b]) => a.localeCompare(b))
@@ -338,8 +378,9 @@ export class SettlementService {
 
   /**
    * Creates a PENDING payout for the dealer's currently available balance:
-   * ledger balance minus payouts already PENDING or APPROVED, so two payouts
-   * can never reserve the same money.
+   * ledger balance minus payouts already PENDING or APPROVED. The dealer row
+   * lock serializes concurrent creates, so two payouts can never reserve the
+   * same money.
    */
   async createPayout(dto: CreatePayoutDto) {
     const periodStart = new Date(dto.periodStart);
@@ -349,15 +390,9 @@ export class SettlementService {
     return this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
       const dealer = await tx.dealer.findUnique({ where: { id: dto.dealerId } });
       if (!dealer) throw new NotFoundException('Dealer not found');
+      await this.lockDealer(tx, dto.dealerId);
 
-      const balance = await this.balanceOf(tx, dto.dealerId);
-      const reserved = await tx.payout.findMany({
-        where: { dealerId: dto.dealerId, status: { in: ['PENDING', 'APPROVED'] } },
-        select: { amountVnd: true },
-        take: 200,
-      });
-      const reservedVnd = reserved.reduce((sum, payout) => sum + payout.amountVnd, 0n);
-      const amountVnd = balance - reservedVnd;
+      const amountVnd = await this.availableBalanceOf(tx, dto.dealerId);
       if (amountVnd <= 0n) throw new BadRequestException('No balance available for payout');
 
       return tx.payout.create({
@@ -374,25 +409,49 @@ export class SettlementService {
     });
   }
 
-  /** PENDING -> APPROVED only; a concurrent second approve loses the claim. */
+  /**
+   * PENDING -> APPROVED only; a concurrent second approve loses the claim.
+   * The amount is re-validated against the live balance so an approval can
+   * never green-light money that was reversed after the payout was created.
+   */
   async approvePayout(adminId: string, id: string) {
-    const claimed = await this.prisma.payout.updateMany({
-      where: { id, status: 'PENDING' },
-      data: { status: 'APPROVED', reviewedById: adminId, reviewedAt: new Date() },
+    return this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+      const payout = await tx.payout.findUnique({ where: { id } });
+      if (!payout) throw new BadRequestException('Payout not found');
+      await this.lockDealer(tx, payout.dealerId);
+
+      const available = await this.availableBalanceOf(tx, payout.dealerId, payout.id);
+      if (payout.amountVnd > available) {
+        throw new BadRequestException(`Payout exceeds available balance (${payout.amountVnd.toString()} > ${available.toString()}) — reject it and create a smaller payout`);
+      }
+
+      const claimed = await tx.payout.updateMany({
+        where: { id, status: 'PENDING' },
+        data: { status: 'APPROVED', reviewedById: adminId, reviewedAt: new Date() },
+      });
+      if (claimed.count === 0) throw new BadRequestException('Payout is not PENDING');
+      return tx.payout.findUnique({ where: { id }, include: PAYOUT_INCLUDE });
     });
-    if (claimed.count === 0) throw new BadRequestException('Payout is not PENDING');
-    return this.prisma.payout.findUnique({ where: { id }, include: PAYOUT_INCLUDE });
   }
 
   /**
    * APPROVED -> PAID only. The status flip and the DEBIT ledger entry are one
    * atomic unit: a PAID payout always has exactly one debit, and the unique
    * payoutId on the ledger entry makes accidental double-writes impossible.
+   * The available balance is re-validated at pay time — the ledger may have
+   * changed since approval (e.g. an order cancellation reversal), and a payout
+   * must never pay out money the dealer no longer has.
    */
   async payPayout(adminId: string, id: string) {
     return this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
       const payout = await tx.payout.findUnique({ where: { id } });
       if (!payout) throw new BadRequestException('Payout not found');
+      await this.lockDealer(tx, payout.dealerId);
+
+      const available = await this.availableBalanceOf(tx, payout.dealerId, payout.id);
+      if (payout.amountVnd > available) {
+        throw new BadRequestException(`Payout exceeds available balance (${payout.amountVnd.toString()} > ${available.toString()}) — reject it and create a smaller payout`);
+      }
 
       const claimed = await tx.payout.updateMany({
         where: { id, status: 'APPROVED' },

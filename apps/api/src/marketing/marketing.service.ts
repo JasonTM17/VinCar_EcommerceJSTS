@@ -7,6 +7,7 @@ export interface CampaignStats {
   sent: number;
   opened: number;
   clicked: number;
+  subscribed: number;
   converted: number;
   convertedValueVnd: string;
   spendVnd: string;
@@ -99,6 +100,10 @@ export class MarketingService {
     tx: Prisma.TransactionClient,
     input: { code: string; userId: string; grossAmountVnd: bigint },
   ): Promise<{ coupon: Coupon; discountVnd: bigint }> {
+    // Serialize concurrent redemptions of the same coupon: the row lock is
+    // held until the caller's transaction commits, so two racing orders can
+    // never both pass the usage-limit probes below and over-issue discounts.
+    await tx.$queryRaw`SELECT "id" FROM "Coupon" WHERE "code" = ${input.code} FOR UPDATE`;
     const coupon = await tx.coupon.findUnique({ where: { code: input.code } });
     if (!coupon) throw new BadRequestException(`Unknown coupon code "${input.code}"`);
     if (coupon.status !== 'ACTIVE') throw new BadRequestException(`Coupon "${coupon.code}" is disabled`);
@@ -163,6 +168,7 @@ export class MarketingService {
     let sent = 0;
     let opened = 0;
     let clicked = 0;
+    let subscribed = 0;
     let converted = 0;
     let convertedValueVnd = 0n;
     let spendVnd = 0n;
@@ -180,6 +186,7 @@ export class MarketingService {
       if (event.type === 'SENT') sent += count;
       else if (event.type === 'OPENED') opened += count;
       else if (event.type === 'CLICKED') clicked += count;
+      else if (event.type === 'SUBSCRIBED') subscribed += count;
     }
     const ctr = sent === 0 ? 0 : Math.round((clicked / sent) * 10_000) / 100;
     const cvr = sent === 0 ? 0 : Math.round((converted / sent) * 10_000) / 100;
@@ -189,6 +196,7 @@ export class MarketingService {
       sent,
       opened,
       clicked,
+      subscribed,
       converted,
       convertedValueVnd: convertedValueVnd.toString(),
       spendVnd: spendVnd.toString(),
@@ -261,9 +269,33 @@ export class MarketingService {
     const campaigns = await this.prisma.marketingCampaign.findMany({
       orderBy: { createdAt: 'desc' },
       take: 200,
-      include: { events: true },
     });
-    return campaigns.map(({ events, ...campaign }) => ({ ...campaign, stats: this.buildCampaignStats(events) }));
+    return this.attachCampaignStats(campaigns);
+  }
+
+  /**
+   * Loads funnel stats without the unbounded `include: { events: true }` fan-out:
+   * one bounded query over the selected campaigns' events, grouped in JS.
+   * Bounded at 10_000 event rows (newest first) like the other report queries.
+   */
+  private async attachCampaignStats<T extends { id: string }>(campaigns: T[]) {
+    if (campaigns.length === 0) return [];
+    const events = await this.prisma.marketingEvent.findMany({
+      where: { campaignId: { in: campaigns.map((campaign) => campaign.id) } },
+      select: { campaignId: true, type: true, valueVnd: true, metadata: true },
+      orderBy: { createdAt: 'desc' },
+      take: 10_000,
+    });
+    const eventsByCampaign = new Map<string, Array<{ type: string; valueVnd: bigint; metadata?: unknown }>>();
+    for (const event of events) {
+      const list = eventsByCampaign.get(event.campaignId) ?? [];
+      list.push(event);
+      eventsByCampaign.set(event.campaignId, list);
+    }
+    return campaigns.map((campaign) => ({
+      ...campaign,
+      stats: this.buildCampaignStats(eventsByCampaign.get(campaign.id) ?? []),
+    }));
   }
 
   async createCampaign(dto: CreateCampaignDto) {
@@ -353,13 +385,13 @@ export class MarketingService {
         this.prisma.marketingEvent.aggregate({ where: { type: 'SPEND' }, _sum: { valueVnd: true } }),
         this.prisma.marketingEvent.aggregate({ where: { type: 'CONVERTED' }, _sum: { valueVnd: true } }),
         this.prisma.newsletterSubscriber.count({ where: { status: 'SUBSCRIBED' } }),
-        this.prisma.marketingCampaign.findMany({ orderBy: { createdAt: 'desc' }, take: 200, include: { events: true } }),
+        this.prisma.marketingCampaign.findMany({ orderBy: { createdAt: 'desc' }, take: 200 }),
       ]);
 
-    const topCampaigns = campaigns
+    const withStats = await this.attachCampaignStats(campaigns);
+    const topCampaigns = withStats
       .sort((a, b) => (a.status === 'RUNNING' ? 0 : 1) - (b.status === 'RUNNING' ? 0 : 1) || b.createdAt.getTime() - a.createdAt.getTime())
-      .slice(0, 5)
-      .map(({ events, ...campaign }) => ({ ...campaign, stats: this.buildCampaignStats(events) }));
+      .slice(0, 5);
 
     return {
       coupons: {

@@ -11,16 +11,19 @@ export class AnalyticsService {
    */
   async dashboard() {
     const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
-    const [orderGroups, paymentGroups, testDriveGroups, dealerGroups, refundGroups, campaignGroups, redemptionGroups, subscriberGroups, ledgerGroups, payoutGroups] = await Promise.all([
+    const [orderGroups, paymentGroups, testDriveGroups, dealerGroups, refundGroups, campaignGroups, redemptionGroups, subscriberGroups, commissionTotals, ledgerDirectionGroups, payoutGroups] = await Promise.all([
       this.prisma.order.groupBy({ by: ['status'], _count: { _all: true } }),
       this.prisma.payment.groupBy({ by: ['status'], _sum: { amountVnd: true } }),
       this.prisma.testDrive.groupBy({ by: ['status'], _count: { _all: true } }),
-      this.prisma.order.groupBy({ by: ['dealerId'], _count: { _all: true }, _sum: { amountVnd: true } }),
+      this.prisma.order.groupBy({ by: ['dealerId'], _count: { _all: true }, _sum: { amountVnd: true }, where: { status: { not: 'CANCELLED' } } }),
       this.prisma.refund.groupBy({ by: ['status'], _count: { _all: true }, _sum: { amountVnd: true } }),
       this.prisma.marketingCampaign.groupBy({ by: ['status'], _count: { _all: true } }),
       this.prisma.couponRedemption.aggregate({ where: { createdAt: { gte: thirtyDaysAgo } }, _count: { _all: true }, _sum: { discountVnd: true } }),
       this.prisma.newsletterSubscriber.groupBy({ by: ['status'], _count: { _all: true } }),
-      this.prisma.ledgerEntry.aggregate({ where: { type: 'COMMISSION_ACCRUAL' }, _sum: { amountVnd: true } }),
+      // Platform commission comes from the order snapshots, never from the
+      // ledger: a COMMISSION_ACCRUAL row stores the dealer's EARNING.
+      this.prisma.order.aggregate({ where: { status: { not: 'CANCELLED' } }, _sum: { commissionVnd: true } }),
+      this.prisma.ledgerEntry.groupBy({ by: ['direction'], _sum: { amountVnd: true } }),
       this.prisma.payout.aggregate({ where: { status: { in: ['PENDING', 'APPROVED'] } }, _sum: { amountVnd: true } }),
     ]);
 
@@ -61,8 +64,13 @@ export class AnalyticsService {
         newsletterSubscribers: subscribersByStatus.SUBSCRIBED ?? 0,
       },
       finance: {
-        // Commission accruals are the platform's realized commission income base.
-        commissionAccruedVnd: (ledgerGroups._sum.amountVnd ?? 0n).toString(),
+        // Realized platform commission over non-cancelled orders.
+        commissionAccruedVnd: (commissionTotals._sum.commissionVnd ?? 0n).toString(),
+        // What the platform currently owes dealers in total (ledger CREDIT - DEBIT).
+        dealerEarningsVnd: (
+          (ledgerDirectionGroups.find((group) => group.direction === 'CREDIT')?._sum.amountVnd ?? 0n) -
+          (ledgerDirectionGroups.find((group) => group.direction === 'DEBIT')?._sum.amountVnd ?? 0n)
+        ).toString(),
         pendingPayoutsVnd: (payoutGroups._sum.amountVnd ?? 0n).toString(),
       },
       testDrives: {

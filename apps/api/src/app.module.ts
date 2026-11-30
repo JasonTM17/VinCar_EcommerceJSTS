@@ -24,6 +24,7 @@ import { CmsModule } from './cms/cms.module';
 import { MarketingModule } from './marketing/marketing.module';
 import { SettlementModule } from './settlement/settlement.module';
 import { SellingModule } from './selling/selling.module';
+import { MyFinanceModule } from './my-finance/my-finance.module';
 
 @Module({
   imports: [
@@ -50,6 +51,7 @@ import { SellingModule } from './selling/selling.module';
     MarketingModule,
     SettlementModule,
     SellingModule,
+    MyFinanceModule,
     AdminModule,
   ],
   controllers: [HealthController],

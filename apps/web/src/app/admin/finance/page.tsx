@@ -2,6 +2,10 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { apiFetch } from "@/lib/api";
+import { CsvDownloadButton } from "@/components/finance/CsvDownloadButton";
+import { RatioChip } from "@/components/finance/RatioChip";
+import { StatDeltaCard } from "@/components/finance/StatDeltaCard";
+import { TrendChart } from "@/components/finance/TrendChart";
 
 type Dealer = { id: string; name: string; province?: string };
 
@@ -71,6 +75,67 @@ type LedgerEntry = {
   createdAt: string;
 };
 
+type StatsGranularity = "MONTHLY" | "DAILY";
+
+/** GET /admin/settlement/stats — money as strings, bps as integers, pct as numbers-or-null. */
+type SettlementStats = {
+  from: string;
+  to: string;
+  granularity: string;
+  totals: {
+    orders: number;
+    gmvVnd: string;
+    netRevenueVnd: string;
+    couponDiscountVnd: string;
+    commissionVnd: string;
+    depositsCollectedVnd: string;
+    refundsVnd: string;
+    avgOrderValueVnd: string;
+    takeRateBps: number;
+    discountBurdenBps: number;
+    refundRateBps: number;
+    cancelRateBps: number;
+  };
+  previous: {
+    orders: number;
+    gmvVnd: string;
+    netRevenueVnd: string;
+    commissionVnd: string;
+  };
+  deltas: {
+    ordersPct: number | null;
+    gmvPct: number | null;
+    netRevenuePct: number | null;
+    commissionPct: number | null;
+  };
+  series: Array<{
+    bucket: string;
+    orders: number;
+    gmvVnd: string;
+    netRevenueVnd: string;
+    commissionVnd: string;
+    depositsVnd: string;
+    refundsVnd: string;
+    couponDiscountVnd: string;
+  }>;
+  funnel: {
+    pendingValueVnd: string;
+    depositPaidValueVnd: string;
+    deliveredValueVnd: string;
+    cancelledValueVnd: string;
+  };
+  dealers: Array<{
+    dealerId: string;
+    dealerName: string | null;
+    orders: number;
+    gmvVnd: string;
+    netRevenueVnd: string;
+    commissionVnd: string;
+    takeRateBps: number;
+    balanceVnd: string;
+  }>;
+};
+
 const PAYOUT_STATUSES = ["PENDING", "APPROVED", "PAID", "REJECTED"];
 
 const vnd = (value: string | number | null | undefined) => `${Number(value ?? 0).toLocaleString("vi-VN")} ₫`;
@@ -133,6 +198,8 @@ export default function AdminFinance() {
   const [busyId, setBusyId] = useState("");
   const [rejectingId, setRejectingId] = useState("");
   const [rejectNote, setRejectNote] = useState("");
+  const [granularity, setGranularity] = useState<StatsGranularity>("MONTHLY");
+  const [stats, setStats] = useState<SettlementStats | null>(null);
 
   const [ruleDealerId, setRuleDealerId] = useState("");
   const [ruleCategory, setRuleCategory] = useState("ALL");
@@ -155,6 +222,21 @@ export default function AdminFinance() {
       setError(e instanceof Error ? e.message : String(e));
     }
   }, [from, to]);
+
+  const loadStats = useCallback(async () => {
+    setError("");
+    try {
+      const result = await apiFetch<SettlementStats>(
+        `/admin/settlement/stats?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}&granularity=${granularity}`,
+        { token: token() },
+      );
+      setStats(result);
+    } catch (e) {
+      // Drop stale data (e.g. DAILY over a > 92-day window) and surface the API error in the banner.
+      setStats(null);
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  }, [from, to, granularity]);
 
   const loadRules = useCallback(async () => {
     setError("");
@@ -201,6 +283,9 @@ export default function AdminFinance() {
   useEffect(() => {
     void loadRevenue();
   }, [loadRevenue]);
+  useEffect(() => {
+    void loadStats();
+  }, [loadStats]);
   useEffect(() => {
     void loadRules();
   }, [loadRules]);
@@ -345,6 +430,22 @@ export default function AdminFinance() {
     }
   }
 
+  const statsTotals = stats?.totals;
+  const statsDeltas = stats?.deltas;
+  const statsFunnel = stats?.funnel;
+  const rawStatsDealers = stats?.dealers;
+  const statsDealers = Array.isArray(rawStatsDealers) ? rawStatsDealers : [];
+  const rawStatsSeries = stats?.series;
+  const statsSeries = Array.isArray(rawStatsSeries) ? rawStatsSeries : [];
+  const statsTrendData = statsSeries.map((row) => ({
+    bucket: row.bucket,
+    values: [
+      { label: "GMV", value: Number(row.gmvVnd ?? 0), color: "#003F87" },
+      { label: "Doanh thu netto", value: Number(row.netRevenueVnd ?? 0), color: "#00B4D8" },
+      { label: "Hoa hồng", value: Number(row.commissionVnd ?? 0), color: "#F59E0B" },
+    ],
+  }));
+
   const cards = revenue
     ? [
         ["GMV", vnd(revenue.gmvVnd)],
@@ -375,6 +476,129 @@ export default function AdminFinance() {
             <input type="date" value={to} onChange={(e) => setTo(e.target.value)} className={inputClass} />
           </label>
         </div>
+      </section>
+
+      <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-extrabold text-slate-900">Thống kê tài chính</h2>
+            <p className="text-xs text-slate-500">So sánh với kỳ liền trước</p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {(["MONTHLY", "DAILY"] as const).map((g) => (
+              <button
+                key={g}
+                type="button"
+                onClick={() => setGranularity(g)}
+                className={`rounded-full px-3 py-1 text-xs font-bold ${
+                  granularity === g ? "bg-[#003F87] text-white" : "border border-slate-300 bg-white text-slate-600"
+                }`}
+              >
+                {g === "MONTHLY" ? "THEO THÁNG" : "THEO NGÀY"}
+              </button>
+            ))}
+            <CsvDownloadButton
+              path={`/admin/reports/finance.csv?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`}
+              label="Tải CSV"
+            />
+          </div>
+        </div>
+        {granularity === "DAILY" && (
+          <p className="mt-2 text-xs text-slate-500">
+            Chế độ theo ngày nên dùng khoảng ≤ 30 ngày (tối đa 92 ngày).
+          </p>
+        )}
+        {!stats ? (
+          <p className="mt-4 text-sm font-semibold text-slate-500">
+            {error ? "Không tải được thống kê tài chính." : "Đang tải dữ liệu…"}
+          </p>
+        ) : (
+          <>
+            <div className="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+              <StatDeltaCard label="GMV" value={vnd(statsTotals?.gmvVnd)} deltaPct={statsDeltas?.gmvPct ?? null} />
+              <StatDeltaCard
+                label="Doanh thu netto"
+                value={vnd(statsTotals?.netRevenueVnd)}
+                deltaPct={statsDeltas?.netRevenuePct ?? null}
+              />
+              <StatDeltaCard
+                label="Hoa hồng"
+                value={vnd(statsTotals?.commissionVnd)}
+                deltaPct={statsDeltas?.commissionPct ?? null}
+              />
+              <StatDeltaCard
+                label="Đơn hàng"
+                value={Number(statsTotals?.orders ?? 0).toLocaleString("vi-VN")}
+                deltaPct={statsDeltas?.ordersPct ?? null}
+              />
+            </div>
+            <div className="mt-4 flex flex-wrap items-center gap-2">
+              <RatioChip label="Take rate" bps={statsTotals?.takeRateBps} />
+              <RatioChip label="Gánh nặng coupon" bps={statsTotals?.discountBurdenBps} />
+              <RatioChip label="Tỉ lệ hoàn cọc" bps={statsTotals?.refundRateBps} />
+              <RatioChip label="Tỉ lệ huỷ" bps={statsTotals?.cancelRateBps} />
+              <span className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white px-3 py-1.5">
+                <span className="text-xs font-bold uppercase tracking-wide text-slate-500">AOV</span>
+                <strong className="text-sm font-extrabold text-slate-900">{vnd(statsTotals?.avgOrderValueVnd)}</strong>
+              </span>
+            </div>
+            <div className="mt-5">
+              <h3 className="text-sm font-extrabold text-slate-900">Xu hướng doanh thu</h3>
+              <div className="mt-2">
+                <TrendChart data={statsTrendData} height={280} />
+              </div>
+            </div>
+            <div className="mt-5 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+              {([
+                ["Đang chờ cọc", statsFunnel?.pendingValueVnd],
+                ["Đã cọc", statsFunnel?.depositPaidValueVnd],
+                ["Đã giao", statsFunnel?.deliveredValueVnd],
+                ["Đã huỷ", statsFunnel?.cancelledValueVnd],
+              ] as Array<[string, string | undefined]>).map(([label, value]) => (
+                <div key={label} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+                  <p className="text-[11px] font-bold uppercase tracking-wide text-slate-500">{label}</p>
+                  <strong className="mt-1 block text-lg font-extrabold text-slate-900">{vnd(value)}</strong>
+                </div>
+              ))}
+            </div>
+            <h3 className="mt-6 text-sm font-extrabold text-slate-900">Đại lý nổi bật</h3>
+            <div className="mt-3 overflow-x-auto">
+              <table className="w-full min-w-[760px] text-left text-sm">
+                <thead className="bg-slate-50 text-xs uppercase text-slate-500">
+                  <tr>
+                    <th className="px-3 py-2">Đại lý</th>
+                    <th className="px-3 py-2">Đơn hàng</th>
+                    <th className="px-3 py-2">GMV</th>
+                    <th className="px-3 py-2">Hoa hồng</th>
+                    <th className="px-3 py-2">Take rate</th>
+                    <th className="px-3 py-2">Số dư</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {statsDealers.length === 0 && (
+                    <tr>
+                      <td colSpan={6} className="px-3 py-6 text-center text-slate-500">Chưa có dữ liệu đại lý trong kỳ.</td>
+                    </tr>
+                  )}
+                  {statsDealers.map((d, i) => (
+                    <tr key={d.dealerId ?? i} className="border-t border-slate-100">
+                      <td className="px-3 py-2 font-semibold">
+                        {d.dealerName ?? (d.dealerId ? d.dealerId.slice(-8) : "—")}
+                      </td>
+                      <td className="px-3 py-2">{Number(d.orders ?? 0)}</td>
+                      <td className="px-3 py-2">{vnd(d.gmvVnd)}</td>
+                      <td className="px-3 py-2">{vnd(d.commissionVnd)}</td>
+                      <td className="px-3 py-2">
+                        {(Number(d.takeRateBps ?? 0) / 100).toLocaleString("vi-VN", { maximumFractionDigits: 2 })}%
+                      </td>
+                      <td className="px-3 py-2">{vnd(d.balanceVnd)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
+        )}
       </section>
 
       <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">

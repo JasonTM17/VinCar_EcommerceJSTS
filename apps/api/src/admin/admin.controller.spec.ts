@@ -7,7 +7,9 @@ import { AdminController } from './admin.controller';
 describe('AdminController', () => {
   const findMany = jest.fn();
   const prisma = { order: { findMany }, auditLog: { findMany: jest.fn() }, testDriveSlot: { create: jest.fn() } } as unknown as PrismaService;
-  const controller = new AdminController(prisma);
+  const audit = { record: jest.fn().mockResolvedValue(undefined) } as never;
+  const notifications = { publish: jest.fn().mockResolvedValue(undefined) } as never;
+  const controller = new AdminController(prisma, audit, notifications);
 
   beforeEach(() => {
     findMany.mockReset().mockResolvedValue([]);

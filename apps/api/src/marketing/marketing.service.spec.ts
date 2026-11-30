@@ -53,6 +53,8 @@ function couponTx(row: unknown, redemptions: { total: number; byUser: number } =
   const count = jest.fn(async (args: { where: { userId?: string } }) => (args.where.userId ? redemptions.byUser : redemptions.total));
   return {
     tx: {
+      // The coupon row lock taken by validateCoupon before probing the limits.
+      $queryRaw: jest.fn().mockResolvedValue([]),
       coupon: { findUnique: jest.fn().mockResolvedValue(row) },
       couponRedemption: { count },
     } as unknown as Prisma.TransactionClient,
@@ -202,6 +204,7 @@ describe('MarketingService.buildCampaignStats', () => {
       sent: 101,
       opened: 40,
       clicked: 10,
+      subscribed: 1,
       converted: 1,
       convertedValueVnd: '2500000',
       spendVnd: '1000000',
@@ -301,6 +304,8 @@ describe('MarketingService.previewCoupon', () => {
 
   function prismaFor(quoteRow: unknown, couponRow: unknown = coupon()) {
     return {
+      // validateCoupon locks the coupon row before probing usage limits.
+      $queryRaw: jest.fn().mockResolvedValue([]),
       quote: { findUnique: jest.fn().mockResolvedValue(quoteRow) },
       coupon: { findUnique: jest.fn().mockResolvedValue(couponRow) },
       couponRedemption: { count: jest.fn().mockResolvedValue(0) },

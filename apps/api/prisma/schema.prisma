@@ -185,6 +185,9 @@ model Order {
   @@index([status, createdAt])
   @@index([dealerId, createdAt])
   @@index([campaignCode, createdAt])
+  /// Pure createdAt ranges power the finance reports, and `status: { not }`
+  /// cannot use the status-prefixed index.
+  @@index([createdAt])
 }
 
 /// A physical car at a dealer. VIN is optional until a unit is actually allocated.
@@ -228,6 +231,7 @@ model Refund {
 
   @@index([orderId])
   @@index([status, createdAt])
+  @@index([createdAt])
 }
 
 model Payment {
@@ -455,6 +459,7 @@ model CouponRedemption {
   createdAt   DateTime @default(now())
 
   @@index([couponId, userId])
+  @@index([createdAt])
 }
 
 /// A marketing campaign (email blast, banner flight, affiliate program...).
@@ -491,6 +496,8 @@ model MarketingEvent {
   createdAt  DateTime         @default(now())
 
   @@index([campaignId, type, createdAt])
+  /// Cross-campaign type aggregates (marketing overview) have no campaignId prefix.
+  @@index([type, createdAt])
 }
 
 model NewsletterSubscriber {
@@ -553,6 +560,7 @@ model LedgerEntry {
 
   @@index([dealerId, createdAt])
   @@index([orderId])
+  @@index([createdAt])
 }
 
 /// Settlement of a dealer's accrued balance for a period.

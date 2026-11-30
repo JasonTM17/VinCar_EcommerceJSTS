@@ -85,29 +85,61 @@ export class PaymentsService {
       if (dup) return { duplicate: true };
       const payment = await tx.payment.findUnique({ where: { id: evt.paymentId }, include: { order: true } });
       if (!payment) throw new BadRequestException('Payment not found');
+      // True only when THIS event captured the deposit (first-time claim);
+      // provider replays with a new event id must not re-notify.
+      let succeeded = false;
       if (evt.type === 'payment.succeeded') {
         if (BigInt(evt.amountVnd) !== payment.amountVnd) throw new BadRequestException('Amount mismatch');
-        // Atomic claim: only a CREATED payment can succeed, so a late or replayed
-        // event can never flip a REFUND_PENDING/FAILED payment back to SUCCEEDED.
-        const claimed = await tx.payment.updateMany({ where: { id: payment.id, status: 'CREATED' }, data: { status: 'SUCCEEDED' } });
-        if (claimed.count === 0 && payment.status !== 'SUCCEEDED') {
+        // Atomic claim tied to both states: only a CREATED payment can succeed
+        // AND only while its order still awaits the deposit. This closes the
+        // late-capture hole: a provider event arriving after the order was
+        // cancelled can never mark the money as collected.
+        const claimed = await tx.payment.updateMany({
+          where: { id: payment.id, status: 'CREATED', order: { status: 'PENDING_DEPOSIT' } },
+          data: { status: 'SUCCEEDED' },
+        });
+        if (claimed.count > 0) {
+          succeeded = true;
+          // Only a still-pending order may move to DEPOSIT_PAID; a cancelled order
+          // must never be resurrected by a late provider event.
+          const transitioned = await tx.order.updateMany({ where: { id: payment.orderId, status: 'PENDING_DEPOSIT' }, data: { status: 'DEPOSIT_PAID' } });
+          if (transitioned.count > 0) {
+            // Revenue realization point (webhook path): accrue commission and
+            // credit the dealer ledger. Idempotent, so provider replays are safe.
+            await this.settlement.accrueForOrder(tx, {
+              orderId: payment.orderId,
+              dealerId: payment.order.dealerId,
+              netAmountVnd: payment.order.amountVnd - payment.order.discountVnd,
+            });
+          }
+        } else if (payment.status === 'CREATED') {
+          // The order moved on (e.g. cancelled) while the provider held the
+          // capture. The money WAS taken, so it must surface as a refund
+          // request instead of a collected deposit — exactly like the
+          // cancellation of an already-paid order.
+          await tx.payment.updateMany({ where: { id: payment.id, status: 'CREATED' }, data: { status: 'REFUND_PENDING' } });
+          const existingRefund = await tx.refund.findFirst({ where: { orderId: payment.orderId } });
+          if (!existingRefund) {
+            await tx.refund.create({
+              data: { orderId: payment.orderId, amountVnd: payment.amountVnd, reason: 'Captured after order cancellation', status: 'REQUESTED' },
+            });
+          }
+          await this.notifications.publish(tx, 'REFUND_REQUESTED', { userId: payment.order.userId, orderId: payment.orderId, amountVnd: evt.amountVnd });
+          await this.audit.record(tx, {
+            actorId: null,
+            action: 'REFUND_REQUESTED',
+            resource: 'Payment',
+            resourceId: payment.id,
+            meta: { providerEventId: evt.id, amountVnd: evt.amountVnd, orderId: payment.orderId, reason: 'late capture on a cancelled order' },
+          });
+        } else if (payment.status !== 'SUCCEEDED') {
           throw new BadRequestException(`Payment cannot succeed from status ${payment.status}`);
         }
-        // Only a still-pending order may move to DEPOSIT_PAID; a cancelled order
-        // must never be resurrected by a late provider event.
-        const transitioned = await tx.order.updateMany({ where: { id: payment.orderId, status: 'PENDING_DEPOSIT' }, data: { status: 'DEPOSIT_PAID' } });
-        if (transitioned.count > 0) {
-          // Revenue realization point (webhook path): accrue commission and
-          // credit the dealer ledger. Idempotent, so provider replays are safe.
-          await this.settlement.accrueForOrder(tx, {
-            orderId: payment.orderId,
-            dealerId: payment.order.dealerId,
-            netAmountVnd: payment.order.amountVnd - payment.order.discountVnd,
-          });
-        }
+        // A payment already SUCCEEDED is a provider replay with a new event id:
+        // fall through so the event row is still recorded below.
       }
       await tx.paymentEvent.create({ data: { paymentId: payment.id, providerEventId: evt.id, type: evt.type, raw: evt } });
-      if (evt.type === 'payment.succeeded') {
+      if (succeeded) {
         await this.notifications.publish(tx, 'PAYMENT_SUCCEEDED', { userId: payment.order.userId, orderId: payment.orderId, amountVnd: evt.amountVnd });
         await this.audit.record(tx, {
           actorId: payment.order.userId,

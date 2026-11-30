@@ -33,13 +33,11 @@ async function call(path, { method = "GET", token, body } = {}) {
 
 const runId = Date.now();
 
-// The marketing flow rides the same dealer the seeded seller is bound to:
-// GET /dealers is ordered name-asc, so index 0 is the flagship dealer and the
-// seller portal sees exactly this dealer's economics. Assertions are
-// delta-based against a baseline so prior e2e runs never break them.
-const dealers = await call("/dealers");
-check("dealers list", dealers.status === 200 && dealers.json.length > 0);
-const DEALER = dealers.json[0].id;
+// The marketing flow rides the same dealer the seeded seller is bound to
+// (seller@autonova.local -> dealer-hcm), so the seller portal sees exactly
+// this dealer's economics. Assertions are delta-based against a baseline so
+// prior e2e runs never break them.
+const DEALER = "dealer-hcm";
 
 // 1. health + logins
 const health = await call("/health");
@@ -187,7 +185,52 @@ check("admin creates a seller", [200, 201].includes(newSeller.status) && newSell
 const duplicateSeller = await call("/admin/sellers", { method: "POST", token: admin, body: { email: `e2e-seller-${runId}@autonova.local`, password: "Seller123!", name: "E2E Seller", dealerId: DEALER } });
 check("duplicate seller email is rejected", duplicateSeller.status === 409, String(duplicateSeller.status));
 
-// 12. guards
+// 12. financial statistics tools
+const statsFrom = new Date(Date.now() - 30 * 86_400_000).toISOString();
+const statsTo = new Date().toISOString();
+const statsDaily = await call(`/admin/settlement/stats?from=${encodeURIComponent(statsFrom)}&to=${encodeURIComponent(statsTo)}&granularity=DAILY`, { token: admin });
+check("daily stats load", statsDaily.status === 200 && statsDaily.json?.granularity === "DAILY", JSON.stringify(statsDaily.json).slice(0, 200));
+check("daily series is zero-filled over the window", Array.isArray(statsDaily.json?.series) && statsDaily.json.series.length === 31, String(statsDaily.json?.series?.length));
+check("stats totals and derived ratios present", statsDaily.json?.totals && typeof statsDaily.json.totals.takeRateBps === "number" && typeof statsDaily.json.totals.avgOrderValueVnd === "string" && !!statsDaily.json.totals.cancelRateBps, JSON.stringify(statsDaily.json?.totals).slice(0, 300));
+check("stats comparison block present", statsDaily.json?.previous && typeof statsDaily.json.deltas?.gmvPct !== "undefined", JSON.stringify(statsDaily.json?.deltas).slice(0, 200));
+check("stats funnel emits all four states", statsDaily.json?.funnel && ["pendingValueVnd", "depositPaidValueVnd", "deliveredValueVnd", "cancelledValueVnd"].every((k) => typeof statsDaily.json.funnel[k] === "string"), JSON.stringify(statsDaily.json?.funnel));
+check("stats dealer leaderboard present", Array.isArray(statsDaily.json?.dealers) && statsDaily.json.dealers.some((d) => d.dealerId === DEALER), JSON.stringify(statsDaily.json?.dealers).slice(0, 200));
+
+const statsMonthly = await call(`/admin/settlement/stats?from=${encodeURIComponent(statsFrom)}&to=${encodeURIComponent(statsTo)}&granularity=MONTHLY`, { token: admin });
+check("monthly stats load with month buckets", statsMonthly.status === 200 && statsMonthly.json.series.length >= 1 && /^\d{4}-\d{2}$/.test(statsMonthly.json.series[0].bucket), JSON.stringify(statsMonthly.json?.series).slice(0, 200));
+
+const statsTooLong = await call(`/admin/settlement/stats?from=${encodeURIComponent(new Date(Date.now() - 200 * 86_400_000).toISOString())}&to=${encodeURIComponent(statsTo)}&granularity=DAILY`, { token: admin });
+check("daily stats refuse windows over 92 days", statsTooLong.status === 400, String(statsTooLong.status));
+
+const financeCsv = await fetch(`${API}/admin/reports/finance.csv?from=${encodeURIComponent(statsFrom)}&to=${encodeURIComponent(statsTo)}`, { headers: { Authorization: `Bearer ${admin}` }, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+const csvText = await financeCsv.text();
+check("finance csv export returns header and rows", financeCsv.status === 200 && csvText.startsWith("month,orders,gmv_vnd") && csvText.split("\n").length >= 2, csvText.slice(0, 80));
+
+const sellerStats = await call("/selling/stats?months=6", { token: sellerToken });
+check("seller stats load with zero-filled series", sellerStats.status === 200 && sellerStats.json?.series?.length === 6 && !!sellerStats.json.totals && Array.isArray(sellerStats.json.topModels), JSON.stringify(sellerStats.json).slice(0, 300));
+check("seller stats balance reflects the drained ledger", sellerStats.json?.totals?.balanceVnd === "0", sellerStats.json?.totals?.balanceVnd);
+const sellerStatsForbidden = await call("/selling/stats?months=6", { token });
+check("seller stats require the seller role", sellerStatsForbidden.status === 403, String(sellerStatsForbidden.status));
+
+// 12b. customer-facing financial summary (fresh buyer of this run: order A paid with coupon, order B paid then cancelled)
+const myFinance = await call("/me/finance", { token });
+check("customer finance summary loads", myFinance.status === 200 && !!myFinance.json?.totals && Array.isArray(myFinance.json.recentPayments), JSON.stringify(myFinance.json).slice(0, 200));
+check("customer finance totals match this run's economics", myFinance.json?.totals?.totalOrderValueVnd === "675550000" && myFinance.json.totals.couponSavingsVnd === "5000000" && myFinance.json.totals.totalDepositsPaidVnd === "67055000" && myFinance.json.totals.pendingRefundsVnd === "67555000", JSON.stringify(myFinance.json?.totals).slice(0, 300));
+check("customer finance status split is exact", myFinance.json?.totals?.orders === 2 && myFinance.json.totals.cancelledOrders === 1 && myFinance.json.totals.activeOrders === 1, JSON.stringify(myFinance.json?.totals).slice(0, 300));
+check("customer finance recent payments include order status", myFinance.json.recentPayments.length === 2 && myFinance.json.recentPayments.every((p) => typeof p.orderStatus === "string"), JSON.stringify(myFinance.json?.recentPayments).slice(0, 200));
+
+// 12c. refund lifecycle: the cancelled paid order's REQUESTED refund is reviewed by staff
+const refundQueue = await call("/admin/refunds?status=REQUESTED", { token: admin });
+const bRefund = Array.isArray(refundQueue.json) && refundQueue.json.find((r) => r.orderId === orderB.json.id);
+check("refund queue lists the cancelled order's deposit", !!bRefund && bRefund.amountVnd === "67555000", JSON.stringify(refundQueue.json).slice(0, 300));
+const refundApprove = await call(`/admin/refunds/${bRefund.id}/approve`, { method: "POST", token: admin, body: { note: "e2e refund approval" } });
+check("refund approval marks it PROCESSED", [200, 201].includes(refundApprove.status) && refundApprove.json.status === "PROCESSED", JSON.stringify(refundApprove.json).slice(0, 200));
+const refundApproveAgain = await call(`/admin/refunds/${bRefund.id}/approve`, { method: "POST", token: admin, body: {} });
+check("refund approval is single-shot", refundApproveAgain.status === 400, String(refundApproveAgain.status));
+const myFinanceAfterRefund = await call("/me/finance", { token });
+check("customer pending refunds drain to zero after processing", myFinanceAfterRefund.json?.totals?.pendingRefundsVnd === "0", myFinanceAfterRefund.json?.totals?.pendingRefundsVnd);
+
+// 13. guards
 const overviewNoAdmin = await call("/admin/marketing/overview", { token });
 check("marketing overview requires admin", overviewNoAdmin.status === 403, String(overviewNoAdmin.status));
 const revenueNoAdmin = await call("/admin/settlement/revenue", { token });
