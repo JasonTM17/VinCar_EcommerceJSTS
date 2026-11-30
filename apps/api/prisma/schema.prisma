@@ -8,15 +8,19 @@ datasource db {
 }
 
 model User {
-  id           String      @id @default(cuid())
-  email        String      @unique
-  passwordHash String
-  name         String
-  role         String      @default("CUSTOMER")
-  createdAt    DateTime    @default(now())
-  orders       Order[]
-  testDrives   TestDrive[]
-  quotes       Quote[]
+  id               String        @id @default(cuid())
+  email            String        @unique
+  passwordHash     String
+  name             String
+  role             String        @default("CUSTOMER")
+  createdAt        DateTime      @default(now())
+  orders           Order[]
+  testDrives       TestDrive[]
+  quotes           Quote[]
+  chatSessions     ChatSession[]
+  cmsPagesCreated  CmsPage[]     @relation("CmsPageCreatedBy")
+  cmsPagesUpdated  CmsPage[]     @relation("CmsPageUpdatedBy")
+  cmsRevisions     CmsRevision[]
 }
 
 model Brand {
@@ -220,6 +224,71 @@ model Notification {
   body      String
   read      Boolean  @default(false)
   createdAt DateTime @default(now())
+}
+
+/// Public/customer chat sessions are capability-bound by their random id when
+/// anonymous, and additionally ownership-checked when a signed-in user is present.
+model ChatSession {
+  id        String        @id @default(cuid())
+  userId    String?
+  user      User?         @relation(fields: [userId], references: [id], onDelete: SetNull)
+  title     String?
+  createdAt DateTime      @default(now())
+  updatedAt DateTime      @updatedAt
+  messages  ChatMessage[]
+
+  @@index([userId, updatedAt])
+}
+
+model ChatMessage {
+  id        String      @id @default(cuid())
+  sessionId String
+  session   ChatSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  role      String      // USER | ASSISTANT
+  content   String      @db.Text
+  metadata  Json?
+  createdAt DateTime    @default(now())
+
+  @@index([sessionId, createdAt])
+}
+
+/// CMS pages are mutable working copies; every save creates an immutable
+/// revision and publishing points the page at one of those revisions.
+model CmsPage {
+  id              String        @id @default(cuid())
+  slug            String        @unique
+  title           String
+  status          String        @default("DRAFT") // DRAFT | PUBLISHED | ARCHIVED
+  blocks          Json
+  seoTitle        String?
+  seoDescription  String?
+  publishedVersion Int?
+  publishedAt     DateTime?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+  createdById     String?
+  updatedById     String?
+  createdBy       User?         @relation("CmsPageCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  updatedBy       User?         @relation("CmsPageUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+  revisions       CmsRevision[]
+
+  @@index([status, slug])
+}
+
+model CmsRevision {
+  id          String   @id @default(cuid())
+  pageId      String
+  page        CmsPage  @relation(fields: [pageId], references: [id], onDelete: Cascade)
+  version     Int
+  title       String
+  blocks      Json
+  note        String?
+  createdById String?
+  createdBy   User?    @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt   DateTime @default(now())
+
+  @@unique([pageId, version])
+  @@index([pageId, createdAt])
 }
 
 /// Transactional outbox: business transactions write an event in the same DB
