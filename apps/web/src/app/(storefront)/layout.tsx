@@ -1,6 +1,5 @@
 import type { ReactNode } from "react";
 import type { Metadata } from "next";
-import { TopBanner } from "@/components/common/TopBanner";
 import { Header } from "@/components/common/Header";
 import { Footer } from "@/components/common/Footer";
 import { ChatWidget } from "@/components/chat/ChatWidget";
@@ -11,22 +10,21 @@ const SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000").r
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
   title: {
-    template: "%s | AutoNova",
-    default: "AutoNova — Ô tô điện VinFast: Giá, đặt cọc & trả góp online",
+    template: "%s | Lạc Việt EV",
+    default: "LẠC VIỆT EV — Showroom Ô Tô Điện Thuần Việt",
   },
   description:
-    "Showroom ô tô điện trực tuyến của AutoNova: bảng giá niêm yết xe VinFast, cấu hình chi tiết từng phiên bản, dự toán phí lăn bánh, vay trả góp và đặt cọc trực tuyến.",
+    "Showroom ô tô điện thuần Việt Lạc Việt EV: bảng giá niêm yết, cấu hình từng phiên bản, xoay 3D, dự toán phí lăn bánh, trả góp và đặt cọc trực tuyến.",
   openGraph: {
     type: "website",
     locale: "vi_VN",
-    siteName: "AutoNova",
+    siteName: "Lạc Việt EV",
     url: SITE_URL,
   },
   twitter: {
     card: "summary_large_image",
   },
   alternates: {
-    // Self-referential canonical: resolved per-page against the request path.
     canonical: "./",
   },
 };
@@ -34,14 +32,14 @@ export const metadata: Metadata = {
 const organizationJsonLd = {
   "@context": "https://schema.org",
   "@type": "Organization",
-  name: "AutoNova",
+  name: "Lạc Việt EV",
   url: SITE_URL,
 };
 
 const websiteJsonLd = {
   "@context": "https://schema.org",
   "@type": "WebSite",
-  name: "AutoNova",
+  name: "Lạc Việt EV",
   url: SITE_URL,
   potentialAction: {
     "@type": "SearchAction",
@@ -55,7 +53,6 @@ export default function StorefrontLayout({ children }: { children: ReactNode }) 
     <div className="flex min-h-screen flex-col">
       <JsonLd data={organizationJsonLd} />
       <JsonLd data={websiteJsonLd} />
-      <TopBanner />
       <Header />
       <div className="flex-1">{children}</div>
       <Footer />

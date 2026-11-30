@@ -121,15 +121,15 @@ export function AdminShell({ children }: { children: ReactNode }) {
         style={{ position: "sticky", top: 0, height: "100vh", overflow: "auto" }}
       >
         <Link href="/admin" className="flex h-16 items-center gap-3 border-b border-white/10 px-4">
-          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#003F87] shadow-lg">
-            <svg className="h-6 w-6 text-white" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M12 21.35L2.5 4h4.15L12 14.88 17.35 4h4.15L12 21.35z" />
-            </svg>
-          </span>
+          <img
+            src="/assets/cars/ev-brand-mark.webp"
+            alt="Lạc Việt EV"
+            className="h-9 w-9 shrink-0 rounded-full border border-white/25 object-cover"
+          />
           {!collapsed && (
             <span className="min-w-0">
-              <span className="block text-sm font-extrabold tracking-wide text-white">VinFast Admin</span>
-              <span className="block text-[11px] font-medium text-slate-400">Commerce Console</span>
+              <span className="block text-sm font-extrabold tracking-wide text-white">Lạc Việt Admin</span>
+              <span className="block text-[11px] font-medium text-slate-400">Quản trị Showroom</span>
             </span>
           )}
         </Link>
@@ -148,7 +148,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
             onClick={() => setCollapsed((value) => !value)}
           />
           <div className="min-w-0 flex-1">
-            <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">VinFast Console</p>
+            <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Lạc Việt EV Console</p>
             <h1 className="truncate text-base font-extrabold text-slate-900">{pageTitle(pathname)}</h1>
           </div>
           <div className="hidden items-center gap-2 rounded-full border border-slate-200 bg-slate-50 py-1 pl-1 pr-3 sm:flex">

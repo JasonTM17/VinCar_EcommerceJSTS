@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { ArrowRight } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 
 type Banner = {
@@ -23,7 +24,6 @@ function BannerCard({ banner }: { banner: Banner }) {
             loading="lazy"
             className="w-full h-40 object-cover transition-transform duration-300 group-hover:scale-105"
           />
-          {/* Subtle gradient for readability over busy images */}
           <div
             aria-hidden="true"
             className="pointer-events-none absolute inset-0 bg-gradient-to-t from-slate-950/40 via-slate-950/10 to-transparent"
@@ -31,14 +31,14 @@ function BannerCard({ banner }: { banner: Banner }) {
         </div>
       )}
       <div className="p-5 sm:p-6">
-        <h3 className="text-lg font-extrabold text-slate-900">{banner.title}</h3>
+        <h3 className="font-display text-xl font-medium text-slate-950">{banner.title}</h3>
         {banner.subtitle && (
-          <p className="mt-1.5 text-sm leading-relaxed text-slate-500">{banner.subtitle}</p>
+          <p className="mt-1.5 text-xs sm:text-sm leading-relaxed text-slate-600">{banner.subtitle}</p>
         )}
         {banner.linkUrl && (
-          <span className="mt-4 inline-flex items-center gap-1 text-xs font-bold text-[#003F87] group-hover:underline">
+          <span className="mt-4 inline-flex items-center gap-1.5 text-xs font-semibold text-[#0066CC] group-hover:underline">
             <span>Xem chi tiết</span>
-            <span className="material-symbols-outlined text-sm">arrow_forward</span>
+            <ArrowRight className="w-3.5 h-3.5" />
           </span>
         )}
       </div>
@@ -46,15 +46,11 @@ function BannerCard({ banner }: { banner: Banner }) {
   );
 }
 
-/** Shimmer placeholder with the same card/grid shape as the loaded strip. */
 function BannerStripSkeleton() {
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5" aria-hidden="true">
       {Array.from({ length: 3 }, (_, index) => (
-        <div
-          key={index}
-          className="rounded-3xl border border-slate-200 bg-white shadow-sm overflow-hidden"
-        >
+        <div key={index} className="rounded-3xl border border-slate-200 bg-white shadow-sm overflow-hidden">
           <div className="h-40 w-full animate-pulse bg-slate-200" />
           <div className="space-y-2.5 p-5 sm:p-6">
             <div className="h-5 w-2/3 animate-pulse rounded bg-slate-200" />
@@ -77,9 +73,7 @@ export function MarketingBannerStrip() {
       .then((list) => {
         if (!cancelled && Array.isArray(list)) setBanners(list);
       })
-      .catch(() => {
-        /* marketing banners are non-critical: render nothing on failure */
-      })
+      .catch(() => {})
       .finally(() => {
         if (!cancelled) setLoading(false);
       });
@@ -88,15 +82,14 @@ export function MarketingBannerStrip() {
     };
   }, []);
 
-  // Empty or failed fetch: render nothing (same as before).
   if (!loading && banners.length === 0) return null;
 
   return (
-    <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 lg:py-12">
+    <section className="max-w-[1440px] mx-auto px-6 lg:px-16 py-10 lg:py-12 border-b border-slate-100 bg-white">
       <div className="flex items-center gap-2 mb-6">
-        <span className="w-2 h-2 rounded-full bg-[#00B4D8]" />
-        <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
-          Ưu đãi nổi bật
+        <span className="w-2 h-2 rounded-full bg-[#0066CC]" />
+        <span className="text-xs font-semibold uppercase tracking-[0.2em] text-[#0066CC]">
+          Ưu đãi &amp; Chiến dịch nổi bật
         </span>
       </div>
       {loading ? (
@@ -110,7 +103,7 @@ export function MarketingBannerStrip() {
               </Link>
             ) : (
               <BannerCard key={banner.id} banner={banner} />
-            )
+            ),
           )}
         </div>
       )}

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { CheckCircle2, Loader2 } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -38,9 +39,9 @@ export function NewsletterSubscribe() {
 
   return (
     <div>
-      <h4 className="text-sm font-bold text-white uppercase tracking-wider mb-2">Bản tin ưu đãi</h4>
-      <p className="text-xs text-slate-300 mb-3 max-w-md">
-        Nhận tin khuyến mãi, mẫu xe mới và lịch lái thử sớm nhất.
+      <h4 className="text-sm font-semibold text-white tracking-wide mb-2">Bản tin Lạc Việt EV</h4>
+      <p className="text-xs text-slate-400 mb-3 max-w-md">
+        Nhận thông tin ưu đãi, lịch mở bán và sự kiện lái thử mới nhất.
       </p>
       <form onSubmit={subscribe} noValidate className="flex flex-col sm:flex-row gap-2 max-w-md">
         <input
@@ -51,18 +52,16 @@ export function NewsletterSubscribe() {
           disabled={state === "submitting"}
           aria-label="Địa chỉ email"
           aria-invalid={state === "error" || undefined}
-          className="flex-1 rounded-lg border border-white/20 bg-white/10 px-3 py-2 text-sm text-white placeholder:text-slate-400 outline-none transition-colors focus:border-[#00B4D8] focus-visible:ring-2 focus-visible:ring-[#00B4D8]/40 disabled:opacity-50"
+          className="flex-1 rounded-full border border-white/15 bg-white/5 px-4 py-2 text-xs sm:text-sm text-white placeholder:text-slate-500 outline-none transition-colors focus:border-[#0066CC] disabled:opacity-50"
         />
         <button
           type="submit"
           disabled={state === "submitting"}
-          className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#00B4D8] px-4 py-2 text-xs font-bold uppercase tracking-wide text-[#071326] transition-colors hover:bg-[#3ac2e8] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00B4D8]/40 disabled:opacity-50"
+          className="inline-flex items-center justify-center gap-1.5 rounded-full bg-[#0066CC] px-5 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#0055B3] disabled:opacity-50 cursor-pointer"
         >
           {state === "submitting" ? (
             <>
-              <span className="material-symbols-outlined animate-spin text-sm" aria-hidden="true">
-                progress_activity
-              </span>
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
               <span>Đang gửi…</span>
             </>
           ) : (
@@ -71,19 +70,16 @@ export function NewsletterSubscribe() {
         </button>
       </form>
       {state === "error" && message && (
-        <p role="alert" className="mt-2 text-xs font-semibold text-red-300">
+        <p role="alert" className="mt-2 text-xs font-semibold text-red-400">
           {message}
         </p>
       )}
       {state === "success" && message && (
-        <p role="status" className="mt-2 flex items-center gap-1 text-xs font-semibold text-emerald-300">
-          <span className="material-symbols-outlined text-sm" aria-hidden="true">
-            check_circle
-          </span>
-          {message}
+        <p role="status" className="mt-2 flex items-center gap-1.5 text-xs font-semibold text-emerald-400">
+          <CheckCircle2 className="w-3.5 h-3.5" />
+          <span>{message}</span>
         </p>
       )}
-      <p className="mt-2 text-[11px] text-slate-400">Nhận ưu đãi xe mới nhất, không spam.</p>
     </div>
   );
 }

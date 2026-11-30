@@ -1,44 +1,85 @@
 import Link from "next/link";
-import type { ChatAction, ChatMessageView, ChatVehicle } from "./chat-types";
+import { ArrowUpRight, BookOpen, PhoneCall } from "lucide-react";
+import type { ChatAction, ChatCitation, ChatMessageView, ChatVehicle } from "./chat-types";
 import { formatVnd } from "./chat-types";
 
 function ActionLink({ action }: { action: ChatAction }) {
-  const className = action.type === "primary"
-    ? "rounded-lg bg-[#003F87] px-3 py-2 text-xs font-bold text-white hover:bg-[#002D62]"
-    : "rounded-lg border border-slate-300 px-3 py-2 text-xs font-bold text-[#003F87] hover:border-[#003F87]";
+  const className =
+    action.type === "primary"
+      ? "rounded-full bg-[#0066CC] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#0055B3] inline-flex items-center gap-1"
+      : "rounded-full border border-slate-300 px-3.5 py-2 text-xs font-semibold text-[#0066CC] hover:border-[#0066CC] inline-flex items-center gap-1";
   const content = (
     <>
-      {action.label}
-      {action.type === "external" && <span className="material-symbols-outlined ml-1 text-sm align-middle">call</span>}
+      <span>{action.label}</span>
+      {action.type === "external" && <PhoneCall className="w-3.5 h-3.5" />}
     </>
   );
   if (action.href.startsWith("/")) {
-    return <Link href={action.href} className={className}>{content}</Link>;
+    return (
+      <Link href={action.href} className={className}>
+        {content}
+      </Link>
+    );
   }
-  return <a href={action.href} className={className}>{content}</a>;
+  return (
+    <a href={action.href} className={className}>
+      {content}
+    </a>
+  );
+}
+
+function CitationChip({ citation }: { citation: ChatCitation }) {
+  const className =
+    "inline-flex max-w-full items-center gap-1 rounded-full border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-600 hover:border-[#0066CC] hover:text-[#0066CC]";
+  const content = (
+    <>
+      <BookOpen className="w-3 h-3 shrink-0" aria-hidden="true" />
+      <span className="truncate">{citation.title}</span>
+    </>
+  );
+  if (citation.href && citation.href.startsWith("/")) {
+    return (
+      <Link
+        role="listitem"
+        href={citation.href}
+        className={`${className} transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC]`}
+      >
+        {content}
+      </Link>
+    );
+  }
+  return (
+    <span role="listitem" className={className}>
+      {content}
+    </span>
+  );
 }
 
 function VehicleCard({ vehicle }: { vehicle: ChatVehicle }) {
   return (
     <Link
       href={vehicle.href}
-      className="block rounded-xl border border-slate-200 bg-white p-3 transition-colors hover:border-[#003F87] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#003F87]"
+      className="block rounded-2xl border border-slate-200 bg-white p-3 transition-colors hover:border-[#0066CC] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC]"
     >
       <div className="flex items-start justify-between gap-3">
         <div>
-          <p className="text-sm font-extrabold text-[#003F87]">{vehicle.name}</p>
-          <p className="mt-0.5 text-[11px] font-medium text-slate-500">{vehicle.category} • {vehicle.seats} chỗ</p>
+          <p className="text-sm font-bold text-slate-950">{vehicle.name}</p>
+          <p className="mt-0.5 text-[11px] font-medium text-slate-500">
+            {vehicle.category} • {vehicle.seats} chỗ
+          </p>
         </div>
-        <span className="material-symbols-outlined text-slate-400">arrow_outward</span>
+        <ArrowUpRight className="w-4 h-4 text-slate-400" />
       </div>
       <div className="mt-3 grid grid-cols-2 gap-2 text-xs">
-        <div className="rounded-lg bg-slate-50 p-2">
+        <div className="rounded-xl bg-slate-50 p-2">
           <span className="block text-[10px] font-bold uppercase text-slate-400">Giá từ</span>
           <strong className="text-slate-900">{formatVnd(vehicle.priceFromVnd)}</strong>
         </div>
-        <div className="rounded-lg bg-slate-50 p-2">
+        <div className="rounded-xl bg-slate-50 p-2">
           <span className="block text-[10px] font-bold uppercase text-slate-400">Tầm xa</span>
-          <strong className="text-slate-900">{vehicle.rangeUpToKm ? `${vehicle.rangeUpToKm} km` : "Đang cập nhật"}</strong>
+          <strong className="text-slate-900">
+            {vehicle.rangeUpToKm ? `${vehicle.rangeUpToKm} km` : "Đang cập nhật"}
+          </strong>
         </div>
       </div>
     </Link>
@@ -56,7 +97,7 @@ export function ChatMessageList({ messages }: { messages: ChatMessageView[] }) {
               <div
                 className={`whitespace-pre-line rounded-2xl px-4 py-3 text-sm leading-relaxed shadow-sm ${
                   isUser
-                    ? "rounded-br-md bg-[#003F87] text-white"
+                    ? "rounded-br-md bg-[#0066CC] text-white"
                     : "rounded-bl-md border border-slate-200 bg-white text-slate-800"
                 } ${message.pending ? "opacity-70" : ""}`}
               >
@@ -66,13 +107,25 @@ export function ChatMessageList({ messages }: { messages: ChatMessageView[] }) {
 
               {!isUser && message.vehicles && message.vehicles.length > 0 && (
                 <div className="mt-2 grid gap-2">
-                  {message.vehicles.map((vehicle) => <VehicleCard key={vehicle.id} vehicle={vehicle} />)}
+                  {message.vehicles.map((vehicle) => (
+                    <VehicleCard key={vehicle.id} vehicle={vehicle} />
+                  ))}
                 </div>
               )}
 
               {!isUser && message.actions && message.actions.length > 0 && (
                 <div className="mt-2 flex flex-wrap gap-2">
-                  {message.actions.map((action) => <ActionLink key={`${message.id}-${action.href}-${action.label}`} action={action} />)}
+                  {message.actions.map((action) => (
+                    <ActionLink key={`${message.id}-${action.href}-${action.label}`} action={action} />
+                  ))}
+                </div>
+              )}
+
+              {!isUser && message.citations && message.citations.length > 0 && (
+                <div role="list" aria-label="Nguồn tham chiếu" className="mt-2 flex flex-wrap gap-1.5">
+                  {message.citations.map((citation) => (
+                    <CitationChip key={`${message.id}-${citation.sourceType}-${citation.sourceKey}`} citation={citation} />
+                  ))}
                 </div>
               )}
             </div>

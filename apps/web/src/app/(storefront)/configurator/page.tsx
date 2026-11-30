@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useState, use } from "react";
-import Link from "next/link";
+import { use, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import { ArrowRight, Loader2 } from "lucide-react";
 import { apiFetch, type Vehicle } from "@/lib/api";
-import { getCarImage } from "@/lib/car-assets";
+import { getDisplayVehicleName, isShowroomVehicle } from "@/lib/car-assets";
+import { VehicleTurntable } from "@/components/vehicles/VehicleTurntable";
 
 const toVnd = (val: string | number | bigint) => `${Number(val).toLocaleString("vi-VN")} ₫`;
 
@@ -27,19 +28,18 @@ export default function Configurator({
   const [quoting, setQuoting] = useState(false);
   const [error, setError] = useState("");
 
-  // Fetch available vehicles
   useEffect(() => {
     setLoading(true);
-    apiFetch<{ data: Vehicle[] }>("/vehicles")
+    apiFetch<{ data: Vehicle[] }>("/vehicles?limit=50")
       .then((res) => {
-        setVehicles(res.data);
-        // Find matching vehicle from model param or trimId
-        let initialVehicle = res.data.find((v) => v.slug === sp.model);
+        const list = res.data.filter((v) => isShowroomVehicle(v.slug));
+        setVehicles(list);
+        let initialVehicle = list.find((v) => v.slug === sp.model);
         if (!initialVehicle && sp.trimId) {
-          initialVehicle = res.data.find((v) => v.trims.some((t) => t.id === sp.trimId));
+          initialVehicle = list.find((v) => v.trims.some((t) => t.id === sp.trimId));
         }
-        if (!initialVehicle && res.data.length > 0) {
-          initialVehicle = res.data[0];
+        if (!initialVehicle) {
+          initialVehicle = list.find((v) => v.slug === "vf-7") || list[0];
         }
 
         if (initialVehicle) {
@@ -83,11 +83,10 @@ export default function Configurator({
 
   function toggleOption(optId: string) {
     setSelectedOptionIds((curr) =>
-      curr.includes(optId) ? curr.filter((id) => id !== optId) : [...curr, optId]
+      curr.includes(optId) ? curr.filter((id) => id !== optId) : [...curr, optId],
     );
   }
 
-  // Calculate pricing breakdown
   const basePrice = currentTrim ? BigInt(currentTrim.basePriceVnd) : 0n;
   const colorSurcharge = currentColor ? BigInt(currentColor.surchargeVnd) : 0n;
   const optionsSurcharge = (currentTrim?.options || [])
@@ -96,6 +95,9 @@ export default function Configurator({
 
   const estimatedTotal = basePrice + colorSurcharge + optionsSurcharge;
   const requiredDeposit = (estimatedTotal * 10n) / 100n;
+  const displayName = selectedVehicle
+    ? getDisplayVehicleName(selectedVehicle.slug, selectedVehicle.name)
+    : "Lạc Việt EV";
 
   async function handleCreateQuoteAndProceed() {
     if (!selectedTrimId) return;
@@ -103,18 +105,16 @@ export default function Configurator({
     setError("");
 
     try {
-      // Check if user is logged in
-      let token = typeof window !== "undefined" ? localStorage.getItem("autonova_token") : null;
+      const token = typeof window !== "undefined" ? localStorage.getItem("autonova_token") : null;
 
       if (!token) {
         router.push("/login?next=/configurator");
         return;
       }
 
-      // Create official Quote
       const quoteRes = await apiFetch<{ id: string; totalVnd: string }>("/quotes", {
         method: "POST",
-        headers: { Authorization: `Bearer ${token}` },
+        token,
         body: JSON.stringify({
           trimId: selectedTrimId,
           colorId: selectedColorId || undefined,
@@ -123,21 +123,19 @@ export default function Configurator({
         }),
       });
 
-      // Save quote ID and configured car details
       localStorage.setItem("autonova_quote", quoteRes.id);
       localStorage.setItem(
         "autonova_configured_car",
         JSON.stringify({
-          vehicleName: selectedVehicle?.name,
+          vehicleName: displayName,
           trimName: currentTrim?.name,
           colorName: currentColor?.name,
           totalVnd: quoteRes.totalVnd,
-          depositVnd: String(requiredDeposit),
+          depositVnd: String((BigInt(quoteRes.totalVnd) * 10n) / 100n),
           slug: selectedVehicle?.slug,
-        })
+        }),
       );
 
-      // Redirect to checkout page
       router.push("/checkout");
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -148,23 +146,20 @@ export default function Configurator({
   if (loading) {
     return (
       <div className="max-w-7xl mx-auto px-4 py-20 text-center">
-        <span className="material-symbols-outlined text-4xl text-[#003F87] animate-spin">
-          progress_activity
-        </span>
-        <p className="mt-3 text-sm text-slate-500 font-medium">Đang tải cấu hình xe VinFast...</p>
+        <Loader2 className="w-10 h-10 text-[#0066CC] animate-spin mx-auto" />
+        <p className="mt-3 text-sm text-slate-500 font-medium">Đang tải cấu hình xe Lạc Việt EV...</p>
       </div>
     );
   }
 
   return (
-    <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
-      {/* Title */}
+    <main className="max-w-[1440px] mx-auto px-6 lg:px-16 py-10">
       <div className="border-b border-slate-200 pb-6 mb-8">
-        <span className="text-xs font-bold text-[#00B4D8] uppercase tracking-widest block mb-1">
-          CẤU HÌNH TRỰC TUYẾN 3D
+        <span className="text-xs font-semibold text-[#0066CC] uppercase tracking-[0.22em] block mb-1">
+          CẤU HÌNH TRỰC TUYẾN
         </span>
-        <h1 className="text-3xl sm:text-4xl font-extrabold text-[#003F87] tracking-tight">
-          Cá Nhân Hóa Chiếc Xe VinFast Của Bạn
+        <h1 className="font-display text-4xl sm:text-5xl font-medium text-slate-950 tracking-tight">
+          Cá Nhân Hóa Chiếc Xe Lạc Việt EV Của Bạn
         </h1>
         <p className="mt-1 text-sm text-slate-500">
           Lựa chọn phiên bản, màu sơn ngoại thất, phụ kiện chính hãng và nhận báo giá đặt cọc tức thì.
@@ -172,36 +167,39 @@ export default function Configurator({
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-10">
-        {/* Left Column: Visual & Configuration Steps (7 cols) */}
         <div className="lg:col-span-7 space-y-8">
-          {/* Car Image Preview */}
-          <div className="bg-white rounded-2xl border border-slate-200 p-8 shadow-sm flex flex-col items-center justify-center relative overflow-hidden min-h-[320px]">
-            <span className="absolute top-4 left-4 bg-[#003F87] text-white text-[10px] font-bold px-3 py-1 rounded">
-              {selectedVehicle?.name} — {currentTrim?.name}
-            </span>
-
+          <div className="space-y-3">
             {selectedVehicle && (
-              <img
-                src={getCarImage(selectedVehicle.slug)}
-                alt={selectedVehicle.name}
-                className="max-h-56 w-auto object-contain transition-all duration-300"
+              <VehicleTurntable
+                slug={selectedVehicle.slug}
+                vehicleName={displayName}
+                accentHex={currentColor?.hex}
+                specs={{
+                  rangeKm: currentTrim?.rangeKm,
+                  batteryKwh: currentTrim?.batteryKwh ? String(currentTrim.batteryKwh) : undefined,
+                }}
               />
             )}
-
-            <div className="mt-4 flex items-center gap-2 text-xs text-slate-500">
-              <span
-                className="w-4 h-4 rounded-full border border-slate-300 inline-block"
-                style={{ backgroundColor: currentColor?.hex || "#ffffff" }}
-              />
-              <span>Màu ngoại thất: <strong>{currentColor?.name || "Mặc định"}</strong></span>
+            <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-xs text-slate-600">
+              <span className="font-semibold text-slate-900">
+                {displayName} — {currentTrim?.name}
+              </span>
+              <span className="inline-flex items-center gap-2">
+                <span
+                  className="w-4 h-4 rounded-full border border-slate-300 inline-block"
+                  style={{ backgroundColor: currentColor?.hex || "#ffffff" }}
+                />
+                Màu ngoại thất: <strong>{currentColor?.name || "Mặc định"}</strong>
+              </span>
             </div>
           </div>
 
-          {/* STEP 1: Select Model */}
-          <div className="bg-white p-6 rounded-2xl border border-slate-200 space-y-3">
-            <h3 className="text-sm font-bold text-[#003F87] uppercase tracking-wider flex items-center gap-2">
-              <span className="w-5 h-5 rounded-full bg-[#003F87] text-white text-xs flex items-center justify-center">1</span>
-              Chọn dòng xe VinFast
+          <div className="bg-white p-6 rounded-3xl border border-slate-200 space-y-3">
+            <h3 className="text-sm font-bold text-slate-950 uppercase tracking-wider flex items-center gap-2">
+              <span className="w-5 h-5 rounded-full bg-slate-950 text-white text-xs flex items-center justify-center">
+                1
+              </span>
+              Chọn dòng xe Lạc Việt EV
             </h3>
 
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
@@ -210,24 +208,29 @@ export default function Configurator({
                   key={v.id}
                   type="button"
                   onClick={() => handleVehicleChange(v.slug)}
-                  className={`p-3 rounded-xl border text-left transition-all ${
+                  className={`p-3 rounded-2xl border text-left transition-all cursor-pointer ${
                     selectedVehicle?.id === v.id
-                      ? "border-[#003F87] bg-blue-50/50 shadow-sm font-bold"
+                      ? "border-[#0066CC] bg-blue-50/50 shadow-sm font-bold"
                       : "border-slate-200 hover:border-slate-300 bg-white"
                   }`}
                 >
-                  <span className="text-sm font-bold text-slate-800 block">{v.name}</span>
-                  <span className="text-[11px] text-slate-500">{v.category} • {v.seats} chỗ</span>
+                  <span className="text-sm font-bold text-slate-800 block">
+                    {getDisplayVehicleName(v.slug, v.name)}
+                  </span>
+                  <span className="text-[11px] text-slate-500">
+                    {v.category} • {v.seats} chỗ
+                  </span>
                 </button>
               ))}
             </div>
           </div>
 
-          {/* STEP 2: Select Trim */}
-          <div className="bg-white p-6 rounded-2xl border border-slate-200 space-y-3">
-            <h3 className="text-sm font-bold text-[#003F87] uppercase tracking-wider flex items-center gap-2">
-              <span className="w-5 h-5 rounded-full bg-[#003F87] text-white text-xs flex items-center justify-center">2</span>
-              Chọn phiên bản & Gói pin
+          <div className="bg-white p-6 rounded-3xl border border-slate-200 space-y-3">
+            <h3 className="text-sm font-bold text-slate-950 uppercase tracking-wider flex items-center gap-2">
+              <span className="w-5 h-5 rounded-full bg-slate-950 text-white text-xs flex items-center justify-center">
+                2
+              </span>
+              Chọn phiên bản &amp; Gói pin
             </h3>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -236,15 +239,15 @@ export default function Configurator({
                   key={t.id}
                   type="button"
                   onClick={() => handleTrimChange(t.id)}
-                  className={`p-4 rounded-xl border text-left transition-all ${
+                  className={`p-4 rounded-2xl border text-left transition-all cursor-pointer ${
                     selectedTrimId === t.id
-                      ? "border-[#003F87] bg-blue-50/50 shadow-sm"
+                      ? "border-[#0066CC] bg-blue-50/50 shadow-sm"
                       : "border-slate-200 hover:border-slate-300 bg-white"
                   }`}
                 >
-                  <div className="flex justify-between items-center mb-1">
+                  <div className="flex justify-between items-center mb-1 gap-2">
                     <span className="text-sm font-bold text-slate-900">{t.name}</span>
-                    <span className="text-xs font-extrabold text-[#003F87]">{toVnd(t.basePriceVnd)}</span>
+                    <span className="text-xs font-extrabold text-[#0066CC]">{toVnd(t.basePriceVnd)}</span>
                   </div>
                   <span className="text-[11px] text-slate-500 block">
                     Tầm di chuyển: {t.rangeKm} km / 1 lần sạc
@@ -254,11 +257,12 @@ export default function Configurator({
             </div>
           </div>
 
-          {/* STEP 3: Exterior Color */}
           {currentTrim && currentTrim.colors.length > 0 && (
-            <div className="bg-white p-6 rounded-2xl border border-slate-200 space-y-3">
-              <h3 className="text-sm font-bold text-[#003F87] uppercase tracking-wider flex items-center gap-2">
-                <span className="w-5 h-5 rounded-full bg-[#003F87] text-white text-xs flex items-center justify-center">3</span>
+            <div className="bg-white p-6 rounded-3xl border border-slate-200 space-y-3">
+              <h3 className="text-sm font-bold text-slate-950 uppercase tracking-wider flex items-center gap-2">
+                <span className="w-5 h-5 rounded-full bg-slate-950 text-white text-xs flex items-center justify-center">
+                  3
+                </span>
                 Chọn màu sơn ngoại thất
               </h3>
 
@@ -268,9 +272,9 @@ export default function Configurator({
                     key={c.id}
                     type="button"
                     onClick={() => setSelectedColorId(c.id)}
-                    className={`p-3 rounded-xl border flex items-center gap-3 transition-all ${
+                    className={`p-3 rounded-2xl border flex items-center gap-3 transition-all cursor-pointer ${
                       selectedColorId === c.id
-                        ? "border-[#003F87] bg-blue-50/50 shadow-sm font-bold"
+                        ? "border-[#0066CC] bg-blue-50/50 shadow-sm font-bold"
                         : "border-slate-200 hover:border-slate-300 bg-white"
                     }`}
                   >
@@ -290,12 +294,13 @@ export default function Configurator({
             </div>
           )}
 
-          {/* STEP 4: Optional Accessories */}
           {currentTrim && currentTrim.options.length > 0 && (
-            <div className="bg-white p-6 rounded-2xl border border-slate-200 space-y-3">
-              <h3 className="text-sm font-bold text-[#003F87] uppercase tracking-wider flex items-center gap-2">
-                <span className="w-5 h-5 rounded-full bg-[#003F87] text-white text-xs flex items-center justify-center">4</span>
-                Gói phụ kiện & Tiện nghi thông minh
+            <div className="bg-white p-6 rounded-3xl border border-slate-200 space-y-3">
+              <h3 className="text-sm font-bold text-slate-950 uppercase tracking-wider flex items-center gap-2">
+                <span className="w-5 h-5 rounded-full bg-slate-950 text-white text-xs flex items-center justify-center">
+                  4
+                </span>
+                Gói phụ kiện &amp; Tiện nghi thông minh
               </h3>
 
               <div className="space-y-2">
@@ -304,8 +309,8 @@ export default function Configurator({
                   return (
                     <label
                       key={opt.id}
-                      className={`flex items-center justify-between p-3.5 rounded-xl border cursor-pointer transition-all ${
-                        isChecked ? "border-[#003F87] bg-blue-50/40" : "border-slate-200 hover:bg-slate-50"
+                      className={`flex items-center justify-between p-3.5 rounded-2xl border cursor-pointer transition-all ${
+                        isChecked ? "border-[#0066CC] bg-blue-50/40" : "border-slate-200 hover:bg-slate-50"
                       }`}
                     >
                       <div className="flex items-center gap-3">
@@ -313,11 +318,11 @@ export default function Configurator({
                           type="checkbox"
                           checked={isChecked}
                           onChange={() => toggleOption(opt.id)}
-                          className="w-4 h-4 rounded text-[#003F87] focus:ring-[#003F87] accent-[#003F87]"
+                          className="w-4 h-4 rounded text-[#0066CC] focus:ring-[#0066CC] accent-[#0066CC]"
                         />
                         <span className="text-xs font-semibold text-slate-800">{opt.name}</span>
                       </div>
-                      <span className="text-xs font-bold text-[#003F87]">+{toVnd(opt.priceVnd)}</span>
+                      <span className="text-xs font-bold text-[#0066CC]">+{toVnd(opt.priceVnd)}</span>
                     </label>
                   );
                 })}
@@ -325,44 +330,40 @@ export default function Configurator({
             </div>
           )}
 
-          {/* STEP 5: Delivery Province */}
-          <div className="bg-white p-6 rounded-2xl border border-slate-200 space-y-3">
-            <h3 className="text-sm font-bold text-[#003F87] uppercase tracking-wider flex items-center gap-2">
-              <span className="w-5 h-5 rounded-full bg-[#003F87] text-white text-xs flex items-center justify-center">5</span>
-              Tỉnh/Thành phố nhận xe & đăng ký
+          <div className="bg-white p-6 rounded-3xl border border-slate-200 space-y-3">
+            <h3 className="text-sm font-bold text-slate-950 uppercase tracking-wider flex items-center gap-2">
+              <span className="w-5 h-5 rounded-full bg-slate-950 text-white text-xs flex items-center justify-center">
+                5
+              </span>
+              Tỉnh/Thành phố nhận xe &amp; đăng ký
             </h3>
 
             <select
               value={province}
               onChange={(e) => setProvince(e.target.value)}
-              className="w-full bg-slate-50 border border-slate-300 rounded-lg px-4 py-2.5 text-xs text-slate-800 font-semibold focus:border-[#003F87] outline-none"
+              className="w-full bg-slate-50 border border-slate-300 rounded-xl px-4 py-2.5 text-xs text-slate-800 font-semibold focus:border-[#0066CC] outline-none"
             >
-              <option value="Ho Chi Minh">TP. Hồ Chí Minh (Showroom Landmark 81 / Thảo Điền)</option>
-              <option value="Ha Noi">Hà Nội (Showroom Times City / Smart City)</option>
-              <option value="Da Nang">Đà Nẵng (Showroom Vincom Ngô Quyền)</option>
-              <option value="Hai Phong">Hải Phòng (Showroom Lê Thánh Tông)</option>
-              <option value="Can Tho">Cần Thơ (Showroom Vincom Xuân Khánh)</option>
+              <option value="Ho Chi Minh">TP. Hồ Chí Minh (Showroom Lạc Việt Flagship)</option>
+              <option value="Ha Noi">Hà Nội (Showroom Hồ Tây / Mỹ Đình)</option>
+              <option value="Hai Phong">Hải Phòng (Showroom Lê Hồng Phong)</option>
+              <option value="Can Tho">Cần Thơ (Showroom Ninh Kiều)</option>
             </select>
           </div>
         </div>
 
-        {/* Right Column: Order Summary & Deposit Action (5 cols) */}
         <div className="lg:col-span-5">
-          <div className="bg-white rounded-2xl border border-slate-200 p-6 sm:p-8 shadow-lg sticky top-24 space-y-6">
-            <span className="text-xs font-bold text-[#00B4D8] uppercase tracking-wider block">
+          <div className="bg-white rounded-3xl border border-slate-200 p-6 sm:p-8 shadow-lg sticky top-24 space-y-6">
+            <span className="text-xs font-semibold text-[#0066CC] uppercase tracking-wider block">
               TỔNG KẾT BÁO GIÁ CẤU HÌNH
             </span>
 
             <div>
-              <h2 className="text-2xl font-extrabold text-[#003F87]">
-                {selectedVehicle?.name}
-              </h2>
+              <h2 className="font-display text-3xl font-medium text-slate-950">{displayName}</h2>
               <p className="text-xs text-slate-500">
                 Phiên bản {currentTrim?.name} • Màu {currentColor?.name || "Mặc định"}
               </p>
             </div>
 
-            {/* Price lines */}
             <div className="border-y border-slate-100 py-4 space-y-2 text-xs">
               <div className="flex justify-between">
                 <span className="text-slate-600">Giá niêm yết phiên bản:</span>
@@ -389,61 +390,50 @@ export default function Configurator({
               </div>
             </div>
 
-            {/* Total Estimated Price */}
             <div>
-              <span className="text-xs text-slate-500 block mb-1">Tổng giá trị xe ước tính:</span>
-              <div className="text-3xl font-extrabold text-[#003F87]">
-                {toVnd(estimatedTotal)}
-              </div>
+              <span className="text-xs text-slate-500 block mb-1">Tổng giá trị cấu hình ước tính:</span>
+              <div className="font-display text-3xl font-semibold text-[#0066CC]">{toVnd(estimatedTotal)}</div>
               <span className="text-[11px] text-slate-400 mt-1 block">
-                Chưa bao gồm ưu đãi chiến dịch và quà tặng tại đại lý
+                Phí đăng ký biển số sẽ được tính tự động theo tỉnh khi tạo báo giá
               </span>
             </div>
 
-            {/* Deposit Amount Highlight */}
-            <div className="p-4 rounded-xl bg-blue-50/70 border border-blue-200">
-              <span className="text-[11px] font-bold text-[#003F87] uppercase tracking-wider block">
-                Số tiền đặt cọc cần thanh toán hôm nay:
+            <div className="p-4 rounded-2xl bg-blue-50/70 border border-blue-200">
+              <span className="text-[11px] font-bold text-[#0066CC] uppercase tracking-wider block">
+                Số tiền đặt cọc giữ chỗ dự kiến (10%):
               </span>
-              <div className="text-2xl font-extrabold text-[#003F87] mt-1">
-                {toVnd(requiredDeposit)}
-              </div>
+              <div className="text-2xl font-extrabold text-slate-950 mt-1">{toVnd(requiredDeposit)}</div>
               <p className="text-[11px] text-slate-500 mt-1">
-                Tiền cọc giữ chỗ và ưu tiên bàn giao đợt xe đầu tiên tại showroom {province}.
+                Ưu tiên bàn giao đợt xe đầu tiên tại Showroom khu vực {province}.
               </p>
             </div>
 
             {error && (
-              <p className="text-xs text-red-600 bg-red-50 p-3 rounded-lg border border-red-200">
-                {error}
-              </p>
+              <p className="text-xs text-red-600 bg-red-50 p-3 rounded-xl border border-red-200">{error}</p>
             )}
 
-            {/* Action CTA */}
             <button
               type="button"
               onClick={handleCreateQuoteAndProceed}
               disabled={quoting || !currentTrim}
-              className="w-full bg-[#003F87] hover:bg-[#002D62] text-white text-sm font-bold py-4 rounded-xl shadow-md hover:shadow-lg transition-all flex items-center justify-center gap-2 disabled:opacity-50"
+              className="w-full bg-slate-950 hover:bg-[#0066CC] text-white text-sm font-semibold py-4 rounded-full shadow-md hover:shadow-lg transition-all flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer"
             >
               {quoting ? (
                 <>
-                  <span className="material-symbols-outlined text-lg animate-spin">
-                    progress_activity
-                  </span>
+                  <Loader2 className="w-4 h-4 animate-spin" />
                   <span>Đang khởi tạo đơn hàng...</span>
                 </>
               ) : (
                 <>
                   <span>Tiến hành đặt cọc trực tuyến</span>
-                  <span className="material-symbols-outlined text-base">arrow_forward</span>
+                  <ArrowRight className="w-4 h-4" />
                 </>
               )}
             </button>
 
             <div className="text-center text-[11px] text-slate-400 space-y-1">
               <p>✓ Bảo mật thông tin chuẩn mã hóa SSL 256-bit</p>
-              <p>✓ Hoàn trả tiền cọc theo điều khoản hợp đồng VinFast</p>
+              <p>✓ Hoàn trả tiền cọc minh bạch theo điều khoản Lạc Việt EV</p>
             </div>
           </div>
         </div>

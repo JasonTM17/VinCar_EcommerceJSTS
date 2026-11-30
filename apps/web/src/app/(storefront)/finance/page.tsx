@@ -2,6 +2,7 @@
 
 import { useMemo, useState, useEffect, use } from "react";
 import Link from "next/link";
+import { Loader2 } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 
 type FinanceResult = {
@@ -24,7 +25,7 @@ export default function Finance({
 
   const [price, setPrice] = useState(850_000_000);
   const [downPercent, setDownPercent] = useState(20); // 20% down payment
-  const [rate, setRate] = useState(5.0); // VinFast promotional 5.0% interest rate
+  const [rate, setRate] = useState(5.0); // Lạc Việt EV promotional 5.0% interest rate
   const [months, setMonths] = useState(96); // 8 years (96 months)
   const [method, setMethod] = useState<"EQUAL_PAYMENT" | "EQUAL_PRINCIPAL">("EQUAL_PAYMENT");
   const [result, setResult] = useState<FinanceResult | null>(null);
@@ -78,14 +79,14 @@ export default function Finance({
     <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
       {/* Title */}
       <div className="border-b border-slate-200 pb-6 mb-8">
-        <span className="text-xs font-bold text-[#00B4D8] uppercase tracking-widest block mb-1">
+        <span className="text-[11px] font-semibold text-[#0066CC] uppercase tracking-[0.2em] block mb-1">
           CHÍNH SÁCH TÀI CHÍNH ƯU ĐÃI
         </span>
-        <h1 className="text-3xl sm:text-4xl font-extrabold text-[#003F87] tracking-tight">
-          Ước Tính Vay Mua Xe Trả Góp VinFast
+        <h1 className="font-display text-3xl sm:text-4xl font-bold text-[#0B0B0C] tracking-tight">
+          Ước Tính Vay Mua Xe Trả Góp Lạc Việt EV
         </h1>
         <p className="mt-1 text-sm text-slate-500">
-          Chương trình &ldquo;Mãnh liệt Tinh thần Việt Nam&rdquo;: Hỗ trợ vay tới 80% giá trị xe trong 8 năm với lãi suất cố định ưu đãi.
+          Chương trình tài chính Lạc Việt EV: Hỗ trợ vay tới 80% giá trị xe trong 8 năm với lãi suất cố định ưu đãi.
         </p>
       </div>
 
@@ -162,7 +163,7 @@ export default function Finance({
               </label>
               <div className="grid grid-cols-3 gap-2">
                 {[
-                  { r: 5.0, label: "5.0% (VinFast)" },
+                  { r: 5.0, label: "5.0% (Lạc Việt)" },
                   { r: 7.0, label: "7.0% (Cố định)" },
                   { r: 8.5, label: "8.5% (Tiêu chuẩn)" },
                 ].map((item) => (
@@ -293,9 +294,7 @@ export default function Finance({
               </div>
             ) : (
               <div className="py-20 text-center text-slate-400">
-                <span className="material-symbols-outlined text-4xl animate-spin text-[#003F87]">
-                  progress_activity
-                </span>
+                <Loader2 className="w-9 h-9 animate-spin text-[#0066CC] mx-auto" />
                 <p className="mt-2 text-xs">Đang tính toán bảng lịch trả nợ...</p>
               </div>
             )}

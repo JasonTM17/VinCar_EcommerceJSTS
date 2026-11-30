@@ -1,6 +1,8 @@
 import Link from "next/link";
+import { Car, Search } from "lucide-react";
 import { apiFetch, type Vehicle } from "@/lib/api";
 import { VehicleCard } from "@/components/vehicles/VehicleCard";
+import { isShowroomVehicle } from "@/lib/car-assets";
 
 export const dynamic = "force-dynamic";
 
@@ -13,61 +15,55 @@ export default async function Vehicles({
   const qs = new URLSearchParams();
   if (sp.q) qs.set("q", sp.q);
   if (sp.category) qs.set("category", sp.category);
-  qs.set("page", sp.page ?? "1");
+  qs.set("limit", "50");
 
   let vehicles: Vehicle[] = [];
-  let total = 0;
 
   try {
     const data = await apiFetch<{ data: Vehicle[]; meta: { total: number } }>(`/vehicles?${qs}`);
-    vehicles = data.data;
-    total = data.meta.total;
+    vehicles = data.data.filter((v) => isShowroomVehicle(v.slug));
   } catch {
     vehicles = [];
-    total = 0;
   }
 
   return (
-    <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
-      {/* Page Header */}
+    <main className="max-w-[1440px] mx-auto px-6 lg:px-16 py-12">
       <div className="border-b border-slate-200 pb-8">
-        <span className="text-xs font-bold text-[#00B4D8] uppercase tracking-widest block mb-2">
-          BỘ SƯU TẬP XE ĐIỆN THÔNG MINH
+        <span className="text-xs font-semibold text-[#0066CC] uppercase tracking-[0.22em] block mb-2">
+          BỘ SƯU TẬP Ô TÔ ĐIỆN LẠC VIỆT EV
         </span>
-        <h1 className="text-3xl sm:text-4xl font-extrabold text-[#003F87] tracking-tight">
-          Danh Sách Dòng Xe VinFast
+        <h1 className="font-display text-4xl sm:text-5xl font-medium text-slate-950 tracking-tight">
+          Danh Sách Dòng Xe LẠC VIỆT EV
         </h1>
         <p className="mt-2 text-sm text-slate-600 max-w-2xl leading-relaxed">
-          Được thiết kế tinh xảo bởi các studio hàng đầu thế giới (Pininfarina, Torino Design), trang bị công nghệ an toàn ADAS và hệ thống tiện nghi thông minh VF Connect.
+          Toàn bộ dải sản phẩm xe thuần điện thiết kế cho đường phố Việt Nam — minh bạch sức chở, thực tải, cự ly vận hành và đặt cọc trực tuyến.
         </p>
 
-        {/* Filters Form */}
         <form className="mt-6 flex flex-wrap gap-3 items-center">
           <div className="relative flex-1 min-w-[240px]">
-            <span className="material-symbols-outlined absolute left-3 top-2.5 text-slate-400 text-lg">
-              search
-            </span>
+            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
             <input
               name="q"
               defaultValue={sp.q ?? ""}
-              placeholder="Tìm theo tên xe (VF 3, VF 7, VF 8...)"
-              className="w-full rounded-lg border border-slate-300 bg-white pl-10 pr-4 py-2.5 text-xs text-slate-800 placeholder:text-slate-400 focus:border-[#003F87] outline-none"
+              placeholder="Tìm theo tên xe (Sport GT, 5 SUV, 7 MPV, Mini M4...)"
+              className="w-full rounded-full border border-slate-300 bg-white pl-10 pr-4 py-2.5 text-xs text-slate-800 placeholder:text-slate-400 focus:border-[#0066CC] outline-none"
             />
           </div>
 
           <select
             name="category"
             defaultValue={sp.category ?? ""}
-            className="rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-xs text-slate-700 font-medium focus:border-[#003F87] outline-none"
+            className="rounded-full border border-slate-300 bg-white px-4 py-2.5 text-xs text-slate-700 font-medium focus:border-[#0066CC] outline-none"
           >
             <option value="">Tất cả phân khúc</option>
             <option value="SUV">SUV điện</option>
             <option value="Sedan">Sedan điện</option>
+            <option value="Van">Van tải điện</option>
           </select>
 
           <button
             type="submit"
-            className="rounded-lg bg-[#003F87] hover:bg-[#002D62] px-6 py-2.5 text-xs font-bold text-white shadow-sm transition-colors"
+            className="rounded-full bg-slate-950 hover:bg-[#0066CC] px-6 py-2.5 text-xs font-semibold text-white shadow-sm transition-colors cursor-pointer"
           >
             Lọc kết quả
           </button>
@@ -75,7 +71,7 @@ export default async function Vehicles({
           {(sp.q || sp.category) && (
             <Link
               href="/vehicles"
-              className="rounded-lg border border-slate-300 px-4 py-2.5 text-xs font-semibold text-slate-600 hover:bg-slate-100 transition-colors"
+              className="rounded-full border border-slate-300 px-4 py-2.5 text-xs font-semibold text-slate-600 hover:bg-slate-100 transition-colors"
             >
               Xóa bộ lọc
             </Link>
@@ -83,12 +79,11 @@ export default async function Vehicles({
         </form>
       </div>
 
-      {/* Grid of Vehicles */}
       {vehicles.length === 0 ? (
-        <div className="text-center py-20 bg-white rounded-2xl border border-slate-200 mt-8">
-          <span className="material-symbols-outlined text-4xl text-slate-400">directions_car</span>
+        <div className="text-center py-20 bg-white rounded-3xl border border-slate-200 mt-8">
+          <Car className="w-10 h-10 text-slate-400 mx-auto" />
           <p className="mt-2 text-sm font-semibold text-slate-700">Không tìm thấy dòng xe phù hợp.</p>
-          <Link href="/vehicles" className="mt-4 inline-block text-xs text-[#003F87] font-bold hover:underline">
+          <Link href="/vehicles" className="mt-4 inline-block text-xs text-[#0066CC] font-semibold hover:underline">
             Xem toàn bộ xe
           </Link>
         </div>
@@ -100,10 +95,9 @@ export default async function Vehicles({
         </div>
       )}
 
-      {/* Footer Stats */}
       <div className="mt-8 pt-4 border-t border-slate-200 flex justify-between text-xs text-slate-500">
-        <span>Tổng cộng {total} dòng xe đang niêm yết</span>
-        <span>Giá chưa bao gồm ưu đãi chiến dịch và các tùy chọn phụ kiện</span>
+        <span>Tổng cộng {vehicles.length} dòng xe đang niêm yết</span>
+        <span>Hưởng trọn ưu đãi lệ phí trước bạ 0% cho xe thuần điện</span>
       </div>
     </main>
   );

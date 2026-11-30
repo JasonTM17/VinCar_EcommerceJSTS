@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { Search, Store } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { type Dealer } from "@/types";
 import { DealerCard } from "@/components/dealers/DealerCard";
@@ -19,7 +20,6 @@ export default async function Dealers({
     dealers = [];
   }
 
-  // Filter in memory for responsiveness
   const filteredDealers = dealers.filter((d) => {
     if (sp.province && d.province !== sp.province) return false;
     if (sp.q) {
@@ -34,49 +34,44 @@ export default async function Dealers({
   });
 
   return (
-    <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
-      {/* Title */}
-      <div className="border-b border-slate-200 pb-6 mb-8">
-        <span className="text-xs font-bold text-[#00B4D8] uppercase tracking-widest block mb-1">
+    <main className="max-w-[1440px] mx-auto px-6 lg:px-16 py-12">
+      <div className="border-b border-slate-200 pb-8 mb-8">
+        <span className="text-xs font-semibold text-[#0066CC] uppercase tracking-[0.22em] block mb-2">
           MẠNG LƯỚI PHỦ SÓNG TOÀN QUỐC
         </span>
-        <h1 className="text-3xl sm:text-4xl font-extrabold text-[#003F87] tracking-tight">
-          Hệ Thống Showroom & Trạm Sạc V-GREEN
+        <h1 className="font-display text-4xl sm:text-5xl font-medium text-slate-950 tracking-tight">
+          Hệ Thống Showroom Lạc Việt EV &amp; Trạm Sạc VIETCHARGE
         </h1>
-        <p className="mt-1 text-sm text-slate-500 max-w-2xl">
-          Tìm kiếm Showroom 3S, Xưởng dịch vụ chính hãng và các điểm sạc siêu nhanh V-GREEN gần nhất trên khắp 63 tỉnh thành.
+        <p className="mt-2 text-sm text-slate-500 max-w-2xl">
+          Tìm kiếm Showroom 3S, Xưởng dịch vụ chính hãng và các điểm sạc siêu nhanh VIETCHARGE gần nhất trên khắp 63 tỉnh thành.
         </p>
 
-        {/* Filter Form */}
         <form className="mt-6 flex flex-wrap gap-3 items-center">
           <div className="relative flex-1 min-w-[240px]">
-            <span className="material-symbols-outlined absolute left-3 top-2.5 text-slate-400 text-lg">
-              search
-            </span>
+            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
             <input
               name="q"
               defaultValue={sp.q ?? ""}
               placeholder="Tìm theo tên showroom, quận/huyện, địa chỉ..."
-              className="w-full rounded-lg border border-slate-300 bg-white pl-10 pr-4 py-2.5 text-xs text-slate-800 focus:border-[#003F87] outline-none"
+              className="w-full rounded-full border border-slate-300 bg-white pl-10 pr-4 py-2.5 text-xs text-slate-800 focus:border-[#0066CC] outline-none"
             />
           </div>
 
           <select
             name="province"
             defaultValue={sp.province ?? ""}
-            className="rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-xs text-slate-700 font-medium focus:border-[#003F87] outline-none"
+            className="rounded-full border border-slate-300 bg-white px-4 py-2.5 text-xs text-slate-700 font-medium focus:border-[#0066CC] outline-none"
           >
             <option value="">Tất cả tỉnh thành</option>
             <option value="Ha Noi">Hà Nội</option>
             <option value="Ho Chi Minh">TP. Hồ Chí Minh</option>
-            <option value="Da Nang">Đà Nẵng</option>
             <option value="Hai Phong">Hải Phòng</option>
             <option value="Can Tho">Cần Thơ</option>
           </select>
 
           <button
             type="submit"
-            className="rounded-lg bg-[#003F87] hover:bg-[#002D62] px-6 py-2.5 text-xs font-bold text-white shadow transition-colors"
+            className="rounded-full bg-slate-950 hover:bg-[#0066CC] px-6 py-2.5 text-xs font-semibold text-white shadow transition-colors cursor-pointer"
           >
             Tìm kiếm
           </button>
@@ -84,7 +79,7 @@ export default async function Dealers({
           {(sp.q || sp.province) && (
             <Link
               href="/dealers"
-              className="rounded-lg border border-slate-300 px-4 py-2.5 text-xs font-semibold text-slate-600 hover:bg-slate-100 transition-colors"
+              className="rounded-full border border-slate-300 px-4 py-2.5 text-xs font-semibold text-slate-600 hover:bg-slate-100 transition-colors"
             >
               Xem tất cả
             </Link>
@@ -92,30 +87,28 @@ export default async function Dealers({
         </form>
       </div>
 
-      {/* Network Highlights Strip */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mb-10">
-        <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
-          <span className="text-2xl font-extrabold text-[#003F87] block">150.000+</span>
-          <span className="text-xs text-slate-500 mt-0.5 block">Cổng sạc V-GREEN toàn quốc</span>
+        <div className="bg-[#FAFAFA] p-5 rounded-3xl border border-slate-200">
+          <span className="font-display text-3xl font-semibold text-slate-950 block">150.000+</span>
+          <span className="text-xs text-slate-500 mt-1 block">Cổng sạc VIETCHARGE toàn quốc</span>
         </div>
 
-        <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
-          <span className="text-2xl font-extrabold text-[#00B4D8] block">360 kW</span>
-          <span className="text-xs text-slate-500 mt-0.5 block">Công suất sạc siêu nhanh tối đa</span>
+        <div className="bg-[#FAFAFA] p-5 rounded-3xl border border-slate-200">
+          <span className="font-display text-3xl font-semibold text-[#0066CC] block">360 kW</span>
+          <span className="text-xs text-slate-500 mt-1 block">Công suất sạc siêu nhanh tối đa</span>
         </div>
 
-        <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
-          <span className="text-2xl font-extrabold text-[#003F87] block">63 / 63</span>
-          <span className="text-xs text-slate-500 mt-0.5 block">Tỉnh thành có showroom & xưởng dịch vụ</span>
+        <div className="bg-[#FAFAFA] p-5 rounded-3xl border border-slate-200">
+          <span className="font-display text-3xl font-semibold text-slate-950 block">63 / 63</span>
+          <span className="text-xs text-slate-500 mt-1 block">Tỉnh thành có showroom &amp; xưởng dịch vụ</span>
         </div>
 
-        <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
-          <span className="text-2xl font-extrabold text-[#00B4D8] block">24/7</span>
-          <span className="text-xs text-slate-500 mt-0.5 block">Trạm sạc tự động mở cửa xuyên đêm</span>
+        <div className="bg-[#FAFAFA] p-5 rounded-3xl border border-slate-200">
+          <span className="font-display text-3xl font-semibold text-[#0066CC] block">24/7</span>
+          <span className="text-xs text-slate-500 mt-1 block">Trạm sạc tự động mở cửa xuyên đêm</span>
         </div>
       </div>
 
-      {/* Dealers Grid */}
       <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
         {filteredDealers.map((d) => (
           <DealerCard key={d.id} dealer={d} />
@@ -124,7 +117,7 @@ export default async function Dealers({
 
       {filteredDealers.length === 0 && (
         <div className="py-16 text-center text-slate-400">
-          <span className="material-symbols-outlined text-5xl">storefront</span>
+          <Store className="w-12 h-12 mx-auto text-slate-300" />
           <p className="mt-2 text-sm">Không tìm thấy showroom nào phù hợp với bộ lọc.</p>
         </div>
       )}

@@ -2,8 +2,9 @@
 
 import { useEffect, useState, use } from "react";
 import Link from "next/link";
+import { BadgeCheck, Calculator, Loader2 } from "lucide-react";
 import { apiFetch, type Vehicle } from "@/lib/api";
-import { getCarImage } from "@/lib/car-assets";
+import { getCarImage, getDisplayVehicleName, isShowroomVehicle } from "@/lib/car-assets";
 
 type OnRoadResult = {
   configuration: { trimName: string; modelName: string; colorName: string | null; optionIds: string[] };
@@ -21,6 +22,12 @@ type OnRoadResult = {
 };
 
 const toVnd = (value: string | number | bigint) => `${Number(value).toLocaleString("vi-VN")} ₫`;
+const PROVINCE_LABELS: Record<string, string> = {
+  "Ho Chi Minh": "TP. Hồ Chí Minh",
+  "Ha Noi": "Hà Nội",
+  "Hai Phong": "Hải Phòng",
+  "Can Tho": "Cần Thơ",
+};
 
 export default function OnRoad({
   searchParams,
@@ -40,16 +47,35 @@ export default function OnRoad({
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
-    apiFetch<{ data: Vehicle[] }>("/vehicles")
-      .then((data) => {
-        setVehicles(data.data);
-        const match = sp?.model ? data.data.find((v) => v.slug === sp.model) : null;
-        const initial = match || data.data[0];
+    apiFetch<{ data: Vehicle[] }>("/vehicles?limit=50")
+      .then(async (data) => {
+        const list = data.data.filter((v) => isShowroomVehicle(v.slug));
+        setVehicles(list);
+        const match = sp?.model ? list.find((v) => v.slug === sp.model) : null;
+        const initial = match || list.find((v) => v.slug === "vf-7") || list[0];
         if (initial) {
           setVehicle(initial);
-          setTrimId(initial.trims[0]?.id ?? "");
-          setColorId(initial.trims[0]?.colors[0]?.id ?? "");
+          const initTrimId = initial.trims[0]?.id ?? "";
+          const initColorId = initial.trims[0]?.colors[0]?.id ?? "";
+          setTrimId(initTrimId);
+          setColorId(initColorId);
           setOptionIds([]);
+          if (initTrimId) {
+            try {
+              const sim = await apiFetch<OnRoadResult>("/on-road/simulate", {
+                method: "POST",
+                body: JSON.stringify({
+                  trimId: initTrimId,
+                  colorId: initColorId || undefined,
+                  optionIds: [],
+                  province: "Ho Chi Minh",
+                }),
+              });
+              setResult(sim);
+            } catch {
+              // user can trigger manual calculation
+            }
+          }
         }
       })
       .catch((e) => setError(e instanceof Error ? e.message : String(e)));
@@ -87,54 +113,55 @@ export default function OnRoad({
     }
   }
 
+  const displayName = vehicle ? getDisplayVehicleName(vehicle.slug, vehicle.name) : "";
+
   return (
-    <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
-      {/* Title */}
+    <main className="max-w-[1440px] mx-auto px-6 lg:px-16 py-10">
       <div className="border-b border-slate-200 pb-6 mb-8">
-        <span className="text-xs font-bold text-[#00B4D8] uppercase tracking-widest block mb-1">
+        <span className="text-xs font-semibold text-[#0066CC] uppercase tracking-[0.22em] block mb-1">
           DỰ TOÁN CHI PHÍ TRỌN GÓI
         </span>
-        <h1 className="text-3xl sm:text-4xl font-extrabold text-[#003F87] tracking-tight">
-          Ước Tính Chi Phí Lăn Bánh Xe VinFast
+        <h1 className="font-display text-4xl sm:text-5xl font-medium text-slate-950 tracking-tight">
+          Ước Tính Chi Phí Lăn Bánh Lạc Việt EV
         </h1>
         <p className="mt-1 text-sm text-slate-500">
-          Chính sách miễn 100% lệ phí trước bạ của Chính phủ dành cho ô tô điện giúp tiết kiệm lên tới hàng trăm triệu đồng.
+          Chính sách miễn 100% lệ phí trước bạ dành cho ô tô thuần điện giúp tiết kiệm tới hàng trăm triệu đồng.
         </p>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-10">
-        {/* Controls Column (6 cols) */}
         <div className="lg:col-span-6 space-y-6">
-          {/* Vehicle Select */}
-          <div className="bg-white p-6 rounded-2xl border border-slate-200 space-y-4 shadow-sm">
+          <div className="bg-white p-6 rounded-3xl border border-slate-200 space-y-4 shadow-sm">
             <div>
-              <label className="block text-xs font-bold text-[#003F87] uppercase tracking-wider mb-2">
-                1. Chọn dòng xe VinFast
+              <label className="block text-xs font-bold text-slate-950 uppercase tracking-wider mb-2">
+                1. Chọn dòng xe Lạc Việt EV
               </label>
               <select
                 value={vehicle?.id ?? ""}
-                onChange={(e) => chooseVehicle(vehicles.find((v) => v.id === e.target.value)!)}
-                className="w-full rounded-lg border border-slate-300 bg-slate-50 px-4 py-2.5 text-xs text-[#003F87] font-bold focus:border-[#003F87] outline-none"
+                onChange={(e) => {
+                  const found = vehicles.find((v) => v.id === e.target.value);
+                  if (found) chooseVehicle(found);
+                }}
+                className="w-full rounded-xl border border-slate-300 bg-slate-50 px-4 py-2.5 text-xs text-slate-950 font-semibold focus:border-[#0066CC] outline-none"
               >
                 {vehicles.map((v) => (
                   <option key={v.id} value={v.id}>
-                    {v.name} ({v.category} • {v.seats} chỗ)
+                    {getDisplayVehicleName(v.slug, v.name)} ({v.category} • {v.seats} chỗ)
                   </option>
                 ))}
               </select>
             </div>
 
-            {/* Trim Select */}
             <div>
-              <label className="block text-xs font-bold text-[#003F87] uppercase tracking-wider mb-2">
+              <label className="block text-xs font-bold text-slate-950 uppercase tracking-wider mb-2">
                 2. Phiên bản xe
               </label>
               <div className="space-y-2">
                 {vehicle?.trims.map((t) => (
                   <label
                     key={t.id}
-                    className={`flex items-center justify-between p-3.5 rounded-xl border cursor-pointer transition-all ${
-                      trimId === t.id ? "border-[#003F87] bg-blue-50/50 shadow-sm" : "border-slate-200 hover:bg-slate-50"
+                    className={`flex items-center justify-between p-3.5 rounded-2xl border cursor-pointer transition-all ${
+                      trimId === t.id ? "border-[#0066CC] bg-blue-50/50 shadow-sm" : "border-slate-200 hover:bg-slate-50"
                     }`}
                   >
                     <div className="flex items-center gap-3">
@@ -147,21 +174,20 @@ export default function OnRoad({
                           setColorId(t.colors[0]?.id ?? "");
                           setOptionIds([]);
                         }}
-                        className="text-[#003F87] focus:ring-[#003F87] accent-[#003F87]"
+                        className="text-[#0066CC] focus:ring-[#0066CC] accent-[#0066CC]"
                       />
                       <span className="text-xs font-bold text-slate-900">{t.name}</span>
                     </div>
-                    <span className="text-xs font-extrabold text-[#003F87]">{toVnd(t.basePriceVnd)}</span>
+                    <span className="text-xs font-extrabold text-[#0066CC]">{toVnd(t.basePriceVnd)}</span>
                   </label>
                 ))}
               </div>
             </div>
 
-            {/* Color Swatches */}
             {trim && trim.colors.length > 0 && (
               <div>
-                <label className="block text-xs font-bold text-[#003F87] uppercase tracking-wider mb-2">
-                  3. Màu sắc ngoại thất
+                <label className="block text-xs font-bold text-slate-950 uppercase tracking-wider mb-2">
+                  3. Màu sơn ngoại thất
                 </label>
                 <div className="flex flex-wrap gap-2">
                   {trim.colors.map((c) => (
@@ -169,9 +195,9 @@ export default function OnRoad({
                       key={c.id}
                       type="button"
                       onClick={() => setColorId(c.id)}
-                      className={`flex items-center gap-2 rounded-full border px-3.5 py-1.5 text-xs transition-all ${
+                      className={`flex items-center gap-2 rounded-full border px-3.5 py-1.5 text-xs font-medium transition-all cursor-pointer ${
                         colorId === c.id
-                          ? "border-[#003F87] bg-blue-50/60 font-bold text-[#003F87] shadow-sm"
+                          ? "border-[#0066CC] bg-blue-50/60 text-slate-950 font-bold"
                           : "border-slate-200 text-slate-700 hover:bg-slate-50"
                       }`}
                     >
@@ -184,21 +210,23 @@ export default function OnRoad({
               </div>
             )}
 
-            {/* Optional features */}
             {trim && trim.options.length > 0 && (
               <div>
-                <label className="block text-xs font-bold text-[#003F87] uppercase tracking-wider mb-2">
-                  4. Phụ kiện & Tiện nghi tùy chọn
+                <label className="block text-xs font-bold text-slate-950 uppercase tracking-wider mb-2">
+                  4. Phụ kiện &amp; Tiện nghi tùy chọn
                 </label>
                 <div className="space-y-2">
                   {trim.options.map((o) => (
-                    <label key={o.id} className="flex items-center justify-between rounded-lg border border-slate-200 p-3 text-xs cursor-pointer hover:bg-slate-50">
+                    <label
+                      key={o.id}
+                      className="flex items-center justify-between rounded-2xl border border-slate-200 p-3 text-xs cursor-pointer hover:bg-slate-50"
+                    >
                       <span className="flex items-center gap-2">
                         <input
                           type="checkbox"
                           checked={optionIds.includes(o.id)}
                           onChange={() => toggleOption(o.id)}
-                          className="accent-[#003F87]"
+                          className="accent-[#0066CC]"
                         />
                         <span className="font-medium text-slate-800">{o.name}</span>
                       </span>
@@ -209,21 +237,19 @@ export default function OnRoad({
               </div>
             )}
 
-            {/* Province */}
             <div>
-              <label className="block text-xs font-bold text-[#003F87] uppercase tracking-wider mb-2">
+              <label className="block text-xs font-bold text-slate-950 uppercase tracking-wider mb-2">
                 5. Khu vực đăng ký lăn bánh
               </label>
               <select
                 value={province}
                 onChange={(e) => setProvince(e.target.value)}
-                className="w-full rounded-lg border border-slate-300 bg-slate-50 px-4 py-2.5 text-xs text-slate-800 font-semibold focus:border-[#003F87] outline-none"
+                className="w-full rounded-xl border border-slate-300 bg-slate-50 px-4 py-2.5 text-xs text-slate-800 font-semibold focus:border-[#0066CC] outline-none"
               >
-                <option value="Ho Chi Minh">TP. Hồ Chí Minh (Phí biển số 20 triệu)</option>
-                <option value="Ha Noi">Hà Nội (Phí biển số 20 triệu)</option>
-                <option value="Da Nang">Đà Nẵng (Phí biển số 1 triệu)</option>
-                <option value="Hai Phong">Hải Phòng (Phí biển số 1 triệu)</option>
-                <option value="Can Tho">Cần Thơ (Phí biển số 1 triệu)</option>
+                <option value="Ho Chi Minh">TP. Hồ Chí Minh</option>
+                <option value="Ha Noi">Hà Nội</option>
+                <option value="Hai Phong">Hải Phòng</option>
+                <option value="Can Tho">Cần Thơ</option>
               </select>
             </div>
 
@@ -231,101 +257,107 @@ export default function OnRoad({
               type="button"
               onClick={calculate}
               disabled={loading || !trim}
-              className="w-full rounded-xl bg-[#003F87] hover:bg-[#002D62] py-3.5 text-white text-xs font-bold shadow transition-all disabled:opacity-50 flex items-center justify-center gap-2"
+              className="w-full rounded-full bg-slate-950 hover:bg-[#0066CC] py-3.5 text-white text-xs font-semibold shadow transition-all disabled:opacity-50 flex items-center justify-center gap-2 cursor-pointer"
             >
               {loading ? (
                 <>
-                  <span className="material-symbols-outlined text-base animate-spin">progress_activity</span>
+                  <Loader2 className="w-4 h-4 animate-spin" />
                   <span>Đang tính toán...</span>
                 </>
               ) : (
                 <>
-                  <span className="material-symbols-outlined text-base">calculate</span>
+                  <Calculator className="w-4 h-4" />
                   <span>Tính chi phí lăn bánh ngay</span>
                 </>
               )}
             </button>
 
-            {error && <p className="text-xs text-red-600 bg-red-50 p-3 rounded-lg border border-red-200">{error}</p>}
+            {error && <p className="text-xs text-red-600 bg-red-50 p-3 rounded-xl border border-red-200">{error}</p>}
           </div>
         </div>
 
-        {/* Results Column (6 cols) */}
         <div className="lg:col-span-6">
-          <div className="bg-white rounded-2xl border border-slate-200 p-6 sm:p-8 shadow-sm space-y-6">
-            <span className="text-xs font-bold text-[#00B4D8] uppercase tracking-wider block">
+          <div className="bg-white rounded-3xl border border-slate-200 p-6 sm:p-8 shadow-sm space-y-6 sticky top-24">
+            <span className="text-xs font-semibold text-[#0066CC] uppercase tracking-wider block">
               KẾT QUẢ DỰ TOÁN LĂN BÁNH
             </span>
 
             {result ? (
               <div className="space-y-6">
-                <div>
-                  <h3 className="text-2xl font-extrabold text-[#003F87]">
-                    {result.configuration.modelName} — {result.configuration.trimName}
-                  </h3>
-                  <p className="text-xs text-slate-500 mt-1">
-                    Đăng ký tại: <strong>{province}</strong> • Màu: {result.configuration.colorName ?? "Tiêu chuẩn"}
-                  </p>
+                <div className="flex items-center gap-4">
+                  {vehicle && (
+                    <img
+                      src={getCarImage(vehicle.slug)}
+                      alt={displayName}
+                      className="w-24 h-16 object-contain bg-white border border-slate-100 rounded-xl p-1"
+                    />
+                  )}
+                  <div>
+                    <h3 className="font-display text-2xl font-medium text-slate-950">
+                      {displayName || result.configuration.modelName} — {result.configuration.trimName}
+                    </h3>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      Đăng ký tại: <strong>{PROVINCE_LABELS[province] ?? province}</strong> • Màu:{" "}
+                      {result.configuration.colorName ?? "Tiêu chuẩn"}
+                    </p>
+                  </div>
                 </div>
 
-                {/* Big Total */}
-                <div className="p-5 rounded-2xl bg-gradient-to-tr from-[#003F87] to-[#002D62] text-white">
-                  <span className="text-[10px] text-[#00B4D8] font-bold uppercase tracking-wider block">
+                <div className="p-6 rounded-2xl bg-[#0B0B0C] text-[#F5F3EE]">
+                  <span className="text-[10px] text-[#C9C5BD] font-semibold uppercase tracking-[0.2em] block">
                     TỔNG CHI PHÍ LĂN BÁNH DỰ KIẾN:
                   </span>
-                  <div className="text-3xl sm:text-4xl font-extrabold mt-1 text-white">
+                  <div className="font-display text-4xl font-medium mt-1 text-white">
                     {toVnd(result.breakdown.onRoadTotalVnd)}
                   </div>
-                  <span className="text-xs text-slate-300 mt-1 block">
-                    Đã bao gồm toàn bộ lệ phí bắt buộc theo quy định pháp luật
+                  <span className="text-xs text-[#C9C5BD]/80 mt-1 block">
+                    Đã bao gồm toàn bộ lệ phí bắt buộc theo quy định hiện hành
                   </span>
                 </div>
 
-                {/* Detailed Fees Breakdown */}
-                <div className="border border-slate-200 rounded-xl p-4 divide-y divide-slate-100 text-xs">
-                  <div className="flex justify-between py-2">
+                <div className="border border-slate-200 rounded-2xl p-4 divide-y divide-slate-100 text-xs">
+                  <div className="flex justify-between py-2.5">
                     <span className="text-slate-600">Giá xe niêm yết:</span>
                     <strong className="text-slate-800">{toVnd(result.breakdown.vehicleBeforeDiscountVnd)}</strong>
                   </div>
 
                   {result.breakdown.discountVnd !== "0" && (
-                    <div className="flex justify-between py-2 text-emerald-600 font-semibold">
+                    <div className="flex justify-between py-2.5 text-emerald-600 font-semibold">
                       <span>Ưu đãi áp dụng:</span>
                       <span>-{toVnd(result.breakdown.discountVnd)}</span>
                     </div>
                   )}
 
-                  <div className="flex justify-between py-2">
-                    <span className="text-slate-600 flex items-center gap-1">
+                  <div className="flex justify-between py-2.5">
+                    <span className="text-slate-600 flex items-center gap-1.5">
                       <span>Lệ phí trước bạ (0% EV):</span>
-                      <span className="material-symbols-outlined text-xs text-emerald-600">verified</span>
+                      <BadgeCheck className="w-4 h-4 text-emerald-600" />
                     </span>
                     <strong className="text-emerald-600">0 ₫ (Miễn 100%)</strong>
                   </div>
 
-                  <div className="flex justify-between py-2">
+                  <div className="flex justify-between py-2.5">
                     <span className="text-slate-600">Lệ phí cấp biển số:</span>
                     <strong className="text-slate-800">{toVnd(result.breakdown.plateFeeVnd)}</strong>
                   </div>
 
-                  <div className="flex justify-between py-2">
-                    <span className="text-slate-600">Phí bảo trì đường bộ, đăng kiểm & TNDS:</span>
+                  <div className="flex justify-between py-2.5">
+                    <span className="text-slate-600">Phí bảo trì đường bộ, đăng kiểm &amp; TNDS:</span>
                     <strong className="text-slate-800">{toVnd(result.breakdown.otherFeesVnd)}</strong>
                   </div>
                 </div>
 
-                {/* Actions */}
                 <div className="grid grid-cols-2 gap-3 pt-2">
                   <Link
                     href={`/configurator?trimId=${trimId}`}
-                    className="bg-[#003F87] hover:bg-[#002D62] text-white text-xs font-bold py-3 rounded-lg text-center shadow transition-all"
+                    className="bg-slate-950 hover:bg-[#0066CC] text-white text-xs font-semibold py-3 rounded-full text-center shadow transition-all"
                   >
                     Đặt cọc xe ngay
                   </Link>
 
                   <Link
                     href={`/finance?price=${result.breakdown.onRoadTotalVnd}`}
-                    className="border border-slate-300 hover:bg-slate-50 text-slate-700 text-xs font-bold py-3 rounded-lg text-center transition-all"
+                    className="border border-slate-300 hover:bg-slate-50 text-slate-700 text-xs font-semibold py-3 rounded-full text-center transition-all"
                   >
                     Tính tiền vay trả góp
                   </Link>
@@ -333,7 +365,7 @@ export default function OnRoad({
               </div>
             ) : (
               <div className="py-16 text-center text-slate-400 space-y-3">
-                <span className="material-symbols-outlined text-5xl text-slate-300">calculate</span>
+                <Calculator className="w-12 h-12 mx-auto text-slate-300" />
                 <p className="text-xs text-slate-500">
                   Vui lòng chọn phiên bản và bấm <strong>&ldquo;Tính chi phí lăn bánh ngay&rdquo;</strong> để xem chi tiết.
                 </p>

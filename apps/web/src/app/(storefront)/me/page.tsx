@@ -3,6 +3,19 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import {
+  BadgeCheck,
+  BellOff,
+  Car,
+  Loader2,
+  LockKeyhole,
+  ParkingCircle,
+  Printer,
+  Tag,
+  X,
+  XCircle,
+  Zap,
+} from "lucide-react";
+import {
   FinanceSummaryCard,
   FinanceSummaryCardSkeleton,
   type FinanceSummary,
@@ -10,10 +23,13 @@ import {
 import { useAuth } from "@/hooks/useAuth";
 import { apiFetch } from "@/lib/api";
 import { formatVND } from "@/lib/formatters";
-import { getCarImage } from "@/lib/car-assets";
+import { getCarImage, getDisplayVehicleName } from "@/lib/car-assets";
 
 interface OrderItem {
   id: string;
+  amountVnd?: string;
+  discountVnd?: string;
+  campaignCode?: string | null;
   depositVnd: string;
   status: string;
   createdAt: string;
@@ -35,6 +51,12 @@ interface OrderItem {
     name: string;
     address: string;
   };
+  refunds?: Array<{
+    id: string;
+    amountVnd: string;
+    status: string;
+    reason?: string | null;
+  }>;
 }
 
 interface TestDriveBooking {
@@ -52,14 +74,75 @@ interface TestDriveBooking {
   };
 }
 
+interface NotificationItem {
+  id: string;
+  type: string;
+  title: string;
+  body: string;
+  read: boolean;
+  createdAt: string;
+}
+
+const ORDER_STATUS_STYLE: Record<string, { label: string; badgeClass: string; dotClass?: string }> = {
+  PENDING_DEPOSIT: {
+    label: "Chờ thanh toán cọc",
+    badgeClass: "bg-amber-50 text-amber-700 border-amber-200",
+  },
+  DEPOSIT_PAID: {
+    label: "Đã đặt cọc thành công",
+    badgeClass: "bg-emerald-50 text-emerald-700 border-emerald-200",
+    dotClass: "bg-emerald-500 animate-pulse",
+  },
+  ALLOCATED: {
+    label: "Đã gán xe & số khung VIN",
+    badgeClass: "bg-blue-50 text-[#0066CC] border-blue-200",
+    dotClass: "bg-[#0066CC]",
+  },
+  DELIVERED: {
+    label: "Đã bàn giao xe",
+    badgeClass: "bg-emerald-100 text-emerald-800 border-emerald-300",
+  },
+  CANCELLED: {
+    label: "Đã hủy đơn",
+    badgeClass: "bg-red-50 text-red-700 border-red-200",
+  },
+};
+
+function stepLevel(status: string): number {
+  switch (status) {
+    case "PENDING_DEPOSIT":
+      return 1;
+    case "DEPOSIT_PAID":
+      return 2;
+    case "ALLOCATED":
+      return 3;
+    case "DELIVERED":
+      return 4;
+    default:
+      return 0;
+  }
+}
+
 export default function CustomerPortalPage() {
   const { user, token, isLoggedIn, logout, loading: authLoading } = useAuth();
-  const [activeTab, setActiveTab] = useState<"orders" | "testdrives" | "vinclub">("orders");
+  const [activeTab, setActiveTab] = useState<"orders" | "testdrives" | "notifications" | "club">("orders");
   const [orders, setOrders] = useState<OrderItem[]>([]);
   const [testDrives, setTestDrives] = useState<TestDriveBooking[]>([]);
+  const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [selectedOrderForCert, setSelectedOrderForCert] = useState<OrderItem | null>(null);
+  const [cancelOrderTarget, setCancelOrderTarget] = useState<OrderItem | null>(null);
+  const [cancelReason, setCancelReason] = useState("");
+  const [cancelBusy, setCancelBusy] = useState(false);
+  const [banner, setBanner] = useState<{ type: "success" | "error"; text: string } | null>(null);
   const [finance, setFinance] = useState<FinanceSummary | null>(null);
+
+  useEffect(() => {
+    const tab = new URLSearchParams(window.location.search).get("tab");
+    if (tab === "testdrives" || tab === "notifications" || tab === "club" || tab === "vinclub" || tab === "orders") {
+      setActiveTab(tab === "vinclub" ? "club" : tab);
+    }
+  }, []);
 
   useEffect(() => {
     if (!token) return;
@@ -68,32 +151,78 @@ export default function CustomerPortalPage() {
       apiFetch<OrderItem[]>("/orders", { token }).catch(() => []),
       apiFetch<TestDriveBooking[]>("/me/test-drives", { token }).catch(() => []),
       apiFetch<FinanceSummary>("/me/finance", { token }).catch(() => null),
+      apiFetch<NotificationItem[]>("/me/notifications", { token }).catch(() => []),
     ])
-      .then(([ordersRes, testDrivesRes, financeRes]) => {
-        setOrders(ordersRes);
-        setTestDrives(testDrivesRes);
+      .then(([ordersRes, testDrivesRes, financeRes, notifRes]) => {
+        setOrders(Array.isArray(ordersRes) ? ordersRes : []);
+        setTestDrives(Array.isArray(testDrivesRes) ? testDrivesRes : []);
         setFinance(financeRes && typeof financeRes === "object" ? financeRes : null);
+        setNotifications(Array.isArray(notifRes) ? notifRes : []);
       })
       .finally(() => setLoading(false));
   }, [token]);
 
   async function cancelTestDrive(id: string) {
     if (!token) return;
+    setBanner(null);
     try {
       await apiFetch(`/test-drives/${id}/cancel`, { method: "POST", token });
-      setTestDrives((prev) =>
-        prev.map((b) => (b.id === id ? { ...b, status: "CANCELLED" } : b))
-      );
+      setTestDrives((prev) => prev.map((b) => (b.id === id ? { ...b, status: "CANCELLED" } : b)));
+      setBanner({ type: "success", text: "Đã hủy lịch hẹn lái thử thành công." });
     } catch (e) {
-      alert("Không thể hủy lịch hẹn: " + (e instanceof Error ? e.message : String(e)));
+      setBanner({
+        type: "error",
+        text: "Không thể hủy lịch hẹn: " + (e instanceof Error ? e.message : String(e)),
+      });
+    }
+  }
+
+  async function confirmCancelOrder() {
+    if (!token || !cancelOrderTarget) return;
+    setCancelBusy(true);
+    setBanner(null);
+    try {
+      const updated = await apiFetch<OrderItem>(`/orders/${cancelOrderTarget.id}/cancel`, {
+        method: "POST",
+        token,
+        body: JSON.stringify(cancelReason.trim() ? { reason: cancelReason.trim() } : {}),
+      });
+      setOrders((prev) =>
+        prev.map((o) =>
+          o.id === cancelOrderTarget.id ? { ...o, status: updated.status, refunds: updated.refunds ?? o.refunds } : o,
+        ),
+      );
+      setBanner({
+        type: "success",
+        text: "Đã hủy đơn hàng. Nếu bạn đã thanh toán cọc, yêu cầu hoàn tiền đã được gửi tới bộ phận tài chính.",
+      });
+      setCancelOrderTarget(null);
+      setCancelReason("");
+    } catch (e) {
+      setBanner({
+        type: "error",
+        text: "Không thể hủy đơn hàng: " + (e instanceof Error ? e.message : String(e)),
+      });
+    } finally {
+      setCancelBusy(false);
+    }
+  }
+
+  async function markNotificationRead(id: string) {
+    if (!token) return;
+    try {
+      await apiFetch(`/me/notifications/${id}/read`, { method: "POST", token });
+      setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, read: true } : n)));
+    } catch {
+      // ignore non-critical UI read error
     }
   }
 
   if (authLoading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-[#F8FAFC]">
+      <div className="min-h-screen flex items-center justify-center bg-[#FAFAFA]">
         <div className="flex items-center gap-3 text-slate-500 text-xs font-semibold">
-          <span className="material-symbols-outlined animate-spin text-xl text-[#003F87]">progress_activity</span>
+          <Loader2 className="w-5 h-5 animate-spin text-[#0066CC]" />
           <span>Đang tải thông tin tài khoản...</span>
         </div>
       </div>
@@ -102,296 +231,335 @@ export default function CustomerPortalPage() {
 
   if (!isLoggedIn) {
     return (
-      <div className="min-h-[70vh] flex items-center justify-center bg-[#F8FAFC] px-4 py-16">
-        <div className="max-w-md w-full bg-white rounded-3xl p-8 border border-slate-200 shadow-xl text-center">
-          <div className="w-16 h-16 rounded-2xl bg-blue-50 text-[#003F87] flex items-center justify-center mx-auto mb-4">
-            <span className="material-symbols-outlined text-3xl">account_circle</span>
+      <div className="min-h-[80vh] flex items-center justify-center bg-[#FAFAFA] px-4 py-16">
+        <div className="max-w-md w-full bg-white rounded-3xl border border-slate-200 p-8 text-center shadow-lg">
+          <div className="w-16 h-16 rounded-2xl bg-blue-50 text-[#0066CC] flex items-center justify-center mx-auto mb-4">
+            <LockKeyhole className="w-8 h-8" />
           </div>
-          <h2 className="text-xl font-black text-slate-900 mb-2">Đăng nhập tài khoản VinFast ID</h2>
-          <p className="text-xs text-slate-500 mb-6">
-            Đăng nhập để xem tiến độ bàn giao xe, quản lý hợp đồng đặt cọc và lịch hẹn lái thử của bạn.
+          <h1 className="font-display text-2xl font-medium text-slate-950 mb-2">Vui lòng đăng nhập Lạc Việt ID</h1>
+          <p className="text-xs text-slate-500 mb-6 leading-relaxed">
+            Đăng nhập để quản lý hợp đồng đặt cọc xe điện, lịch hẹn lái thử và các đặc quyền thành viên Lạc Việt Club.
           </p>
-          <div className="space-y-3">
-            <Link
-              href="/login"
-              className="w-full inline-flex items-center justify-center bg-[#003F87] hover:bg-[#002D62] text-white text-xs font-bold py-3.5 rounded-xl shadow transition-all"
-            >
-              Đến trang đăng nhập
-            </Link>
-          </div>
+          <Link
+            href="/login?next=/me"
+            className="w-full inline-flex items-center justify-center bg-slate-950 hover:bg-[#0066CC] text-white text-xs font-semibold py-3 px-6 rounded-full shadow transition-all"
+          >
+            Đăng nhập ngay
+          </Link>
         </div>
       </div>
     );
   }
 
+  const unreadCount = notifications.filter((n) => !n.read).length;
+
   return (
-    <div className="bg-[#F8FAFC] min-h-screen text-slate-900 pb-20">
-      {/* Header Profile Summary */}
-      <section className="bg-gradient-to-r from-[#0B2545] to-[#003F87] text-white py-12 px-4 sm:px-6 lg:px-8 border-b border-slate-200">
-        <div className="max-w-7xl mx-auto flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
-          <div className="flex items-center gap-4">
-            <div className="w-16 h-16 rounded-2xl bg-[#00B4D8] text-slate-950 font-black text-2xl flex items-center justify-center shadow-lg">
-              {user?.name ? user.name[0].toUpperCase() : "V"}
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h1 className="text-xl sm:text-2xl font-black">{user?.name}</h1>
-                <span className="bg-[#50D9FE]/20 text-[#50D9FE] text-[10px] font-extrabold uppercase px-2.5 py-0.5 rounded-full border border-[#50D9FE]/30">
-                  Hội viên VinClub
-                </span>
+    <div className="min-h-screen bg-[#FAFAFA] pb-20">
+      <div className="bg-gradient-to-r from-[#0B0B0C] via-[#121826] to-[#0E2444] text-white">
+        <div className="max-w-[1440px] mx-auto px-6 lg:px-16 py-12">
+          <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
+            <div className="flex items-center gap-4">
+              <div className="w-16 h-16 rounded-full bg-white/10 backdrop-blur-md border border-[#C9C5BD]/30 flex items-center justify-center text-2xl font-bold text-[#F5F3EE] shadow-inner">
+                {user?.name ? user.name[0].toUpperCase() : "L"}
               </div>
-              <p className="text-xs text-slate-300 mt-1">{user?.email} • Khách hàng tiên phong xe điện</p>
+              <div>
+                <div className="flex items-center gap-2.5 flex-wrap">
+                  <h1 className="font-display text-2xl sm:text-3xl font-medium tracking-tight text-[#F5F3EE]">
+                    {user?.name || "Khách hàng Lạc Việt EV"}
+                  </h1>
+                  <span className="text-[10px] font-bold uppercase tracking-wider bg-[#C9C5BD] text-[#0B0B0C] px-2.5 py-0.5 rounded-full">
+                    Lạc Việt Club Gold
+                  </span>
+                </div>
+                <p className="text-xs text-[#C9C5BD] mt-1">{user?.email}</p>
+                <div className="mt-2 flex items-center gap-4 text-[11px] text-slate-300">
+                  <span>✓ Khách hàng Tiên Phong</span>
+                  <span>•</span>
+                  <span>Miễn phí sạc VIETCHARGE công cộng</span>
+                </div>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3">
+              {user?.role === "SELLER" && (
+                <Link
+                  href="/seller"
+                  className="bg-white/15 hover:bg-white/25 text-white text-xs font-semibold px-4 py-2 rounded-full border border-white/20 transition-all"
+                >
+                  Cổng Seller
+                </Link>
+              )}
+              {(user?.role === "ADMIN" || user?.role === "DEALER_MANAGER") && (
+                <Link
+                  href="/admin"
+                  className="bg-white/15 hover:bg-white/25 text-white text-xs font-semibold px-4 py-2 rounded-full border border-white/20 transition-all"
+                >
+                  Bảng điều hành Admin
+                </Link>
+              )}
+              <Link
+                href="/configurator"
+                className="bg-[#C9C5BD] text-[#0B0B0C] hover:bg-[#F5F3EE] text-xs font-semibold px-5 py-2 rounded-full shadow transition-all"
+              >
+                + Đặt cọc thêm xe
+              </Link>
+              <button
+                type="button"
+                onClick={logout}
+                className="bg-white/10 hover:bg-white/20 text-white text-xs font-semibold px-4 py-2 rounded-full border border-white/20 transition-all cursor-pointer"
+              >
+                Đăng xuất
+              </button>
             </div>
           </div>
 
-          <div className="flex items-center gap-3">
-            <Link
-              href="/configurator"
-              className="bg-[#00B4D8] hover:bg-[#0096C7] text-slate-950 text-xs font-extrabold px-5 py-2.5 rounded-xl transition-all"
-            >
-              + Đặt cọc thêm xe mới
-            </Link>
+          <div className="flex flex-wrap items-center gap-2 mt-8 border-t border-white/10 pt-4">
             <button
               type="button"
-              onClick={logout}
-              className="bg-white/10 hover:bg-white/20 text-white text-xs font-bold px-4 py-2.5 rounded-xl border border-white/20 transition-all"
+              onClick={() => setActiveTab("orders")}
+              className={`px-4 py-2 rounded-full text-xs font-semibold transition-all cursor-pointer ${
+                activeTab === "orders" ? "bg-white text-slate-950 shadow" : "text-slate-300 hover:bg-white/10"
+              }`}
             >
-              Đăng xuất
+              Đơn hàng đặt cọc ({orders.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab("testdrives")}
+              className={`px-4 py-2 rounded-full text-xs font-semibold transition-all cursor-pointer ${
+                activeTab === "testdrives" ? "bg-white text-slate-950 shadow" : "text-slate-300 hover:bg-white/10"
+              }`}
+            >
+              Lịch hẹn lái thử ({testDrives.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab("notifications")}
+              className={`px-4 py-2 rounded-full text-xs font-semibold transition-all inline-flex items-center gap-1.5 cursor-pointer ${
+                activeTab === "notifications" ? "bg-white text-slate-950 shadow" : "text-slate-300 hover:bg-white/10"
+              }`}
+            >
+              <span>Thông báo ({notifications.length})</span>
+              {unreadCount > 0 && (
+                <span className="bg-rose-500 text-white text-[10px] font-black px-1.5 py-0.2 rounded-full">
+                  {unreadCount}
+                </span>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab("club")}
+              className={`px-4 py-2 rounded-full text-xs font-semibold transition-all cursor-pointer ${
+                activeTab === "club" ? "bg-white text-slate-950 shadow" : "text-slate-300 hover:bg-white/10"
+              }`}
+            >
+              Đặc quyền Thành viên
             </button>
           </div>
         </div>
-      </section>
-
-      {/* Finance Summary */}
-      {(loading || finance) && (
-        <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-6" aria-label="Tổng quan tài chính">
-          {loading ? (
-            <FinanceSummaryCardSkeleton />
-          ) : finance ? (
-            <FinanceSummaryCard finance={finance} />
-          ) : null}
-        </section>
-      )}
-
-      {/* Navigation Tabs */}
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-6">
-        <div className="flex border-b border-slate-200 space-x-8 text-xs font-bold">
-          <button
-            type="button"
-            onClick={() => setActiveTab("orders")}
-            className={`py-3.5 border-b-2 flex items-center gap-2 transition-all ${
-              activeTab === "orders"
-                ? "border-[#003F87] text-[#003F87]"
-                : "border-transparent text-slate-500 hover:text-slate-900"
-            }`}
-          >
-            <span className="material-symbols-outlined text-lg">receipt_long</span>
-            <span>Hợp đồng đặt cọc ({orders.length})</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab("testdrives")}
-            className={`py-3.5 border-b-2 flex items-center gap-2 transition-all ${
-              activeTab === "testdrives"
-                ? "border-[#003F87] text-[#003F87]"
-                : "border-transparent text-slate-500 hover:text-slate-900"
-            }`}
-          >
-            <span className="material-symbols-outlined text-lg">calendar_month</span>
-            <span>Lịch hẹn lái thử ({testDrives.length})</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab("vinclub")}
-            className={`py-3.5 border-b-2 flex items-center gap-2 transition-all ${
-              activeTab === "vinclub"
-                ? "border-[#003F87] text-[#003F87]"
-                : "border-transparent text-slate-500 hover:text-slate-900"
-            }`}
-          >
-            <span className="material-symbols-outlined text-lg">workspace_premium</span>
-            <span>Đặc quyền VinClub & Voucher</span>
-          </button>
-        </div>
       </div>
 
-      {/* Main Content Area */}
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-8">
+      <main className="max-w-[1440px] mx-auto px-6 lg:px-16 mt-8 space-y-6">
+        {banner && (
+          <div
+            className={`rounded-2xl border p-4 text-xs font-semibold flex items-center justify-between ${
+              banner.type === "success"
+                ? "bg-emerald-50 border-emerald-200 text-emerald-800"
+                : "bg-red-50 border-red-200 text-red-700"
+            }`}
+          >
+            <span>{banner.text}</span>
+            <button type="button" onClick={() => setBanner(null)} className="text-slate-400 hover:text-slate-700 cursor-pointer">
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        )}
+
+        {loading && !finance ? (
+          <FinanceSummaryCardSkeleton />
+        ) : finance ? (
+          <FinanceSummaryCard finance={finance} />
+        ) : null}
+
         {loading ? (
-          <div className="space-y-6" aria-busy="true" aria-label="Đang tải dữ liệu">
-            {[0, 1, 2].map((index) => (
-              <div
-                key={index}
-                className="animate-pulse bg-white rounded-2xl p-6 sm:p-8 border border-slate-200 shadow-sm"
-              >
-                <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center pb-4 mb-4 border-b border-slate-100 gap-2">
-                  <div className="space-y-2">
-                    <div className="h-3 w-36 rounded bg-slate-200" />
-                    <div className="h-3 w-28 rounded bg-slate-200" />
-                  </div>
-                  <div className="h-7 w-44 rounded-full bg-slate-200" />
-                </div>
-                <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
-                  <div className="lg:col-span-3 aspect-[16/9] w-full rounded-xl bg-slate-200" />
-                  <div className="lg:col-span-5 space-y-3">
-                    <div className="h-5 w-48 rounded bg-slate-200" />
-                    <div className="h-3 w-64 rounded bg-slate-200" />
-                    <div className="h-3 w-40 rounded bg-slate-200" />
-                  </div>
-                  <div className="lg:col-span-4 space-y-3 rounded-xl border border-slate-100 bg-slate-50 p-4">
-                    <div className="h-3 w-full rounded bg-slate-200" />
-                    <div className="h-3 w-5/6 rounded bg-slate-200" />
-                    <div className="h-9 w-full rounded-lg bg-slate-200" />
-                  </div>
-                </div>
-              </div>
-            ))}
+          <div className="bg-white rounded-3xl p-12 text-center border border-slate-200">
+            <Loader2 className="w-8 h-8 animate-spin text-[#0066CC] mx-auto" />
+            <p className="text-xs text-slate-500 mt-2">Đang đồng bộ dữ liệu hợp đồng...</p>
           </div>
         ) : activeTab === "orders" ? (
-          <div>
+          <div className="space-y-6">
             {orders.length === 0 ? (
               <div className="bg-white rounded-3xl p-12 text-center border border-slate-200">
-                <span className="material-symbols-outlined text-5xl text-slate-300 mb-3">shopping_cart</span>
-                <h3 className="text-base font-bold text-slate-900 mb-1">Chưa có hợp đồng đặt cọc nào</h3>
+                <Car className="w-12 h-12 text-slate-300 mx-auto mb-3" />
+                <h3 className="text-base font-bold text-slate-900 mb-1">Chưa có đơn hàng đặt cọc nào</h3>
                 <p className="text-xs text-slate-500 mb-6">
-                  Bạn chưa thực hiện đặt cọc xe điện VinFast nào. Khám phá dải sản phẩm và nhận ưu đãi trước bạ 0% ngay!
+                  Hãy chọn mẫu xe ưng ý và tiến hành đặt cọc để nhận ưu đãi tiên phong từ Lạc Việt EV.
                 </p>
                 <Link
                   href="/configurator"
-                  className="bg-[#003F87] text-white text-xs font-bold px-6 py-3 rounded-xl hover:bg-[#002D62] transition-colors"
+                  className="bg-slate-950 text-white text-xs font-semibold px-6 py-3 rounded-full hover:bg-[#0066CC] transition-colors inline-block"
                 >
-                  Cấu hình & Đặt cọc ngay
+                  Cấu hình &amp; Đặt cọc ngay
                 </Link>
               </div>
             ) : (
-              <div className="space-y-6">
-                {orders.map((order) => {
-                  const carName = order.quote.snapshot?.modelName || order.quote.config.modelName || "Ô tô điện VinFast";
-                  const trimName = order.quote.snapshot?.trimName || order.quote.config.trimName || "Tiêu chuẩn";
-                  const colorName = order.quote.snapshot?.colorName || order.quote.config.colorName || "Trắng Brahminy";
-                  const slug = order.quote.snapshot?.modelSlug || "vf-7";
+              orders.map((order) => {
+                const slug = order.quote?.snapshot?.modelSlug || "vf-7";
+                const rawName = order.quote?.snapshot?.modelName || order.quote?.config?.modelName || "Lạc Việt EV";
+                const carName = getDisplayVehicleName(slug, rawName);
+                const trimName = order.quote?.snapshot?.trimName || order.quote?.config?.trimName || "Tiêu chuẩn";
+                const colorName = order.quote?.snapshot?.colorName || order.quote?.config?.colorName || "Tiêu chuẩn";
+                const badge = ORDER_STATUS_STYLE[order.status] ?? {
+                  label: order.status,
+                  badgeClass: "bg-slate-100 text-slate-700 border-slate-200",
+                };
+                const level = stepLevel(order.status);
+                const canCancel = ["PENDING_DEPOSIT", "DEPOSIT_PAID", "ALLOCATED"].includes(order.status);
 
-                  return (
-                    <div
-                      key={order.id}
-                      className="bg-white rounded-2xl p-6 sm:p-8 border border-slate-200 shadow-sm hover:border-[#003F87]/40 transition-all"
-                    >
-                      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center pb-4 mb-4 border-b border-slate-100 gap-2">
-                        <div>
-                          <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                            Mã hợp đồng: {order.id}
-                          </span>
-                          <p className="text-xs text-slate-500">
-                            Ngày đặt cọc: {new Date(order.createdAt).toLocaleDateString("vi-VN")}
-                          </p>
-                        </div>
-                        <div>
-                          {order.status === "DEPOSIT_PAID" || order.status === "ALLOCATED" ? (
-                            <span className="inline-flex items-center gap-1.5 bg-emerald-50 text-emerald-700 text-xs font-bold px-3 py-1 rounded-full border border-emerald-200">
-                              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-                              Đã đặt cọc thành công
-                            </span>
-                          ) : (
-                            <span className="inline-flex items-center gap-1.5 bg-amber-50 text-amber-700 text-xs font-bold px-3 py-1 rounded-full border border-amber-200">
-                              Chờ xử lý thanh toán
-                            </span>
-                          )}
-                        </div>
+                return (
+                  <div
+                    key={order.id}
+                    className="bg-white rounded-3xl p-6 sm:p-8 border border-slate-200 shadow-sm hover:border-[#0066CC]/40 transition-all"
+                  >
+                    <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center pb-4 mb-4 border-b border-slate-100 gap-2">
+                      <div>
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                          Mã hợp đồng: {order.id}
+                        </span>
+                        <p className="text-xs text-slate-500">
+                          Ngày đặt cọc: {new Date(order.createdAt).toLocaleDateString("vi-VN")}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span
+                          className={`inline-flex items-center gap-1.5 text-xs font-bold px-3 py-1 rounded-full border ${badge.badgeClass}`}
+                        >
+                          {badge.dotClass && <span className={`w-2 h-2 rounded-full ${badge.dotClass}`} />}
+                          {badge.label}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
+                      <div className="lg:col-span-3 aspect-[16/9] w-full rounded-2xl bg-white border border-slate-100 p-2 flex items-center justify-center">
+                        <img src={getCarImage(slug)} alt={carName} className="max-h-full max-w-full object-contain" />
                       </div>
 
-                      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
-                        <div className="lg:col-span-3 aspect-[16/9] w-full rounded-xl bg-slate-50 p-2 flex items-center justify-center">
-                          <img
-                            src={getCarImage(slug)}
-                            alt={carName}
-                            className="max-h-full max-w-full object-contain"
-                          />
+                      <div className="lg:col-span-5 space-y-2">
+                        <h3 className="font-display text-2xl font-medium text-slate-950">{carName}</h3>
+                        <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
+                          <span className="font-semibold bg-slate-100 px-2.5 py-0.5 rounded-full">
+                            Phiên bản: {trimName}
+                          </span>
+                          <span>•</span>
+                          <span>Màu: {colorName}</span>
+                        </div>
+                        {order.dealer && (
+                          <p className="text-xs text-slate-500">
+                            Showroom nhận xe: <strong>{order.dealer.name}</strong>
+                          </p>
+                        )}
+                        {order.refunds && order.refunds.length > 0 && (
+                          <div className="mt-2 p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-[11px] text-amber-800">
+                            Hoàn cọc {formatVND(order.refunds[0].amountVnd)}: <strong>{order.refunds[0].status}</strong>
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="lg:col-span-4 bg-[#FAFAFA] p-4 rounded-2xl text-xs space-y-2 border border-slate-100">
+                        <div className="flex justify-between">
+                          <span className="text-slate-500">Giá trị xe dự toán:</span>
+                          <span className="font-bold text-slate-800">{formatVND(order.quote.totalVnd)}</span>
+                        </div>
+                        {Number(order.discountVnd ?? 0) > 0 && (
+                          <div className="flex justify-between text-emerald-700">
+                            <span>Ưu đãi đã áp dụng:</span>
+                            <span className="font-bold">-{formatVND(order.discountVnd!)}</span>
+                          </div>
+                        )}
+                        <div className="flex justify-between text-[#0066CC] font-extrabold">
+                          <span>Tiền đặt cọc (10%):</span>
+                          <span>{formatVND(order.depositVnd)}</span>
                         </div>
 
-                        <div className="lg:col-span-5 space-y-2">
-                          <h3 className="text-lg font-black text-slate-900">{carName}</h3>
-                          <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
-                            <span className="font-semibold bg-slate-100 px-2 py-0.5 rounded">Phiên bản: {trimName}</span>
-                            <span>•</span>
-                            <span>Màu: {colorName}</span>
-                          </div>
-                          {order.dealer && (
-                            <p className="text-xs text-slate-500">
-                              📍 Showroom nhận xe: <strong>{order.dealer.name}</strong>
-                            </p>
-                          )}
-                        </div>
-
-                        <div className="lg:col-span-4 bg-slate-50 p-4 rounded-xl text-xs space-y-2 border border-slate-100">
-                          <div className="flex justify-between">
-                            <span className="text-slate-500">Giá trị xe dự toán:</span>
-                            <span className="font-bold text-slate-800">{formatVND(order.quote.totalVnd)}</span>
-                          </div>
-                          <div className="flex justify-between text-[#003F87] font-extrabold">
-                            <span>Tiền đặt cọc (10%):</span>
-                            <span>{formatVND(order.depositVnd)}</span>
-                          </div>
-
+                        <div className="flex gap-2 mt-2">
                           <button
                             type="button"
                             onClick={() => setSelectedOrderForCert(order)}
-                            className="w-full mt-2 bg-[#003F87] hover:bg-[#002D62] text-white text-xs font-bold py-2 rounded-lg transition-colors flex items-center justify-center gap-1.5"
+                            className="flex-1 bg-slate-950 hover:bg-[#0066CC] text-white text-xs font-semibold py-2 px-3 rounded-full transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
                           >
-                            <span className="material-symbols-outlined text-sm">verified</span>
-                            <span>Xem chứng nhận đặt cọc</span>
+                            <BadgeCheck className="w-3.5 h-3.5" />
+                            <span>Xem chứng nhận</span>
                           </button>
-                        </div>
-                      </div>
-
-                      {/* Delivery Stepper */}
-                      <div className="mt-6 pt-6 border-t border-slate-100">
-                        <div className="grid grid-cols-4 gap-2 text-center text-[11px]">
-                          <div className="text-[#003F87] font-bold">
-                            <div className="w-6 h-6 rounded-full bg-[#003F87] text-white flex items-center justify-center mx-auto mb-1">
-                              ✓
-                            </div>
-                            <span>1. Đặt cọc online</span>
-                          </div>
-                          <div className="text-[#003F87] font-bold">
-                            <div className="w-6 h-6 rounded-full bg-[#003F87] text-white flex items-center justify-center mx-auto mb-1">
-                              ✓
-                            </div>
-                            <span>2. Xác nhận hợp đồng</span>
-                          </div>
-                          <div className="text-slate-400 font-medium">
-                            <div className="w-6 h-6 rounded-full bg-slate-200 text-slate-500 flex items-center justify-center mx-auto mb-1">
-                              3
-                            </div>
-                            <span>3. Gán số khung VIN</span>
-                          </div>
-                          <div className="text-slate-400 font-medium">
-                            <div className="w-6 h-6 rounded-full bg-slate-200 text-slate-500 flex items-center justify-center mx-auto mb-1">
-                              4
-                            </div>
-                            <span>4. Bàn giao xe</span>
-                          </div>
+                          {canCancel && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setCancelOrderTarget(order);
+                                setCancelReason("");
+                              }}
+                              className="px-3.5 py-2 border border-red-200 text-red-600 hover:bg-red-50 text-xs font-semibold rounded-full transition-colors cursor-pointer"
+                            >
+                              Hủy đơn
+                            </button>
+                          )}
                         </div>
                       </div>
                     </div>
-                  );
-                })}
-              </div>
+
+                    {order.status === "CANCELLED" ? (
+                      <div className="mt-6 pt-4 border-t border-slate-100 text-xs text-red-700 flex items-center gap-2">
+                        <XCircle className="w-4 h-4 shrink-0" />
+                        <span>
+                          Đơn hàng đã được hủy.{" "}
+                          {order.refunds && order.refunds.length > 0
+                            ? `Yêu cầu hoàn cọc (${order.refunds[0].status}) đang được xử lý.`
+                            : "Không có khoản tiền cọc cần hoàn."}
+                        </span>
+                      </div>
+                    ) : (
+                      <div className="mt-6 pt-6 border-t border-slate-100">
+                        <div className="grid grid-cols-4 gap-2 text-center text-[11px]">
+                          {[
+                            { step: 1, label: "1. Khởi tạo cọc" },
+                            { step: 2, label: "2. Xác nhận hợp đồng" },
+                            { step: 3, label: "3. Gán số khung VIN" },
+                            { step: 4, label: "4. Bàn giao xe" },
+                          ].map((s) => {
+                            const active = level >= s.step;
+                            return (
+                              <div key={s.step} className={active ? "text-[#0066CC] font-bold" : "text-slate-400 font-medium"}>
+                                <div
+                                  className={`w-6 h-6 rounded-full flex items-center justify-center mx-auto mb-1 ${
+                                    active ? "bg-[#0066CC] text-white" : "bg-slate-200 text-slate-500"
+                                  }`}
+                                >
+                                  {active ? "✓" : s.step}
+                                </div>
+                                <span>{s.label}</span>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })
             )}
           </div>
         ) : activeTab === "testdrives" ? (
           <div>
             {testDrives.length === 0 ? (
               <div className="bg-white rounded-3xl p-12 text-center border border-slate-200">
-                <span className="material-symbols-outlined text-5xl text-slate-300 mb-3">drive_eta</span>
+                <Car className="w-12 h-12 text-slate-300 mx-auto mb-3" />
                 <h3 className="text-base font-bold text-slate-900 mb-1">Chưa có lịch hẹn lái thử nào</h3>
                 <p className="text-xs text-slate-500 mb-6">
-                  Đăng ký lái thử miễn phí tại Showroom hoặc tại nhà để trực tiếp cầm lái xe điện VinFast.
+                  Đăng ký lái thử miễn phí tại Showroom để trực tiếp cầm lái các dòng xe điện Lạc Việt EV.
                 </p>
                 <Link
                   href="/test-drive"
-                  className="bg-[#003F87] text-white text-xs font-bold px-6 py-3 rounded-xl hover:bg-[#002D62] transition-colors"
+                  className="bg-slate-950 text-white text-xs font-semibold px-6 py-3 rounded-full hover:bg-[#0066CC] transition-colors inline-block"
                 >
                   Đăng ký lái thử ngay
                 </Link>
@@ -401,33 +569,33 @@ export default function CustomerPortalPage() {
                 {testDrives.map((booking) => (
                   <div
                     key={booking.id}
-                    className="bg-white rounded-2xl p-6 border border-slate-200 shadow-sm flex flex-col justify-between"
+                    className="bg-white rounded-3xl p-6 border border-slate-200 shadow-sm flex flex-col justify-between"
                   >
                     <div>
                       <div className="flex justify-between items-start mb-3">
-                        <span className="text-xs font-bold text-[#003F87] uppercase tracking-wider">
-                          Mẫu xe: {booking.modelSlug.toUpperCase()}
+                        <span className="text-xs font-bold text-[#0066CC] uppercase tracking-wider">
+                          Mẫu xe: {getDisplayVehicleName(booking.modelSlug, booking.modelSlug.toUpperCase())}
                         </span>
                         {booking.status === "CONFIRMED" ? (
-                          <span className="bg-emerald-50 text-emerald-700 text-[10px] font-bold px-2 py-0.5 rounded-full border border-emerald-200">
+                          <span className="bg-emerald-50 text-emerald-700 text-[10px] font-bold px-2.5 py-0.5 rounded-full border border-emerald-200">
                             Đã xác nhận
                           </span>
                         ) : (
-                          <span className="bg-slate-100 text-slate-500 text-[10px] font-bold px-2 py-0.5 rounded-full">
-                            Đã hủy
+                          <span className="bg-slate-100 text-slate-500 text-[10px] font-bold px-2.5 py-0.5 rounded-full">
+                            {booking.status === "CANCELLED" ? "Đã hủy" : booking.status}
                           </span>
                         )}
                       </div>
 
-                      <h4 className="text-sm font-black text-slate-900 mb-2">{booking.dealer?.name}</h4>
-                      <p className="text-xs text-slate-500 mb-4">📍 {booking.dealer?.address}</p>
+                      <h4 className="text-sm font-bold text-slate-900 mb-1">{booking.dealer?.name}</h4>
+                      <p className="text-xs text-slate-500 mb-4">{booking.dealer?.address}</p>
 
-                      <div className="p-3 bg-slate-50 rounded-xl text-xs space-y-1 mb-4">
+                      <div className="p-3.5 bg-[#FAFAFA] rounded-2xl text-xs space-y-1 mb-4 border border-slate-100">
                         <p>
-                          📅 Ngày hẹn: <strong>{new Date(booking.slot?.date).toLocaleDateString("vi-VN")}</strong>
+                          Ngày hẹn: <strong>{new Date(booking.slot?.date).toLocaleDateString("vi-VN")}</strong>
                         </p>
                         <p>
-                          ⏰ Khung giờ: <strong>{booking.slot?.startTime}</strong>
+                          Khung giờ: <strong>{booking.slot?.startTime}</strong>
                         </p>
                       </div>
                     </div>
@@ -435,8 +603,8 @@ export default function CustomerPortalPage() {
                     {booking.status === "CONFIRMED" && (
                       <button
                         type="button"
-                        onClick={() => cancelTestDrive(booking.id)}
-                        className="text-xs text-red-600 hover:text-red-700 font-semibold border border-red-200 hover:bg-red-50 py-2 rounded-lg transition-colors"
+                        onClick={() => void cancelTestDrive(booking.id)}
+                        className="text-xs text-red-600 hover:text-red-700 font-semibold border border-red-200 hover:bg-red-50 py-2 rounded-full transition-colors cursor-pointer"
                       >
                         Hủy lịch hẹn này
                       </button>
@@ -446,77 +614,115 @@ export default function CustomerPortalPage() {
               </div>
             )}
           </div>
-        ) : (
-          /* Tab: VinClub Privileges */
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm">
-              <div className="w-10 h-10 rounded-xl bg-blue-50 text-[#003F87] flex items-center justify-center mb-3">
-                <span className="material-symbols-outlined text-xl">discount</span>
+        ) : activeTab === "notifications" ? (
+          <div className="space-y-4">
+            {notifications.length === 0 ? (
+              <div className="bg-white rounded-3xl p-12 text-center border border-slate-200">
+                <BellOff className="w-12 h-12 text-slate-300 mx-auto mb-3" />
+                <h3 className="text-base font-bold text-slate-900 mb-1">Chưa có thông báo mới</h3>
+                <p className="text-xs text-slate-500">
+                  Mọi cập nhật về đặt cọc, hoàn tiền và lịch hẹn lái thử sẽ xuất hiện tại đây.
+                </p>
               </div>
-              <h3 className="text-sm font-extrabold text-slate-900 mb-1">Mã ưu đãi chuyển đổi xanh</h3>
+            ) : (
+              notifications.map((n) => (
+                <div
+                  key={n.id}
+                  className={`bg-white rounded-2xl p-5 border transition-all flex items-start justify-between gap-4 ${
+                    n.read ? "border-slate-200" : "border-[#0066CC]/40 bg-blue-50/30 shadow-sm"
+                  }`}
+                >
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-2">
+                      {!n.read && <span className="w-2 h-2 rounded-full bg-[#0066CC]" />}
+                      <h4 className="text-sm font-bold text-slate-900">{n.title}</h4>
+                      <span className="text-[10px] text-slate-400">
+                        {new Date(n.createdAt).toLocaleString("vi-VN")}
+                      </span>
+                    </div>
+                    <p className="text-xs text-slate-600">{n.body}</p>
+                  </div>
+                  {!n.read && (
+                    <button
+                      type="button"
+                      onClick={() => void markNotificationRead(n.id)}
+                      className="text-[11px] font-bold text-[#0066CC] hover:underline whitespace-nowrap cursor-pointer"
+                    >
+                      Đánh dấu đã đọc
+                    </button>
+                  )}
+                </div>
+              ))
+            )}
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+            <div className="bg-white p-6 rounded-3xl border border-slate-200 shadow-sm">
+              <div className="w-10 h-10 rounded-xl bg-blue-50 text-[#0066CC] flex items-center justify-center mb-3">
+                <Tag className="w-5 h-5" />
+              </div>
+              <h3 className="text-sm font-extrabold text-slate-900 mb-1">Mã ưu đãi chào mừng</h3>
               <p className="text-xs text-slate-500 mb-4">
-                Mã giảm giá trực tiếp 3% giá trị xe cho khách hàng tiên phong chuyển đổi phương tiện xanh.
+                Áp dụng mã ưu đãi trực tiếp khi thanh toán đặt cọc trực tuyến trên cổng Lạc Việt ID.
               </p>
-              <div className="p-3 bg-blue-50/70 border border-blue-200 rounded-xl font-mono text-xs font-bold text-[#003F87] text-center">
-                MANHLIETVN
+              <div className="p-3 bg-blue-50/70 border border-blue-200 rounded-xl font-mono text-xs font-bold text-[#0066CC] text-center">
+                WELCOME500
               </div>
             </div>
 
-            <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm">
+            <div className="bg-white p-6 rounded-3xl border border-slate-200 shadow-sm">
               <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center mb-3">
-                <span className="material-symbols-outlined text-xl">ev_station</span>
+                <Zap className="w-5 h-5" />
               </div>
-              <h3 className="text-sm font-extrabold text-slate-900 mb-1">Ưu đãi sạc pin V-GREEN</h3>
+              <h3 className="text-sm font-extrabold text-slate-900 mb-1">Ưu đãi sạc pin VIETCHARGE</h3>
               <p className="text-xs text-slate-500 mb-4">
-                Miễn phí sạc pin tại toàn bộ trạm sạc V-GREEN công cộng trên toàn quốc trong thời gian ưu đãi.
+                Ưu đãi sạc nhanh DC tại hệ thống trạm sạc VIETCHARGE phủ sóng trên toàn quốc.
               </p>
               <span className="text-[11px] font-bold text-emerald-700 bg-emerald-50 px-3 py-1 rounded-full">
                 Áp dụng tự động qua App
               </span>
             </div>
 
-            <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm">
+            <div className="bg-white p-6 rounded-3xl border border-slate-200 shadow-sm">
               <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-700 flex items-center justify-center mb-3">
-                <span className="material-symbols-outlined text-xl">local_parking</span>
+                <ParkingCircle className="w-5 h-5" />
               </div>
-              <h3 className="text-sm font-extrabold text-slate-900 mb-1">Đặc quyền đỗ xe Vincom</h3>
+              <h3 className="text-sm font-extrabold text-slate-900 mb-1">Đặc quyền đỗ xe Showroom</h3>
               <p className="text-xs text-slate-500 mb-4">
-                Miễn phí gửi xe dưới 5 tiếng tại tất cả các Trung tâm Thương mại Vincom và Khu đô thị Vinhomes toàn quốc.
+                Miễn phí kiểm tra xe định kỳ, rửa xe và sạc pin ưu tiên tại hệ thống Showroom Lạc Việt EV.
               </p>
               <span className="text-[11px] font-bold text-amber-700 bg-amber-50 px-3 py-1 rounded-full">
-                Đặc quyền chủ xe VinFast
+                Đặc quyền Lạc Việt Club
               </span>
             </div>
           </div>
         )}
       </main>
 
-      {/* Official VinFast Deposit Certificate Modal */}
       {selectedOrderForCert && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-2xl w-full p-8 shadow-2xl border-4 border-[#003F87] relative animate-in fade-in zoom-in-95 duration-150">
+          <div className="bg-white rounded-3xl max-w-2xl w-full p-8 shadow-2xl border-2 border-slate-950 relative">
             <button
               type="button"
               onClick={() => setSelectedOrderForCert(null)}
-              className="absolute top-4 right-4 text-slate-400 hover:text-slate-700 p-2"
+              className="absolute top-4 right-4 text-slate-400 hover:text-slate-700 p-2 cursor-pointer"
+              aria-label="Đóng"
             >
-              <span className="material-symbols-outlined text-xl">close</span>
+              <X className="w-5 h-5" />
             </button>
 
-            {/* Certificate Header */}
             <div className="text-center pb-6 border-b-2 border-slate-100">
               <div className="flex items-center justify-center gap-2 mb-2">
-                <span className="text-2xl font-black text-[#003F87] tracking-wider">VINFAST</span>
+                <span className="text-xl font-bold tracking-[0.2em] text-slate-950">LẠC VIỆT EV</span>
               </div>
-              <h2 className="text-lg font-black text-slate-900 uppercase tracking-widest">
+              <h2 className="font-display text-2xl font-medium text-slate-900 uppercase tracking-wider">
                 Giấy xác nhận đặt cọc xe điện trực tuyến
               </h2>
               <p className="text-[11px] text-slate-400 font-mono mt-1">Mã chứng nhận: {selectedOrderForCert.id}</p>
             </div>
 
-            {/* Certificate Body */}
             <div className="py-6 space-y-4 text-xs">
-              <div className="p-4 bg-slate-50 rounded-xl border border-slate-200">
+              <div className="p-4 bg-[#FAFAFA] rounded-2xl border border-slate-200">
                 <div className="grid grid-cols-2 gap-3">
                   <div>
                     <span className="text-slate-400 text-[11px]">Chủ hợp đồng:</span>
@@ -530,47 +736,91 @@ export default function CustomerPortalPage() {
               </div>
 
               <div className="grid grid-cols-2 gap-4">
-                <div className="p-4 rounded-xl border border-slate-200">
+                <div className="p-4 rounded-2xl border border-slate-200">
                   <span className="text-slate-400 text-[11px]">Mẫu xe đặt cọc:</span>
-                  <p className="text-sm font-black text-[#003F87] mt-0.5">
-                    {selectedOrderForCert.quote.snapshot?.modelName || "VinFast EV"}
+                  <p className="text-sm font-bold text-[#0066CC] mt-0.5">
+                    {getDisplayVehicleName(
+                      selectedOrderForCert.quote.snapshot?.modelSlug || "vf-7",
+                      selectedOrderForCert.quote.snapshot?.modelName || "Lạc Việt EV",
+                    )}
                   </p>
                   <p className="text-[11px] text-slate-600 mt-1">
                     Phiên bản: {selectedOrderForCert.quote.snapshot?.trimName || "Tiêu chuẩn"}
                   </p>
                 </div>
 
-                <div className="p-4 rounded-xl border border-slate-200">
+                <div className="p-4 rounded-2xl border border-slate-200">
                   <span className="text-slate-400 text-[11px]">Số tiền đặt cọc (10%):</span>
-                  <p className="text-sm font-black text-emerald-700 mt-0.5">
+                  <p className="text-sm font-bold text-emerald-700 mt-0.5">
                     {formatVND(selectedOrderForCert.depositVnd)}
                   </p>
-                  <p className="text-[11px] text-emerald-600 font-semibold mt-1">Đã ghi nhận thanh toán</p>
+                  <p className="text-[11px] font-semibold mt-1 text-slate-600">
+                    Trạng thái: {ORDER_STATUS_STYLE[selectedOrderForCert.status]?.label ?? selectedOrderForCert.status}
+                  </p>
                 </div>
               </div>
 
               <div className="p-3 bg-blue-50/60 rounded-xl text-[11px] text-slate-600 space-y-1">
-                <p>• Showroom giao dịch bàn giao: <strong>{selectedOrderForCert.dealer?.name || "Hệ thống VinFast"}</strong></p>
+                <p>
+                  • Showroom giao dịch bàn giao: <strong>{selectedOrderForCert.dealer?.name || "Hệ thống Lạc Việt EV"}</strong>
+                </p>
                 <p>• Hợp đồng có giá trị giữ xe và áp dụng chính sách ưu đãi Lệ phí trước bạ 0% theo quy định.</p>
               </div>
             </div>
 
-            {/* Modal Actions */}
             <div className="pt-4 border-t border-slate-100 flex items-center justify-end gap-3">
               <button
                 type="button"
                 onClick={() => window.print()}
-                className="bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold px-4 py-2.5 rounded-xl transition-colors flex items-center gap-1.5"
+                className="bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold px-4 py-2.5 rounded-full transition-colors flex items-center gap-1.5 cursor-pointer"
               >
-                <span className="material-symbols-outlined text-base">print</span>
+                <Printer className="w-4 h-4" />
                 <span>In xác nhận</span>
               </button>
               <button
                 type="button"
                 onClick={() => setSelectedOrderForCert(null)}
-                className="bg-[#003F87] hover:bg-[#002D62] text-white text-xs font-bold px-5 py-2.5 rounded-xl transition-colors"
+                className="bg-slate-950 hover:bg-[#0066CC] text-white text-xs font-semibold px-5 py-2.5 rounded-full transition-colors cursor-pointer"
               >
                 Đóng
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {cancelOrderTarget && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4">
+            <h3 className="text-base font-extrabold text-slate-900">Xác nhận hủy đơn hàng</h3>
+            <p className="text-xs text-slate-600">
+              Bạn chắc chắn muốn hủy hợp đồng <strong className="font-mono">{cancelOrderTarget.id}</strong>? Nếu đã thanh toán tiền cọc, yêu cầu hoàn tiền sẽ được tạo tự động để bộ phận tài chính duyệt.
+            </p>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Lý do hủy (không bắt buộc)</label>
+              <input
+                type="text"
+                value={cancelReason}
+                onChange={(e) => setCancelReason(e.target.value)}
+                placeholder="Ví dụ: Đổi phiên bản hoặc màu xe"
+                className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs focus:border-[#0066CC] outline-none"
+              />
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setCancelOrderTarget(null)}
+                className="px-4 py-2 rounded-full text-xs font-semibold border border-slate-300 text-slate-700 hover:bg-slate-50 cursor-pointer"
+              >
+                Quay lại
+              </button>
+              <button
+                type="button"
+                disabled={cancelBusy}
+                onClick={() => void confirmCancelOrder()}
+                className="px-4 py-2 rounded-full text-xs font-semibold bg-red-600 hover:bg-red-700 text-white disabled:opacity-50 cursor-pointer"
+              >
+                {cancelBusy ? "Đang hủy..." : "Xác nhận hủy đơn"}
               </button>
             </div>
           </div>

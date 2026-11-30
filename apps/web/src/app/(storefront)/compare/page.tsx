@@ -11,7 +11,7 @@ interface CarSpec {
   seats: number;
   priceRental: string;
   priceIncluded: string;
-  dimensions: string; // DxRxC
+  dimensions: string;
   wheelbase: string;
   groundClearance: string;
   power: string;
@@ -26,114 +26,54 @@ interface CarSpec {
 }
 
 const CAR_SPECS_DATA: Record<string, CarSpec> = {
-  "vf-3": {
-    name: "VinFast VF 3",
-    slug: "vf-3",
-    segment: "Mini SUV",
-    seats: 4,
-    priceRental: "240.000.000 ₫",
-    priceIncluded: "322.000.000 ₫",
-    dimensions: "3.190 x 1.679 x 1.622 mm",
-    wheelbase: "2.075 mm",
-    groundClearance: "191 mm",
-    power: "43 HP (32 kW)",
-    torque: "110 Nm",
-    drivetrain: "Cầu sau (RWD)",
-    batteryCapacity: "18.64 kWh",
-    rangeKm: 210,
-    fastChargingTime: "36 phút (10-70%)",
-    screenSize: "10 inch Touchscreen",
-    airbags: 1,
-    adasLevel: "Cảnh báo an toàn cơ bản",
-  },
-  "vf-5-plus": {
-    name: "VinFast VF 5 Plus",
-    slug: "vf-5-plus",
-    segment: "A-SUV Đô thị",
-    seats: 5,
-    priceRental: "468.000.000 ₫",
-    priceIncluded: "548.000.000 ₫",
-    dimensions: "3.965 x 1.720 x 1.580 mm",
-    wheelbase: "2.513 mm",
-    groundClearance: "182 mm",
-    power: "134 HP (100 kW)",
-    torque: "135 Nm",
-    drivetrain: "Cầu trước (FWD)",
-    batteryCapacity: "37.23 kWh",
-    rangeKm: 326,
-    fastChargingTime: "30 phút (10-70%)",
-    screenSize: "8 inch + Cụm đồng hồ 7 inch",
-    airbags: 6,
-    adasLevel: "Giám sát điểm mù, cảnh báo lùi",
-  },
-  "vf-6": {
-    name: "VinFast VF 6",
-    slug: "vf-6",
-    segment: "B-SUV Gia đình",
-    seats: 5,
-    priceRental: "675.000.000 ₫",
-    priceIncluded: "765.000.000 ₫",
-    dimensions: "4.238 x 1.820 x 1.594 mm",
-    wheelbase: "2.730 mm",
-    groundClearance: "170 mm",
-    power: "201 HP (150 kW)",
-    torque: "310 Nm",
-    drivetrain: "Cầu trước (FWD)",
-    batteryCapacity: "59.60 kWh",
-    rangeKm: 399,
-    fastChargingTime: "25 phút (10-70%)",
-    screenSize: "12.9 inch Touchscreen",
-    airbags: 8,
-    adasLevel: "ADAS Cấp độ 2 hỗ trợ lái cao tốc",
-  },
   "vf-7": {
-    name: "VinFast VF 7",
+    name: "Lạc Việt LV-Sport GT",
     slug: "vf-7",
-    segment: "C-SUV Thể thao Torino",
-    seats: 5,
+    segment: "Sport Coupe",
+    seats: 2,
     priceRental: "850.000.000 ₫",
     priceIncluded: "999.000.000 ₫",
-    dimensions: "4.545 x 1.890 x 1.635 mm",
+    dimensions: "4.620 x 1.910 x 1.380 mm",
     wheelbase: "2.840 mm",
-    groundClearance: "190 mm",
-    power: "349 HP (260 kW)",
-    torque: "500 Nm",
+    groundClearance: "145 mm",
+    power: "450 HP (335 kW)",
+    torque: "640 Nm",
     drivetrain: "2 Cầu toàn thời gian (AWD)",
-    batteryCapacity: "75.30 kWh",
-    rangeKm: 431,
+    batteryCapacity: "82.00 kWh",
+    rangeKm: 540,
     fastChargingTime: "24 phút (10-70%)",
     screenSize: "12.9 inch hướng người lái + HUD",
     airbags: 8,
     adasLevel: "ADAS Cấp độ 2 đầy đủ tính năng",
   },
-  "vf-8": {
-    name: "VinFast VF 8",
-    slug: "vf-8",
-    segment: "D-SUV Toàn cầu",
+  "vf-6": {
+    name: "Lạc Việt LV-5 SUV",
+    slug: "vf-6",
+    segment: "SUV điện 5 chỗ",
     seats: 5,
-    priceRental: "1.079.000.000 ₫",
-    priceIncluded: "1.289.000.000 ₫",
-    dimensions: "4.750 x 1.934 x 1.667 mm",
-    wheelbase: "2.950 mm",
-    groundClearance: "175 mm",
-    power: "402 HP (300 kW)",
-    torque: "620 Nm",
+    priceRental: "675.000.000 ₫",
+    priceIncluded: "765.000.000 ₫",
+    dimensions: "4.545 x 1.890 x 1.635 mm",
+    wheelbase: "2.790 mm",
+    groundClearance: "185 mm",
+    power: "349 HP (260 kW)",
+    torque: "500 Nm",
     drivetrain: "2 Cầu toàn thời gian (AWD)",
-    batteryCapacity: "87.70 kWh",
-    rangeKm: 471,
-    fastChargingTime: "24 phút (10-70%)",
-    screenSize: "15.6 inch Touchscreen + HUD",
-    airbags: 11,
-    adasLevel: "ADAS Cấp độ 2+ Tự động chuyển làn",
+    batteryCapacity: "59.60 kWh",
+    rangeKm: 440,
+    fastChargingTime: "25 phút (10-70%)",
+    screenSize: "12.9 inch Touchscreen",
+    airbags: 8,
+    adasLevel: "ADAS Cấp độ 2 hỗ trợ lái cao tốc",
   },
   "vf-9": {
-    name: "VinFast VF 9",
+    name: "Lạc Việt LV-7 MPV",
     slug: "vf-9",
-    segment: "E-SUV Full-size Hạng sang",
+    segment: "MPV điện 7 chỗ",
     seats: 7,
     priceRental: "1.566.000.000 ₫",
     priceIncluded: "2.114.000.000 ₫",
-    dimensions: "5.118 x 2.254 x 1.696 mm",
+    dimensions: "5.118 x 2.004 x 1.720 mm",
     wheelbase: "3.150 mm",
     groundClearance: "197 mm",
     power: "402 HP (300 kW)",
@@ -145,6 +85,66 @@ const CAR_SPECS_DATA: Record<string, CarSpec> = {
     screenSize: "15.6 inch + Màn hình sau 8 inch",
     airbags: 11,
     adasLevel: "ADAS Cấp độ 2+ & Ghế cơ trưởng massage",
+  },
+  "vf-5-plus": {
+    name: "Lạc Việt LV-Urban C5",
+    slug: "vf-5-plus",
+    segment: "Sedan đô thị",
+    seats: 5,
+    priceRental: "468.000.000 ₫",
+    priceIncluded: "548.000.000 ₫",
+    dimensions: "4.450 x 1.810 x 1.490 mm",
+    wheelbase: "2.710 mm",
+    groundClearance: "160 mm",
+    power: "201 HP (150 kW)",
+    torque: "310 Nm",
+    drivetrain: "Cầu sau (RWD)",
+    batteryCapacity: "45.00 kWh",
+    rangeKm: 410,
+    fastChargingTime: "28 phút (10-70%)",
+    screenSize: "10.25 inch + Cụm đồng hồ 7 inch",
+    airbags: 6,
+    adasLevel: "Giám sát điểm mù, cảnh báo lùi",
+  },
+  "vf-3": {
+    name: "Lạc Việt LV-Mini M4",
+    slug: "vf-3",
+    segment: "Xe điện đô thị mini",
+    seats: 4,
+    priceRental: "240.000.000 ₫",
+    priceIncluded: "322.000.000 ₫",
+    dimensions: "3.190 x 1.679 x 1.622 mm",
+    wheelbase: "2.075 mm",
+    groundClearance: "191 mm",
+    power: "68 HP (50 kW)",
+    torque: "135 Nm",
+    drivetrain: "Cầu sau (RWD)",
+    batteryCapacity: "18.64 kWh",
+    rangeKm: 235,
+    fastChargingTime: "34 phút (10-70%)",
+    screenSize: "10 inch Touchscreen",
+    airbags: 2,
+    adasLevel: "Cảnh báo an toàn cơ bản & Camera lùi",
+  },
+  "vf-cargo": {
+    name: "Lạc Việt LV-Cargo V9",
+    slug: "vf-cargo",
+    segment: "Xe tải điện nhẹ 900 kg",
+    seats: 2,
+    priceRental: "245.000.000 ₫",
+    priceIncluded: "295.000.000 ₫",
+    dimensions: "4.490 x 1.680 x 1.920 mm",
+    wheelbase: "2.890 mm",
+    groundClearance: "175 mm",
+    power: "134 HP (100 kW)",
+    torque: "250 Nm",
+    drivetrain: "Cầu sau (RWD)",
+    batteryCapacity: "42.00 kWh",
+    rangeKm: 300,
+    fastChargingTime: "32 phút (10-70%)",
+    screenSize: "8 inch hỗ trợ camera hành trình",
+    airbags: 2,
+    adasLevel: "Phanh ABS/EBD, cảm biến tải trọng",
   },
 };
 
@@ -158,13 +158,15 @@ export default function ComparePage() {
   const modelKeys = Object.keys(CAR_SPECS_DATA);
 
   return (
-    <div className="bg-[#F8FAFC] min-h-screen text-slate-900 pb-20">
+    <div className="bg-[#FAF9F6] min-h-screen text-[#0B0B0C] pb-24 pt-20">
       {/* Header */}
-      <section className="bg-gradient-to-b from-white to-[#F8FAFC] py-12 px-4 sm:px-6 lg:px-8 border-b border-slate-200">
+      <section className="bg-gradient-to-b from-white to-[#FAF9F6] py-12 px-4 sm:px-6 lg:px-8 border-b border-black/5">
         <div className="max-w-7xl mx-auto text-center">
-          <span className="text-xs font-bold text-[#003F87] uppercase tracking-wider">Công cụ hỗ trợ mua xe</span>
-          <h1 className="text-3xl sm:text-4xl font-black text-slate-900 mt-2">
-            So sánh chi tiết các mẫu ô tô điện VinFast
+          <span className="text-[11px] font-semibold text-[#0066CC] uppercase tracking-[0.2em]">
+            Công cụ hỗ trợ mua xe
+          </span>
+          <h1 className="font-display text-3xl sm:text-4xl font-bold text-[#0B0B0C] mt-2">
+            So sánh chi tiết các mẫu ô tô điện Lạc Việt EV
           </h1>
           <p className="text-xs sm:text-sm text-slate-500 mt-2 max-w-xl mx-auto">
             Chọn 2 mẫu xe bạn đang phân vân để so sánh trực quan về kích thước, động cơ, pin, trang bị an toàn và chi phí.
@@ -176,30 +178,30 @@ export default function ComparePage() {
             <button
               type="button"
               onClick={() => { setSlug1("vf-3"); setSlug2("vf-5-plus"); }}
-              className="bg-white hover:bg-slate-100 text-[#003F87] font-semibold px-3 py-1.5 rounded-full border border-slate-200 shadow-sm"
+              className="bg-white hover:bg-slate-100 text-[#0B0B0C] font-semibold px-3.5 py-1.5 rounded-full border border-black/10 shadow-sm transition-colors"
             >
-              VF 3 vs VF 5 Plus
+              LV-Mini M4 vs LV-Urban C5
             </button>
             <button
               type="button"
               onClick={() => { setSlug1("vf-6"); setSlug2("vf-7"); }}
-              className="bg-white hover:bg-slate-100 text-[#003F87] font-semibold px-3 py-1.5 rounded-full border border-slate-200 shadow-sm"
+              className="bg-white hover:bg-slate-100 text-[#0B0B0C] font-semibold px-3.5 py-1.5 rounded-full border border-black/10 shadow-sm transition-colors"
             >
-              VF 6 vs VF 7
+              LV-5 SUV vs LV-Sport GT
             </button>
             <button
               type="button"
-              onClick={() => { setSlug1("vf-7"); setSlug2("vf-8"); }}
-              className="bg-white hover:bg-slate-100 text-[#003F87] font-semibold px-3 py-1.5 rounded-full border border-slate-200 shadow-sm"
+              onClick={() => { setSlug1("vf-7"); setSlug2("vf-9"); }}
+              className="bg-white hover:bg-slate-100 text-[#0B0B0C] font-semibold px-3.5 py-1.5 rounded-full border border-black/10 shadow-sm transition-colors"
             >
-              VF 7 vs VF 8
+              LV-Sport GT vs LV-7 MPV
             </button>
             <button
               type="button"
-              onClick={() => { setSlug1("vf-8"); setSlug2("vf-9"); }}
-              className="bg-white hover:bg-slate-100 text-[#003F87] font-semibold px-3 py-1.5 rounded-full border border-slate-200 shadow-sm"
+              onClick={() => { setSlug1("vf-3"); setSlug2("vf-cargo"); }}
+              className="bg-white hover:bg-slate-100 text-[#0B0B0C] font-semibold px-3.5 py-1.5 rounded-full border border-black/10 shadow-sm transition-colors"
             >
-              VF 8 vs VF 9
+              LV-Mini M4 vs LV-Cargo V9
             </button>
           </div>
         </div>
@@ -207,23 +209,23 @@ export default function ComparePage() {
 
       {/* Comparison Grid */}
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-10">
-        <div className="bg-white rounded-3xl shadow-xl border border-slate-200 overflow-hidden">
+        <div className="bg-white rounded-3xl shadow-xl border border-black/5 overflow-hidden">
           {/* Header Row: Vehicle Pickers */}
-          <div className="grid grid-cols-1 md:grid-cols-12 border-b border-slate-200">
-            <div className="md:col-span-4 p-6 flex flex-col justify-end bg-slate-50/70 border-b md:border-b-0 md:border-r border-slate-200">
+          <div className="grid grid-cols-1 md:grid-cols-12 border-b border-black/5">
+            <div className="md:col-span-4 p-6 flex flex-col justify-end bg-[#FAF9F6] border-b md:border-b-0 md:border-r border-black/5">
               <span className="text-xs font-bold text-slate-400 uppercase tracking-wider">Tiêu chí so sánh</span>
-              <p className="text-base font-extrabold text-slate-900 mt-1">Thông số kỹ thuật & Giá</p>
+              <p className="text-base font-extrabold text-[#0B0B0C] mt-1">Thông số kỹ thuật &amp; Giá</p>
             </div>
 
             {/* Vehicle 1 Selector */}
-            <div className="md:col-span-4 p-6 border-b md:border-b-0 md:border-r border-slate-200 text-center">
+            <div className="md:col-span-4 p-6 border-b md:border-b-0 md:border-r border-black/5 text-center">
               <label className="block text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-2">
                 Xe thứ nhất
               </label>
               <select
                 value={slug1}
                 onChange={(e) => setSlug1(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 bg-slate-50 px-4 py-2.5 text-xs font-bold text-[#003F87] focus:border-[#003F87] outline-none mb-4 text-center"
+                className="w-full rounded-xl border border-slate-300 bg-slate-50 px-4 py-2.5 text-xs font-bold text-[#0066CC] focus:border-[#0066CC] outline-none mb-4 text-center"
               >
                 {modelKeys.map((k) => (
                   <option key={k} value={k}>
@@ -239,7 +241,7 @@ export default function ComparePage() {
                   className="w-full h-full object-contain"
                 />
               </div>
-              <h3 className="text-base font-black text-slate-900">{car1.name}</h3>
+              <h3 className="text-base font-black text-[#0B0B0C]">{car1.name}</h3>
               <p className="text-xs text-slate-500">{car1.segment}</p>
             </div>
 
@@ -251,7 +253,7 @@ export default function ComparePage() {
               <select
                 value={slug2}
                 onChange={(e) => setSlug2(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 bg-slate-50 px-4 py-2.5 text-xs font-bold text-[#003F87] focus:border-[#003F87] outline-none mb-4 text-center"
+                className="w-full rounded-xl border border-slate-300 bg-slate-50 px-4 py-2.5 text-xs font-bold text-[#0066CC] focus:border-[#0066CC] outline-none mb-4 text-center"
               >
                 {modelKeys.map((k) => (
                   <option key={k} value={k}>
@@ -267,29 +269,29 @@ export default function ComparePage() {
                   className="w-full h-full object-contain"
                 />
               </div>
-              <h3 className="text-base font-black text-slate-900">{car2.name}</h3>
+              <h3 className="text-base font-black text-[#0B0B0C]">{car2.name}</h3>
               <p className="text-xs text-slate-500">{car2.segment}</p>
             </div>
           </div>
 
           {/* Section: Pricing & Incentive */}
-          <div className="bg-blue-50/40 px-6 py-3 border-b border-slate-200">
-            <span className="text-xs font-extrabold text-[#003F87] uppercase tracking-wider">
-              1. Giá niêm yết & Chính sách pin
+          <div className="bg-slate-50 px-6 py-3 border-b border-black/5">
+            <span className="text-xs font-extrabold text-[#0066CC] uppercase tracking-wider">
+              1. Giá niêm yết &amp; Chính sách pin
             </span>
           </div>
 
           <div className="divide-y divide-slate-100 text-xs">
             <div className="grid grid-cols-1 md:grid-cols-12 py-3 px-6 hover:bg-slate-50">
               <div className="md:col-span-4 font-semibold text-slate-600">Giá xe (Thuê pin)</div>
-              <div className="md:col-span-4 font-extrabold text-[#003F87] text-center md:text-left">{car1.priceRental}</div>
-              <div className="md:col-span-4 font-extrabold text-[#003F87] text-center md:text-left">{car2.priceRental}</div>
+              <div className="md:col-span-4 font-extrabold text-[#0066CC] text-center md:text-left tabular-nums">{car1.priceRental}</div>
+              <div className="md:col-span-4 font-extrabold text-[#0066CC] text-center md:text-left tabular-nums">{car2.priceRental}</div>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-12 py-3 px-6 hover:bg-slate-50">
               <div className="md:col-span-4 font-semibold text-slate-600">Giá xe (Kèm pin)</div>
-              <div className="md:col-span-4 font-extrabold text-slate-900 text-center md:text-left">{car1.priceIncluded}</div>
-              <div className="md:col-span-4 font-extrabold text-slate-900 text-center md:text-left">{car2.priceIncluded}</div>
+              <div className="md:col-span-4 font-extrabold text-[#0B0B0C] text-center md:text-left tabular-nums">{car1.priceIncluded}</div>
+              <div className="md:col-span-4 font-extrabold text-[#0B0B0C] text-center md:text-left tabular-nums">{car2.priceIncluded}</div>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-12 py-3 px-6 hover:bg-slate-50 bg-emerald-50/30">
@@ -300,68 +302,68 @@ export default function ComparePage() {
           </div>
 
           {/* Section: Dimensions & Chassis */}
-          <div className="bg-blue-50/40 px-6 py-3 border-y border-slate-200">
-            <span className="text-xs font-extrabold text-[#003F87] uppercase tracking-wider">
-              2. Kích thước & Khung gầm
+          <div className="bg-slate-50 px-6 py-3 border-y border-black/5">
+            <span className="text-xs font-extrabold text-[#0066CC] uppercase tracking-wider">
+              2. Kích thước &amp; Khung gầm
             </span>
           </div>
 
           <div className="divide-y divide-slate-100 text-xs">
             <div className="grid grid-cols-1 md:grid-cols-12 py-3 px-6 hover:bg-slate-50">
               <div className="md:col-span-4 font-semibold text-slate-600">Kích thước (Dài x Rộng x Cao)</div>
-              <div className="md:col-span-4 text-slate-900 text-center md:text-left">{car1.dimensions}</div>
-              <div className="md:col-span-4 text-slate-900 text-center md:text-left">{car2.dimensions}</div>
+              <div className="md:col-span-4 text-[#0B0B0C] text-center md:text-left">{car1.dimensions}</div>
+              <div className="md:col-span-4 text-[#0B0B0C] text-center md:text-left">{car2.dimensions}</div>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-12 py-3 px-6 hover:bg-slate-50">
               <div className="md:col-span-4 font-semibold text-slate-600">Chiều dài cơ sở</div>
-              <div className="md:col-span-4 text-slate-900 text-center md:text-left">{car1.wheelbase}</div>
-              <div className="md:col-span-4 text-slate-900 text-center md:text-left">{car2.wheelbase}</div>
+              <div className="md:col-span-4 text-[#0B0B0C] text-center md:text-left">{car1.wheelbase}</div>
+              <div className="md:col-span-4 text-[#0B0B0C] text-center md:text-left">{car2.wheelbase}</div>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-12 py-3 px-6 hover:bg-slate-50">
               <div className="md:col-span-4 font-semibold text-slate-600">Khoảng sáng gầm xe</div>
-              <div className="md:col-span-4 text-slate-900 text-center md:text-left">{car1.groundClearance}</div>
-              <div className="md:col-span-4 text-slate-900 text-center md:text-left">{car2.groundClearance}</div>
+              <div className="md:col-span-4 text-[#0B0B0C] text-center md:text-left">{car1.groundClearance}</div>
+              <div className="md:col-span-4 text-[#0B0B0C] text-center md:text-left">{car2.groundClearance}</div>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-12 py-3 px-6 hover:bg-slate-50">
               <div className="md:col-span-4 font-semibold text-slate-600">Số chỗ ngồi</div>
-              <div className="md:col-span-4 font-bold text-[#003F87] text-center md:text-left">{car1.seats} chỗ</div>
-              <div className="md:col-span-4 font-bold text-[#003F87] text-center md:text-left">{car2.seats} chỗ</div>
+              <div className="md:col-span-4 font-bold text-[#0066CC] text-center md:text-left">{car1.seats} chỗ</div>
+              <div className="md:col-span-4 font-bold text-[#0066CC] text-center md:text-left">{car2.seats} chỗ</div>
             </div>
           </div>
 
           {/* Section: Powertrain & Battery */}
-          <div className="bg-blue-50/40 px-6 py-3 border-y border-slate-200">
-            <span className="text-xs font-extrabold text-[#003F87] uppercase tracking-wider">
-              3. Động cơ & Khả năng vận hành
+          <div className="bg-slate-50 px-6 py-3 border-y border-black/5">
+            <span className="text-xs font-extrabold text-[#0066CC] uppercase tracking-wider">
+              3. Động cơ &amp; Khả năng vận hành
             </span>
           </div>
 
           <div className="divide-y divide-slate-100 text-xs">
             <div className="grid grid-cols-1 md:grid-cols-12 py-3 px-6 hover:bg-slate-50">
               <div className="md:col-span-4 font-semibold text-slate-600">Công suất tối đa</div>
-              <div className="md:col-span-4 font-bold text-slate-900 text-center md:text-left">{car1.power}</div>
-              <div className="md:col-span-4 font-bold text-slate-900 text-center md:text-left">{car2.power}</div>
+              <div className="md:col-span-4 font-bold text-[#0B0B0C] text-center md:text-left">{car1.power}</div>
+              <div className="md:col-span-4 font-bold text-[#0B0B0C] text-center md:text-left">{car2.power}</div>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-12 py-3 px-6 hover:bg-slate-50">
               <div className="md:col-span-4 font-semibold text-slate-600">Mô-men xoắn cực đại</div>
-              <div className="md:col-span-4 text-slate-900 text-center md:text-left">{car1.torque}</div>
-              <div className="md:col-span-4 text-slate-900 text-center md:text-left">{car2.torque}</div>
+              <div className="md:col-span-4 text-[#0B0B0C] text-center md:text-left">{car1.torque}</div>
+              <div className="md:col-span-4 text-[#0B0B0C] text-center md:text-left">{car2.torque}</div>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-12 py-3 px-6 hover:bg-slate-50">
               <div className="md:col-span-4 font-semibold text-slate-600">Hệ dẫn động</div>
-              <div className="md:col-span-4 text-slate-900 text-center md:text-left">{car1.drivetrain}</div>
-              <div className="md:col-span-4 text-slate-900 text-center md:text-left">{car2.drivetrain}</div>
+              <div className="md:col-span-4 text-[#0B0B0C] text-center md:text-left">{car1.drivetrain}</div>
+              <div className="md:col-span-4 text-[#0B0B0C] text-center md:text-left">{car2.drivetrain}</div>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-12 py-3 px-6 hover:bg-slate-50">
               <div className="md:col-span-4 font-semibold text-slate-600">Dung lượng pin khả dụng</div>
-              <div className="md:col-span-4 font-bold text-[#003F87] text-center md:text-left">{car1.batteryCapacity}</div>
-              <div className="md:col-span-4 font-bold text-[#003F87] text-center md:text-left">{car2.batteryCapacity}</div>
+              <div className="md:col-span-4 font-bold text-[#0066CC] text-center md:text-left">{car1.batteryCapacity}</div>
+              <div className="md:col-span-4 font-bold text-[#0066CC] text-center md:text-left">{car2.batteryCapacity}</div>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-12 py-3 px-6 hover:bg-slate-50">
@@ -372,54 +374,54 @@ export default function ComparePage() {
 
             <div className="grid grid-cols-1 md:grid-cols-12 py-3 px-6 hover:bg-slate-50">
               <div className="md:col-span-4 font-semibold text-slate-600">Thời gian sạc nhanh 10 - 70%</div>
-              <div className="md:col-span-4 text-slate-900 text-center md:text-left">{car1.fastChargingTime}</div>
-              <div className="md:col-span-4 text-slate-900 text-center md:text-left">{car2.fastChargingTime}</div>
+              <div className="md:col-span-4 text-[#0B0B0C] text-center md:text-left">{car1.fastChargingTime}</div>
+              <div className="md:col-span-4 text-[#0B0B0C] text-center md:text-left">{car2.fastChargingTime}</div>
             </div>
           </div>
 
           {/* Section: Smart Technology & Safety */}
-          <div className="bg-blue-50/40 px-6 py-3 border-y border-slate-200">
-            <span className="text-xs font-extrabold text-[#003F87] uppercase tracking-wider">
-              4. Tiện nghi & Công nghệ thông minh
+          <div className="bg-slate-50 px-6 py-3 border-y border-black/5">
+            <span className="text-xs font-extrabold text-[#0066CC] uppercase tracking-wider">
+              4. Tiện nghi &amp; Công nghệ thông minh
             </span>
           </div>
 
           <div className="divide-y divide-slate-100 text-xs">
             <div className="grid grid-cols-1 md:grid-cols-12 py-3 px-6 hover:bg-slate-50">
               <div className="md:col-span-4 font-semibold text-slate-600">Màn hình giải trí trung tâm</div>
-              <div className="md:col-span-4 text-slate-900 text-center md:text-left">{car1.screenSize}</div>
-              <div className="md:col-span-4 text-slate-900 text-center md:text-left">{car2.screenSize}</div>
+              <div className="md:col-span-4 text-[#0B0B0C] text-center md:text-left">{car1.screenSize}</div>
+              <div className="md:col-span-4 text-[#0B0B0C] text-center md:text-left">{car2.screenSize}</div>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-12 py-3 px-6 hover:bg-slate-50">
               <div className="md:col-span-4 font-semibold text-slate-600">Số lượng túi khí an toàn</div>
-              <div className="md:col-span-4 text-slate-900 text-center md:text-left">{car1.airbags} túi khí</div>
-              <div className="md:col-span-4 text-slate-900 text-center md:text-left">{car2.airbags} túi khí</div>
+              <div className="md:col-span-4 text-[#0B0B0C] text-center md:text-left">{car1.airbags} túi khí</div>
+              <div className="md:col-span-4 text-[#0B0B0C] text-center md:text-left">{car2.airbags} túi khí</div>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-12 py-3 px-6 hover:bg-slate-50">
               <div className="md:col-span-4 font-semibold text-slate-600">Trợ lái thông minh ADAS</div>
-              <div className="md:col-span-4 text-slate-900 text-center md:text-left">{car1.adasLevel}</div>
-              <div className="md:col-span-4 text-slate-900 text-center md:text-left">{car2.adasLevel}</div>
+              <div className="md:col-span-4 text-[#0B0B0C] text-center md:text-left">{car1.adasLevel}</div>
+              <div className="md:col-span-4 text-[#0B0B0C] text-center md:text-left">{car2.adasLevel}</div>
             </div>
           </div>
 
           {/* Footer CTA Row */}
-          <div className="grid grid-cols-1 md:grid-cols-12 p-6 bg-slate-50 border-t border-slate-200">
+          <div className="grid grid-cols-1 md:grid-cols-12 p-6 bg-[#FAF9F6] border-t border-black/5">
             <div className="md:col-span-4 mb-4 md:mb-0 flex items-center">
               <span className="text-xs text-slate-500">Sẵn sàng trải nghiệm thực tế?</span>
             </div>
 
             <div className="md:col-span-4 px-2 space-y-2">
               <Link
-                href={`/configurator`}
-                className="w-full inline-flex items-center justify-center bg-[#003F87] hover:bg-[#002D62] text-white text-xs font-bold py-3 rounded-xl shadow transition-all"
+                href={`/configurator?model=${car1.slug}`}
+                className="w-full inline-flex items-center justify-center bg-[#0066CC] hover:bg-[#0052A3] text-white text-xs font-semibold py-3 rounded-full shadow transition-all"
               >
                 Đặt cọc {car1.name}
               </Link>
               <Link
-                href={`/test-drive`}
-                className="w-full inline-flex items-center justify-center bg-white hover:bg-slate-100 text-[#003F87] border border-[#003F87] text-xs font-bold py-2.5 rounded-xl transition-all"
+                href={`/test-drive?model=${car1.slug}`}
+                className="w-full inline-flex items-center justify-center bg-white hover:bg-slate-100 text-[#0B0B0C] border border-black/15 text-xs font-semibold py-2.5 rounded-full transition-all"
               >
                 Đăng ký lái thử
               </Link>
@@ -427,14 +429,14 @@ export default function ComparePage() {
 
             <div className="md:col-span-4 px-2 space-y-2 mt-4 md:mt-0">
               <Link
-                href={`/configurator`}
-                className="w-full inline-flex items-center justify-center bg-[#003F87] hover:bg-[#002D62] text-white text-xs font-bold py-3 rounded-xl shadow transition-all"
+                href={`/configurator?model=${car2.slug}`}
+                className="w-full inline-flex items-center justify-center bg-[#0066CC] hover:bg-[#0052A3] text-white text-xs font-semibold py-3 rounded-full shadow transition-all"
               >
                 Đặt cọc {car2.name}
               </Link>
               <Link
-                href={`/test-drive`}
-                className="w-full inline-flex items-center justify-center bg-white hover:bg-slate-100 text-[#003F87] border border-[#003F87] text-xs font-bold py-2.5 rounded-xl transition-all"
+                href={`/test-drive?model=${car2.slug}`}
+                className="w-full inline-flex items-center justify-center bg-white hover:bg-slate-100 text-[#0B0B0C] border border-black/15 text-xs font-semibold py-2.5 rounded-full transition-all"
               >
                 Đăng ký lái thử
               </Link>

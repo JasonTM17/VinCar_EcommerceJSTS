@@ -1,5 +1,7 @@
 import type { ReactNode } from "react";
+import { AntdRegistry } from "@ant-design/nextjs-registry";
 import { SellerShell } from "@/app/seller/_shared";
+import { Providers } from "@/components/admin/antd/Providers";
 
 export const metadata = {
   title: "Cổng người bán",
@@ -7,5 +9,11 @@ export const metadata = {
 };
 
 export default function SellerLayout({ children }: { children: ReactNode }) {
-  return <SellerShell>{children}</SellerShell>;
+  return (
+    <AntdRegistry>
+      <Providers>
+        <SellerShell>{children}</SellerShell>
+      </Providers>
+    </AntdRegistry>
+  );
 }

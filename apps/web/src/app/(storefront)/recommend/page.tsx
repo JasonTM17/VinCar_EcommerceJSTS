@@ -51,14 +51,14 @@ export default function RecommendPage() {
   return (
     <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 sm:py-16">
       <section className="mx-auto max-w-3xl text-center">
-        <span className="text-xs font-bold text-[#00B4D8] uppercase tracking-widest block mb-1">
-          TRÍ TUỆ NHÂN TẠO VINFAST
+        <span className="text-[11px] font-semibold text-[#0066CC] uppercase tracking-[0.2em] block mb-1">
+          TRÍ TUỆ NHÂN TẠO LẠC VIỆT EV
         </span>
-        <h1 className="text-3xl sm:text-5xl font-extrabold tracking-tight text-[#003F87]">
+        <h1 className="font-display text-3xl sm:text-5xl font-bold tracking-tight text-[#0B0B0C]">
           AI Tư Vấn Chọn Xe Phù Hợp Nhu Cầu
         </h1>
         <p className="mt-3 text-sm text-slate-600 max-w-xl mx-auto leading-relaxed">
-          Mô tả phong cách sống, mục đích sử dụng và ngân sách dự tính. Hệ thống AI sẽ phân tích và đề xuất chiếc xe điện VinFast tối ưu nhất cho bạn.
+          Mô tả phong cách sống, mục đích sử dụng và ngân sách dự tính. Hệ thống AI sẽ phân tích và đề xuất chiếc xe điện Lạc Việt EV tối ưu nhất cho bạn.
         </p>
 
         {/* Quick Example Prompts */}
@@ -111,18 +111,12 @@ export default function RecommendPage() {
             <button
               type="submit"
               disabled={loading}
-              className="inline-flex min-h-11 items-center justify-center rounded-xl bg-[#003F87] hover:bg-[#002D62] px-7 py-3 text-xs font-bold text-white shadow transition-all disabled:opacity-60 gap-2"
+              className="inline-flex min-h-11 items-center justify-center rounded-full bg-slate-950 hover:bg-[#0066CC] px-7 py-3 text-xs font-semibold text-white shadow transition-all disabled:opacity-60 gap-2 cursor-pointer"
             >
               {loading ? (
-                <>
-                  <span className="material-symbols-outlined text-base animate-spin">progress_activity</span>
-                  <span>Đang phân tích tiêu chí…</span>
-                </>
+                <span>Đang phân tích tiêu chí…</span>
               ) : (
-                <>
-                  <span className="material-symbols-outlined text-base">auto_awesome</span>
-                  <span>Nhận tư vấn ngay</span>
-                </>
+                <span>Nhận tư vấn ngay →</span>
               )}
             </button>
           </div>
@@ -130,28 +124,26 @@ export default function RecommendPage() {
       </section>
 
       {error && (
-        <div className="mx-auto mt-8 max-w-3xl rounded-xl border border-amber-300 bg-amber-50 p-4 text-xs font-semibold text-amber-900 flex items-center gap-2">
-          <span className="material-symbols-outlined text-amber-700">warning</span>
+        <div className="mx-auto mt-8 max-w-3xl rounded-2xl border border-amber-300 bg-amber-50 p-4 text-xs font-semibold text-amber-900">
           <span>{error}</span>
         </div>
       )}
 
       {result && result.recommendations.length === 0 && (
-        <div className="mx-auto mt-8 max-w-3xl rounded-2xl border border-slate-200 bg-white p-6 text-center text-xs text-slate-600 shadow-sm">
-          <span className="material-symbols-outlined text-3xl text-slate-400 mb-1">sentiment_dissatisfied</span>
+        <div className="mx-auto mt-8 max-w-3xl rounded-3xl border border-slate-200 bg-white p-6 text-center text-xs text-slate-600 shadow-sm">
           <p className="font-semibold text-slate-800">Chưa tìm thấy mẫu xe phù hợp với toàn bộ các tiêu chí này.</p>
-          <p className="mt-1">Bạn có thể nới lỏng ngân sách, tầm hoạt động hoặc số chỗ ngồi để AI tìm thêm phương án.</p>
+          <p className="mt-1">Bạn có thể nới lỏng ngân sách, tầm hoạt động hoặc số chỗ ngồi để tìm thêm phương án.</p>
         </div>
       )}
 
       {result && result.recommendations.length > 0 && (
         <section className="mt-14" aria-labelledby="recommendation-results">
           <div className="text-center max-w-xl mx-auto mb-8">
-            <span className="text-xs font-bold text-[#00B4D8] uppercase tracking-widest block mb-1">
+            <span className="text-xs font-semibold text-[#0066CC] uppercase tracking-[0.2em] block mb-1">
               KẾT QUẢ ĐỀ XUẤT TỐI ƯU
             </span>
-            <h2 id="recommendation-results" className="text-2xl sm:text-3xl font-extrabold text-[#003F87]">
-              Các Mẫu Xe VinFast Phù Hợp Với Bạn
+            <h2 id="recommendation-results" className="font-display text-3xl sm:text-4xl font-medium text-slate-950">
+              Các Mẫu Xe Lạc Việt EV Phù Hợp Với Bạn
             </h2>
           </div>
 
@@ -159,11 +151,10 @@ export default function RecommendPage() {
             {result.recommendations.map((vehicle) => (
               <div
                 key={vehicle.vehicleId}
-                className="flex flex-col rounded-2xl border border-slate-200 bg-white overflow-hidden shadow-sm hover:shadow-lg transition-all"
+                className="flex flex-col rounded-3xl border border-slate-200 bg-white overflow-hidden shadow-sm hover:shadow-lg transition-all"
               >
-                {/* Visual */}
-                <div className="bg-slate-50 p-5 h-48 flex items-center justify-center relative">
-                  <span className="absolute top-3 left-3 bg-[#003F87] text-white text-[10px] font-bold px-2 py-0.5 rounded">
+                <div className="bg-white p-5 h-48 flex items-center justify-center relative border-b border-slate-100">
+                  <span className="absolute top-3 left-3 bg-slate-950 text-white text-[10px] font-semibold px-2.5 py-0.5 rounded-full">
                     {vehicle.category} • {vehicle.seats} chỗ
                   </span>
                   <img
@@ -175,28 +166,27 @@ export default function RecommendPage() {
 
                 <div className="p-6 flex-1 flex flex-col justify-between">
                   <div>
-                    <h3 className="text-xl font-bold text-[#003F87]">{vehicle.name}</h3>
+                    <h3 className="font-display text-2xl font-medium text-slate-950">{vehicle.name}</h3>
                     <p className="text-xs text-slate-500 mt-0.5">Phiên bản {vehicle.trim.name}</p>
 
-                    <div className="my-4 p-3 bg-blue-50/60 rounded-xl border border-blue-100">
+                    <div className="my-4 p-3 bg-blue-50/60 rounded-2xl border border-blue-100">
                       <span className="text-[10px] text-slate-500 block uppercase font-bold">Giá niêm yết:</span>
-                      <span className="text-xl font-extrabold text-[#003F87]">
+                      <span className="text-xl font-bold text-[#0066CC]">
                         {formatVnd(vehicle.trim.basePriceVnd)}
                       </span>
                     </div>
 
                     <div className="grid grid-cols-2 gap-2 text-xs text-slate-700 mb-4">
-                      <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-100">
+                      <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-100">
                         <span className="text-slate-400 block text-[10px]">Tầm hoạt động:</span>
                         <strong className="text-slate-800">{vehicle.trim.rangeKm} km</strong>
                       </div>
-                      <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-100">
+                      <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-100">
                         <span className="text-slate-400 block text-[10px]">Hệ truyền động:</span>
                         <strong className="text-slate-800">{vehicle.powertrain}</strong>
                       </div>
                     </div>
 
-                    {/* Reason badges */}
                     <div className="space-y-1 mb-6">
                       <span className="text-[10px] text-slate-400 block uppercase font-bold">Điểm tương thích:</span>
                       <div className="flex flex-wrap gap-1.5">
@@ -205,25 +195,23 @@ export default function RecommendPage() {
                             key={reason}
                             className="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-1 text-[11px] font-semibold text-emerald-800"
                           >
-                            <span className="material-symbols-outlined text-xs text-emerald-600">check</span>
-                            {REASON_LABELS[reason]}
+                            ✓ {REASON_LABELS[reason]}
                           </span>
                         ))}
                       </div>
                     </div>
                   </div>
 
-                  {/* Actions */}
                   <div className="grid grid-cols-2 gap-2 text-xs pt-4 border-t border-slate-100">
                     <Link
                       href={`/vehicles/${vehicle.slug}`}
-                      className="border border-slate-300 hover:bg-slate-50 text-slate-700 font-bold py-2.5 rounded-lg text-center transition-colors"
+                      className="border border-slate-300 hover:bg-slate-50 text-slate-700 font-semibold py-2.5 rounded-full text-center transition-colors"
                     >
                       Chi tiết xe
                     </Link>
                     <Link
                       href={`/configurator?model=${vehicle.slug}`}
-                      className="bg-[#003F87] hover:bg-[#002D62] text-white font-bold py-2.5 rounded-lg text-center transition-colors shadow-sm"
+                      className="bg-slate-950 hover:bg-[#0066CC] text-white font-semibold py-2.5 rounded-full text-center transition-colors shadow-sm"
                     >
                       Đặt cọc ngay
                     </Link>

@@ -17,7 +17,7 @@ export class CatalogController {
     if (q) where['name'] = { contains: escapeLikePattern(q), mode: 'insensitive' };
     const [items, total] = await Promise.all([
       Number.isSafeInteger(skip)
-        ? this.prisma.vehicleModel.findMany({ where, include: { brand: true, trims: { include: { colors: true, options: true } } }, skip, take: l, orderBy: { createdAt: 'desc' } })
+        ? this.prisma.vehicleModel.findMany({ where, include: { brand: true, trims: { include: { colors: true, options: true }, orderBy: { basePriceVnd: 'asc' } } }, skip, take: l, orderBy: { createdAt: 'desc' } })
         : Promise.resolve([]),
       this.prisma.vehicleModel.count({ where }),
     ]);
@@ -25,7 +25,7 @@ export class CatalogController {
   }
   @Get(':slug')
   async detail(@Param('slug') slug: string) {
-    const v = await this.prisma.vehicleModel.findUnique({ where: { slug }, include: { brand: true, trims: { include: { colors: true, options: true } } } });
+    const v = await this.prisma.vehicleModel.findUnique({ where: { slug }, include: { brand: true, trims: { include: { colors: true, options: true }, orderBy: { basePriceVnd: 'asc' } } } });
     if (!v || v.status !== 'PUBLISHED') throw new NotFoundException('Vehicle not found');
     return serializeVehicle(v as never);
   }

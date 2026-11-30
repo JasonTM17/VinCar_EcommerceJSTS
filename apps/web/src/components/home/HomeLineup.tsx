@@ -1,307 +1,208 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
-import { getCarImage } from "@/lib/car-assets";
+import { ArrowUpRight, BatteryCharging, Calendar, Gauge, Users, Weight } from "lucide-react";
+import { apiFetch, type Vehicle } from "@/lib/api";
+import {
+  EDITORIAL_VEHICLES,
+  FLAGSHIP_SLUGS,
+  getCarImage,
+  getEditorialVehicle,
+  isShowroomVehicle,
+} from "@/lib/car-assets";
 
-interface CarItem {
-  name: string;
-  slug: string;
-  badge: string;
-  categoryGroup: "all" | "urban" | "crossover" | "luxury";
-  tagline: string;
-  description: string;
-  rangeKm: number;
-  fastChargeMin?: number;
-  powerHp?: number;
-  seats: number;
-  batteryRentalPrice: string;
-  batteryIncludedPrice: string;
-  isFeatured?: boolean;
-}
+type CategoryFilter = "ALL" | "SPORT" | "URBAN_SUV" | "MPV" | "MINI_VAN";
 
-const CARS: CarItem[] = [
-  {
-    name: "VF 3",
-    slug: "vf-3",
-    badge: "MINI SUV",
-    categoryGroup: "urban",
-    tagline: "Lái phố linh hoạt",
-    description: "Cá tính, thực dụng, sạc nhanh tiện lợi cho mọi nhu cầu nội đô.",
-    rangeKm: 210,
-    fastChargeMin: 36,
-    seats: 4,
-    batteryRentalPrice: "240.000.000",
-    batteryIncludedPrice: "322.000.000",
-  },
-  {
-    name: "VF 5 Plus",
-    slug: "vf-5-plus",
-    badge: "A-SUV ĐÔ THỊ",
-    categoryGroup: "urban",
-    tagline: "Xe điện quốc dân",
-    description: "Lựa chọn kinh tế tối ưu cho gia đình trẻ và dịch vụ vận tải xanh thông minh.",
-    rangeKm: 326,
-    powerHp: 134,
-    seats: 5,
-    batteryRentalPrice: "468.000.000",
-    batteryIncludedPrice: "548.000.000",
-  },
-  {
-    name: "VF 6",
-    slug: "vf-6",
-    badge: "B-SUV THỜI THƯỢNG",
-    categoryGroup: "crossover",
-    tagline: "Thời thượng tinh tế",
-    description: "Trang bị trợ lái ADAS cấp độ 2 cùng khoang lái rộng rãi vượt trội phân khúc.",
-    rangeKm: 399,
-    powerHp: 201,
-    seats: 5,
-    batteryRentalPrice: "675.000.000",
-    batteryIncludedPrice: "765.000.000",
-  },
-  {
-    name: "VF 7 Plus AWD",
-    slug: "vf-7",
-    badge: "C-SUV THỂ THAO",
-    categoryGroup: "crossover",
-    tagline: "349 HP Mạnh mẽ",
-    description: "Cảm giác lái thể thao bùng nổ, trần kính toàn cảnh panorama sang trọng.",
-    rangeKm: 431,
-    powerHp: 349,
-    seats: 5,
-    batteryRentalPrice: "850.000.000",
-    batteryIncludedPrice: "999.000.000",
-    isFeatured: true,
-  },
-  {
-    name: "VF 8",
-    slug: "vf-8",
-    badge: "D-SUV TOÀN CẦU",
-    categoryGroup: "luxury",
-    tagline: "Chuẩn Quốc Tế",
-    description: "Dòng SUV toàn cầu xuất khẩu Bắc Mỹ & Châu Âu, trang bị tiện nghi đỉnh cao.",
-    rangeKm: 471,
-    seats: 5,
-    batteryRentalPrice: "1.079.000.000",
-    batteryIncludedPrice: "1.289.000.000",
-  },
-  {
-    name: "VF 9",
-    slug: "vf-9",
-    badge: "E-SUV FULL SIZE",
-    categoryGroup: "luxury",
-    tagline: "Đẳng Cấp Chủ Nhân",
-    description: "SUV 7 chỗ hạng sang hoặc cấu hình ghế cơ trưởng Captain Seat massage đa điểm.",
-    rangeKm: 626,
-    seats: 7,
-    batteryRentalPrice: "1.566.000.000",
-    batteryIncludedPrice: "2.114.000.000",
-  },
+const FILTER_TABS: Array<{ id: CategoryFilter; label: string }> = [
+  { id: "ALL", label: "Tất cả dòng xe" },
+  { id: "SPORT", label: "Sport Coupe" },
+  { id: "URBAN_SUV", label: "Sedan & SUV 5 chỗ" },
+  { id: "MPV", label: "MPV 7 chỗ" },
+  { id: "MINI_VAN", label: "Mini & Van tải" },
 ];
 
-export function HomeLineup() {
-  const [selectedCategory, setSelectedCategory] = useState<"all" | "urban" | "crossover" | "luxury">("all");
-  const [batteryMode, setBatteryMode] = useState<"rental" | "included">("rental");
+function matchCategory(slug: string, filter: CategoryFilter): boolean {
+  if (filter === "ALL") return true;
+  if (filter === "SPORT") return slug === "vf-7";
+  if (filter === "URBAN_SUV") return slug === "vf-5-plus" || slug === "vf-6";
+  if (filter === "MPV") return slug === "vf-9";
+  if (filter === "MINI_VAN") return slug === "vf-3" || slug === "vf-cargo";
+  return true;
+}
 
-  const filteredCars = CARS.filter((car) => {
-    if (selectedCategory === "all") return true;
-    return car.categoryGroup === selectedCategory;
-  });
+const formatVnd = (val: string | number) => `${Number(val).toLocaleString("vi-VN")} ₫`;
+
+export function HomeLineup() {
+  const [vehicles, setVehicles] = useState<Vehicle[]>([]);
+  const [filter, setFilter] = useState<CategoryFilter>("ALL");
+
+  useEffect(() => {
+    apiFetch<{ data: Vehicle[] }>("/vehicles?limit=50")
+      .then((res) => {
+        if (Array.isArray(res?.data)) setVehicles(res.data);
+      })
+      .catch(() => {});
+  }, []);
+
+  const bySlug = new Map(vehicles.filter((v) => isShowroomVehicle(v.slug)).map((v) => [v.slug, v]));
+
+  const showcaseList = FLAGSHIP_SLUGS.map((slug) => {
+    const live = bySlug.get(slug);
+    const ed = getEditorialVehicle(slug)!;
+    return {
+      slug,
+      name: ed.displayName,
+      categoryLabel: ed.posterCategoryLabel,
+      tagline: ed.posterSummary,
+      image: getCarImage(slug),
+      basePrice: live?.trims[0]?.basePriceVnd ?? (
+        slug === "vf-7" ? "850000000"
+          : slug === "vf-5-plus" ? "468000000"
+            : slug === "vf-3" ? "240000000"
+              : slug === "vf-6" ? "675000000"
+                : slug === "vf-9" ? "1566000000"
+                  : "245000000"
+      ),
+      seats: live?.seats ?? ed.passengerCapacity,
+      payloadKg: ed.payloadKg,
+      rangeKm: Math.max(ed.rangeKm, ...(live?.trims.map((t) => t.rangeKm || 0) ?? [0])),
+      powerHp: ed.powerHp,
+    };
+  }).filter((item) => matchCategory(item.slug, filter));
 
   return (
-    <section className="py-20 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto" id="lineup-section">
-      {/* Section Header */}
-      <div className="flex flex-col md:flex-row md:items-end justify-between mb-10 gap-4">
-        <div>
-          <span className="text-xs font-bold text-[#00B4D8] uppercase tracking-widest block mb-2">
-            DANH MỤC SẢN PHẨM HOÀN CHỈNH
-          </span>
-          <h2 className="text-3xl sm:text-4xl font-extrabold text-[#003F87] tracking-tight">
-            Hệ Sinh Thái Ô Tô Điện VinFast
-          </h2>
-        </div>
-        <p className="text-sm text-slate-600 max-w-md">
-          Khám phá các dòng xe thuần điện thông minh từ Mini SUV đô thị linh hoạt đến SUV Full-size cao cấp, sẵn sàng cùng bạn bứt phá tương lai xanh.
-        </p>
-      </div>
+    <section id="lineup" className="bg-white text-slate-900 py-20 px-6 lg:px-16 border-b border-slate-200/80 scroll-mt-16">
+      <div className="max-w-[1440px] mx-auto">
+        <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6 mb-10">
+          <div>
+            <span className="text-xs uppercase tracking-[0.25em] text-[#0066CC] font-semibold block">
+              Danh mục Ô tô điện
+            </span>
+            <h2 className="font-display text-4xl sm:text-5xl text-slate-950 font-medium mt-2">
+              Dải sản phẩm LẠC VIỆT EV
+            </h2>
+            <p className="text-sm text-slate-500 mt-2 max-w-2xl">
+              Trưng bày đồng nhất trên nền studio trắng chuẩn xác, minh bạch sức chở, khối lượng thực tải và tầm di chuyển theo từng phiên bản.
+            </p>
+          </div>
 
-      {/* Filter and Battery Toggle Bar */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-4 mb-8">
-        {/* Category Tabs */}
-        <div className="flex items-center gap-2 overflow-x-auto custom-scrollbar pb-2 sm:pb-0">
-          <button
-            onClick={() => setSelectedCategory("all")}
-            className={`px-4 py-2 rounded-lg text-xs font-bold transition-all whitespace-nowrap ${
-              selectedCategory === "all"
-                ? "bg-[#003F87] text-white shadow-sm"
-                : "text-slate-600 hover:text-[#003F87] hover:bg-slate-100"
-            }`}
-          >
-            Tất cả dòng xe (6)
-          </button>
-          <button
-            onClick={() => setSelectedCategory("urban")}
-            className={`px-4 py-2 rounded-lg text-xs font-bold transition-all whitespace-nowrap ${
-              selectedCategory === "urban"
-                ? "bg-[#003F87] text-white shadow-sm"
-                : "text-slate-600 hover:text-[#003F87] hover:bg-slate-100"
-            }`}
-          >
-            SUV Đô thị (VF 3, VF 5 Plus)
-          </button>
-          <button
-            onClick={() => setSelectedCategory("crossover")}
-            className={`px-4 py-2 rounded-lg text-xs font-bold transition-all whitespace-nowrap ${
-              selectedCategory === "crossover"
-                ? "bg-[#003F87] text-white shadow-sm"
-                : "text-slate-600 hover:text-[#003F87] hover:bg-slate-100"
-            }`}
-          >
-            Crossover Tiên phong (VF 6, VF 7)
-          </button>
-          <button
-            onClick={() => setSelectedCategory("luxury")}
-            className={`px-4 py-2 rounded-lg text-xs font-bold transition-all whitespace-nowrap ${
-              selectedCategory === "luxury"
-                ? "bg-[#003F87] text-white shadow-sm"
-                : "text-slate-600 hover:text-[#003F87] hover:bg-slate-100"
-            }`}
-          >
-            SUV Doanh nhân (VF 8, VF 9)
-          </button>
+          <div className="flex flex-wrap gap-2">
+            {FILTER_TABS.map((tab) => {
+              const active = filter === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setFilter(tab.id)}
+                  className={`px-4 py-2 rounded-full text-xs font-semibold border transition cursor-pointer ${
+                    active
+                      ? "bg-slate-950 text-white border-slate-950"
+                      : "bg-white text-slate-700 border-slate-200 hover:border-[#0066CC] hover:text-[#0066CC]"
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
+          </div>
         </div>
 
-        {/* Battery Pricing Toggle */}
-        <div className="flex items-center gap-1.5 p-1 bg-slate-100 rounded-lg border border-slate-200 text-xs shrink-0 self-start sm:self-auto">
-          <button
-            onClick={() => setBatteryMode("rental")}
-            className={`px-3 py-1.5 rounded font-semibold transition-all flex items-center gap-1.5 ${
-              batteryMode === "rental"
-                ? "bg-white text-[#003F87] shadow-sm font-bold"
-                : "text-slate-600 hover:text-slate-900"
-            }`}
-          >
-            <span className={`w-1.5 h-1.5 rounded-full ${batteryMode === "rental" ? "bg-[#00B4D8]" : "bg-transparent"}`} />
-            Thuê pin
-          </button>
-          <button
-            onClick={() => setBatteryMode("included")}
-            className={`px-3 py-1.5 rounded font-semibold transition-all flex items-center gap-1.5 ${
-              batteryMode === "included"
-                ? "bg-white text-[#003F87] shadow-sm font-bold"
-                : "text-slate-600 hover:text-slate-900"
-            }`}
-          >
-            <span className={`w-1.5 h-1.5 rounded-full ${batteryMode === "included" ? "bg-[#00B4D8]" : "bg-transparent"}`} />
-            Kèm pin
-          </button>
-        </div>
-      </div>
-
-      {/* Vehicle Cards Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
-        {filteredCars.map((car) => {
-          const displayPrice = batteryMode === "rental" ? car.batteryRentalPrice : car.batteryIncludedPrice;
-          const altPrice = batteryMode === "rental" ? car.batteryIncludedPrice : car.batteryRentalPrice;
-          const altLabel = batteryMode === "rental" ? "Kèm pin" : "Thuê pin";
-
-          return (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+          {showcaseList.map((car) => (
             <div
               key={car.slug}
-              className={`bg-white border rounded-xl overflow-hidden shadow-sm hover:shadow-xl transition-all duration-300 flex flex-col group relative ${
-                car.isFeatured ? "border-2 border-[#003F87]" : "border-slate-200"
-              }`}
+              className="group bg-white rounded-3xl border border-slate-200 hover:border-[#0066CC] shadow-sm hover:shadow-xl transition flex flex-col justify-between overflow-hidden"
             >
-              {car.isFeatured && (
-                <div className="absolute top-0 right-0 bg-[#003F87] text-white text-[10px] px-3 py-1 rounded-bl-lg uppercase tracking-wider font-bold z-10 shadow">
-                  Tâm Điểm Công Nghệ
-                </div>
-              )}
+              <div>
+                <Link
+                  href={`/vehicles/${car.slug}`}
+                  className="aspect-[16/9] bg-white overflow-hidden relative p-4 flex items-center justify-center border-b border-slate-100 block"
+                >
+                  <img
+                    src={car.image}
+                    alt={car.name}
+                    loading="lazy"
+                    decoding="async"
+                    className="w-full h-full object-contain group-hover:scale-105 transition duration-500"
+                  />
+                  <span className="absolute top-3.5 left-4 px-3 py-1 rounded-full bg-slate-100 text-slate-700 text-[11px] tracking-wide font-semibold">
+                    {car.categoryLabel}
+                  </span>
+                  <span className="absolute top-3.5 right-4 px-3 py-1 rounded-full bg-blue-50 text-[#0066CC] text-[11px] font-semibold border border-blue-100">
+                    {car.seats} chỗ • {car.payloadKg} kg
+                  </span>
+                  <span className="absolute bottom-3 left-4 px-2.5 py-0.5 rounded-full bg-slate-900/80 text-white text-[10px] font-medium tracking-wide">
+                    3D &amp; Ảnh thực tế
+                  </span>
+                </Link>
 
-              {/* Car Image Container */}
-              <div className="relative bg-slate-50 p-6 overflow-hidden h-56 flex items-center justify-center">
-                <span className="absolute top-4 left-4 bg-[#003F87] text-white text-[10px] font-bold px-2 py-0.5 rounded tracking-wide">
-                  {car.badge}
-                </span>
-                <img
-                  src={getCarImage(car.slug)}
-                  alt={`VinFast ${car.name}`}
-                  className="max-h-44 object-contain group-hover:scale-105 transition-transform duration-300"
-                />
+                <div className="p-6">
+                  <Link href={`/vehicles/${car.slug}`} className="block">
+                    <h3 className="font-display text-2xl text-slate-950 font-medium group-hover:text-[#0066CC] transition">
+                      {car.name}
+                    </h3>
+                  </Link>
+                  <p className="text-xs text-slate-500 mt-1 leading-relaxed">{car.tagline}</p>
+
+                  <div className="mt-4 pt-4 border-t border-slate-100 flex items-baseline justify-between">
+                    <span className="text-[11px] uppercase tracking-wider text-slate-400 font-medium">
+                      Giá định mức từ
+                    </span>
+                    <span className="text-xl font-bold text-[#0066CC]">{formatVnd(car.basePrice)}</span>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2.5 mt-4 pt-4 border-t border-slate-100 text-xs text-slate-600">
+                    <div className="flex items-center space-x-2">
+                      <Users className="w-3.5 h-3.5 text-[#0066CC] shrink-0" />
+                      <span>{car.seats} hành khách</span>
+                    </div>
+                    <div className="flex items-center space-x-2">
+                      <Weight className="w-3.5 h-3.5 text-[#0066CC] shrink-0" />
+                      <span>Thực tải {car.payloadKg} kg</span>
+                    </div>
+                    <div className="flex items-center space-x-2">
+                      <BatteryCharging className="w-3.5 h-3.5 text-[#0066CC] shrink-0" />
+                      <span>Cự ly {car.rangeKm} km</span>
+                    </div>
+                    <div className="flex items-center space-x-2">
+                      <Gauge className="w-3.5 h-3.5 text-[#0066CC] shrink-0" />
+                      <span>{car.powerHp} HP</span>
+                    </div>
+                  </div>
+                </div>
               </div>
 
-              {/* Card Body */}
-              <div className="p-6 flex-1 flex flex-col justify-between">
-                <div>
-                  <div className="flex items-center justify-between mb-1.5">
-                    <h3 className="text-xl font-bold text-[#003F87]">{car.name}</h3>
-                    <span className="text-[11px] font-bold text-[#00B4D8] uppercase">{car.tagline}</span>
-                  </div>
-                  <p className="text-xs text-slate-500 mb-4">{car.description}</p>
-
-                  {/* Tech Specs Strip */}
-                  <div className="grid grid-cols-2 gap-2 py-3 border-y border-slate-100 text-xs mb-4">
-                    <div>
-                      <span className="text-slate-400 block text-[11px]">Quãng đường:</span>
-                      <strong className="text-[#003F87] text-sm">{car.rangeKm} km</strong> / lần sạc
-                    </div>
-                    <div>
-                      {car.fastChargeMin ? (
-                        <>
-                          <span className="text-slate-400 block text-[11px]">Sạc nhanh (10-70%):</span>
-                          <strong className="text-[#003F87] text-sm">{car.fastChargeMin} phút</strong>
-                        </>
-                      ) : car.powerHp ? (
-                        <>
-                          <span className="text-slate-400 block text-[11px]">Công suất:</span>
-                          <strong className="text-[#003F87] text-sm">{car.powerHp} HP</strong>
-                        </>
-                      ) : (
-                        <>
-                          <span className="text-slate-400 block text-[11px]">Số chỗ ngồi:</span>
-                          <strong className="text-[#003F87] text-sm">{car.seats} chỗ</strong>
-                        </>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Price Breakdown */}
-                  <div className="space-y-1 mb-6 bg-slate-50 p-3.5 rounded-lg border border-slate-100">
-                    <div className="flex justify-between items-center text-xs">
-                      <span className="text-slate-500 font-medium">
-                        {batteryMode === "rental" ? "Giá thuê pin từ:" : "Giá kèm pin từ:"}
-                      </span>
-                      <span className="font-extrabold text-[#003F87] text-base">
-                        {displayPrice} VNĐ
-                      </span>
-                    </div>
-                    <div className="flex justify-between items-center text-[11px] pt-1.5 border-t border-slate-200/60">
-                      <span className="text-slate-400">{altLabel}:</span>
-                      <span className="font-medium text-slate-700">{altPrice} VNĐ</span>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Actions */}
-                <div className="grid grid-cols-2 gap-3">
-                  <Link
-                    href={`/configurator?model=${car.slug}`}
-                    className="bg-[#003F87] hover:bg-[#002D62] text-white text-xs font-bold py-2.5 rounded text-center transition-colors shadow-sm"
-                  >
-                    Đặt cọc ngay
-                  </Link>
-                  <Link
-                    href={`/on-road?model=${car.slug}`}
-                    className="border border-slate-200 text-[#003F87] hover:bg-slate-50 text-xs font-semibold py-2.5 rounded text-center transition-colors"
-                  >
-                    Dự toán chi phí
-                  </Link>
-                </div>
+              <div className="px-6 pb-6 flex items-center gap-2.5">
+                <Link
+                  href={`/vehicles/${car.slug}`}
+                  className="flex-1 py-3 px-4 rounded-full bg-slate-950 hover:bg-[#0066CC] text-white text-xs font-semibold tracking-wide transition flex items-center justify-center space-x-1.5"
+                >
+                  <span>Cấu hình xe</span>
+                  <ArrowUpRight className="w-3.5 h-3.5" />
+                </Link>
+                <Link
+                  href={`/test-drive?model=${car.slug}`}
+                  className="py-3 px-4 rounded-full border border-slate-300 hover:border-[#0066CC] hover:text-[#0066CC] text-slate-700 text-xs font-semibold transition flex items-center justify-center space-x-1.5"
+                  title="Đặt lịch lái thử mẫu này"
+                >
+                  <Calendar className="w-3.5 h-3.5" />
+                  <span>Lái thử</span>
+                </Link>
               </div>
             </div>
-          );
-        })}
+          ))}
+        </div>
+
+        <div className="mt-10 text-center">
+          <Link
+            href="/vehicles"
+            className="inline-flex items-center gap-2 px-6 py-3 rounded-full border border-slate-300 hover:border-slate-950 text-xs font-semibold text-slate-800 transition"
+          >
+            <span>Xem toàn bộ thông số &amp; bộ lọc chi tiết</span>
+            <ArrowUpRight className="w-4 h-4" />
+          </Link>
+        </div>
       </div>
     </section>
   );

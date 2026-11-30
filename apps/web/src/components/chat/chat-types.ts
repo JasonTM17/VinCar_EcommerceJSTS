@@ -1,5 +1,12 @@
 export type ChatAction = { label: string; href: string; type?: "primary" | "secondary" | "external" };
 
+export type ChatCitation = {
+  sourceType: string;
+  sourceKey: string;
+  title: string;
+  href: string | null;
+};
+
 export type ChatVehicle = {
   id: string;
   slug: string;
@@ -19,6 +26,7 @@ export type ChatMessageView = {
   createdAt?: string;
   actions?: ChatAction[];
   vehicles?: ChatVehicle[];
+  citations?: ChatCitation[];
   pending?: boolean;
 };
 
@@ -28,6 +36,7 @@ export type ChatMessageResponse = {
   suggestions: string[];
   actions: ChatAction[];
   vehicles?: ChatVehicle[];
+  citations?: ChatCitation[];
 };
 
 export type ChatHistoryResponse = {
@@ -37,7 +46,7 @@ export type ChatHistoryResponse = {
     role: "USER" | "ASSISTANT";
     content: string;
     createdAt: string;
-    metadata?: { actions?: ChatAction[] } | null;
+    metadata?: { actions?: ChatAction[]; citations?: ChatCitation[] } | null;
   }>;
 };
 

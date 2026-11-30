@@ -1,121 +1,178 @@
 "use client";
 
-import { useState } from "react";
 import Link from "next/link";
+import { ArrowRight, Calculator, Calendar, Cpu, MapPin, Shield, ShieldCheck, Zap } from "lucide-react";
+
+const EXPERIENCE_CARDS = [
+  {
+    badge: "CẤU HÌNH XE TRỰC TUYẾN",
+    title: "Tùy biến màu sơn & gói pin",
+    desc: "Chọn phiên bản thuê pin hoặc kèm pin LFP, xem thông số hành khách & thực tải trước khi đặt cọc.",
+    cta: "Cấu hình LV-Sport GT",
+    image: "/assets/cars/lv-sport-gt.webp",
+    href: "/vehicles/vf-7",
+    icon: ShieldCheck,
+  },
+  {
+    badge: "TRẢI NGHIỆM THỰC TẾ",
+    title: "Đặt lịch lái thử miễn phí",
+    desc: "Cảm nhận khả năng tăng tốc mượt mà của động cơ thuần điện cùng chuyên viên tư vấn 1:1.",
+    cta: "Đặt lịch ngay",
+    image: "/assets/cars/lv-urban-c5.webp",
+    href: "/test-drive?model=vf-5-plus",
+    icon: Calendar,
+  },
+  {
+    badge: "SHOWROOM & VIETCHARGE",
+    title: "Tìm cửa hàng gần bạn nhất",
+    desc: "Khám phá mạng lưới showroom 3S trên toàn quốc để xem xe thật, nhận báo giá lăn bánh & ưu đãi.",
+    cta: "Tìm cửa hàng",
+    image: "/assets/cars/lv-5-suv.webp",
+    href: "/dealers",
+    icon: MapPin,
+  },
+  {
+    badge: "TÀI CHÍNH LINH HOẠT",
+    title: "Dự toán lăn bánh & Trả góp",
+    desc: "Miễn 100% lệ phí trước bạ xe điện, hỗ trợ vay trả góp ưu đãi cố định chỉ từ 7.5%/năm.",
+    cta: "Tính chi phí",
+    image: "/assets/cars/lv-mini-m4.webp",
+    href: "/on-road",
+    icon: Calculator,
+  },
+];
 
 export function HomePillars() {
-  const [phone, setPhone] = useState("");
-  const [submitted, setSubmitted] = useState(false);
-
-  function handleSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    if (!phone) return;
-    setSubmitted(true);
-  }
-
   return (
-    <section className="py-20 bg-[#003F87] text-white relative overflow-hidden" id="campaign-policy">
-      {/* Decorative Glow Elements */}
-      <div className="absolute -right-24 -bottom-24 w-96 h-96 rounded-full bg-[#00B4D8]/10 blur-3xl pointer-events-none" />
-      <div className="absolute -left-24 -top-24 w-96 h-96 rounded-full bg-white/10 blur-3xl pointer-events-none" />
-
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10">
-        <div className="max-w-3xl mb-14">
-          <span className="text-xs font-bold text-[#00B4D8] uppercase tracking-widest block mb-2">
-            CAM KẾT ĐỒNG HÀNH TOÀN DIỆN
-          </span>
-          <h2 className="text-3xl sm:text-4xl font-extrabold text-white tracking-tight">
-            Chiến Dịch &ldquo;Mãnh Liệt Tinh Thần Việt Nam&rdquo;
-          </h2>
-          <p className="text-sm sm:text-base text-blue-100 mt-3 leading-relaxed">
-            Chính sách bán hàng và dịch vụ hậu mãi vượt trội nhằm tri ân khách hàng và thúc đẩy cuộc cách mạng chuyển đổi xanh quốc gia.
-          </p>
-        </div>
-
-        {/* 3 Pillars Cards */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
-          {/* Pillar 1 */}
-          <div className="bg-white/10 backdrop-blur-md border border-white/15 rounded-xl p-8 hover:bg-white/15 transition-all">
-            <div className="w-12 h-12 rounded-lg bg-[#00B4D8] text-[#002A5D] flex items-center justify-center mb-6 shadow-md">
-              <span className="material-symbols-outlined text-2xl font-bold">payments</span>
+    <>
+      <section className="bg-white text-slate-900 py-16 lg:py-20 px-6 lg:px-16 border-b border-slate-100">
+        <div className="max-w-[1440px] mx-auto">
+          <div className="flex flex-col md:flex-row md:items-end justify-between mb-10 gap-4">
+            <div>
+              <span className="text-xs uppercase tracking-[0.25em] text-[#0066CC] font-semibold block">
+                Trải nghiệm khách hàng
+              </span>
+              <h2 className="font-display text-3xl lg:text-4xl font-medium text-slate-950 mt-2">
+                Từ xem xe đến lái thử tại cửa hàng chỉ trong 1 chạm
+              </h2>
             </div>
-            <h3 className="text-lg font-bold text-white mb-3">Tài Chính Ưu Đãi 8 Năm</h3>
-            <p className="text-xs text-blue-100 leading-relaxed mb-4">
-              Khách hàng được vay tới 70-80% giá trị xe trong thời hạn lên tới 8 năm với lãi suất cố định chỉ từ 5% - 8%/năm, thanh toán nhẹ nhàng từ 5 triệu đồng/tháng.
+            <p className="text-sm text-slate-500 max-w-md">
+              Mọi mẫu xe LẠC VIỆT EV đều được trưng bày đồng nhất góc ngang trên nền trắng để bạn dễ so sánh dáng xe, sức chở và thực tải.
             </p>
-            <Link href="/finance" className="inline-flex items-center gap-1 text-[#00B4D8] text-xs font-bold hover:text-white transition-colors">
-              Tính toán khoản vay
-              <span className="material-symbols-outlined text-sm">chevron_right</span>
-            </Link>
           </div>
 
-          {/* Pillar 2 */}
-          <div className="bg-white/10 backdrop-blur-md border border-white/15 rounded-xl p-8 hover:bg-white/15 transition-all">
-            <div className="w-12 h-12 rounded-lg bg-[#00B4D8] text-[#002A5D] flex items-center justify-center mb-6 shadow-md">
-              <span className="material-symbols-outlined text-2xl font-bold">price_check</span>
-            </div>
-            <h3 className="text-lg font-bold text-white mb-3">Cam Kết Mua Lại Đến 90%</h3>
-            <p className="text-xs text-blue-100 leading-relaxed mb-4">
-              VinFast tiên phong cam kết giá trị thu mua lại xe đã qua sử dụng lên tới 90% sau 1 năm, 86% sau 2 năm và 78% sau 3 năm, bảo toàn giá trị đầu tư cho chủ sở hữu.
-            </p>
-            <span className="inline-flex items-center gap-1 text-[#00B4D8] text-xs font-bold">
-              Chính sách minh bạch
-              <span className="material-symbols-outlined text-sm">verified</span>
-            </span>
-          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+            {EXPERIENCE_CARDS.map((item) => {
+              const Icon = item.icon;
+              return (
+                <Link
+                  key={item.title}
+                  href={item.href}
+                  className="group flex flex-col justify-between bg-white hover:bg-slate-50/80 transition rounded-3xl overflow-hidden border border-slate-200 hover:border-[#0066CC] shadow-sm hover:shadow-lg"
+                >
+                  <div>
+                    <div className="aspect-[16/9] overflow-hidden bg-white p-3 relative border-b border-slate-100">
+                      <img
+                        src={item.image}
+                        alt={item.title}
+                        loading="lazy"
+                        decoding="async"
+                        className="w-full h-full object-contain group-hover:scale-105 transition duration-500"
+                      />
+                      <div className="absolute top-3 left-3 w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center text-[#0066CC]">
+                        <Icon className="w-4 h-4" />
+                      </div>
+                    </div>
+                    <div className="p-6">
+                      <span className="text-[11px] uppercase tracking-[0.18em] text-[#0066CC] font-semibold block">
+                        {item.badge}
+                      </span>
+                      <h3 className="font-display text-2xl text-slate-950 mt-1.5 mb-2 leading-snug font-medium">
+                        {item.title}
+                      </h3>
+                      <p className="text-xs text-slate-600 leading-relaxed">{item.desc}</p>
+                    </div>
+                  </div>
 
-          {/* Pillar 3 */}
-          <div className="bg-white/10 backdrop-blur-md border border-white/15 rounded-xl p-8 hover:bg-white/15 transition-all">
-            <div className="w-12 h-12 rounded-lg bg-[#00B4D8] text-[#002A5D] flex items-center justify-center mb-6 shadow-md">
-              <span className="material-symbols-outlined text-2xl font-bold">local_parking</span>
-            </div>
-            <h3 className="text-lg font-bold text-white mb-3">Đặc Quyền Hệ Sinh Thái</h3>
-            <p className="text-xs text-blue-100 leading-relaxed mb-4">
-              Miễn phí gửi xe dưới 5 tiếng tại tất cả trung tâm thương mại Vincom, bệnh viện Vinmec, trường học Vinschool và các khu nghỉ dưỡng Vinpearl trên toàn quốc.
-            </p>
-            <span className="inline-flex items-center gap-1 text-[#00B4D8] text-xs font-bold">
-              Hệ sinh thái Vingroup
-              <span className="material-symbols-outlined text-sm">apartment</span>
-            </span>
+                  <div className="px-6 pb-6 pt-1 flex items-center text-xs font-semibold text-slate-900 group-hover:text-[#0066CC] transition">
+                    <span>{item.cta}</span>
+                    <ArrowRight className="w-4 h-4 ml-2 group-hover:translate-x-1.5 transition" />
+                  </div>
+                </Link>
+              );
+            })}
           </div>
         </div>
+      </section>
 
-        {/* Test Drive Consultation Bar */}
-        <div className="mt-12 bg-white text-[#191C1E] rounded-2xl p-6 lg:p-8 flex flex-col md:flex-row items-center justify-between gap-6 shadow-2xl">
-          <div className="max-w-xl text-center md:text-left">
-            <h4 className="text-xl font-bold text-[#003F87]">
-              Đăng Ký Lái Thử Trải Nghiệm Tận Nơi
-            </h4>
-            <p className="text-xs text-slate-600 mt-1">
-              Đội ngũ chuyên viên VinFast sẵn sàng mang mẫu xe bạn yêu thích đến tận nhà hoặc cơ quan để bạn trải nghiệm thực tế.
+      <section id="heritage" className="bg-[#FAFAFA] text-slate-900 py-20 px-6 lg:px-16 border-b border-slate-200/80">
+        <div className="max-w-[1440px] mx-auto grid grid-cols-1 lg:grid-cols-12 gap-12 items-center">
+          <div className="lg:col-span-6 space-y-6">
+            <span className="text-xs uppercase tracking-[0.25em] text-[#0066CC] font-semibold block">
+              Hệ sinh thái năng lượng VIETCHARGE
+            </span>
+            <h2 className="font-display text-4xl lg:text-5xl font-medium text-slate-950 leading-tight">
+              An tâm di chuyển trên mọi hành trình cùng LẠC VIỆT EV
+            </h2>
+            <p className="text-slate-600 text-sm sm:text-base leading-relaxed">
+              Mỗi chiếc xe LẠC VIỆT EV được bảo chứng bởi hệ thống trạm sạc nhanh VIETCHARGE phủ khắp các trung tâm thương mại, khu đô thị và cao tốc — kết hợp bảo hành pin lên đến 10 năm.
             </p>
-          </div>
 
-          {submitted ? (
-            <div className="bg-emerald-50 border border-emerald-200 px-6 py-3 rounded-xl text-emerald-800 text-xs font-semibold flex items-center gap-2">
-              <span className="material-symbols-outlined text-emerald-600">check_circle</span>
-              Cảm ơn bạn! Chuyên viên VinFast sẽ liên hệ lại trong ít phút.
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-6 pt-6 border-t border-slate-200">
+              <div>
+                <Zap className="w-6 h-6 text-[#0066CC] mb-2.5" />
+                <div className="text-2xl font-display text-slate-950 font-semibold">150.000+</div>
+                <div className="text-xs text-slate-500 mt-1">Cổng sạc VIETCHARGE toàn quốc</div>
+              </div>
+              <div>
+                <Shield className="w-6 h-6 text-[#0066CC] mb-2.5" />
+                <div className="text-2xl font-display text-slate-950 font-semibold">10 Năm</div>
+                <div className="text-xs text-slate-500 mt-1">Bảo hành chính hãng hàng đầu</div>
+              </div>
+              <div>
+                <Cpu className="w-6 h-6 text-[#0066CC] mb-2.5" />
+                <div className="text-2xl font-display text-slate-950 font-semibold">ADAS Lv.2</div>
+                <div className="text-xs text-slate-500 mt-1">Trợ lái nâng cao thông minh</div>
+              </div>
             </div>
-          ) : (
-            <form onSubmit={handleSubmit} className="flex flex-wrap gap-2 w-full md:w-auto justify-center">
-              <input
-                type="tel"
-                value={phone}
-                onChange={(e) => setPhone(e.target.value)}
-                placeholder="Nhập số điện thoại của bạn..."
-                required
-                className="bg-slate-50 border border-slate-300 rounded-lg px-4 py-2.5 text-xs text-slate-800 placeholder:text-slate-400 focus:border-[#003F87] outline-none w-full sm:w-64"
-              />
-              <button
-                type="submit"
-                className="bg-[#003F87] hover:bg-[#002D62] text-white text-xs font-bold px-6 py-2.5 rounded-lg transition-colors whitespace-nowrap shadow-sm"
+
+            <div className="pt-2 flex flex-wrap gap-3">
+              <Link
+                href="/charging"
+                className="px-7 py-3.5 rounded-full bg-slate-950 text-white hover:bg-[#0066CC] text-xs font-semibold tracking-wider transition"
               >
-                Nhận tư vấn ngay
-              </button>
-            </form>
-          )}
+                Khám phá trạm sạc VIETCHARGE
+              </Link>
+              <Link
+                href="/services"
+                className="px-6 py-3.5 rounded-full border border-slate-300 hover:border-slate-950 text-slate-800 text-xs font-semibold tracking-wider transition"
+              >
+                Chính sách hậu mãi
+              </Link>
+            </div>
+          </div>
+
+          <div className="lg:col-span-6">
+            <div className="relative rounded-3xl overflow-hidden border border-slate-200 bg-white p-8 shadow-sm">
+              <img
+                src="/assets/cars/lv-7-mpv.webp"
+                alt="Lạc Việt EV Ecosystem"
+                loading="lazy"
+                decoding="async"
+                className="w-full h-[300px] sm:h-[320px] object-contain"
+              />
+              <div className="mt-4 pt-4 border-t border-slate-100">
+                <div className="text-xs uppercase tracking-[0.2em] text-[#0066CC] font-semibold">
+                  VIETCHARGE Fast Network
+                </div>
+                <div className="font-display text-xl text-slate-950 mt-0.5 font-medium">
+                  Sạc siêu nhanh 10% – 70% chỉ trong 22 – 36 phút
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
-      </div>
-    </section>
+      </section>
+    </>
   );
 }

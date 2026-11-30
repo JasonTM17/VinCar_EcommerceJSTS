@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="lvGrad" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#0B0B0C" />
+      <stop offset="60%" stop-color="#111927" />
+      <stop offset="100%" stop-color="#0066CC" />
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="14" fill="url(#lvGrad)" />
+  <rect x="4" y="4" width="56" height="56" rx="11" fill="#0B0B0C" stroke="#ffffff" stroke-opacity="0.18" stroke-width="1.5" />
+  <path d="M16 18h6.2v21.8h11.2V45H16V18zm16.6 0h6.6l5.4 17.6L50 18h6.4L47.5 45h-5.9L32.6 18z" fill="#ffffff" />
+  <circle cx="50" cy="42" r="3" fill="#0066CC" />
+</svg>

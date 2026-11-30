@@ -6,7 +6,7 @@ import type { Metadata } from "next";
 export const metadata: Metadata = {
   title: "Tin tức & khuyến mãi",
   description:
-    "Tin tức xe điện, khuyến mãi và chương trình ưu đãi mới nhất từ AutoNova dành cho khách hàng mua xe VinFast.",
+    "Tin tức xe điện, khuyến mãi và chương trình ưu đãi mới nhất từ Lạc Việt EV.",
   alternates: {
     canonical: "./",
   },

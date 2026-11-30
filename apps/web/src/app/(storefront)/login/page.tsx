@@ -3,7 +3,9 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { Eye, EyeOff } from "lucide-react";
 import { apiFetch } from "@/lib/api";
+import { BRAND_MARK_IMAGE } from "@/lib/car-assets";
 
 export default function Login() {
   const router = useRouter();
@@ -37,7 +39,7 @@ export default function Login() {
       setMsg(
         mode === "login"
           ? `Đăng nhập thành công! Xin chào ${res.user.name}`
-          : `Đăng ký thành công! Chào mừng ${res.user.name} gia nhập VinFast ID`,
+          : `Đăng ký thành công! Chào mừng ${res.user.name} đến với Lạc Việt EV`,
       );
       setTimeout(() => {
         const next = new URLSearchParams(window.location.search).get("next");
@@ -51,25 +53,21 @@ export default function Login() {
   }
 
   return (
-    <main className="min-h-[80vh] flex items-center justify-center px-4 py-14">
+    <main className="min-h-[80vh] flex items-center justify-center px-4 py-14 bg-[#FAFAFA]">
       <div className="w-full max-w-md bg-white rounded-3xl border border-slate-200 p-8 shadow-xl space-y-6">
         <div className="text-center space-y-2">
-          <div className="w-12 h-12 rounded-xl bg-gradient-to-tr from-[#002A5D] via-[#003F87] to-[#00B4D8] p-0.5 shadow-md mx-auto flex items-center justify-center">
-            <div className="w-full h-full bg-white rounded-[10px] flex items-center justify-center">
-              <svg className="w-7 h-7 text-[#003F87]" fill="currentColor" viewBox="0 0 24 24">
-                <path d="M12 21.35L2.5 4h4.15L12 14.88 17.35 4h4.15L12 21.35z" />
-              </svg>
-            </div>
+          <div className="w-12 h-12 rounded-full border border-slate-200 overflow-hidden bg-black mx-auto flex items-center justify-center shadow-md">
+            <img src={BRAND_MARK_IMAGE} alt="Lạc Việt EV" className="w-full h-full object-cover" />
           </div>
-          <h1 className="text-2xl font-extrabold text-[#003F87] tracking-tight">
-            {mode === "login" ? "Đăng Nhập VinFast ID" : "Tạo Tài Khoản VinFast ID"}
+          <h1 className="font-display text-3xl font-medium text-slate-950 tracking-tight">
+            {mode === "login" ? "Đăng Nhập Lạc Việt ID" : "Tạo Tài Khoản Lạc Việt ID"}
           </h1>
           <p className="text-xs text-slate-500">
-            Quản lý đơn hàng đặt cọc xe, lịch hẹn lái thử và dịch vụ hậu mãi.
+            Quản lý đơn hàng đặt cọc xe điện, lịch hẹn lái thử và dịch vụ hậu mãi.
           </p>
         </div>
 
-        <div className="grid grid-cols-2 rounded-xl bg-slate-100 p-1 text-xs font-bold">
+        <div className="grid grid-cols-2 rounded-full bg-slate-100 p-1 text-xs font-semibold">
           <button
             type="button"
             onClick={() => {
@@ -77,8 +75,8 @@ export default function Login() {
               setError("");
               setMsg("");
             }}
-            className={`py-2 rounded-lg transition-all ${
-              mode === "login" ? "bg-white text-[#003F87] shadow-sm" : "text-slate-500 hover:text-slate-700"
+            className={`py-2 rounded-full transition-all cursor-pointer ${
+              mode === "login" ? "bg-white text-slate-950 shadow-sm" : "text-slate-500 hover:text-slate-700"
             }`}
           >
             Đăng nhập
@@ -90,8 +88,8 @@ export default function Login() {
               setError("");
               setMsg("");
             }}
-            className={`py-2 rounded-lg transition-all ${
-              mode === "register" ? "bg-white text-[#003F87] shadow-sm" : "text-slate-500 hover:text-slate-700"
+            className={`py-2 rounded-full transition-all cursor-pointer ${
+              mode === "register" ? "bg-white text-slate-950 shadow-sm" : "text-slate-500 hover:text-slate-700"
             }`}
           >
             Đăng ký mới
@@ -99,9 +97,7 @@ export default function Login() {
         </div>
 
         {error && (
-          <div className="p-3 bg-red-50 border border-red-200 rounded-xl text-xs text-red-700">
-            {error}
-          </div>
+          <div className="p-3 bg-red-50 border border-red-200 rounded-xl text-xs text-red-700">{error}</div>
         )}
 
         {msg && (
@@ -120,7 +116,7 @@ export default function Login() {
                 onChange={(e) => setName(e.target.value)}
                 required
                 minLength={2}
-                className="w-full bg-slate-50 border border-slate-300 rounded-lg px-3.5 py-2.5 focus:border-[#003F87] outline-none"
+                className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-2.5 focus:border-[#0066CC] outline-none"
                 placeholder="Nguyễn Văn A"
               />
             </div>
@@ -133,8 +129,8 @@ export default function Login() {
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               required
-              className="w-full bg-slate-50 border border-slate-300 rounded-lg px-3.5 py-2.5 focus:border-[#003F87] outline-none"
-              placeholder="example@vinfast.vn"
+              className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-2.5 focus:border-[#0066CC] outline-none"
+              placeholder="example@lacvietev.vn"
             />
           </div>
 
@@ -149,18 +145,16 @@ export default function Login() {
                 onChange={(e) => setPassword(e.target.value)}
                 required
                 minLength={mode === "register" ? 8 : undefined}
-                className="w-full bg-slate-50 border border-slate-300 rounded-lg px-3.5 py-2.5 pr-10 focus:border-[#003F87] outline-none"
+                className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-2.5 pr-10 focus:border-[#0066CC] outline-none"
                 placeholder="••••••••"
               />
               <button
                 type="button"
                 onClick={() => setShowPassword((prev) => !prev)}
                 aria-label={showPassword ? "Ẩn mật khẩu" : "Hiện mật khẩu"}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
               >
-                <span className="material-symbols-outlined text-lg">
-                  {showPassword ? "visibility_off" : "visibility"}
-                </span>
+                {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
               </button>
             </div>
           </div>
@@ -168,7 +162,7 @@ export default function Login() {
           <button
             type="submit"
             disabled={loading}
-            className="w-full bg-[#003F87] hover:bg-[#002D62] text-white text-xs font-bold py-3 rounded-xl shadow transition-all disabled:opacity-50"
+            className="w-full bg-slate-950 hover:bg-[#0066CC] text-white text-xs font-semibold py-3 rounded-full shadow transition-all disabled:opacity-50 cursor-pointer"
           >
             {loading
               ? "Đang xác thực..."
@@ -179,7 +173,7 @@ export default function Login() {
         </form>
 
         <div className="text-center pt-2">
-          <Link href="/" className="text-xs text-[#003F87] font-semibold hover:underline">
+          <Link href="/" className="text-xs text-[#0066CC] font-semibold hover:underline">
             ← Quay lại trang chủ
           </Link>
         </div>

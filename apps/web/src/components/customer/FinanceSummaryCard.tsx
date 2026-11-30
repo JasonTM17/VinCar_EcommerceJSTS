@@ -1,3 +1,4 @@
+import { CreditCard, Wallet } from "lucide-react";
 import { formatVND } from "@/lib/formatters";
 
 /**
@@ -154,8 +155,8 @@ export function FinanceSummaryCard({ finance }: { finance: FinanceSummary }) {
     <div className="bg-white rounded-2xl p-6 sm:p-8 border border-slate-200 shadow-sm">
       {/* Card header + one-line order summary */}
       <div className="flex items-center gap-3 pb-4 mb-5 border-b border-slate-100">
-        <div className="w-10 h-10 rounded-xl bg-blue-50 text-[#003F87] flex items-center justify-center shrink-0">
-          <span className="material-symbols-outlined text-xl">account_balance_wallet</span>
+        <div className="w-10 h-10 rounded-xl bg-blue-50 text-[#0066CC] flex items-center justify-center shrink-0">
+          <Wallet className="w-5 h-5" aria-hidden="true" />
         </div>
         <div>
           <h2 className="text-sm sm:text-base font-black text-slate-900">Tài chính của bạn</h2>
@@ -184,14 +185,12 @@ export function FinanceSummaryCard({ finance }: { finance: FinanceSummary }) {
       {/* Recent payments */}
       <div className="mt-5 pt-5 border-t border-slate-100">
         <div className="flex items-center gap-2 mb-3">
-          <span className="material-symbols-outlined text-base text-slate-400">payments</span>
+          <CreditCard className="w-4 h-4 text-slate-400" aria-hidden="true" />
           <h3 className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Thanh toán gần đây</h3>
         </div>
         {recentPayments.length === 0 ? (
           <div className="flex flex-col items-center gap-1 rounded-xl border border-dashed border-slate-200 bg-slate-50 px-4 py-6 text-center">
-            <span className="material-symbols-outlined text-2xl text-slate-300" aria-hidden="true">
-              payments
-            </span>
+            <CreditCard className="w-6 h-6 text-slate-300" aria-hidden="true" />
             <p className="text-xs font-bold text-slate-600">Chưa có giao dịch thanh toán nào.</p>
             <p className="text-[11px] text-slate-400">
               Giao dịch đặt cọc gần đây của bạn sẽ hiển thị tại đây.

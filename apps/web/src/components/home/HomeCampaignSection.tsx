@@ -1,142 +1,150 @@
-import Image from "next/image";
+"use client";
+
 import Link from "next/link";
-import { CAMPAIGN_ASSETS, type CampaignStoryImage } from "@/lib/car-assets";
+import { ArrowRight, BatteryCharging, Calendar, MapPin, ShieldCheck, Zap } from "lucide-react";
+import { CAMPAIGN_ASSETS } from "@/lib/car-assets";
 
-export type CampaignStory = {
-  eyebrow: string;
-  title: string;
-  description: string;
-  image: CampaignStoryImage;
-};
-
-export type CampaignVideo = {
-  src: string;
-  poster: string;
-  caption?: string;
-};
-
-export type CampaignContent = {
-  eyebrow: string;
-  title: string;
-  description: string;
-  video: CampaignVideo;
-  stories: [CampaignStory, CampaignStory, CampaignStory];
-  cta?: { label: string; href: string };
-};
-
-export type HomeCampaignSectionProps = {
-  content?: CampaignContent;
-  className?: string;
-};
-
-export const DEFAULT_CAMPAIGN_CONTENT: CampaignContent = {
-  eyebrow: "Câu chuyện VinFast",
-  title: "Hành trình điện hóa của Việt Nam",
-  description: "Thiết kế chuẩn quốc tế, sản xuất tại nhà máy Hải Phòng, hướng tới cộng đồng xe điện toàn cầu.",
-  video: {
-    ...CAMPAIGN_ASSETS.video,
-    caption: "Video giới thiệu dòng xe điện VinFast.",
+const HIGHLIGHTS = [
+  {
+    icon: Zap,
+    stat: "3,1 giây",
+    label: "Tăng tốc 0 – 100 km/h",
+    desc: "Mô-men xoắn tức thì từ hai mô-tơ điện hiệu suất cao lên tới 450 HP — phản hồi chân ga mượt mà không độ trễ.",
   },
-  stories: [
-    {
-      eyebrow: "Vận hành",
-      title: "Cảm giác lái thuần điện",
-      description: "Gia tốc mượt mà, vận hành êm ái trên mọi hành trình.",
-      image: CAMPAIGN_ASSETS.stories.motion,
-    },
-    {
-      eyebrow: "Hạ tầng",
-      title: "Mạng lưới trạm sạc",
-      description: "Hơn 150.000 cổng sạc trên toàn quốc, sạc nhanh tiện lợi.",
-      image: CAMPAIGN_ASSETS.stories.charging,
-    },
-    {
-      eyebrow: "Thiết kế",
-      title: "Tỉ mỉ từng đường nét",
-      description: "Ngôn ngữ thiết kế hiện đại, đậm bản sắc Việt Nam.",
-      image: CAMPAIGN_ASSETS.stories.detail,
-    },
-  ],
-  cta: { label: "Khám phá dòng xe", href: "/vehicles" },
-};
+  {
+    icon: BatteryCharging,
+    stat: "22 phút",
+    label: "Sạc nhanh VIETCHARGE 10–80%",
+    desc: "Quãng đường di chuyển thực tế lên đến 540 km/lần sạc, kết nối 150.000+ trụ sạc siêu nhanh trên toàn quốc.",
+  },
+  {
+    icon: ShieldCheck,
+    stat: "0 VNĐ",
+    label: "Lệ phí trước bạ & Bảo hành 10 năm",
+    desc: "Hưởng trọn ưu đãi thuế trước bạ 0% cho xe thuần điện cùng gói bảo dưỡng và cứu hộ pin 24/7 chính hãng.",
+  },
+  {
+    icon: MapPin,
+    stat: "30 giây",
+    label: "Đặt lịch lái thử & Tư vấn 1:1",
+    desc: "Trải nghiệm thực tế xe ngay tại Showroom gần nhà bạn cùng chuyên viên tư vấn tài chính trả góp tối ưu.",
+  },
+];
 
-const FOCUS_RING =
-  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00B4D8] focus-visible:ring-offset-2 focus-visible:ring-offset-[#071326]";
-
-function StoryCard({ story, className = "" }: { story: CampaignStory; className?: string }) {
+export function HomeCampaignSection() {
   return (
-    <article className={`overflow-hidden rounded-2xl border border-white/10 bg-white/5 ${className}`}>
-      <Image
-        src={story.image.src}
-        alt={story.image.alt}
-        width={story.image.width}
-        height={story.image.height}
-        sizes="(min-width: 1024px) 33vw, (min-width: 640px) 50vw, 100vw"
-        className="aspect-[4/3] w-full object-cover"
-      />
-      <div className="p-4 sm:p-5">
-        <p className="text-xs font-semibold uppercase tracking-wider text-[#00B4D8]">
-          {story.eyebrow}
-        </p>
-        <h3 className="mt-1 text-lg font-bold text-white">{story.title}</h3>
-        <p className="mt-1 text-sm leading-relaxed text-slate-300">{story.description}</p>
-      </div>
-    </article>
-  );
-}
+    <section className="bg-white text-slate-900 py-20 px-6 lg:px-16 border-b border-slate-200/80">
+      <div className="max-w-[1440px] mx-auto">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-center mb-16">
+          <div className="lg:col-span-6 space-y-5">
+            <span className="text-xs uppercase tracking-[0.25em] text-[#0066CC] font-semibold block">
+              LẠC VIỆT EV trong kỷ nguyên điện hóa
+            </span>
+            <h2 className="font-display text-4xl sm:text-5xl text-slate-950 leading-[1.12] font-medium">
+              Thiết kế để chinh phục ngay từ cái nhìn đầu tiên
+            </h2>
+            <p className="text-slate-600 text-sm sm:text-base leading-relaxed">
+              Tham khảo chuẩn mực trình diễn xe sang Châu Âu: chúng tôi tách riêng từng phân khúc ô tô điện theo{" "}
+              <strong className="font-semibold text-slate-900">số hành khách</strong> và{" "}
+              <strong className="font-semibold text-slate-900">khối lượng thực tải</strong>, giúp bạn chọn đúng mẫu xe tối ưu chi phí mà vẫn tận hưởng công nghệ dẫn đầu.
+            </p>
+            <div className="flex flex-wrap items-center gap-3 pt-2">
+              <Link
+                href="/vehicles/vf-7"
+                className="px-6 py-3.5 rounded-full bg-slate-950 hover:bg-[#0066CC] text-white text-xs font-semibold tracking-wider transition inline-flex items-center space-x-2"
+              >
+                <span>Trải nghiệm mô hình 3D xoay 360°</span>
+                <ArrowRight className="w-4 h-4" />
+              </Link>
+              <Link
+                href="/test-drive?model=vf-7"
+                className="px-6 py-3.5 rounded-full border border-slate-300 hover:border-slate-950 text-slate-800 text-xs font-semibold tracking-wider transition inline-flex items-center space-x-2"
+              >
+                <Calendar className="w-4 h-4 text-[#0066CC]" />
+                <span>Đăng ký lái thử ngay</span>
+              </Link>
+            </div>
+          </div>
 
-export function HomeCampaignSection({ content = DEFAULT_CAMPAIGN_CONTENT, className = "" }: HomeCampaignSectionProps) {
-  const { eyebrow, title, description, video, stories, cta } = content;
-
-  return (
-    <section className={`bg-[#071326] text-white ${className}`}>
-      <div className="mx-auto max-w-7xl px-4 py-16 sm:px-6 sm:py-20 lg:px-8">
-        <header className="mx-auto max-w-2xl text-center">
-          <p className="text-xs font-semibold uppercase tracking-widest text-[#00B4D8]">{eyebrow}</p>
-          <h2 className="mt-2 text-3xl font-extrabold tracking-tight sm:text-4xl">{title}</h2>
-          <p className="mt-3 text-sm leading-relaxed text-slate-300 sm:text-base">{description}</p>
-        </header>
-
-        <div className="mt-12 grid gap-6 lg:grid-cols-12">
-          <figure className="overflow-hidden rounded-2xl border border-white/10 bg-black lg:col-span-7">
-            <video
-              controls
-              preload="metadata"
-              poster={video.poster}
-              playsInline
-              aria-label="Video giới thiệu xe điện VinFast"
-              className="aspect-video w-full bg-black object-cover"
+          <div className="lg:col-span-6">
+            <Link
+              href="/vehicles/vf-7"
+              className="group block bg-white rounded-3xl border border-slate-200 p-6 shadow-sm hover:shadow-xl transition"
             >
-              <source src={video.src} type="video/mp4" />
-              Trình duyệt của bạn không hỗ trợ phát video.
-            </video>
-            {video.caption && (
-              <figcaption className="border-t border-white/10 px-4 py-3 text-sm text-slate-300">
-                {video.caption}
-              </figcaption>
-            )}
-          </figure>
-
-          <div className="grid gap-6 sm:grid-cols-2 lg:col-span-5 lg:grid-cols-1">
-            {stories[0] && <StoryCard story={stories[0]} />}
-            {stories[1] && <StoryCard story={stories[1]} />}
-            {stories[2] && <StoryCard story={stories[2]} />}
+              <div className="aspect-[16/9] flex items-center justify-center overflow-hidden bg-white">
+                <img
+                  src="/assets/cars/lv-sport-gt.webp"
+                  alt="Lạc Việt LV-Sport GT"
+                  loading="lazy"
+                  decoding="async"
+                  className="w-full h-full object-contain group-hover:scale-105 transition duration-500"
+                />
+              </div>
+              <div className="mt-4 pt-4 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="font-semibold text-slate-950">
+                  Lạc Việt LV-Sport GT • 2 hành khách • Thực tải 220 kg
+                </span>
+                <span className="text-[#0066CC] font-semibold inline-flex items-center gap-1">
+                  <span>Khám phá ngay</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </span>
+              </div>
+            </Link>
           </div>
         </div>
 
-        {cta && (
-          <div className="mt-10 text-center">
-            <Link
-              href={cta.href}
-              className={`inline-flex min-h-11 items-center gap-2 rounded-lg bg-[#003F87] px-7 text-sm font-bold text-white shadow-lg transition-colors hover:bg-[#002D62] ${FOCUS_RING}`}
-            >
-              {cta.label}
-              <span aria-hidden="true" className="material-symbols-outlined text-lg">
-                arrow_forward
-              </span>
-            </Link>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5 mb-14">
+          {HIGHLIGHTS.map((item) => {
+            const Icon = item.icon;
+            return (
+              <div
+                key={item.label}
+                className="rounded-3xl border border-slate-200 bg-[#FAFAFA] p-6 hover:border-[#0066CC]/40 transition"
+              >
+                <div className="w-10 h-10 rounded-2xl bg-blue-50 text-[#0066CC] flex items-center justify-center mb-4">
+                  <Icon className="w-5 h-5" />
+                </div>
+                <div className="font-display text-3xl font-semibold text-slate-950">{item.stat}</div>
+                <div className="text-xs font-bold text-slate-900 mt-1">{item.label}</div>
+                <p className="text-xs text-slate-600 mt-2 leading-relaxed">{item.desc}</p>
+              </div>
+            );
+          })}
+        </div>
+
+        <div className="rounded-3xl overflow-hidden border border-slate-200 bg-[#0B0B0C] text-[#F5F3EE] grid grid-cols-1 lg:grid-cols-12 items-center">
+          <div className="lg:col-span-5 p-8 lg:p-10 space-y-4">
+            <span className="text-[11px] uppercase tracking-[0.22em] text-[#C9C5BD] font-semibold block">
+              Phim giới thiệu thương hiệu
+            </span>
+            <h3 className="font-display text-3xl font-medium text-[#F5F3EE] leading-snug">
+              Nghệ thuật chế tác điện hóa thuần Việt
+            </h3>
+            <p className="text-xs sm:text-sm text-[#F5F3EE]/75 leading-relaxed font-light">
+              Từ đường nét khí động học đến không gian nội thất tinh giản, mỗi chiếc xe LẠC VIỆT EV được tinh chỉnh cho trải nghiệm êm ái trên mọi cung đường Việt Nam.
+            </p>
+            <div className="pt-2">
+              <Link
+                href="/vehicles"
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#C9C5BD] text-[#0B0B0C] text-xs font-semibold hover:bg-[#F5F3EE] transition"
+              >
+                <span>Khám phá bộ sưu tập</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </Link>
+            </div>
           </div>
-        )}
+          <div className="lg:col-span-7 bg-black">
+            <video
+              controls
+              playsInline
+              preload="metadata"
+              poster={CAMPAIGN_ASSETS.video.poster}
+              className="w-full h-[260px] sm:h-[340px] object-cover"
+            >
+              <source src={CAMPAIGN_ASSETS.video.src} type="video/mp4" />
+            </video>
+          </div>
+        </div>
       </div>
     </section>
   );

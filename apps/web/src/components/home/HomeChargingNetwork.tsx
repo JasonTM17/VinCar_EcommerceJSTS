@@ -1,106 +1,155 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
-import { VGREEN_MAP_IMAGE } from "@/lib/car-assets";
+import { useRouter } from "next/navigation";
+import { ArrowRight, Calendar, MapPin, Navigation, Phone, Search } from "lucide-react";
+import { apiFetch } from "@/lib/api";
+
+type Dealer = {
+  id: string;
+  name: string;
+  province: string;
+  city: string;
+  address: string;
+  phone: string;
+};
 
 export function HomeChargingNetwork() {
+  const router = useRouter();
+  const [dealers, setDealers] = useState<Dealer[]>([]);
   const [searchQuery, setSearchQuery] = useState("");
+  const [gpsStatus, setGpsStatus] = useState<string | null>(null);
+  const [locating, setLocating] = useState(false);
+
+  useEffect(() => {
+    apiFetch<Dealer[]>("/dealers")
+      .then((list) => {
+        if (Array.isArray(list)) setDealers(list);
+      })
+      .catch(() => {});
+  }, []);
+
+  function handleFindNearest() {
+    setLocating(true);
+    if (!navigator.geolocation) {
+      setGpsStatus("Trình duyệt không hỗ trợ GPS. Đang hiển thị các showroom tiêu biểu.");
+      setLocating(false);
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(
+      () => {
+        setGpsStatus("Đã xác định vị trí của bạn — hiển thị các showroom & trạm VIETCHARGE sẵn sàng phục vụ.");
+        setLocating(false);
+      },
+      () => {
+        setGpsStatus("Đang hiển thị mạng lưới showroom chính hãng trên toàn quốc.");
+        setLocating(false);
+      },
+      { timeout: 4000 },
+    );
+  }
+
+  function handleSearchSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    router.push(`/dealers?q=${encodeURIComponent(searchQuery.trim())}`);
+  }
 
   return (
-    <section className="py-20 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8" id="charging-network">
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 items-center">
-        {/* Left Column: Stats & Search (6 cols) */}
-        <div className="lg:col-span-6 space-y-8">
+    <section id="nearest-store" className="bg-white text-slate-900 py-20 px-6 lg:px-16 border-b border-slate-200/80 scroll-mt-16">
+      <div className="max-w-[1440px] mx-auto space-y-10">
+        <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
           <div>
-            <span className="text-xs font-bold text-[#00B4D8] uppercase tracking-widest block mb-2">
-              HẠ TẦNG XANH TIÊN PHONG
+            <span className="text-xs uppercase tracking-[0.25em] text-[#0066CC] font-semibold block">
+              Showroom &amp; Trạm sạc VIETCHARGE
             </span>
-            <h2 className="text-3xl sm:text-4xl font-extrabold text-[#003F87] tracking-tight">
-              Hệ Thống Trạm Sạc V-GREEN Phủ Sóng Toàn Quốc
+            <h2 className="font-display text-4xl lg:text-5xl font-medium text-slate-950 mt-2">
+              Tìm cửa hàng gần bạn nhất
             </h2>
-            <p className="text-sm text-slate-600 mt-4 leading-relaxed">
-              Mạng lưới trạm sạc xe điện lớn nhất Việt Nam được đầu tư bởi V-GREEN, hiện diện trên khắp 63 tỉnh thành, các tuyến cao tốc huyết mạch, trung tâm thương mại và đô thị lớn.
+            <p className="text-sm text-slate-500 mt-2 max-w-2xl">
+              Ghé showroom LẠC VIỆT EV để xem xe trực tiếp, sạc nhanh DC tại hệ thống VIETCHARGE hoặc đặt lịch lái thử cùng chuyên viên tư vấn.
             </p>
           </div>
 
-          {/* 4 Core Stats Grid */}
-          <div className="grid grid-cols-2 gap-4">
-            <div className="p-4 rounded-xl bg-slate-50 border border-slate-200">
-              <span className="text-3xl font-extrabold text-[#003F87] block">150.000+</span>
-              <span className="text-xs text-slate-600 mt-1 block">Cổng sạc trên 63 tỉnh thành</span>
-            </div>
-
-            <div className="p-4 rounded-xl bg-slate-50 border border-slate-200">
-              <span className="text-3xl font-extrabold text-[#00B4D8] block">≤ 3.5 km</span>
-              <span className="text-xs text-slate-600 mt-1 block">Khoảng cách trung bình nội đô</span>
-            </div>
-
-            <div className="p-4 rounded-xl bg-slate-50 border border-slate-200">
-              <span className="text-3xl font-extrabold text-[#003F87] block">10 Năm</span>
-              <span className="text-xs text-slate-600 mt-1 block">Bảo hành xe hoặc 200.000 km</span>
-            </div>
-
-            <div className="p-4 rounded-xl bg-slate-50 border border-slate-200">
-              <span className="text-3xl font-extrabold text-[#00B4D8] block">24/7</span>
-              <span className="text-xs text-slate-600 mt-1 block">Cứu hộ & Mobile Service lưu động</span>
-            </div>
-          </div>
-
-          {/* Quick Station Search */}
-          <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
-            <label htmlFor="station-search" className="block text-xs font-bold text-[#003F87] uppercase tracking-wide mb-2">
-              Tìm trạm sạc hoặc showroom gần bạn nhất
-            </label>
-            <div className="flex gap-2">
-              <div className="relative flex-1">
-                <span className="material-symbols-outlined absolute left-3 top-2.5 text-slate-400 text-xl">
-                  search
-                </span>
-                <input
-                  id="station-search"
-                  type="text"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Nhập địa chỉ, quận/huyện hoặc tỉnh thành..."
-                  className="w-full bg-slate-50 border border-slate-300 rounded-lg pl-10 pr-4 py-2.5 text-xs text-slate-800 placeholder:text-slate-400 focus:border-[#003F87] outline-none"
-                />
-              </div>
-              <Link
-                href={`/dealers?q=${encodeURIComponent(searchQuery)}`}
-                className="bg-[#003F87] hover:bg-[#002D62] text-white text-xs font-bold px-5 py-2.5 rounded-lg transition-colors shrink-0 flex items-center gap-1.5"
-              >
-                <span>Tìm kiếm</span>
-                <span className="material-symbols-outlined text-sm">arrow_forward</span>
-              </Link>
-            </div>
+          <div className="flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              onClick={handleFindNearest}
+              disabled={locating}
+              className="px-5 py-3 rounded-full bg-slate-950 hover:bg-[#0066CC] text-white text-xs font-semibold inline-flex items-center gap-2 transition cursor-pointer disabled:opacity-60"
+            >
+              <Navigation className="w-3.5 h-3.5" />
+              <span>{locating ? "Đang định vị..." : "Định vị Showroom gần tôi"}</span>
+            </button>
+            <Link
+              href="/dealers"
+              className="px-5 py-3 rounded-full border border-slate-300 hover:border-slate-950 text-xs font-semibold text-slate-800 inline-flex items-center gap-1.5 transition"
+            >
+              <span>Xem tất cả showroom</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </Link>
           </div>
         </div>
 
-        {/* Right Column: Visual Map Card (6 cols) */}
-        <div className="lg:col-span-6">
-          <div className="bg-[#0B2545] rounded-2xl overflow-hidden shadow-2xl border border-slate-700 p-3 sm:p-4 group">
-            <div className="relative h-[380px] sm:h-[460px] rounded-xl overflow-hidden bg-slate-900 flex items-center justify-center">
-              <img
-                src={VGREEN_MAP_IMAGE}
-                alt="Bản đồ mạng lưới trạm sạc V-GREEN Việt Nam"
-                className="w-full h-full object-cover opacity-90 transition-transform duration-500 group-hover:scale-105"
-              />
+        <form onSubmit={handleSearchSubmit} className="max-w-xl flex gap-2">
+          <div className="relative flex-1">
+            <Search className="w-4 h-4 text-slate-400 absolute left-4 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Tìm theo tên showroom, quận/huyện hoặc tỉnh thành..."
+              className="w-full rounded-full border border-slate-300 bg-[#FAFAFA] pl-11 pr-4 py-2.5 text-xs sm:text-sm text-slate-800 outline-none focus:border-[#0066CC]"
+            />
+          </div>
+          <button
+            type="submit"
+            className="px-5 py-2.5 rounded-full bg-[#0066CC] hover:bg-[#0055B3] text-white text-xs font-semibold transition cursor-pointer"
+          >
+            Tìm kiếm
+          </button>
+        </form>
 
-              {/* Status Overlay Badges */}
-              <div className="absolute top-4 left-4 bg-white/90 backdrop-blur-md px-3.5 py-1.5 rounded-lg border border-white/40 shadow text-xs">
-                <span className="flex items-center gap-2 font-bold text-[#003F87]">
-                  <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-ping" />
-                  Trạm sạc đang hoạt động: 99.4%
+        {gpsStatus && (
+          <div className="rounded-2xl bg-blue-50 border border-blue-200 px-4 py-3 text-xs font-medium text-[#0066CC]">
+            {gpsStatus}
+          </div>
+        )}
+
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+          {dealers.slice(0, 6).map((d) => (
+            <div
+              key={d.id}
+              className="rounded-3xl border border-slate-200 bg-[#FAFAFA] p-6 flex flex-col justify-between space-y-5 hover:border-[#0066CC]/50 transition"
+            >
+              <div>
+                <span className="inline-block text-[10px] font-semibold uppercase tracking-wider text-[#0066CC] bg-blue-50 px-2.5 py-0.5 rounded-full mb-2">
+                  {d.province || d.city}
                 </span>
+                <h3 className="font-display text-xl font-medium text-slate-950">{d.name}</h3>
+                <p className="text-xs text-slate-600 mt-1.5 flex items-start gap-1.5">
+                  <MapPin className="w-3.5 h-3.5 text-[#0066CC] shrink-0 mt-0.5" />
+                  <span>{d.address}</span>
+                </p>
               </div>
-
-              <div className="absolute bottom-4 right-4 bg-white/90 backdrop-blur-md px-3.5 py-1.5 rounded-lg border border-white/40 shadow text-xs text-right">
-                <div className="font-bold text-[#003F87]">V-GREEN Ultra Fast Charge</div>
-                <span className="text-[10px] text-slate-600">Công suất sạc lên đến 360 kW</span>
+              <div className="flex items-center gap-2 pt-3 border-t border-slate-200">
+                <Link
+                  href={`/test-drive?dealerId=${d.id}`}
+                  className="flex-1 py-2.5 px-3 rounded-full bg-slate-950 hover:bg-[#0066CC] text-white text-xs font-semibold text-center transition inline-flex items-center justify-center gap-1.5"
+                >
+                  <Calendar className="w-3.5 h-3.5" />
+                  <span>Đặt lái thử</span>
+                </Link>
+                <a
+                  href={`tel:${d.phone.replace(/\s+/g, "")}`}
+                  className="py-2.5 px-3 rounded-full border border-slate-300 bg-white hover:border-[#0066CC] text-slate-700 text-xs font-semibold inline-flex items-center gap-1 transition"
+                >
+                  <Phone className="w-3.5 h-3.5 text-[#0066CC]" />
+                  <span>{d.phone}</span>
+                </a>
               </div>
             </div>
-          </div>
+          ))}
         </div>
       </div>
     </section>

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
+import { Bot, MessageCircle, Send, Trash2, X } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { ChatMessageList } from "./ChatMessageList";
 import type { ChatHistoryResponse, ChatMessageResponse, ChatMessageView } from "./chat-types";
@@ -11,7 +12,7 @@ const SESSION_KEY = "autonova_chat_session_id";
 const WELCOME: ChatMessageView = {
   id: "welcome",
   role: "ASSISTANT",
-  content: "Xin chào! Anh/chị cần tư vấn mẫu xe, giá, tầm di chuyển hay lịch lái thử?",
+  content: "Xin chào! Anh/chị cần tư vấn mẫu xe Lạc Việt EV, giá lăn bánh, tầm di chuyển hay lịch lái thử?",
 };
 
 const DEFAULT_SUGGESTIONS = ["Xe dưới 700 triệu", "Xe 7 chỗ", "So sánh VF 7 và VF 9", "Đặt lái thử"];
@@ -25,6 +26,7 @@ export function ChatWidget() {
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
   const loadedSessionRef = useRef<string | null>(null);
@@ -40,13 +42,16 @@ export function ChatWidget() {
     apiFetch<ChatHistoryResponse>(`/chat/sessions/${sessionId}/messages`, { token })
       .then((history) => {
         if (history.messages.length === 0) return;
-        setMessages(history.messages.map((message) => ({
-          id: message.id,
-          role: message.role,
-          content: message.content,
-          createdAt: message.createdAt,
-          actions: message.metadata?.actions,
-        })));
+        setMessages(
+          history.messages.map((message) => ({
+            id: message.id,
+            role: message.role,
+            content: message.content,
+            createdAt: message.createdAt,
+            actions: message.metadata?.actions,
+            citations: message.metadata?.citations,
+          })),
+        );
       })
       .catch(() => {
         window.localStorage.removeItem(SESSION_KEY);
@@ -105,14 +110,18 @@ export function ChatWidget() {
       loadedSessionRef.current = response.sessionId;
       setSessionId(response.sessionId);
       setSuggestions(response.suggestions);
-      setMessages((current) => [...current, {
-        id: response.message.id,
-        role: "ASSISTANT",
-        content: response.message.content,
-        createdAt: response.message.createdAt,
-        actions: response.actions,
-        vehicles: response.vehicles,
-      }]);
+      setMessages((current) => [
+        ...current,
+        {
+          id: response.message.id,
+          role: "ASSISTANT",
+          content: response.message.content,
+          createdAt: response.message.createdAt,
+          actions: response.actions,
+          vehicles: response.vehicles,
+          citations: response.citations,
+        },
+      ]);
     } catch {
       setError("Không gửi được tin nhắn. Vui lòng thử lại.");
     } finally {
@@ -123,13 +132,14 @@ export function ChatWidget() {
   async function deleteConversation() {
     if (!sessionId) {
       resetConversation();
+      setConfirmDelete(false);
       return;
     }
-    if (!window.confirm("Xóa toàn bộ cuộc trò chuyện này?")) return;
     try {
       const token = window.localStorage.getItem("autonova_token");
       await apiFetch(`/chat/sessions/${sessionId}`, { method: "DELETE", token });
       resetConversation();
+      setConfirmDelete(false);
     } catch {
       setError("Không xóa được cuộc trò chuyện.");
     }
@@ -139,22 +149,51 @@ export function ChatWidget() {
     <>
       {open && (
         <section
-          aria-label="Tư vấn xe"
-          className="fixed bottom-24 right-4 z-[70] flex h-[min(680px,calc(100dvh-7.5rem))] w-[min(430px,calc(100vw-2rem))] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-[#F8FAFC] shadow-2xl"
+          aria-label="Tư vấn xe Lạc Việt EV"
+          className="fixed bottom-24 right-4 z-[70] flex h-[min(640px,calc(100dvh-7.5rem))] w-[min(420px,calc(100vw-2rem))] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-[#FAFAFA] shadow-2xl"
         >
-          <header className="flex items-center gap-3 bg-[#071326] px-4 py-3 text-white">
-            <span className="flex h-9 w-9 items-center justify-center rounded-full bg-[#003F87]">
-              <span className="material-symbols-outlined text-xl">smart_toy</span>
+          <header className="flex items-center gap-3 bg-[#0B0B0C] px-4 py-3 text-[#F5F3EE]">
+            <span className="flex h-9 w-9 items-center justify-center rounded-full bg-[#0066CC]">
+              <Bot className="w-5 h-5 text-white" />
             </span>
             <div className="min-w-0 flex-1">
-              <h2 className="text-sm font-extrabold">Tư vấn xe</h2>
-              <p className="text-[11px] text-slate-300">Trả lời theo dữ liệu đang mở bán</p>
+              <h2 className="text-sm font-semibold">Tư vấn xe Lạc Việt EV</h2>
+              <p className="text-[11px] text-[#C9C5BD]">Trả lời theo dữ liệu đang mở bán</p>
             </div>
-            <button type="button" onClick={deleteConversation} aria-label="Xóa cuộc trò chuyện" className="rounded-full p-2 text-slate-300 hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00B4D8]">
-              <span className="material-symbols-outlined text-xl">delete</span>
-            </button>
-            <button type="button" onClick={() => setOpen(false)} aria-label="Đóng tư vấn" className="rounded-full p-2 text-slate-300 hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00B4D8]">
-              <span className="material-symbols-outlined text-xl">close</span>
+            {confirmDelete ? (
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => void deleteConversation()}
+                  className="rounded-lg bg-red-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-red-700 cursor-pointer"
+                >
+                  Xóa
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmDelete(false)}
+                  className="rounded-lg bg-white/10 px-2 py-1 text-[11px] font-semibold text-slate-200 hover:bg-white/20 cursor-pointer"
+                >
+                  Hủy
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => (sessionId ? setConfirmDelete(true) : resetConversation())}
+                aria-label="Xóa cuộc trò chuyện"
+                className="rounded-full p-2 text-slate-300 hover:bg-white/10 hover:text-white cursor-pointer"
+              >
+                <Trash2 className="w-4 h-4" />
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setOpen(false)}
+              aria-label="Đóng tư vấn"
+              className="rounded-full p-2 text-slate-300 hover:bg-white/10 hover:text-white cursor-pointer"
+            >
+              <X className="w-4 h-4" />
             </button>
           </header>
 
@@ -170,7 +209,11 @@ export function ChatWidget() {
             <div ref={bottomRef} />
           </div>
 
-          {error && <p role="alert" className="border-t border-red-100 bg-red-50 px-4 py-2 text-xs font-semibold text-red-700">{error}</p>}
+          {error && (
+            <p role="alert" className="border-t border-red-100 bg-red-50 px-4 py-2 text-xs font-semibold text-red-700">
+              {error}
+            </p>
+          )}
 
           <div className="border-t border-slate-200 bg-white px-3 py-2">
             <div className="mb-2 flex gap-2 overflow-x-auto pb-1">
@@ -180,7 +223,7 @@ export function ChatWidget() {
                   type="button"
                   onClick={() => void sendMessage(suggestion)}
                   disabled={loading}
-                  className="shrink-0 rounded-full border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-[#003F87] hover:border-[#003F87] disabled:opacity-50"
+                  className="shrink-0 rounded-full border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-[#0066CC] hover:border-[#0066CC] disabled:opacity-50 cursor-pointer"
                 >
                   {suggestion}
                 </button>
@@ -193,7 +236,9 @@ export function ChatWidget() {
                 void sendMessage(input);
               }}
             >
-              <label htmlFor="chat-message-input" className="sr-only">Nội dung tin nhắn</label>
+              <label htmlFor="chat-message-input" className="sr-only">
+                Nội dung tin nhắn
+              </label>
               <input
                 id="chat-message-input"
                 ref={inputRef}
@@ -201,15 +246,15 @@ export function ChatWidget() {
                 onChange={(event) => setInput(event.target.value)}
                 maxLength={800}
                 placeholder="Nhập câu hỏi…"
-                className="h-11 min-w-0 flex-1 rounded-xl border border-slate-200 px-3 text-sm outline-none transition-colors focus:border-[#003F87] focus:ring-2 focus:ring-[#003F87]/10"
+                className="h-11 min-w-0 flex-1 rounded-xl border border-slate-200 px-3 text-sm outline-none transition-colors focus:border-[#0066CC]"
               />
               <button
                 type="submit"
                 disabled={loading || input.trim().length === 0}
                 aria-label="Gửi tin nhắn"
-                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#003F87] text-white transition-colors hover:bg-[#002D62] disabled:cursor-not-allowed disabled:opacity-40"
+                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#0066CC] text-white transition-colors hover:bg-[#0055B3] disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
               >
-                <span className="material-symbols-outlined">send</span>
+                <Send className="w-4 h-4" />
               </button>
             </form>
           </div>
@@ -221,9 +266,9 @@ export function ChatWidget() {
         onClick={() => setOpen((value) => !value)}
         aria-expanded={open}
         aria-label={open ? "Đóng tư vấn xe" : "Mở tư vấn xe"}
-        className="fixed bottom-5 right-5 z-[70] flex h-14 w-14 items-center justify-center rounded-full bg-[#003F87] text-white shadow-2xl transition-transform hover:scale-105 hover:bg-[#002D62] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[#00B4D8]/50"
+        className="fixed bottom-5 right-5 z-[70] flex h-14 w-14 items-center justify-center rounded-full bg-slate-950 text-white shadow-2xl transition-transform hover:scale-105 hover:bg-[#0066CC] cursor-pointer"
       >
-        <span className="material-symbols-outlined text-2xl">{open ? "close" : "chat"}</span>
+        {open ? <X className="w-6 h-6" /> : <MessageCircle className="w-6 h-6" />}
       </button>
     </>
   );

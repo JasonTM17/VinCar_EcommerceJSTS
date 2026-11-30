@@ -1,347 +1,281 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
-import { VINFAST_INFO } from "@/lib/constants";
+import { Banknote, CheckCircle2, PhoneCall, ShieldCheck, Wrench, XCircle, Zap } from "lucide-react";
+import { apiFetch } from "@/lib/api";
+import { LACVIET_INFO } from "@/lib/constants";
+
+type Dealer = {
+  id: string;
+  name: string;
+  province: string;
+  city: string;
+  address: string;
+  phone: string;
+};
 
 export default function ServicesPage() {
-  const [model, setModel] = useState("vf-7");
-  const [plateNumber, setPlateNumber] = useState("");
-  const [servicePackage, setServicePackage] = useState("12000");
-  const [dealer, setDealer] = useState("dealer-timescity");
-  const [bookingDate, setBookingDate] = useState("");
-  const [fullName, setFullName] = useState("");
-  const [phone, setPhone] = useState("");
-  const [submitted, setSubmitted] = useState(false);
+  const [dealers, setDealers] = useState<Dealer[]>([]);
+  const [selectedProvince, setSelectedProvince] = useState("ALL");
 
-  function handleBooking(e: React.FormEvent) {
-    e.preventDefault();
-    setSubmitted(true);
-  }
+  useEffect(() => {
+    apiFetch<Dealer[]>("/dealers")
+      .then((list) => setDealers(Array.isArray(list) ? list : []))
+      .catch(() => setDealers([]));
+  }, []);
+
+  const provinces = ["ALL", ...Array.from(new Set(dealers.map((d) => d.province || d.city).filter(Boolean)))];
+  const filteredDealers =
+    selectedProvince === "ALL"
+      ? dealers
+      : dealers.filter((d) => (d.province || d.city) === selectedProvince);
 
   return (
-    <div className="bg-[#F8FAFC] min-h-screen text-slate-900 pb-20">
-      {/* Hero Banner */}
-      <section className="relative bg-gradient-to-br from-[#0B2545] via-[#003F87] to-[#002A5D] text-white py-20 px-4 sm:px-6 lg:px-8 overflow-hidden">
-        <div className="absolute inset-0 opacity-10 bg-[radial-gradient(#00B4D8_1px,transparent_1px)] [background-size:16px_16px]" />
-        <div className="max-w-7xl mx-auto relative z-10">
+    <main className="bg-[#FAFAFA] min-h-screen text-slate-900 pb-20">
+      <section className="relative bg-[#0B0B0C] text-[#F5F3EE] py-20 px-6 lg:px-16 overflow-hidden">
+        <div className="max-w-[1440px] mx-auto relative z-10">
           <div className="max-w-3xl">
-            <span className="inline-flex items-center gap-2 bg-[#00B4D8]/20 text-[#50D9FE] text-xs font-bold uppercase tracking-wider px-3.5 py-1.5 rounded-full border border-[#00B4D8]/30 mb-4">
-              <span className="w-2 h-2 rounded-full bg-[#50D9FE] animate-pulse" />
-              Chính sách hậu mãi số 1 Việt Nam
+            <span className="inline-flex items-center gap-2 text-[#C9C5BD] text-xs font-semibold uppercase tracking-[0.22em] mb-4">
+              Chính sách hậu mãi Lạc Việt EV
             </span>
-            <h1 className="text-3xl sm:text-5xl font-black tracking-tight leading-tight mb-4">
-              Dịch vụ & Hậu mãi Đẳng cấp Toàn cầu
+            <h1 className="font-display text-4xl sm:text-5xl font-medium tracking-tight leading-tight mb-4 text-[#F5F3EE]">
+              Dịch vụ &amp; Hậu mãi Đẳng cấp Toàn cầu
             </h1>
-            <p className="text-slate-200 text-sm sm:text-base leading-relaxed mb-8">
-              VinFast đặt khách hàng làm trọng tâm với chính sách bảo hành chính hãng lên tới 10 năm,
-              mạng lưới xưởng dịch vụ phủ khắp 63 tỉnh thành cùng dịch vụ cứu hộ, sạc pin lưu động 24/7.
+            <p className="text-[#F5F3EE]/75 text-sm sm:text-base leading-relaxed mb-8 font-light">
+              Lạc Việt EV đặt khách hàng làm trọng tâm với chính sách bảo hành chính hãng lên tới {LACVIET_INFO.warrantyYears} năm,
+              mạng lưới xưởng dịch vụ 3S phủ sóng toàn quốc cùng dịch vụ cứu hộ pin 24/7.
             </p>
 
             <div className="flex flex-wrap items-center gap-4">
               <a
-                href="#booking"
-                className="bg-[#00B4D8] hover:bg-[#0096C7] text-slate-950 text-xs sm:text-sm font-extrabold px-6 py-3.5 rounded-xl shadow-lg transition-all flex items-center gap-2"
+                href="#workshops"
+                className="bg-[#C9C5BD] hover:bg-[#F5F3EE] text-[#0B0B0C] text-xs font-semibold px-6 py-3.5 rounded-full shadow-lg transition-all inline-flex items-center gap-2"
               >
-                <span className="material-symbols-outlined text-base">calendar_add_on</span>
-                <span>Đặt hẹn dịch vụ trực tuyến</span>
+                <Wrench className="w-4 h-4" />
+                <span>Tìm xưởng dịch vụ gần bạn</span>
               </a>
               <a
-                href="tel:1900232389"
-                className="bg-white/10 hover:bg-white/20 text-white text-xs sm:text-sm font-bold px-6 py-3.5 rounded-xl border border-white/20 transition-all flex items-center gap-2"
+                href={`tel:${LACVIET_INFO.hotline.replace(/\s+/g, "")}`}
+                className="bg-white/10 hover:bg-white/20 text-white text-xs font-semibold px-6 py-3.5 rounded-full border border-white/20 transition-all inline-flex items-center gap-2"
               >
-                <span className="material-symbols-outlined text-base text-[#50D9FE]">call</span>
-                <span>Cứu hộ 24/7: 1900 23 23 89</span>
+                <PhoneCall className="w-4 h-4 text-[#C9C5BD]" />
+                <span>Cứu hộ 24/7: {LACVIET_INFO.hotline}</span>
               </a>
             </div>
           </div>
         </div>
       </section>
 
-      {/* 4 Pillars of VinFast Aftersales Commitment */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 -mt-10 relative z-20">
+      <section className="max-w-[1440px] mx-auto px-6 lg:px-16 -mt-10 relative z-20">
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-          <div className="bg-white p-6 rounded-2xl shadow-xl border border-slate-200/80 hover:border-[#003F87]/40 transition-all">
-            <div className="w-12 h-12 rounded-xl bg-blue-50 text-[#003F87] flex items-center justify-center mb-4">
-              <span className="material-symbols-outlined text-2xl">verified_user</span>
+          <div className="bg-white p-6 rounded-3xl shadow-xl border border-slate-200/80">
+            <div className="w-11 h-11 rounded-2xl bg-blue-50 text-[#0066CC] flex items-center justify-center mb-4">
+              <ShieldCheck className="w-5 h-5" />
             </div>
-            <h3 className="text-base font-extrabold text-slate-900 mb-2">Bảo hành 10 năm</h3>
+            <h3 className="text-base font-bold text-slate-900 mb-2">Bảo hành 10 năm</h3>
             <p className="text-xs text-slate-600 leading-relaxed">
-              Bảo hành kỷ lục 10 năm hoặc 200.000 km cho toàn bộ dải xe điện. Bảo hành pin 10 năm không giới hạn km.
+              Bảo hành {LACVIET_INFO.warrantyYears} năm hoặc {LACVIET_INFO.warrantyKm.toLocaleString("vi-VN")} km cho toàn bộ dải ô tô điện Lạc Việt EV.
             </p>
           </div>
 
-          <div className="bg-white p-6 rounded-2xl shadow-xl border border-slate-200/80 hover:border-[#003F87]/40 transition-all">
-            <div className="w-12 h-12 rounded-xl bg-cyan-50 text-[#00677D] flex items-center justify-center mb-4">
-              <span className="material-symbols-outlined text-2xl">support_agent</span>
+          <div className="bg-white p-6 rounded-3xl shadow-xl border border-slate-200/80">
+            <div className="w-11 h-11 rounded-2xl bg-blue-50 text-[#0066CC] flex items-center justify-center mb-4">
+              <PhoneCall className="w-5 h-5" />
             </div>
-            <h3 className="text-base font-extrabold text-slate-900 mb-2">Cứu hộ 24/7 Miễn phí</h3>
+            <h3 className="text-base font-bold text-slate-900 mb-2">Cứu hộ 24/7 Miễn phí</h3>
             <p className="text-xs text-slate-600 leading-relaxed">
-              Đội ngũ cứu hộ chuyên nghiệp ứng cứu trên toàn quốc 24 giờ mỗi ngày, 365 ngày trong năm hoàn toàn miễn phí.
+              Đội ngũ kỹ thuật ứng cứu trên toàn quốc 24/7 hoàn toàn miễn phí trong thời hạn bảo hành.
             </p>
           </div>
 
-          <div className="bg-white p-6 rounded-2xl shadow-xl border border-slate-200/80 hover:border-[#003F87]/40 transition-all">
-            <div className="w-12 h-12 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center mb-4">
-              <span className="material-symbols-outlined text-2xl">electric_car</span>
+          <div className="bg-white p-6 rounded-3xl shadow-xl border border-slate-200/80">
+            <div className="w-11 h-11 rounded-2xl bg-emerald-50 text-emerald-700 flex items-center justify-center mb-4">
+              <Zap className="w-5 h-5" />
             </div>
-            <h3 className="text-base font-extrabold text-slate-900 mb-2">Mobile Service & Charging</h3>
+            <h3 className="text-base font-bold text-slate-900 mb-2">Mobile Service &amp; Charging</h3>
             <p className="text-xs text-slate-600 leading-relaxed">
-              Xe sửa chữa lưu động và xe sạc pin lưu động đến tận nhà hoặc địa điểm khách hàng yêu cầu để bảo dưỡng, cứu trợ pin.
+              Xe sửa chữa và sạc pin lưu động hỗ trợ tận nơi theo yêu cầu của chủ xe Lạc Việt EV.
             </p>
           </div>
 
-          <div className="bg-white p-6 rounded-2xl shadow-xl border border-slate-200/80 hover:border-[#003F87]/40 transition-all">
-            <div className="w-12 h-12 rounded-xl bg-amber-50 text-amber-700 flex items-center justify-center mb-4">
-              <span className="material-symbols-outlined text-2xl">payments</span>
+          <div className="bg-white p-6 rounded-3xl shadow-xl border border-slate-200/80">
+            <div className="w-11 h-11 rounded-2xl bg-amber-50 text-amber-700 flex items-center justify-center mb-4">
+              <Banknote className="w-5 h-5" />
             </div>
-            <h3 className="text-base font-extrabold text-slate-900 mb-2">Cam kết hỗ trợ tài chính</h3>
+            <h3 className="text-base font-bold text-slate-900 mb-2">Cam kết hỗ trợ lưu xưởng</h3>
             <p className="text-xs text-slate-600 leading-relaxed">
-              Hỗ trợ 1.000.000 ₫/ngày chi phí đi lại nếu xe gặp sự cố kỹ thuật phải lưu xưởng sửa chữa quá thời gian cam kết.
+              Hỗ trợ chi phí đi lại minh bạch nếu xe phải lưu xưởng bảo hành quá thời gian cam kết.
             </p>
           </div>
         </div>
       </section>
 
-      {/* Comparison: Maintenance Cost EV vs Gasoline */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-20">
+      <section className="max-w-[1440px] mx-auto px-6 lg:px-16 mt-20">
         <div className="text-center max-w-2xl mx-auto mb-12">
-          <span className="text-xs font-bold text-[#003F87] uppercase tracking-wider">Tiết kiệm vượt trội</span>
-          <h2 className="text-2xl sm:text-3xl font-black text-slate-900 mt-2">
-            So sánh chi phí bảo dưỡng Xe điện vs Xe xăng
+          <span className="text-xs font-semibold text-[#0066CC] uppercase tracking-[0.2em]">Tối ưu chi phí sở hữu</span>
+          <h2 className="font-display text-3xl sm:text-4xl font-medium text-slate-950 mt-2">
+            Chi phí bảo dưỡng Xe điện tiết kiệm tới 70% so với xe xăng
           </h2>
           <p className="text-xs sm:text-sm text-slate-500 mt-2">
-            Động cơ điện loại bỏ hơn 70% linh kiện cơ khí chuyển động so với động cơ đốt trong (không cần thay nhớt động cơ, bugi, dây đai cam, lọc xăng...).
+            Xe điện ít chi tiết chuyển động hơn, không cần thay nhớt máy, bugi, dây curoa hay bảo dưỡng hộp số phức tạp.
           </p>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-          {/* Electric Vehicle Card */}
-          <div className="bg-gradient-to-br from-blue-50/80 to-white rounded-2xl p-8 border-2 border-[#003F87] shadow-lg relative">
-            <div className="inline-block bg-[#003F87] text-white text-[10px] font-extrabold uppercase px-3 py-1 rounded-full mb-4">
-              Ô tô điện VinFast
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 items-stretch">
+          <div className="bg-[#0B0B0C] text-[#F5F3EE] rounded-3xl p-8 shadow-xl">
+            <div className="inline-block bg-[#0066CC] text-white text-[10px] font-bold uppercase px-3 py-1 rounded-full mb-4">
+              Ô tô điện Lạc Việt EV
             </div>
-            <h3 className="text-xl font-black text-slate-900 mb-2">Bảo dưỡng định kỳ tối giản</h3>
-            <p className="text-xs text-slate-600 mb-6">Mỗi 12.000 km hoặc 12 tháng (chu kỳ gấp đôi xe xăng thông thường).</p>
+            <h3 className="font-display text-2xl font-medium mb-2">Chu kỳ bảo dưỡng định kỳ thông minh</h3>
+            <p className="text-xs text-[#C9C5BD] mb-6">Mỗi 12.000 km hoặc 1 năm mới cần kiểm tra định kỳ.</p>
 
-            <ul className="space-y-3 text-xs text-slate-700 mb-8">
+            <ul className="space-y-3 text-xs text-[#F5F3EE]/85 mb-8">
               <li className="flex items-center gap-2">
-                <span className="material-symbols-outlined text-emerald-600 text-sm">check_circle</span>
-                <span>Không cần thay dầu động cơ, lọc nhớt, bugi</span>
+                <CheckCircle2 className="w-4 h-4 text-[#60A5FA] shrink-0" />
+                <span>Không thay dầu nhớt, lọc nhớt động cơ, bugi</span>
               </li>
               <li className="flex items-center gap-2">
-                <span className="material-symbols-outlined text-emerald-600 text-sm">check_circle</span>
-                <span>Hệ thống phanh tái sinh giảm mòn má phanh tới 50%</span>
+                <CheckCircle2 className="w-4 h-4 text-[#60A5FA] shrink-0" />
+                <span>Má phanh ít mòn nhờ cơ chế phanh tái sinh (Regenerative Braking)</span>
               </li>
               <li className="flex items-center gap-2">
-                <span className="material-symbols-outlined text-emerald-600 text-sm">check_circle</span>
-                <span>Chỉ kiểm tra định kỳ: lọc gió cabin, dầu phanh, nước làm mát pin</span>
+                <CheckCircle2 className="w-4 h-4 text-[#60A5FA] shrink-0" />
+                <span>Cập nhật phần mềm và chuẩn đoán qua mạng không dây (FOTA) miễn phí</span>
               </li>
-              <li className="flex items-center gap-2 font-bold text-[#003F87]">
-                <span className="material-symbols-outlined text-[#003F87] text-sm">check_circle</span>
-                <span>Chi phí trung bình chỉ ~650.000 ₫ - 950.000 ₫ / lần</span>
+              <li className="flex items-center gap-2 font-semibold text-[#60A5FA]">
+                <CheckCircle2 className="w-4 h-4 shrink-0" />
+                <span>Chi phí bảo dưỡng tiêu chuẩn chỉ từ ~600.000 ₫ - 1.200.000 ₫ / lần</span>
               </li>
             </ul>
 
-            <div className="p-4 rounded-xl bg-blue-100/60 border border-blue-200">
-              <span className="text-xs text-slate-600">Tổng chi phí bảo dưỡng sau 100.000 km:</span>
-              <p className="text-2xl font-black text-[#003F87] mt-1">~8.500.000 ₫</p>
+            <div className="p-4 rounded-2xl bg-white/5 border border-white/15">
+              <span className="text-xs text-[#C9C5BD]">Tổng chi phí bảo dưỡng sau 100.000 km:</span>
+              <p className="font-display text-2xl font-medium text-white mt-1">~8.000.000 ₫ - 12.000.000 ₫</p>
             </div>
           </div>
 
-          {/* Gasoline Vehicle Card */}
-          <div className="bg-white rounded-2xl p-8 border border-slate-300 shadow-sm">
-            <div className="inline-block bg-slate-200 text-slate-700 text-[10px] font-extrabold uppercase px-3 py-1 rounded-full mb-4">
+          <div className="bg-white rounded-3xl p-8 border border-slate-200 shadow-sm">
+            <div className="inline-block bg-slate-100 text-slate-700 text-[10px] font-bold uppercase px-3 py-1 rounded-full mb-4">
               Xe xăng truyền thống cùng phân khúc
             </div>
-            <h3 className="text-xl font-black text-slate-900 mb-2">Bảo dưỡng định kỳ phức tạp</h3>
+            <h3 className="font-display text-2xl font-medium text-slate-950 mb-2">Bảo dưỡng định kỳ phức tạp</h3>
             <p className="text-xs text-slate-600 mb-6">Mỗi 5.000 km hoặc 6 tháng phải thay dầu và kiểm tra liên tục.</p>
 
             <ul className="space-y-3 text-xs text-slate-600 mb-8">
               <li className="flex items-center gap-2">
-                <span className="material-symbols-outlined text-red-500 text-sm">cancel</span>
+                <XCircle className="w-4 h-4 text-red-500 shrink-0" />
                 <span>Bắt buộc thay nhớt động cơ + lọc nhớt mỗi 5.000 - 10.000 km</span>
               </li>
               <li className="flex items-center gap-2">
-                <span className="material-symbols-outlined text-red-500 text-sm">cancel</span>
+                <XCircle className="w-4 h-4 text-red-500 shrink-0" />
                 <span>Thay bugi, vệ sinh kim phun, họng hút, buồng đốt định kỳ</span>
               </li>
               <li className="flex items-center gap-2">
-                <span className="material-symbols-outlined text-red-500 text-sm">cancel</span>
+                <XCircle className="w-4 h-4 text-red-500 shrink-0" />
                 <span>Thay thế dây curoa cam, dầu hộp số phức tạp, nước làm mát máy</span>
               </li>
               <li className="flex items-center gap-2 font-bold text-red-600">
-                <span className="material-symbols-outlined text-red-500 text-sm">cancel</span>
+                <XCircle className="w-4 h-4 shrink-0" />
                 <span>Chi phí trung bình ~2.500.000 ₫ - 5.000.000 ₫ / lần</span>
               </li>
             </ul>
 
-            <div className="p-4 rounded-xl bg-slate-100 border border-slate-200">
+            <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200">
               <span className="text-xs text-slate-600">Tổng chi phí bảo dưỡng sau 100.000 km:</span>
-              <p className="text-2xl font-black text-slate-700 mt-1">~35.000.000 ₫ - 50.000.000 ₫</p>
+              <p className="font-display text-2xl font-semibold text-slate-700 mt-1">~35.000.000 ₫ - 50.000.000 ₫</p>
             </div>
           </div>
         </div>
       </section>
 
-      {/* Online Service Booking Form */}
-      <section id="booking" className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 mt-20">
-        <div className="bg-white rounded-3xl p-8 sm:p-12 shadow-xl border border-slate-200">
-          <div className="text-center mb-8">
-            <span className="text-xs font-bold text-[#003F87] uppercase tracking-wider">Đặt lịch nhanh chóng</span>
-            <h2 className="text-2xl sm:text-3xl font-black text-slate-900 mt-1">
-              Đăng ký lịch dịch vụ & Bảo dưỡng trực tuyến
-            </h2>
-            <p className="text-xs sm:text-sm text-slate-500 mt-2">
-              Chuyên viên dịch vụ VinFast sẽ liên hệ xác nhận lịch hẹn trong vòng 15 phút.
-            </p>
-          </div>
-
-          {submitted ? (
-            <div className="text-center py-12 bg-blue-50 rounded-2xl border border-blue-200 p-8">
-              <div className="w-16 h-16 rounded-full bg-emerald-500 text-white flex items-center justify-center mx-auto mb-4">
-                <span className="material-symbols-outlined text-3xl">check</span>
-              </div>
-              <h3 className="text-xl font-extrabold text-slate-900 mb-2">Đăng ký lịch hẹn thành công!</h3>
-              <p className="text-xs text-slate-600 max-w-md mx-auto mb-6">
-                Cảm ơn Quý khách <strong>{fullName}</strong>. Chúng tôi đã ghi nhận lịch hẹn bảo dưỡng cho xe biển số{" "}
-                <strong>{plateNumber || "theo yêu cầu"}</strong> tại xưởng dịch vụ VinFast.
+      <section id="workshops" className="max-w-[1440px] mx-auto px-6 lg:px-16 mt-20">
+        <div className="bg-white rounded-3xl p-8 sm:p-10 shadow-xl border border-slate-200 space-y-6">
+          <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-slate-100 pb-6">
+            <div>
+              <span className="text-xs font-semibold text-[#0066CC] uppercase tracking-[0.2em]">Xưởng dịch vụ chính hãng 3S</span>
+              <h2 className="font-display text-3xl font-medium text-slate-950 mt-1">
+                Showroom &amp; Xưởng dịch vụ Lạc Việt EV gần bạn
+              </h2>
+              <p className="text-xs sm:text-sm text-slate-500 mt-1">
+                Liên hệ trực tiếp xưởng dịch vụ chính hãng hoặc đặt lịch lái thử trực tuyến qua Lạc Việt ID.
               </p>
-              <button
-                type="button"
-                onClick={() => setSubmitted(false)}
-                className="bg-[#003F87] text-white text-xs font-bold px-6 py-2.5 rounded-xl hover:bg-[#002D62] transition-colors"
-              >
-                Đặt lịch hẹn khác
-              </button>
             </div>
-          ) : (
-            <form onSubmit={handleBooking} className="space-y-6">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">
-                    Dòng xe VinFast
-                  </label>
-                  <select
-                    value={model}
-                    onChange={(e) => setModel(e.target.value)}
-                    className="w-full rounded-xl border border-slate-300 bg-slate-50 px-4 py-3 text-xs font-semibold focus:border-[#003F87] outline-none"
-                  >
-                    <option value="vf-3">VinFast VF 3</option>
-                    <option value="vf-5-plus">VinFast VF 5 Plus</option>
-                    <option value="vf-6">VinFast VF 6</option>
-                    <option value="vf-7">VinFast VF 7</option>
-                    <option value="vf-8">VinFast VF 8</option>
-                    <option value="vf-9">VinFast VF 9</option>
-                  </select>
-                </div>
+            <div className="flex flex-wrap gap-2">
+              {provinces.map((p) => (
+                <button
+                  key={p}
+                  type="button"
+                  onClick={() => setSelectedProvince(p)}
+                  className={`px-3.5 py-1.5 rounded-full text-xs font-semibold border transition-colors cursor-pointer ${
+                    selectedProvince === p
+                      ? "bg-slate-950 text-white border-slate-950"
+                      : "bg-slate-50 text-slate-600 border-slate-200 hover:border-slate-400"
+                  }`}
+                >
+                  {p === "ALL" ? "Tất cả khu vực" : p}
+                </button>
+              ))}
+            </div>
+          </div>
 
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">
-                    Biển số xe
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="Ví dụ: 30A-999.88 hoặc 51K-123.45"
-                    value={plateNumber}
-                    onChange={(e) => setPlateNumber(e.target.value)}
-                    className="w-full rounded-xl border border-slate-300 bg-slate-50 px-4 py-3 text-xs font-semibold focus:border-[#003F87] outline-none"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">
-                    Gói dịch vụ yêu cầu
-                  </label>
-                  <select
-                    value={servicePackage}
-                    onChange={(e) => setServicePackage(e.target.value)}
-                    className="w-full rounded-xl border border-slate-300 bg-slate-50 px-4 py-3 text-xs font-semibold focus:border-[#003F87] outline-none"
-                  >
-                    <option value="12000">Bảo dưỡng định kỳ cấp 1 (12.000 km)</option>
-                    <option value="24000">Bảo dưỡng định kỳ cấp 2 (24.000 km)</option>
-                    <option value="48000">Bảo dưỡng tổng thể cấp 3 (48.000 km)</option>
-                    <option value="check">Kiểm tra tổng quát / Chuẩn đoán lỗi</option>
-                    <option value="mobile">Yêu cầu dịch vụ Mobile Service tại nhà</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">
-                    Xưởng dịch vụ VinFast
-                  </label>
-                  <select
-                    value={dealer}
-                    onChange={(e) => setDealer(e.target.value)}
-                    className="w-full rounded-xl border border-slate-300 bg-slate-50 px-4 py-3 text-xs font-semibold focus:border-[#003F87] outline-none"
-                  >
-                    <option value="dealer-hcm">VinFast Landmark 81 - Bình Thạnh, TP.HCM</option>
-                    <option value="dealer-thaodien">VinFast Thảo Điền - TP. Thủ Đức, TP.HCM</option>
-                    <option value="dealer-timescity">VinFast Times City - Hai Bà Trưng, Hà Nội</option>
-                    <option value="dealer-smartcity">VinFast Smart City - Nam Từ Liêm, Hà Nội</option>
-                    <option value="dealer-haiphong">VinFast Lê Thánh Tông - Hải Phòng</option>
-                    <option value="dealer-cantho">VinFast Xuân Khánh - Cần Thơ</option>
-                  </select>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">
-                    Họ và tên chủ xe
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="Nguyễn Văn A"
-                    value={fullName}
-                    onChange={(e) => setFullName(e.target.value)}
-                    className="w-full rounded-xl border border-slate-300 bg-slate-50 px-4 py-3 text-xs font-semibold focus:border-[#003F87] outline-none"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">
-                    Số điện thoại
-                  </label>
-                  <input
-                    type="tel"
-                    required
-                    placeholder="0912 345 678"
-                    value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
-                    className="w-full rounded-xl border border-slate-300 bg-slate-50 px-4 py-3 text-xs font-semibold focus:border-[#003F87] outline-none"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">
-                    Ngày hẹn dự kiến
-                  </label>
-                  <input
-                    type="date"
-                    required
-                    value={bookingDate}
-                    onChange={(e) => setBookingDate(e.target.value)}
-                    className="w-full rounded-xl border border-slate-300 bg-slate-50 px-4 py-3 text-xs font-semibold focus:border-[#003F87] outline-none"
-                  />
-                </div>
-              </div>
-
-              <button
-                type="submit"
-                className="w-full bg-[#003F87] hover:bg-[#002D62] text-white text-xs sm:text-sm font-extrabold py-4 rounded-xl shadow-lg transition-all flex items-center justify-center gap-2"
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            {filteredDealers.map((d) => (
+              <div
+                key={d.id}
+                className="p-5 rounded-2xl border border-slate-200 bg-[#FAFAFA] flex flex-col justify-between space-y-4"
               >
-                <span className="material-symbols-outlined text-base">task_alt</span>
-                <span>Xác nhận đăng ký lịch bảo dưỡng</span>
-              </button>
-            </form>
-          )}
+                <div>
+                  <span className="inline-block text-[10px] font-bold uppercase tracking-wider text-[#0066CC] bg-blue-50 px-2.5 py-0.5 rounded-full mb-2">
+                    {d.province || d.city}
+                  </span>
+                  <h3 className="font-display text-lg font-medium text-slate-950">{d.name}</h3>
+                  <p className="text-xs text-slate-600 mt-1">{d.address}</p>
+                </div>
+                <div className="flex items-center gap-2 pt-2 border-t border-slate-200/80">
+                  <a
+                    href={`tel:${d.phone.replace(/\s+/g, "")}`}
+                    className="flex-1 bg-slate-950 hover:bg-[#0066CC] text-white text-xs font-semibold py-2 px-3 rounded-full text-center transition-colors inline-flex items-center justify-center gap-1.5"
+                  >
+                    <PhoneCall className="w-3.5 h-3.5" />
+                    <span>{d.phone}</span>
+                  </a>
+                  <Link
+                    href={`/test-drive?dealerId=${d.id}`}
+                    className="px-4 py-2 rounded-full border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 transition-colors"
+                  >
+                    Lái thử
+                  </Link>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <div className="p-5 rounded-2xl bg-blue-50/70 border border-blue-200 flex flex-col sm:flex-row items-center justify-between gap-4">
+            <div className="text-xs text-slate-700">
+              <strong className="text-[#0066CC] block text-sm mb-0.5">
+                Cần cứu hộ khẩn cấp hoặc Mobile Service lưu động?
+              </strong>
+              Đội ngũ kỹ thuật viên Lạc Việt EV trực chiến 24/7 trên toàn quốc qua tổng đài{" "}
+              <strong className="text-[#0066CC]">{LACVIET_INFO.hotline}</strong>.
+            </div>
+            <div className="flex gap-3 shrink-0">
+              <a
+                href={`tel:${LACVIET_INFO.hotline.replace(/\s+/g, "")}`}
+                className="bg-slate-950 hover:bg-[#0066CC] text-white text-xs font-semibold px-5 py-2.5 rounded-full shadow transition-colors"
+              >
+                Gọi {LACVIET_INFO.hotline}
+              </a>
+              <Link
+                href="/dealers"
+                className="bg-white border border-slate-300 hover:bg-slate-50 text-slate-800 text-xs font-semibold px-5 py-2.5 rounded-full transition-colors"
+              >
+                Mạng lưới showroom →
+              </Link>
+            </div>
+          </div>
         </div>
       </section>
-    </div>
+    </main>
   );
 }

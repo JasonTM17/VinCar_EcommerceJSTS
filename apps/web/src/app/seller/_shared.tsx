@@ -202,6 +202,7 @@ export function SellerHeader() {
           alignItems: "center",
           gap: 16,
           paddingInline: 24,
+          color: "#F5F3EE",
         }}
       >
         <Link
@@ -210,13 +211,13 @@ export function SellerHeader() {
             display: "flex",
             alignItems: "center",
             gap: 10,
-            color: "inherit",
+            color: "#F5F3EE",
             whiteSpace: "nowrap",
           }}
         >
-          <ShopOutlined style={{ fontSize: 20 }} />
-          <span style={{ fontSize: 16, fontWeight: 800 }}>
-            Cổng người bán <span style={{ opacity: 0.45 }}>·</span> AutoNova
+          <ShopOutlined style={{ fontSize: 20, color: "#60A5FA" }} />
+          <span style={{ fontSize: 16, fontWeight: 800, color: "#F5F3EE" }}>
+            Cổng người bán <span style={{ opacity: 0.45 }}>·</span> Lạc Việt EV
           </span>
         </Link>
         <Menu
@@ -228,7 +229,7 @@ export function SellerHeader() {
         />
         {user ? (
           <Space size={8} align="center" style={{ flexShrink: 0 }}>
-            <Avatar size={28} style={{ backgroundColor: "#003F87", fontSize: 12, fontWeight: 800 }}>
+            <Avatar size={28} style={{ backgroundColor: "#0066CC", fontSize: 12, fontWeight: 800 }}>
               {user.name.slice(0, 1).toUpperCase()}
             </Avatar>
             <span className="hidden max-w-32 truncate text-xs font-semibold text-slate-200 sm:inline">
@@ -238,6 +239,7 @@ export function SellerHeader() {
               type="text"
               size="small"
               aria-label="Đăng xuất"
+              style={{ color: "#e2e8f0" }}
               icon={<LogoutOutlined />}
               onClick={() => {
                 logout();

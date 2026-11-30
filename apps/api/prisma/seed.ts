@@ -937,8 +937,8 @@ async function main() {
           title: 'Hướng dẫn đặt cọc & thanh toán',
           subtitle: 'Đặt cọc online trong 4 bước',
           description: 'Chọn mẫu xe và phiên bản, dự toán chi phí lăn bánh, chọn showroom bàn giao rồi thanh toán tiền cọc 10% tổng báo giá.',
-          vehicleSlug: 'vf-8',
-          image: '/assets/cars/hero-transparent/vf-8.webp',
+          vehicleSlug: 'vf-6',
+          image: '/assets/cars/hero-transparent/vf-6.webp',
           primaryCta: { label: 'Cấu hình xe', href: '/configurator' },
         },
         {

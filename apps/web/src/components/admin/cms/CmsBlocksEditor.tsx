@@ -1,6 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
+import { ArrowDown, ArrowUp, Trash2 } from "lucide-react";
 import type { CmsBlock, CmsCtaLink } from "@/lib/cms";
 
 const input = "w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-[#003F87] focus:ring-2 focus:ring-[#003F87]/10";
@@ -56,9 +57,9 @@ export function CmsBlocksEditor({ value, onChange }: { value: CmsBlock[]; onChan
           <header className="flex items-center gap-2 border-b border-slate-100 px-4 py-3">
             <span className="rounded-lg bg-[#003F87]/10 px-2.5 py-1 text-xs font-extrabold text-[#003F87]">{index + 1} · {block.type}</span>
             <div className="ml-auto flex gap-1.5">
-              <button type="button" className={smallButton} disabled={index === 0} onClick={() => move(index, -1)} aria-label="Đưa lên"><span className="material-symbols-outlined text-base">arrow_upward</span></button>
-              <button type="button" className={smallButton} disabled={index === value.length - 1} onClick={() => move(index, 1)} aria-label="Đưa xuống"><span className="material-symbols-outlined text-base">arrow_downward</span></button>
-              <button type="button" className={`${smallButton} text-red-600`} onClick={() => onChange(value.filter((_, entryIndex) => entryIndex !== index))} aria-label="Xóa khối"><span className="material-symbols-outlined text-base">delete</span></button>
+              <button type="button" className={smallButton} disabled={index === 0} onClick={() => move(index, -1)} aria-label="Đưa lên"><ArrowUp className="w-4 h-4" /></button>
+              <button type="button" className={smallButton} disabled={index === value.length - 1} onClick={() => move(index, 1)} aria-label="Đưa xuống"><ArrowDown className="w-4 h-4" /></button>
+              <button type="button" className={`${smallButton} text-red-600`} onClick={() => onChange(value.filter((_, entryIndex) => entryIndex !== index))} aria-label="Xóa khối"><Trash2 className="w-4 h-4" /></button>
             </div>
           </header>
           <div className="grid gap-4 p-4">

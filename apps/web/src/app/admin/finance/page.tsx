@@ -174,11 +174,9 @@ const vnd = (value: string | number | null | undefined) => `${Number(value ?? 0)
 const token = () => localStorage.getItem("autonova_token");
 
 const todayIso = () => new Date().toISOString().slice(0, 10);
-const yearAgoIso = () => {
-  const d = new Date();
-  d.setMonth(d.getMonth() - 12);
-  return d.toISOString().slice(0, 10);
-};
+const yearAgoIso = () => new Date(Date.now() - 364 * 86_400_000).toISOString().slice(0, 10);
+const toEndOfDayIso = (dateStr: string) =>
+  dateStr && /^\d{4}-\d{2}-\d{2}$/.test(dateStr) ? `${dateStr}T23:59:59.999Z` : dateStr;
 
 type PresetKey = "30d" | "3m" | "12m";
 const PERIOD_PRESETS: Array<{ key: PresetKey; label: string }> = [
@@ -192,7 +190,7 @@ function presetRange(key: PresetKey): { from: string; to: string } {
   const from = new Date();
   if (key === "30d") from.setDate(from.getDate() - 30);
   else if (key === "3m") from.setMonth(from.getMonth() - 3);
-  else from.setMonth(from.getMonth() - 12);
+  else from.setDate(from.getDate() - 364);
   return { from: from.toISOString().slice(0, 10), to: to.toISOString().slice(0, 10) };
 }
 
@@ -263,7 +261,7 @@ export default function AdminFinance() {
     setError("");
     try {
       const report = await apiFetch<RevenueReport>(
-        `/admin/settlement/revenue?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`,
+        `/admin/settlement/revenue?from=${encodeURIComponent(from)}&to=${encodeURIComponent(toEndOfDayIso(to))}`,
         { token: token() },
       );
       setRevenue(report);
@@ -278,7 +276,7 @@ export default function AdminFinance() {
     setError("");
     try {
       const result = await apiFetch<SettlementStats>(
-        `/admin/settlement/stats?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}&granularity=${granularity}`,
+        `/admin/settlement/stats?from=${encodeURIComponent(from)}&to=${encodeURIComponent(toEndOfDayIso(to))}&granularity=${granularity}`,
         { token: token() },
       );
       setStats(result);
@@ -846,7 +844,7 @@ export default function AdminFinance() {
               ]}
             />
             <CsvDownloadButton
-              path={`/admin/reports/finance.csv?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`}
+              path={`/admin/reports/finance.csv?from=${encodeURIComponent(from)}&to=${encodeURIComponent(toEndOfDayIso(to))}`}
               label="Tải CSV"
             />
           </Space>
