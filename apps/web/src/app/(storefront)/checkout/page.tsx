@@ -23,11 +23,6 @@ export default function Checkout() {
   const [paymentMethod, setPaymentMethod] = useState<"VNPAY" | "ATM" | "CARD">("VNPAY");
 
   // Customer info
-  const [fullName, setFullName] = useState("");
-  const [citizenId, setCitizenId] = useState("");
-  const [phone, setPhone] = useState("");
-  const [email, setEmail] = useState("");
-  const [address, setAddress] = useState("");
 
   // State from quote
   const [quoteId, setQuoteId] = useState("");
@@ -171,11 +166,6 @@ export default function Checkout() {
             </div>
 
             <div className="flex justify-between border-b border-slate-200 pb-2">
-              <span className="text-slate-500">Chủ xe đăng ký:</span>
-              <strong className="text-slate-800">{fullName} (CCCD: {citizenId})</strong>
-            </div>
-
-            <div className="flex justify-between border-b border-slate-200 pb-2">
               <span className="text-slate-500">Số tiền đặt cọc đã thanh toán:</span>
               <strong className="text-emerald-600 font-extrabold text-base">{toVnd(depositAmount)}</strong>
             </div>
@@ -199,7 +189,7 @@ export default function Checkout() {
             <span className="material-symbols-outlined text-[#003F87] text-xl mt-0.5">mail</span>
             <div>
               <strong className="text-[#003F87] block mb-0.5">Xác nhận đơn hàng qua Email:</strong>
-              Biên lai thanh toán và dự thảo hợp đồng mua bán xe điện đã được gửi tới <strong>{email}</strong>. Chuyên viên VinFast sẽ liên hệ trong vòng 24h để hoàn tất thủ tục bàn giao.
+              Biên lai thanh toán và dự thảo hợp đồng mua bán xe điện đã được gửi tới email tài khoản VinFast ID. Chuyên viên VinFast sẽ liên hệ trong vòng 24h để hoàn tất thủ tục bàn giao.
             </div>
           </div>
 
@@ -224,75 +214,10 @@ export default function Checkout() {
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-10">
           {/* Left Column: Customer & Delivery Info (7 cols) */}
           <div className="lg:col-span-7 space-y-8">
-            {/* 1. Customer Identification */}
+            {/* 1. Showroom Handover */}
             <div className="bg-white p-6 sm:p-8 rounded-2xl border border-slate-200 space-y-4">
               <h3 className="text-sm font-bold text-[#003F87] uppercase tracking-wider flex items-center gap-2">
                 <span className="w-5 h-5 rounded-full bg-[#003F87] text-white text-xs flex items-center justify-center">1</span>
-                Thông tin chủ xe đứng tên hợp đồng
-              </h3>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
-                <div>
-                  <label className="block text-slate-700 font-semibold mb-1">Họ và tên (như trên CCCD) *</label>
-                  <input
-                    type="text"
-                    value={fullName}
-                    onChange={(e) => setFullName(e.target.value)}
-                    required
-                    className="w-full bg-slate-50 border border-slate-300 rounded-lg px-3.5 py-2.5 focus:border-[#003F87] outline-none"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-slate-700 font-semibold mb-1">Số CCCD / Hộ chiếu *</label>
-                  <input
-                    type="text"
-                    value={citizenId}
-                    onChange={(e) => setCitizenId(e.target.value)}
-                    required
-                    className="w-full bg-slate-50 border border-slate-300 rounded-lg px-3.5 py-2.5 focus:border-[#003F87] outline-none"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-slate-700 font-semibold mb-1">Số điện thoại di động *</label>
-                  <input
-                    type="tel"
-                    value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
-                    required
-                    className="w-full bg-slate-50 border border-slate-300 rounded-lg px-3.5 py-2.5 focus:border-[#003F87] outline-none"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-slate-700 font-semibold mb-1">Email nhận thông báo hợp đồng *</label>
-                  <input
-                    type="email"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    required
-                    className="w-full bg-slate-50 border border-slate-300 rounded-lg px-3.5 py-2.5 focus:border-[#003F87] outline-none"
-                  />
-                </div>
-
-                <div className="sm:col-span-2">
-                  <label className="block text-slate-700 font-semibold mb-1">Địa chỉ thường trú / Nhận hồ sơ *</label>
-                  <input
-                    type="text"
-                    value={address}
-                    onChange={(e) => setAddress(e.target.value)}
-                    required
-                    className="w-full bg-slate-50 border border-slate-300 rounded-lg px-3.5 py-2.5 focus:border-[#003F87] outline-none"
-                  />
-                </div>
-              </div>
-            </div>
-
-            {/* 2. Showroom Handover */}
-            <div className="bg-white p-6 sm:p-8 rounded-2xl border border-slate-200 space-y-4">
-              <h3 className="text-sm font-bold text-[#003F87] uppercase tracking-wider flex items-center gap-2">
-                <span className="w-5 h-5 rounded-full bg-[#003F87] text-white text-xs flex items-center justify-center">2</span>
                 Đại lý / Showroom VinFast tiếp nhận bàn giao
               </h3>
 
@@ -321,10 +246,10 @@ export default function Checkout() {
               </div>
             </div>
 
-            {/* 3. Payment Method */}
+            {/* 2. Payment Method */}
             <div className="bg-white p-6 sm:p-8 rounded-2xl border border-slate-200 space-y-4">
               <h3 className="text-sm font-bold text-[#003F87] uppercase tracking-wider flex items-center gap-2">
-                <span className="w-5 h-5 rounded-full bg-[#003F87] text-white text-xs flex items-center justify-center">3</span>
+                <span className="w-5 h-5 rounded-full bg-[#003F87] text-white text-xs flex items-center justify-center">2</span>
                 Phương thức thanh toán tiền cọc
               </h3>
 

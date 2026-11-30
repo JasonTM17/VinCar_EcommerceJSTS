@@ -23,10 +23,6 @@ export default function TestDrive() {
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
 
   // Driver info
-  const [fullName, setFullName] = useState("");
-  const [phone, setPhone] = useState("");
-  const [email, setEmail] = useState("");
-  const [driveType, setDriveType] = useState<"SHOWROOM" | "HOME">("SHOWROOM");
 
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
@@ -227,76 +223,12 @@ export default function TestDrive() {
             </div>
           </div>
 
-          {/* 4. Driver Information */}
-          <div className="bg-white p-6 rounded-2xl border border-slate-200 space-y-4 shadow-sm">
-            <h3 className="text-xs font-bold text-[#003F87] uppercase tracking-wider flex items-center gap-2">
+          {/* 4. Confirmation */}
+          <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm">
+            <h3 className="text-xs font-bold text-[#003F87] uppercase tracking-wider flex items-center gap-2 mb-4">
               <span className="w-5 h-5 rounded-full bg-[#003F87] text-white text-[11px] flex items-center justify-center">4</span>
-              Thông tin người lái thử
+              Xác nhận lịch hẹn
             </h3>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-              <div>
-                <label className="block text-slate-600 font-semibold mb-1">Họ và tên *</label>
-                <input
-                  type="text"
-                  value={fullName}
-                  onChange={(e) => setFullName(e.target.value)}
-                  required
-                  className="w-full bg-slate-50 border border-slate-300 rounded-lg px-3 py-2 outline-none focus:border-[#003F87]"
-                />
-              </div>
-
-              <div>
-                <label className="block text-slate-600 font-semibold mb-1">Số điện thoại *</label>
-                <input
-                  type="tel"
-                  value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
-                  required
-                  className="w-full bg-slate-50 border border-slate-300 rounded-lg px-3 py-2 outline-none focus:border-[#003F87]"
-                />
-              </div>
-
-              <div className="sm:col-span-2">
-                <label className="block text-slate-600 font-semibold mb-1">Email nhận xác nhận *</label>
-                <input
-                  type="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  required
-                  className="w-full bg-slate-50 border border-slate-300 rounded-lg px-3 py-2 outline-none focus:border-[#003F87]"
-                />
-              </div>
-
-              <div className="sm:col-span-2">
-                <label className="block text-slate-600 font-semibold mb-1">Hình thức trải nghiệm:</label>
-                <div className="grid grid-cols-2 gap-3">
-                  <button
-                    type="button"
-                    onClick={() => setDriveType("SHOWROOM")}
-                    className={`py-2 px-3 rounded-lg border text-xs font-semibold ${
-                      driveType === "SHOWROOM"
-                        ? "border-[#003F87] bg-blue-50 text-[#003F87] font-bold"
-                        : "border-slate-200 text-slate-600"
-                    }`}
-                  >
-                    Lái thử tại Showroom
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setDriveType("HOME")}
-                    className={`py-2 px-3 rounded-lg border text-xs font-semibold ${
-                      driveType === "HOME"
-                        ? "border-[#003F87] bg-blue-50 text-[#003F87] font-bold"
-                        : "border-slate-200 text-slate-600"
-                    }`}
-                  >
-                    Mang xe đến tận nhà / Cơ quan
-                  </button>
-                </div>
-              </div>
-            </div>
-
             <button
               type="button"
               onClick={submit}
