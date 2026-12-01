@@ -104,16 +104,7 @@ export function PosterSlide({
                 decoding={isFirst ? "sync" : "async"}
                 draggable={false}
               />
-              <div className="ps-reflection-wrap" aria-hidden="true">
-                <img
-                  className="ps-reflection"
-                  src={vehicle.heroImage}
-                  alt=""
-                  loading="lazy"
-                  decoding="async"
-                  draggable={false}
-                />
-              </div>
+              <div className="ps-stage-floor" aria-hidden="true" />
             </button>
           )}
         </div>
@@ -121,21 +112,35 @@ export function PosterSlide({
 
       <div className="ps-copy">
         <div className="ps-copy-text">
-          <p className="ps-eyebrow">{vehicle.posterCategoryLabel}</p>
+          <p className="ps-eyebrow">
+            <span className="ps-eyebrow-dot" aria-hidden="true" />
+            <span>{vehicle.posterCategoryLabel}</span>
+          </p>
           <h2 className="ps-name">{vehicle.name}</h2>
           <p className="ps-summary">{vehicle.posterSummary}</p>
           <p className="ps-price">
-            Từ{NB}
-            {price(vehicle.basePriceVnd)}
-            {NB}VNĐ
+            <span className="ps-price-label">Từ</span>{" "}
+            <strong className="ps-price-val">
+              {price(vehicle.basePriceVnd)}
+              {NB}VNĐ
+            </strong>
+            <span className="ps-price-tag">0% Trước bạ</span>
           </p>
         </div>
         <div className="ps-actions">
           <button type="button" className="ps-btn" onClick={onDetail} tabIndex={isActive ? 0 : -1}>
-            Xem chi tiết →
+            Xem chi tiết &amp; 3D →
           </button>
-          <button type="button" className="ps-link" onClick={onTestDrive} tabIndex={isActive ? 0 : -1}>
+          <button type="button" className="ps-btn-secondary" onClick={onTestDrive} tabIndex={isActive ? 0 : -1}>
             Đăng ký lái thử
+          </button>
+          <button
+            type="button"
+            className="ps-link ps-link-inspect"
+            onClick={onInspect}
+            tabIndex={isActive ? 0 : -1}
+          >
+            Soi chi tiết
           </button>
         </div>
       </div>

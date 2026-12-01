@@ -278,12 +278,14 @@ export function HeroPosterSlider() {
     "--poster-bg": cur.bgColor,
     "--poster-bg-dark": cur.bgColorDark,
     "--poster-ink": light ? "#141414" : "#F5F3EE",
-    "--poster-line": light ? "rgba(20,20,20,0.24)" : "rgba(255,255,255,0.24)",
-    "--poster-watermark": light ? "rgba(20,20,20,0.08)" : "rgba(255,255,255,0.09)",
-    "--poster-scrim": light ? "0.2" : "1",
+    "--poster-line": light ? "rgba(20,20,20,0.22)" : "rgba(255,255,255,0.18)",
+    "--poster-watermark": light ? "rgba(20,20,20,0.08)" : "rgba(255,255,255,0.075)",
+    "--poster-scrim": light ? "0.22" : "1",
     "--slide-duration": `${SLIDE_MS}ms`,
-    backgroundColor: cur.bgColorDark,
-    backgroundImage: `radial-gradient(ellipse 68% 58% at var(--spot-x, 54%) var(--spot-y, 44%), color-mix(in srgb, ${cur.bgColor} 88%, white 12%) 0%, ${cur.bgColor} 42%, ${cur.bgColorDark} 100%)`,
+    backgroundColor: light ? cur.bgColorDark : "#08090B",
+    backgroundImage: light
+      ? `radial-gradient(ellipse 68% 58% at var(--spot-x, 54%) var(--spot-y, 44%), color-mix(in srgb, ${cur.bgColor} 88%, white 12%) 0%, ${cur.bgColor} 52%, ${cur.bgColorDark} 100%)`
+      : `radial-gradient(ellipse 62% 52% at var(--spot-x, 54%) var(--spot-y, 42%), color-mix(in srgb, ${cur.bgColor} 78%, white 10%) 0%, color-mix(in srgb, ${cur.bgColorDark} 86%, ${cur.bgColor} 14%) 52%, #07080A 100%)`,
   } as CSSProperties;
 
   const nextIdx = n > 1 ? (idx + 1) % n : -1;
