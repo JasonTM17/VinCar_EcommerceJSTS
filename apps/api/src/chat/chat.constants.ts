@@ -19,8 +19,12 @@ export const MAX_BUDGET_VND = 100_000_000_000n;
 export const MAX_RANGE_KM = 5_000;
 export const MAX_SEATS = 20;
 
-/** Per-IP chat message rate limit per minute (overridable via env at integration time). */
-export const CHAT_MESSAGE_RATE_LIMIT = Number(process.env.CHAT_RATE_LIMIT ?? 20);
+/** Per-IP chat message rate limit per minute. A garbage env value must never
+ * become NaN and disable/break the throttler — fall back to the default. */
+export const CHAT_MESSAGE_RATE_LIMIT = (() => {
+  const parsed = Number(process.env.CHAT_RATE_LIMIT ?? 20);
+  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : 20;
+})();
 
 export const MessageRole = {
   USER: 'USER',

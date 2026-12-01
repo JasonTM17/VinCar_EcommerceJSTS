@@ -1,5 +1,5 @@
 /**
- * Currency & numerical formatters for the VinFast platform.
+ * Currency & numerical formatters for the Lạc Việt EV platform.
  */
 
 export function formatVND(value: string | number | bigint | null | undefined): string {

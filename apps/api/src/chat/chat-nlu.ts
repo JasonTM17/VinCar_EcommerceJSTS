@@ -363,24 +363,39 @@ export function parseMaxRangeKm(normalized: string): number | undefined {
 }
 
 /**
- * Finds published models mentioned by name/slug ("VF 3", "vf-3", "VF 5 Plus").
- * Longest names match first and claim their text span, so "VF 5 Plus" is not
- * also counted as "VF 5". Results follow first appearance, capped at 3.
+ * Finds published models mentioned by name or canonical slug ("LV-Mini M4",
+ * "vf-3", "VF 5 Plus"). Longest terms match first and claim their text span,
+ * so "VF 5 Plus" / "LV-Urban C5" never overlaps a shorter alias.
  */
 export function matchModels(rawText: string, catalog: readonly CatalogVehicle[]): CatalogVehicle[] {
   const fold = foldText(rawText);
-  const byLongestName = [...catalog].sort(
-    (a, b) => normalizeText(b.name).length - normalizeText(a.name).length,
-  );
+  const candidates: Array<{ model: CatalogVehicle; term: string; len: number }> = [];
+  for (const model of catalog) {
+    const seen = new Set<string>();
+    for (const term of [model.name, model.slug]) {
+      const normalized = normalizeText(term);
+      if (normalized && !seen.has(normalized)) {
+        seen.add(normalized);
+        candidates.push({ model, term, len: normalized.length });
+      }
+    }
+  }
+  candidates.sort((a, b) => b.len - a.len);
+
+  const matchedModelIds = new Set<string>();
   const claimed: Array<{ model: CatalogVehicle; start: number; end: number }> = [];
-  for (const model of byLongestName) {
-    const pattern = modelPattern(model.name);
+  for (const { model, term } of candidates) {
+    if (matchedModelIds.has(model.id)) continue;
+    const pattern = modelPattern(term);
     const found = pattern.exec(fold);
     if (!found) continue;
     const start = found.index + found[1].length;
     const end = start + found[0].length - found[1].length;
     const overlaps = claimed.some((entry) => start < entry.end && entry.start < end);
-    if (!overlaps) claimed.push({ model, start, end });
+    if (!overlaps) {
+      matchedModelIds.add(model.id);
+      claimed.push({ model, start, end });
+    }
   }
   return claimed
     .sort((a, b) => a.start - b.start || a.model.slug.localeCompare(b.model.slug))

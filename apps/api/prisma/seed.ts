@@ -113,20 +113,21 @@ async function main() {
 
   const ecoTrim = model.trims.find((trim) => trim.name === 'Eco')!;
 
-  // 2. VinFast Complete Electric Vehicle Lineup
-  const createdVinFastModelIds: string[] = [];
+  // 2. Lạc Việt EV complete electric vehicle lineup (canonical slugs preserved)
+  const createdLvModelIds: string[] = [];
+  const seededModelsBySlug = new Map<string, { modelId: string; trimIds: string[] }>();
   const vinfastCars = [
     {
-      name: 'VF 3',
+      name: 'LV-Mini M4',
       slug: 'vf-3',
-      category: 'SUV',
+      category: 'Mini',
       seats: 4,
       powertrain: 'Electric',
       trims: [
         {
           name: 'Thuê pin',
           basePriceVnd: 240_000_000n,
-          rangeKm: 210,
+          rangeKm: 235,
           batteryKwh: '18.64',
           colors: [
             { name: 'Vàng Solar (Solar Yellow)', hex: '#FACC15', surchargeVnd: 0n },
@@ -143,7 +144,7 @@ async function main() {
         {
           name: 'Kèm pin',
           basePriceVnd: 322_000_000n,
-          rangeKm: 210,
+          rangeKm: 235,
           batteryKwh: '18.64',
           colors: [
             { name: 'Vàng Solar (Solar Yellow)', hex: '#FACC15', surchargeVnd: 0n },
@@ -158,16 +159,16 @@ async function main() {
       ],
     },
     {
-      name: 'VF 5 Plus',
+      name: 'LV-Urban C5',
       slug: 'vf-5-plus',
-      category: 'SUV',
+      category: 'Sedan',
       seats: 5,
       powertrain: 'Electric',
       trims: [
         {
           name: 'Thuê pin',
           basePriceVnd: 468_000_000n,
-          rangeKm: 326,
+          rangeKm: 410,
           batteryKwh: '37.23',
           colors: [
             { name: 'Trắng Brahminy', hex: '#F8FAFC', surchargeVnd: 0n },
@@ -183,7 +184,7 @@ async function main() {
         {
           name: 'Kèm pin',
           basePriceVnd: 548_000_000n,
-          rangeKm: 326,
+          rangeKm: 410,
           batteryKwh: '37.23',
           colors: [
             { name: 'Trắng Brahminy', hex: '#F8FAFC', surchargeVnd: 0n },
@@ -198,7 +199,7 @@ async function main() {
       ],
     },
     {
-      name: 'VF 6',
+      name: 'LV-5 SUV',
       slug: 'vf-6',
       category: 'SUV',
       seats: 5,
@@ -207,7 +208,7 @@ async function main() {
         {
           name: 'Eco',
           basePriceVnd: 675_000_000n,
-          rangeKm: 399,
+          rangeKm: 440,
           batteryKwh: '59.60',
           colors: [
             { name: 'Xanh Rêu (Deep Ocean)', hex: '#14532D', surchargeVnd: 0n },
@@ -223,7 +224,7 @@ async function main() {
         {
           name: 'Plus',
           basePriceVnd: 765_000_000n,
-          rangeKm: 381,
+          rangeKm: 420,
           batteryKwh: '59.60',
           colors: [
             { name: 'Xanh Rêu (Deep Ocean)', hex: '#14532D', surchargeVnd: 0n },
@@ -238,16 +239,16 @@ async function main() {
       ],
     },
     {
-      name: 'VF 7',
+      name: 'LV-Sport GT',
       slug: 'vf-7',
-      category: 'SUV',
-      seats: 5,
+      category: 'Coupe',
+      seats: 2,
       powertrain: 'Electric',
       trims: [
         {
           name: 'Base',
           basePriceVnd: 850_000_000n,
-          rangeKm: 375,
+          rangeKm: 480,
           batteryKwh: '59.60',
           colors: [
             { name: 'Xanh Lạc Việt Blue', hex: '#003F87', surchargeVnd: 0n },
@@ -261,9 +262,9 @@ async function main() {
           ],
         },
         {
-          name: 'Plus AWD (349 HP)',
+          name: 'Plus AWD (450 HP)',
           basePriceVnd: 999_000_000n,
-          rangeKm: 431,
+          rangeKm: 540,
           batteryKwh: '75.30',
           colors: [
             { name: 'Xanh Lạc Việt Blue', hex: '#003F87', surchargeVnd: 0n },
@@ -319,9 +320,9 @@ async function main() {
       ],
     },
     {
-      name: 'VF 9',
+      name: 'LV-7 MPV',
       slug: 'vf-9',
-      category: 'SUV',
+      category: 'MPV',
       seats: 7,
       powertrain: 'Electric',
       trims: [
@@ -397,6 +398,22 @@ async function main() {
     },
   ];
 
+  // Clean up legacy ExteriorColor names containing "VinFast" without duplicating trims
+  const staleColors = await prisma.exteriorColor.findMany({
+    where: { name: { contains: 'VinFast' } },
+  });
+  for (const oldCol of staleColors) {
+    const cleanName = oldCol.name.replace(/VinFast/gi, 'Lạc Việt');
+    const targetExists = await prisma.exteriorColor.findFirst({
+      where: { trimId: oldCol.trimId, name: cleanName },
+    });
+    if (targetExists) {
+      await prisma.exteriorColor.delete({ where: { id: oldCol.id } });
+    } else {
+      await prisma.exteriorColor.update({ where: { id: oldCol.id }, data: { name: cleanName } });
+    }
+  }
+
   for (const car of vinfastCars) {
     const vModel = await prisma.vehicleModel.upsert({
       where: { slug: car.slug },
@@ -418,8 +435,25 @@ async function main() {
       },
     });
 
-    createdVinFastModelIds.push(vModel.id);
+    createdLvModelIds.push(vModel.id);
 
+    // Rename legacy vf-7 trim in-place so existing quotes/units stay linked
+    if (car.slug === 'vf-7') {
+      const legacyTrim = await prisma.vehicleTrim.findUnique({
+        where: { modelId_name: { modelId: vModel.id, name: 'Plus AWD (349 HP)' } },
+      });
+      const targetTrim = await prisma.vehicleTrim.findUnique({
+        where: { modelId_name: { modelId: vModel.id, name: 'Plus AWD (450 HP)' } },
+      });
+      if (legacyTrim && !targetTrim) {
+        await prisma.vehicleTrim.update({
+          where: { id: legacyTrim.id },
+          data: { name: 'Plus AWD (450 HP)' },
+        });
+      }
+    }
+
+    const trimIds: string[] = [];
     for (const trim of car.trims) {
       const vTrim = await prisma.vehicleTrim.upsert({
         where: {
@@ -441,6 +475,7 @@ async function main() {
           batteryKwh: trim.batteryKwh,
         },
       });
+      trimIds.push(vTrim.id);
 
       // Colors
       for (const col of trim.colors) {
@@ -475,6 +510,8 @@ async function main() {
         }
       }
     }
+
+    seededModelsBySlug.set(car.slug, { modelId: vModel.id, trimIds });
   }
 
   // 3. Dealers across Vietnam
@@ -551,6 +588,42 @@ async function main() {
       where: { id: d.id },
       update: { name: d.name, address: d.address, phone: d.phone },
       create: d,
+    });
+  }
+
+  // 3b. Showroom vehicle units across all 6 Lạc Việt EV models
+  const unitSpecs: Array<{ slug: string; trimIndex: 0 | 1; dealerId: string; vin: string; status: string }> = [
+    { slug: 'vf-3', trimIndex: 0, dealerId: 'dealer-hcm', vin: 'LV-M4-HCM-001', status: 'IN_STOCK' },
+    { slug: 'vf-3', trimIndex: 1, dealerId: 'dealer-timescity', vin: 'LV-M4-HN-001', status: 'IN_STOCK' },
+    { slug: 'vf-5-plus', trimIndex: 0, dealerId: 'dealer-hcm', vin: 'LV-C5-HCM-001', status: 'IN_STOCK' },
+    { slug: 'vf-5-plus', trimIndex: 1, dealerId: 'dealer-timescity', vin: 'LV-C5-HN-001', status: 'IN_STOCK' },
+    { slug: 'vf-5-plus', trimIndex: 0, dealerId: 'dealer-danang', vin: 'LV-C5-DN-001', status: 'IN_TRANSIT' },
+    { slug: 'vf-6', trimIndex: 0, dealerId: 'dealer-hcm', vin: 'LV-5S-HCM-001', status: 'IN_STOCK' },
+    { slug: 'vf-6', trimIndex: 1, dealerId: 'dealer-smartcity', vin: 'LV-5S-HN-001', status: 'IN_STOCK' },
+    { slug: 'vf-6', trimIndex: 0, dealerId: 'dealer-cantho', vin: 'LV-5S-CT-001', status: 'IN_STOCK' },
+    { slug: 'vf-7', trimIndex: 1, dealerId: 'dealer-hcm', vin: 'LV-GT-HCM-001', status: 'IN_STOCK' },
+    { slug: 'vf-7', trimIndex: 0, dealerId: 'dealer-thaodien', vin: 'LV-GT-TD-001', status: 'IN_STOCK' },
+    { slug: 'vf-7', trimIndex: 1, dealerId: 'dealer-timescity', vin: 'LV-GT-HN-001', status: 'IN_TRANSIT' },
+    { slug: 'vf-9', trimIndex: 1, dealerId: 'dealer-hcm', vin: 'LV-7M-HCM-001', status: 'IN_STOCK' },
+    { slug: 'vf-9', trimIndex: 0, dealerId: 'dealer-timescity', vin: 'LV-7M-HN-001', status: 'IN_STOCK' },
+    { slug: 'vf-cargo', trimIndex: 0, dealerId: 'dealer-hcm', vin: 'LV-V9-HCM-001', status: 'IN_STOCK' },
+    { slug: 'vf-cargo', trimIndex: 1, dealerId: 'dealer-haiphong', vin: 'LV-V9-HP-001', status: 'IN_STOCK' },
+  ];
+
+  for (const unit of unitSpecs) {
+    const entry = seededModelsBySlug.get(unit.slug);
+    if (!entry) continue;
+    const trimId = entry.trimIds[unit.trimIndex] ?? entry.trimIds[0] ?? null;
+    await prisma.vehicleUnit.upsert({
+      where: { vin: unit.vin },
+      update: {},
+      create: {
+        dealerId: unit.dealerId,
+        modelId: entry.modelId,
+        trimId,
+        vin: unit.vin,
+        status: unit.status,
+      },
     });
   }
 
@@ -660,8 +733,8 @@ async function main() {
     },
   });
 
-  // Attach MANHLIETVN specifically to VinFast EV models so it does not collide with Nova V8 test fixtures
-  for (const mId of createdVinFastModelIds) {
+  // Attach MANHLIETVN specifically to the Lạc Việt EV models so it does not collide with Nova V8 test fixtures
+  for (const mId of createdLvModelIds) {
     await prisma.promotionModel.upsert({
       where: {
         promotionId_modelId: {
@@ -856,10 +929,10 @@ async function main() {
   });
   await prisma.marketingCampaign.upsert({
     where: { code: 'LAUNCH-EMAIL' },
-    update: {},
+    update: { name: 'Email ra mắt LV-7 MPV' },
     create: {
       code: 'LAUNCH-EMAIL',
-      name: 'Email ra mắt VF 9',
+      name: 'Email ra mắt LV-7 MPV',
       channel: 'EMAIL',
       objective: 'LEADS',
       budgetVnd: 50_000_000n,

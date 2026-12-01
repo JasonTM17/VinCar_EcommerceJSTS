@@ -1,6 +1,6 @@
-# VinFast Auto — Nền Tảng Thương Mại Điện Tử Ô Tô Điện Thông Minh
+# Lạc Việt EV — Nền Tảng Thương Mại Điện Tử Ô Tô Điện Thuần Việt
 
-Hệ thống thương mại điện tử O2O xe điện VinFast chuẩn nhận diện thương hiệu `https://vinfastauto.com/vn_vi`: nghiên cứu danh mục → xem thông số kỹ thuật 3D → dự toán chi phí lăn bánh (ưu đãi thuế trước bạ 0%) → dự toán vay trả góp 8 năm → cấu hình xe cá nhân hóa → đăng ký lái thử tại showroom/tận nhà → đặt cọc trực tuyến.
+Hệ thống thương mại điện tử O2O xe điện Lạc Việt EV chuẩn nhận diện thương hiệu (`https://lacvietev.vn`): nghiên cứu danh mục → xem thông số kỹ thuật 3D → dự toán chi phí lăn bánh (ưu đãi thuế trước bạ 0%) → dự toán vay trả góp 8 năm → cấu hình xe cá nhân hóa → đăng ký lái thử tại showroom/tận nhà → đặt cọc trực tuyến.
 
 ---
 
@@ -28,13 +28,13 @@ VinCar_Ecommerce/
 │   │   │   └── notifications/         # Transactional Outbox gửi email/SMS
 │   │   └── prisma/
 │   │       ├── schema.prisma          # PostgreSQL Schema (Money = BigInt VND)
-│   │       └── seed.ts                # Dữ liệu chuẩn VinFast (xe, showroom, phí)
+│   │       └── seed.ts                # Dữ liệu chuẩn Lạc Việt EV (xe, showroom, phí)
 │   │
 │   └── web/                           # Next.js 16 Storefront (App Router)
 │       └── src/
 │           ├── app/                   # App Router Pages (Chỉ quản lý định tuyến)
-│           │   ├── layout.tsx         # Layout chuẩn VinFast (TopBanner, Header, Footer)
-│           │   ├── page.tsx           # Trang chủ chính thức chuẩn vinfastauto.com
+│           │   ├── layout.tsx         # Layout chuẩn Lạc Việt EV (TopBanner, Header, Footer)
+│           │   ├── page.tsx           # Trang chủ chính thức của Lạc Việt EV
 │           │   ├── vehicles/          # Danh mục xe & Trang chi tiết xe ([slug])
 │           │   ├── configurator/      # Cấu hình xe 3D trực tuyến & Lấy báo giá
 │           │   ├── checkout/          # Thanh toán đặt cọc trực tuyến
@@ -43,8 +43,8 @@ VinCar_Ecommerce/
 │           │   ├── test-drive/        # Đăng ký lái thử tại Showroom / Tận nơi
 │           │   ├── dealers/           # Mạng lưới Showroom & Trạm sạc V-GREEN
 │           │   ├── recommend/         # AI tư vấn chọn xe thông minh
-│           │   ├── login/             # Đăng nhập VinFast ID
-│           │   └── globals.css        # VinFast design tokens & Tailwind 4
+│           │   ├── login/             # Đăng nhập Lạc Việt ID
+│           │   └── globals.css        # Lạc Việt EV design tokens & Tailwind 4
 │           │
 │           ├── components/            # Thư viện Components phân chia theo domain
 │           │   ├── common/            # Header, Footer, TopBanner, BrandLogo
@@ -58,7 +58,7 @@ VinCar_Ecommerce/
 │           ├── lib/                   # Tiện ích hệ thống & API client
 │           │   ├── api.ts             # Typed fetcher kết nối NestJS backend
 │           │   ├── car-assets.ts      # Quản lý ảnh xe chất lượng cao từ Stitch
-│           │   ├── constants.ts       # Thông tin VinFast, Menu, Tỉnh/Thành
+│           │   ├── constants.ts       # Thông tin Lạc Việt EV, Menu, Tỉnh/Thành
 │           │   └── formatters.ts      # Định dạng tiền tệ VND, khoảng cách, %
 │           │
 │           └── types/                 # TypeScript Type Definitions
@@ -79,7 +79,7 @@ VinCar_Ecommerce/
 
 ---
 
-## 🚗 Danh Mục Dòng Xe Điện VinFast Đã Tích Hợp
+## 🚗 Danh Mục Dòng Xe Điện Lạc Việt EV Đã Tích Hợp
 
 | Mẫu xe | Phân khúc | Số chỗ | Tầm di chuyển | Giá thuê pin từ | Giá kèm pin từ | Điểm nổi bật |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -92,11 +92,11 @@ VinCar_Ecommerce/
 
 ---
 
-## ⚡ Các Tính Năng & Nghiệp Vụ Chuẩn VinFast
+## ⚡ Các Tính Năng & Nghiệp Vụ Chuẩn Lạc Việt EV
 
 1. **Giao Diện & Nhận Diện Thương Hiệu Chuẩn:**
    - Logo cánh chim chữ V biểu tượng kết hợp hiệu ứng mạ kim loại sắc nét.
-   - Bảng màu chủ đạo: Xanh hoàng gia VinFast (`#003F87`), Xanh điện khí (`#00B4D8`), Xanh khung gầm (`#0B2545`), Nền trắng ngọc trai (`#F8FAFC`).
+   - Bảng màu chủ đạo: Xanh hoàng gia Lạc Việt EV (`#003F87`), Xanh điện khí (`#00B4D8`), Xanh khung gầm (`#0B2545`), Nền trắng ngọc trai (`#F8FAFC`).
    - Font chữ tối ưu diacritic tiếng Việt: **Be Vietnam Pro** và font thông số kỹ thuật **Inter**.
 
 2. **Dự Toán Chi Phí & So Sánh Tiết Kiệm (Cost Savings Calculator):**
@@ -115,7 +115,7 @@ VinCar_Ecommerce/
    - Bảng phân bổ lịch trả nợ từng tháng (gốc, lãi, dư nợ còn lại).
 
 5. **Cấu Hình Xe Cá Nhân Hóa (Configurator) & Đặt Cọc Online (Checkout):**
-   - Chọn dòng xe, phiên bản, màu sơn ngoại thất VinFast chuẩn, phụ kiện thông minh.
+   - Chọn dòng xe, phiên bản, màu sơn ngoại thất Lạc Việt chuẩn, phụ kiện thông minh.
    - Thông tin hợp đồng chủ xe: Họ tên, Số CCCD/Hộ chiếu, SĐT, Email, Địa chỉ.
    - Lựa chọn Showroom/Đại lý bàn giao xe trên toàn quốc.
    - Phương thức thanh toán: VNPAY-QR, Thẻ ATM nội địa, Thẻ quốc tế Visa/Mastercard.
@@ -140,7 +140,7 @@ docker compose up -d db redis
 # 2. Cài đặt các gói phụ thuộc
 pnpm install
 
-# 3. Seed dữ liệu xe điện VinFast, Showroom & quy tắc phí lăn bánh
+# 3. Seed dữ liệu xe điện Lạc Việt EV, Showroom & quy tắc phí lăn bánh
 pnpm db:seed
 
 # 4. Khởi chạy đồng thời API (cổng 4000) và Web Storefront (cổng 3000)
@@ -148,7 +148,7 @@ pnpm dev
 ```
 
 Truy cập:
-- Trang chủ VinFast: **http://localhost:3000**
+- Trang chủ Lạc Việt EV: **http://localhost:3000**
 - Cấu hình & Đặt cọc: **http://localhost:3000/configurator**
 - Dự toán lăn bánh: **http://localhost:3000/on-road**
 - Vay trả góp: **http://localhost:3000/finance**

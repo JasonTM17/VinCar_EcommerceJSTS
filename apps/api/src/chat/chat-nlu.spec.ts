@@ -77,6 +77,33 @@ describe('chat NLU', () => {
     expect(matches.map((vehicle) => vehicle.slug)).toEqual(['vf-5-plus', 'vf-3']);
   });
 
+  it('matches both Lạc Việt display names and canonical slugs without duplicates', () => {
+    const lacVietCatalog: CatalogVehicle[] = [
+      {
+        id: 'model-vf7',
+        name: 'LV-Sport GT',
+        slug: 'vf-7',
+        category: 'Coupe',
+        seats: 2,
+        powertrain: 'Electric',
+        brand: { name: 'Lạc Việt EV' },
+        trims: [{ name: 'Plus AWD', basePriceVnd: 999_000_000n, rangeKm: 540 }],
+      },
+      {
+        id: 'model-vf5',
+        name: 'LV-Urban C5',
+        slug: 'vf-5-plus',
+        category: 'Sedan',
+        seats: 5,
+        powertrain: 'Electric',
+        brand: { name: 'Lạc Việt EV' },
+        trims: [{ name: 'Kèm pin', basePriceVnd: 548_000_000n, rangeKm: 410 }],
+      },
+    ];
+    expect(matchModels('VF 7 và LV-Urban C5 giá sao?', lacVietCatalog).map((v) => v.slug)).toEqual(['vf-7', 'vf-5-plus']);
+    expect(matchModels('LV-Sport GT vf-7', lacVietCatalog)).toHaveLength(1);
+  });
+
   it('recognizes comparison and budget intent deterministically', () => {
     expect(analyzeMessage('So sánh VF 5 Plus và VF 9', catalog).intent).toBe('COMPARISON');
     expect(analyzeMessage('Tư vấn xe dưới 700 triệu', catalog)).toMatchObject({ intent: 'PRICE', maxBudgetVnd: 700_000_000n });

@@ -16,7 +16,7 @@ import {
   X,
 } from "lucide-react";
 import { BRAND_MARK_IMAGE } from "@/lib/car-assets";
-import { VINFAST_MODELS_PREVIEW } from "@/lib/constants";
+import { LACVIET_MODELS_PREVIEW } from "@/lib/constants";
 import { useAuth } from "@/hooks/useAuth";
 
 export function Header() {
@@ -79,7 +79,7 @@ export function Header() {
   const isDarkTone = isDarkCampaign || isOverDarkHero;
   const useFixedHeader = pathname === "/" || isDarkCampaign;
 
-  const filteredModels = VINFAST_MODELS_PREVIEW.filter((m) =>
+  const filteredModels = LACVIET_MODELS_PREVIEW.filter((m) =>
     `${m.name} ${m.segment}`.toLowerCase().includes(searchQuery.trim().toLowerCase()),
   );
 
@@ -402,7 +402,7 @@ export function Header() {
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
-                {VINFAST_MODELS_PREVIEW.map((car) => (
+                {LACVIET_MODELS_PREVIEW.map((car) => (
                   <Link
                     key={car.slug}
                     href={`/vehicles/${car.slug}`}

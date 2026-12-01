@@ -16,7 +16,7 @@ const WELCOME: ChatMessageView = {
   content: "Xin chào! Anh/chị cần tư vấn mẫu xe Lạc Việt EV, giá lăn bánh, tầm di chuyển hay lịch lái thử?",
 };
 
-const DEFAULT_SUGGESTIONS = ["Xe dưới 700 triệu", "Xe 7 chỗ", "So sánh VF 7 và VF 9", "Đặt lái thử"];
+const DEFAULT_SUGGESTIONS = ["Xe dưới 700 triệu", "Xe 7 chỗ", "So sánh LV-Sport GT và LV-7 MPV", "Đặt lái thử"];
 
 export function ChatWidget() {
   const pathname = usePathname();

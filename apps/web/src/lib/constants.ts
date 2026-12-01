@@ -11,8 +11,6 @@ export const LACVIET_INFO = {
   chargingPortsCount: "150.000+",
 };
 
-export const VINFAST_INFO = LACVIET_INFO;
-
 export const NAV_LINKS = [
   { href: "/vehicles", label: "Các dòng xe", hasMegaMenu: true },
   { href: "/charging", label: "Sạc VIETCHARGE" },
@@ -24,7 +22,7 @@ export const NAV_LINKS = [
   { href: "/recommend", label: "Gợi ý chọn xe", badge: true },
 ] as const;
 
-export const VINFAST_MODELS_PREVIEW = [
+export const LACVIET_MODELS_PREVIEW = [
   {
     name: "Lạc Việt LV-Sport GT",
     slug: "vf-7",

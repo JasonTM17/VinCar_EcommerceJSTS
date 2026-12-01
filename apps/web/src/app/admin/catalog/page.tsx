@@ -383,10 +383,10 @@ export default function AdminCatalog() {
       >
         <Form layout="vertical" className="grid gap-x-4 sm:grid-cols-2">
           <Form.Item label="Tên mẫu xe">
-            <Input value={modelName} onChange={(e) => setModelName(e.target.value)} placeholder="Vd: VF 7" />
+            <Input value={modelName} onChange={(e) => setModelName(e.target.value)} placeholder="Vd: LV-Sport GT" />
           </Form.Item>
           <Form.Item label="Slug URL">
-            <Input value={modelSlug} onChange={(e) => setModelSlug(e.target.value)} placeholder="Vd: vf-7" />
+            <Input value={modelSlug} onChange={(e) => setModelSlug(e.target.value)} placeholder="Vd: lv-sport-gt" />
           </Form.Item>
           <Form.Item label="Phân khúc">
             <Select
@@ -395,6 +395,9 @@ export default function AdminCatalog() {
               options={[
                 { label: "SUV", value: "SUV" },
                 { label: "Sedan", value: "Sedan" },
+                { label: "Coupe", value: "Coupe" },
+                { label: "MPV", value: "MPV" },
+                { label: "Mini", value: "Mini" },
                 { label: "Van", value: "Van" },
                 { label: "Hatchback", value: "Hatchback" },
               ]}

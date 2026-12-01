@@ -34,5 +34,8 @@ function escapeLikePattern(query: string) {
   return query.replace(/[\\%_]/g, '\\$&');
 }
 export function serializeVehicle(v: any) {
-  return { ...v, brandId: v.brandId, trims: v.trims.map((t: any) => ({ ...t, basePriceVnd: t.basePriceVnd.toString(), batteryKwh: t.batteryKwh?.toString() ?? null, colors: t.colors.map((c: any) => ({ ...c, surchargeVnd: c.surchargeVnd.toString() })), options: t.options.map((o: any) => ({ ...o, priceVnd: o.priceVnd.toString() })) })) };
+  // Public payloads expose only the display brand name — internal brand
+  // identifiers (slug/id) stay server-side.
+  const { brand, ...rest } = v;
+  return { ...rest, brand: brand ? { name: brand.name } : brand, trims: v.trims.map((t: any) => ({ ...t, basePriceVnd: t.basePriceVnd.toString(), batteryKwh: t.batteryKwh?.toString() ?? null, colors: t.colors.map((c: any) => ({ ...c, surchargeVnd: c.surchargeVnd.toString() })), options: t.options.map((o: any) => ({ ...o, priceVnd: o.priceVnd.toString() })) })) };
 }

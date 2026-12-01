@@ -229,7 +229,7 @@ function buildReply(understanding: ChatUnderstanding, catalog: CatalogVehicle[],
     case 'GREETING':
       return {
         content: 'Xin chào! Tôi có thể giúp anh/chị so sánh giá, tầm di chuyển, số chỗ ngồi, đặt cọc, trả góp, trạm sạc và lịch lái thử của các mẫu xe điện đang mở bán.',
-        suggestions: boundedSuggestions(['Tư vấn xe dưới 700 triệu', 'So sánh VF 7 và VF 9', 'Xe nào có 7 chỗ?', 'Đặt lịch lái thử']),
+        suggestions: boundedSuggestions(['Tư vấn xe dưới 700 triệu', 'So sánh LV-Sport GT và LV-7 MPV', 'Xe nào có 7 chỗ?', 'Đặt lịch lái thử']),
         actions: [{ label: 'Xem toàn bộ dòng xe', href: '/vehicles', type: 'primary' }],
         vehicles: [],
       };
@@ -288,7 +288,7 @@ function buildReply(understanding: ChatUnderstanding, catalog: CatalogVehicle[],
           ...vehicles.map((vehicle) => `• ${vehicle.name}: ${vehicle.seats} chỗ, tầm di chuyển tối đa ${formatRange(vehicle.rangeUpToKm)}, giá từ ${formatOptionalVnd(vehicle.priceFromVnd)}.`),
           'Bảng so sánh chi tiết sẽ hiển thị đầy đủ theo phiên bản và trang bị.',
         ].join('\n'),
-        suggestions: boundedSuggestions(['So sánh VF 7 và VF 9', 'Xe nào phù hợp gia đình?', 'Tư vấn theo ngân sách', 'Đặt lịch lái thử']),
+        suggestions: boundedSuggestions(['So sánh LV-Sport GT và LV-7 MPV', 'Xe nào phù hợp gia đình?', 'Tư vấn theo ngân sách', 'Đặt lịch lái thử']),
         actions: [{ label: 'Mở bảng so sánh', href: '/compare', type: 'primary' }],
         vehicles,
       };
@@ -332,7 +332,7 @@ function buildReply(understanding: ChatUnderstanding, catalog: CatalogVehicle[],
     case 'FINANCING':
       return {
         content: 'Công cụ trả góp cho phép mô phỏng khoản trả trước, thời hạn và số tiền hằng tháng trước khi đặt xe. Kết quả là tham khảo; phương án cuối cùng phụ thuộc hồ sơ và đơn vị tài chính.',
-        suggestions: boundedSuggestions(['Mô phỏng trả góp VF 7', 'Cần trả trước bao nhiêu?', 'Tư vấn xe dưới 1 tỷ', 'Đặt cọc xe']),
+        suggestions: boundedSuggestions(['Mô phỏng trả góp LV-Sport GT', 'Cần trả trước bao nhiêu?', 'Tư vấn xe dưới 1 tỷ', 'Đặt cọc xe']),
         actions: [{ label: 'Mô phỏng trả góp', href: '/finance', type: 'primary' }],
         vehicles: referenced.slice(0, MAX_LISTED_VEHICLES),
       };
@@ -372,7 +372,7 @@ function buildReply(understanding: ChatUnderstanding, catalog: CatalogVehicle[],
     default:
       return {
         content: 'Tôi chưa hiểu đủ ý anh/chị. Anh/chị có thể hỏi theo ngân sách, số chỗ, tầm di chuyển, tên mẫu xe, đặt cọc, trả góp, trạm sạc hoặc lịch lái thử.',
-        suggestions: boundedSuggestions(['Tư vấn xe dưới 700 triệu', 'Xe 7 chỗ nào phù hợp?', 'So sánh VF 7 và VF 9', 'Đặt lịch lái thử']),
+        suggestions: boundedSuggestions(['Tư vấn xe dưới 700 triệu', 'Xe 7 chỗ nào phù hợp?', 'So sánh LV-Sport GT và LV-7 MPV', 'Đặt lịch lái thử']),
         actions: [{ label: 'Nhận tư vấn chọn xe', href: '/recommend', type: 'primary' }],
         vehicles: [],
       };

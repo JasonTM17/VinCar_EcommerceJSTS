@@ -33,7 +33,7 @@ check("test identities authenticate", Boolean(customerA && customerB && admin));
 
 // Chatbot ownership, persistence and deterministic catalog answer
 const chat = await call("/chat/messages", { method: "POST", token: customerA, body: { message: "VF 7 giá bao nhiêu và chạy được bao xa?", pageContext: "/vehicles/vf-7" } });
-check("chat answer is grounded in VF 7 catalog", chat.status === 201 && /VF 7/i.test(chat.json.message?.content ?? "") && Array.isArray(chat.json.actions), JSON.stringify(chat.json).slice(0, 300));
+check("chat answer is grounded in VF 7 catalog", chat.status === 201 && /(LV-Sport GT|VF 7)/i.test(chat.json.message?.content ?? "") && Array.isArray(chat.json.actions), JSON.stringify(chat.json).slice(0, 300));
 const sessionId = chat.json.sessionId;
 const messages = await call(`/chat/sessions/${sessionId}/messages`, { token: customerA });
 check("chat history persists user and assistant messages", messages.status === 200 && messages.json.messages?.length === 2, JSON.stringify(messages.json).slice(0, 250));

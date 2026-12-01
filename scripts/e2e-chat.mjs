@@ -48,7 +48,7 @@ const contextual = await call("/chat/messages", {
   method: "POST",
   body: { sessionId, message: "Mẫu này chạy được bao xa?", pageContext: "/vehicles/vf-9" },
 });
-check("page context grounds follow-up model answer", [200, 201].includes(contextual.status) && /VF 9/i.test(contextual.json?.message?.content ?? ""), contextual.json?.message?.content);
+check("page context grounds follow-up model answer", [200, 201].includes(contextual.status) && /(LV-7 MPV|VF 9)/i.test(contextual.json?.message?.content ?? ""), contextual.json?.message?.content);
 
 const history = await call(`/chat/sessions/${sessionId}/messages`);
 check("chat history is bounded and chronological", history.status === 200 && history.json.messages.length >= 4 && history.json.messages[0].role === "USER", JSON.stringify(history.json).slice(0, 300));
