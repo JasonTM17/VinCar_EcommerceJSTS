@@ -7,6 +7,13 @@ export const MAX_LISTED_VEHICLES = 3;
 export const MAX_LISTED_DEALERS = 3;
 export const MAX_SUGGESTIONS = 4;
 export const MAX_REFERENCED_MODELS = 3;
+
+/**
+ * Published models that are test fixtures / legacy aliases and are hidden
+ * from every storefront editorial listing (web `isShowroomVehicle`), so the
+ * chatbot must not surface them either. Their routes stay usable.
+ */
+export const CHAT_EXCLUDED_MODEL_SLUGS: readonly string[] = ['nova-v8', 'vf-8'];
 export const MESSAGE_WINDOW = 50;
 export const MAX_BUDGET_VND = 100_000_000_000n;
 export const MAX_RANGE_KM = 5_000;

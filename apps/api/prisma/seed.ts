@@ -33,7 +33,7 @@ async function main() {
     create: {
       email: 'admin@autonova.local',
       passwordHash: await bcrypt.hash('Admin123!', 12),
-      name: 'Admin VinFast',
+      name: 'Admin Lạc Việt EV',
       role: 'ADMIN',
     },
   });
@@ -48,11 +48,11 @@ async function main() {
     },
   });
 
-  // 1. Brands
+  // 1. Brands (slug stays stable; display name follows the Lạc Việt EV rebrand)
   const vinfast = await prisma.brand.upsert({
     where: { slug: 'vinfast' },
-    update: { name: 'VinFast' },
-    create: { name: 'VinFast', slug: 'vinfast' },
+    update: { name: 'Lạc Việt EV' },
+    create: { name: 'Lạc Việt EV', slug: 'vinfast' },
   });
 
   const brand = await prisma.brand.upsert({
@@ -171,7 +171,7 @@ async function main() {
           batteryKwh: '37.23',
           colors: [
             { name: 'Trắng Brahminy', hex: '#F8FAFC', surchargeVnd: 0n },
-            { name: 'Xanh VinFast Blue', hex: '#0284C7', surchargeVnd: 0n },
+            { name: 'Xanh Lạc Việt Blue', hex: '#0284C7', surchargeVnd: 0n },
             { name: 'Bạc Desat Silver', hex: '#94A3B8', surchargeVnd: 0n },
             { name: 'Đỏ Crimson Red', hex: '#DC2626', surchargeVnd: 8_000_000n },
           ],
@@ -187,7 +187,7 @@ async function main() {
           batteryKwh: '37.23',
           colors: [
             { name: 'Trắng Brahminy', hex: '#F8FAFC', surchargeVnd: 0n },
-            { name: 'Xanh VinFast Blue', hex: '#0284C7', surchargeVnd: 0n },
+            { name: 'Xanh Lạc Việt Blue', hex: '#0284C7', surchargeVnd: 0n },
             { name: 'Đỏ Crimson Red', hex: '#DC2626', surchargeVnd: 8_000_000n },
           ],
           options: [
@@ -250,7 +250,7 @@ async function main() {
           rangeKm: 375,
           batteryKwh: '59.60',
           colors: [
-            { name: 'Xanh VinFast Blue', hex: '#003F87', surchargeVnd: 0n },
+            { name: 'Xanh Lạc Việt Blue', hex: '#003F87', surchargeVnd: 0n },
             { name: 'Trắng Brahminy', hex: '#F8FAFC', surchargeVnd: 0n },
             { name: 'Đen Jet Black', hex: '#0F172A', surchargeVnd: 0n },
             { name: 'Xám Titan', hex: '#334155', surchargeVnd: 12_000_000n },
@@ -266,7 +266,7 @@ async function main() {
           rangeKm: 431,
           batteryKwh: '75.30',
           colors: [
-            { name: 'Xanh VinFast Blue', hex: '#003F87', surchargeVnd: 0n },
+            { name: 'Xanh Lạc Việt Blue', hex: '#003F87', surchargeVnd: 0n },
             { name: 'Đỏ Crimson Red', hex: '#DC2626', surchargeVnd: 15_000_000n },
             { name: 'Trắng Brahminy', hex: '#F8FAFC', surchargeVnd: 0n },
           ],
@@ -308,7 +308,7 @@ async function main() {
           batteryKwh: '87.70',
           colors: [
             { name: 'Trắng Brahminy', hex: '#F8FAFC', surchargeVnd: 0n },
-            { name: 'Xanh VinFast Blue', hex: '#003F87', surchargeVnd: 0n },
+            { name: 'Xanh Lạc Việt Blue', hex: '#003F87', surchargeVnd: 0n },
             { name: 'Xám Neptune Grey', hex: '#475569', surchargeVnd: 15_000_000n },
           ],
           options: [
@@ -334,7 +334,7 @@ async function main() {
             { name: 'Đen Jet Black', hex: '#0F172A', surchargeVnd: 0n },
             { name: 'Trắng Brahminy', hex: '#F8FAFC', surchargeVnd: 0n },
             { name: 'Xám Neptune Grey', hex: '#475569', surchargeVnd: 0n },
-            { name: 'Xanh VinFast Blue', hex: '#003F87', surchargeVnd: 20_000_000n },
+            { name: 'Xanh Lạc Việt Blue', hex: '#003F87', surchargeVnd: 20_000_000n },
           ],
           options: [
             { name: 'Gói an toàn chủ động ADAS toàn diện', priceVnd: 50_000_000n },
@@ -480,21 +480,25 @@ async function main() {
   // 3. Dealers across Vietnam
   const dealer = await prisma.dealer.upsert({
     where: { id: 'dealer-hcm' },
-    update: {},
+    update: {
+      name: 'Lạc Việt EV Landmark 81 - Bình Thạnh',
+      address: 'Tầng B1, TTTM Vincom Center Landmark 81, 720A Điện Biên Phủ, Phường 22, Bình Thạnh',
+      phone: '1900 26 02 88',
+    },
     create: {
       id: 'dealer-hcm',
-      name: 'VinFast Landmark 81 - Bình Thạnh',
+      name: 'Lạc Việt EV Landmark 81 - Bình Thạnh',
       province: 'Ho Chi Minh',
       city: 'Ho Chi Minh City',
       address: 'Tầng B1, TTTM Vincom Center Landmark 81, 720A Điện Biên Phủ, Phường 22, Bình Thạnh',
-      phone: '1900 23 23 89',
+      phone: '1900 26 02 88',
     },
   });
 
   const dealersList = [
     {
       id: 'dealer-timescity',
-      name: 'VinFast Showroom 3S Times City - Hà Nội',
+      name: 'Showroom Lạc Việt EV 3S Times City - Hà Nội',
       province: 'Ha Noi',
       city: 'Hà Nội',
       address: 'Tầng B1, Vincom Mega Mall Times City, 458 Minh Khai, Hai Bà Trưng',
@@ -502,7 +506,7 @@ async function main() {
     },
     {
       id: 'dealer-smartcity',
-      name: 'VinFast Showroom Smart City - Hà Nội',
+      name: 'Showroom Lạc Việt EV Smart City - Hà Nội',
       province: 'Ha Noi',
       city: 'Hà Nội',
       address: 'TTTM Vincom Mega Mall Smart City, Tây Mỗ, Nam Từ Liêm',
@@ -510,7 +514,7 @@ async function main() {
     },
     {
       id: 'dealer-thaodien',
-      name: 'VinFast Showroom Thảo Điền - TP.HCM',
+      name: 'Showroom Lạc Việt EV Thảo Điền - TP.HCM',
       province: 'Ho Chi Minh',
       city: 'TP. Hồ Chí Minh',
       address: 'Vincom Mega Mall Thảo Điền, 161 Xa Lộ Hà Nội, TP. Thủ Đức',
@@ -518,7 +522,7 @@ async function main() {
     },
     {
       id: 'dealer-danang',
-      name: 'VinFast Showroom 3S Đà Nẵng',
+      name: 'Showroom Lạc Việt EV 3S Đà Nẵng',
       province: 'Da Nang',
       city: 'Đà Nẵng',
       address: 'TTTM Vincom Plaza Ngô Quyền, 910A Ngô Quyền, Sơn Trà',
@@ -526,7 +530,7 @@ async function main() {
     },
     {
       id: 'dealer-haiphong',
-      name: 'VinFast Showroom Lê Thánh Tông - Hải Phòng',
+      name: 'Showroom Lạc Việt EV Lê Thánh Tông - Hải Phòng',
       province: 'Hai Phong',
       city: 'Hải Phòng',
       address: 'Số 1 Lê Thánh Tông, Máy Tơ, Ngô Quyền',
@@ -534,7 +538,7 @@ async function main() {
     },
     {
       id: 'dealer-cantho',
-      name: 'VinFast Showroom Xuân Khánh - Cần Thơ',
+      name: 'Showroom Lạc Việt EV Xuân Khánh - Cần Thơ',
       province: 'Can Tho',
       city: 'Cần Thơ',
       address: 'TTTM Vincom Plaza Xuân Khánh, 209 đường 30/4, Ninh Kiều',
@@ -935,7 +939,7 @@ async function main() {
         {
           type: 'rich-text',
           heading: 'Dịch vụ cứu hộ & bảo dưỡng',
-          text: 'Khách hàng được cứu hộ miễn phí trong 3 năm đầu trên toàn quốc, hỗ trợ 24/7 qua tổng đài 1900 23 23 89. Bảo dưỡng định kỳ bắt đầu từ 8.000 km hoặc 6 tháng. Mạng lưới xưởng dịch vụ phủ 63 tỉnh thành.',
+          text: 'Khách hàng được cứu hộ miễn phí trong 3 năm đầu trên toàn quốc, hỗ trợ 24/7 qua tổng đài 1900 26 02 88. Bảo dưỡng định kỳ bắt đầu từ 8.000 km hoặc 6 tháng. Mạng lưới xưởng dịch vụ phủ 63 tỉnh thành.',
         },
       ],
     },
@@ -1001,7 +1005,7 @@ async function main() {
     });
   }
 
-  console.log('VinFast seed completed successfully.');
+  console.log('Lạc Việt EV seed completed successfully.');
 }
 
 void main().finally(() => prisma.$disconnect());

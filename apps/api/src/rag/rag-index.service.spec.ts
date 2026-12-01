@@ -13,7 +13,7 @@ const vf7: CatalogVehicle = {
   category: 'C-SUV',
   seats: 5,
   powertrain: 'ELECTRIC',
-  brand: { name: 'VinFast' },
+  brand: { name: 'Lạc Việt EV' },
   trims: [{ name: 'Eco', basePriceVnd: 850_000_000n, rangeKm: 431 }],
 };
 
@@ -131,6 +131,12 @@ describe('RagIndexService', () => {
 
     expect(ranked.length).toBeGreaterThan(0);
     expect(ranked[0].chunk.sourceKey).toBe('vf-7');
+    // Fixture/legacy slugs are never indexed as citable vehicle knowledge.
+    expect(raw.vehicleModel.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ slug: { notIn: expect.arrayContaining(['nova-v8', 'vf-8']) } }),
+      }),
+    );
     // Vehicle fact sheet + builtin support facts are both indexed.
     expect(raw.$transaction).toHaveBeenCalled();
     expect(storedChunks.length).toBeGreaterThanOrEqual(2);

@@ -32,7 +32,7 @@ const vehicle: CatalogVehicle = {
   category: 'C-SUV',
   seats: 5,
   powertrain: 'ELECTRIC',
-  brand: { name: 'VinFast' },
+  brand: { name: 'Lạc Việt EV' },
   trims: [
     { name: 'Eco', basePriceVnd: 850_000_000n, rangeKm: 431 },
     { name: 'Plus', basePriceVnd: 999_000_000n, rangeKm: 431 },

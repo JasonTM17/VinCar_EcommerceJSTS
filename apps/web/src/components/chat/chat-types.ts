@@ -1,3 +1,5 @@
+import { getDisplayVehicleName } from "@/lib/car-assets";
+
 export type ChatAction = { label: string; href: string; type?: "primary" | "secondary" | "external" };
 
 export type ChatCitation = {
@@ -55,18 +57,40 @@ export type ChatHistoryResponse = {
   }>;
 };
 
-/** Keeps only well-formed vehicle cards; legacy slug strings are dropped. */
+/**
+ * Keeps well-formed vehicle cards; legacy sessions stored bare slugs, which
+ * become minimal link cards (price/range unknown, shown as "Đang cập nhật").
+ */
 export function normalizeHistoryVehicles(raw: unknown): ChatVehicle[] {
   if (!Array.isArray(raw)) return [];
-  return raw.filter(
-    (item): item is ChatVehicle =>
+  const cards: ChatVehicle[] = [];
+  for (const item of raw) {
+    if (typeof item === "string" && /^[a-z0-9-]+$/i.test(item)) {
+      cards.push({
+        id: `legacy-${item}`,
+        slug: item,
+        name: getDisplayVehicleName(item, item),
+        category: "",
+        seats: 0,
+        powertrain: "",
+        priceFromVnd: null,
+        rangeUpToKm: null,
+        href: `/vehicles/${item}`,
+      });
+      continue;
+    }
+    if (
       typeof item === "object" &&
       item !== null &&
       typeof (item as ChatVehicle).id === "string" &&
       typeof (item as ChatVehicle).slug === "string" &&
       typeof (item as ChatVehicle).name === "string" &&
-      typeof (item as ChatVehicle).href === "string",
-  );
+      typeof (item as ChatVehicle).href === "string"
+    ) {
+      cards.push(item as ChatVehicle);
+    }
+  }
+  return cards;
 }
 
 export function formatVnd(value: string | null): string {

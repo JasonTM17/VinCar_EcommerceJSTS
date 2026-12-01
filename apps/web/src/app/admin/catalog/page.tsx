@@ -383,7 +383,7 @@ export default function AdminCatalog() {
       >
         <Form layout="vertical" className="grid gap-x-4 sm:grid-cols-2">
           <Form.Item label="Tên mẫu xe">
-            <Input value={modelName} onChange={(e) => setModelName(e.target.value)} placeholder="Vd: VinFast VF 7" />
+            <Input value={modelName} onChange={(e) => setModelName(e.target.value)} placeholder="Vd: VF 7" />
           </Form.Item>
           <Form.Item label="Slug URL">
             <Input value={modelSlug} onChange={(e) => setModelSlug(e.target.value)} placeholder="Vd: vf-7" />
@@ -454,7 +454,7 @@ export default function AdminCatalog() {
           <Card size="small" title="Thêm màu ngoại thất">
             <Form layout="vertical" className="grid gap-x-4 sm:grid-cols-3">
               <Form.Item label="Tên màu">
-                <Input value={colorName} onChange={(e) => setColorName(e.target.value)} placeholder="VinFast Blue" />
+                <Input value={colorName} onChange={(e) => setColorName(e.target.value)} placeholder="Xanh Lạc Việt Blue" />
               </Form.Item>
               <Form.Item label="Mã màu HEX">
                 <Input type="color" value={colorHex} onChange={(e) => setColorHex(e.target.value)} />

@@ -18,6 +18,14 @@ export const RAG_TOP_K = clampInt(process.env.RAG_TOP_K, 1, 8, 4);
  * the caller falls back to the deterministic rule engine. */
 export const RAG_MIN_HYBRID_SCORE = 0.15;
 
+/**
+ * Stricter bar for the storefront chatbot to let RAG text replace the
+ * rule-based reply when the rule plan already produced vehicle cards (price,
+ * range, seats, comparisons). The admin assistant keeps using
+ * RAG_MIN_HYBRID_SCORE.
+ */
+export const RAG_CHAT_OVERRIDE_SCORE = clampFloat(process.env.RAG_CHAT_OVERRIDE_SCORE, RAG_MIN_HYBRID_SCORE, 0.9, 0.30);
+
 /** At most this many chunks from one document enter the final top-k, so a
  * single long page cannot monopolize the answer context. */
 export const RAG_MAX_CHUNKS_PER_DOC = 2;
@@ -62,5 +70,12 @@ function clampInt(raw: string | undefined, min: number, max: number, fallback: n
   if (raw === undefined || raw === null || raw.trim() === '') return fallback;
   const parsed = Number(raw);
   if (!Number.isSafeInteger(parsed)) return fallback;
+  return Math.min(max, Math.max(min, parsed));
+}
+
+function clampFloat(raw: string | undefined, min: number, max: number, fallback: number): number {
+  if (raw === undefined || raw === null || raw.trim() === '') return fallback;
+  const parsed = Number(raw);
+  if (!Number.isFinite(parsed)) return fallback;
   return Math.min(max, Math.max(min, parsed));
 }

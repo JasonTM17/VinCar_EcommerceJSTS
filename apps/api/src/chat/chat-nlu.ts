@@ -33,6 +33,7 @@ export interface ChatUnderstanding {
   minBudgetVnd?: bigint;
   minSeats?: number;
   minRangeKm?: number;
+  maxRangeKm?: number;
   referencedModels: CatalogVehicle[];
 }
 
@@ -217,6 +218,7 @@ export function analyzeMessage(rawText: string, catalog: readonly CatalogVehicle
   const budget = parseBudget(rawText);
   const minSeats = parseSeats(normalized);
   const minRangeKm = parseRangeKm(normalized);
+  const maxRangeKm = parseMaxRangeKm(normalized);
 
   const scores = new Map<ChatIntent, number>();
   const bump = (intent: ChatIntent, weight: number) => {
@@ -231,7 +233,7 @@ export function analyzeMessage(rawText: string, catalog: readonly CatalogVehicle
     }
   }
   if (budget.maxVnd !== undefined || budget.minVnd !== undefined) bump('PRICE', 3);
-  if (minRangeKm !== undefined) bump('RANGE', 3);
+  if (minRangeKm !== undefined || maxRangeKm !== undefined) bump('RANGE', 3);
   if (minSeats !== undefined) bump('SEATING', 3);
   if (referencedModels.length >= 2) bump('COMPARISON', 3);
   if (referencedModels.length >= 1) bump('MODEL_INFO', 2);
@@ -252,6 +254,7 @@ export function analyzeMessage(rawText: string, catalog: readonly CatalogVehicle
     minBudgetVnd: budget.minVnd,
     minSeats,
     minRangeKm,
+    maxRangeKm,
     referencedModels,
   };
 }
@@ -267,6 +270,8 @@ export function parseBudget(rawText: string): { minVnd?: bigint; maxVnd?: bigint
   // those separators in one pass; decimal amounts such as "1.2 tỷ" must remain.
   digits = digits.replace(/\b\d{1,3}(?:\.\d{3})+\b/g, (grouped) => grouped.replace(/\./g, ''));
 
+  // Unit amounts ("500 triệu", "1,2 tỷ") plus raw long numbers ("1000000000"),
+  // merged and ordered by position so mixed-unit ranges still pair correctly.
   const amounts: Array<{ value: bigint; index: number }> = [];
   const withUnit = /(\d+(?:\.\d+)?)\s*(ty|ti|trieu|tr)(?![a-z])/g;
   for (const match of digits.matchAll(withUnit)) {
@@ -276,21 +281,42 @@ export function parseBudget(rawText: string): { minVnd?: bigint; maxVnd?: bigint
     const value = BigInt(Math.round(parsed * scale));
     if (value > 0n && value <= MAX_BUDGET_VND) amounts.push({ value, index: match.index ?? 0 });
   }
-  if (amounts.length === 0) {
-    for (const match of digits.matchAll(/(?:^|[^\d.])(\d{8,})(?![\d.])/g)) {
-      const value = BigInt(match[1]);
-      if (value > 0n && value <= MAX_BUDGET_VND) {
-        amounts.push({ value, index: match.index ?? 0 });
-        break;
-      }
-    }
+  for (const match of digits.matchAll(/(?:^|[^\d.])(\d{8,})(?![\d.])/g)) {
+    const value = BigInt(match[1]);
+    if (value > 0n && value <= MAX_BUDGET_VND) amounts.push({ value, index: match.index ?? 0 });
   }
   if (amounts.length === 0) return {};
+  amounts.sort((a, b) => a.index - b.index);
+
+  // Two-sided ranges pair the amount right after the lower-bound keyword
+  // ("từ", "trên", "tối thiểu", "ít nhất") with the one after the upper-bound
+  // keyword ("đến", "dưới", "tối đa", ...), regardless of word order; a lone
+  // "đến" still pairs with the amount before it ("1 tỷ đến 2 tỷ").
+  const lowerPos = firstMatchIndex(digits, /\b(?:tu|tren|toi thieu|it nhat)\b/);
+  const upperPos = firstMatchIndex(digits, /\b(?:den|duoi|toi da|khong qua|nhieu nhat|nho hon|be hon)\b/);
+  if (lowerPos !== -1 && upperPos !== -1) {
+    const lower = amounts.find((amount) => amount.index > lowerPos);
+    const upper = amounts.find((amount) => amount.index > upperPos);
+    if (lower && upper && lower !== upper && lower.value <= upper.value) {
+      return { minVnd: lower.value, maxVnd: upper.value };
+    }
+  } else if (upperPos !== -1 && lowerPos === -1) {
+    const upper = amounts.find((amount) => amount.index > upperPos);
+    const lower = [...amounts].reverse().find((amount) => amount.index < upperPos);
+    if (lower && upper && lower.value <= upper.value) {
+      return { minVnd: lower.value, maxVnd: upper.value };
+    }
+  }
 
   const first = amounts[0];
   const wantsOver = /\btren\b/.test(digits) && !/\b(?:duoi|khoang|nho hon|be hon)\b/.test(digits);
   if (wantsOver) return { minVnd: first.value };
   return { maxVnd: first.value };
+}
+
+function firstMatchIndex(text: string, pattern: RegExp): number {
+  const match = pattern.exec(text);
+  return match ? match.index : -1;
 }
 
 /** "xe 7 cho" / "7 chỗ ngồi" -> minimum seat count. */
@@ -301,12 +327,39 @@ export function parseSeats(normalized: string): number | undefined {
   return seats >= 1 && seats <= MAX_SEATS ? seats : undefined;
 }
 
+const KM_PATTERN = /(?:^|\s)(\d{2,4})\s*km(?![a-z])/g;
+/** Direction words only count when they sit right before the "NNN km" figure,
+ * so "xe dưới 1 tỷ chạy trên 400km" reads 400km as a minimum, not a ceiling. */
+const CEILING_WORD = /\b(?:duoi|it hon|khong qua|ngan hon|nhieu nhat|den|toi da)\b[\p{L}\p{N} ]{0,14}$/u;
+const FLOOR_WORD = /\b(?:tren|tu|toi thieu|it nhat)\b[\p{L}\p{N} ]{0,14}$/u;
+
+function rangeBounds(normalized: string): { min?: number; max?: number } {
+  let min: number | undefined;
+  let max: number | undefined;
+  for (const match of normalized.matchAll(KM_PATTERN)) {
+    const value = Number.parseInt(match[1], 10);
+    if (value < 10 || value > MAX_RANGE_KM) continue;
+    const before = normalized.slice(Math.max(0, (match.index ?? 0) - 24), match.index ?? 0);
+    const ceiling = CEILING_WORD.test(before);
+    const floor = FLOOR_WORD.test(before);
+    if (ceiling && !floor) {
+      if (max === undefined) max = value;
+    } else if (min === undefined) {
+      min = value;
+    }
+  }
+  return { min, max };
+}
+
 /** "tam xa 500km" / "chay 400 km" -> minimum range in km. */
 export function parseRangeKm(normalized: string): number | undefined {
-  const match = /(?:^|\s)(\d{2,4})\s*km(?![a-z])/.exec(normalized);
-  if (!match) return undefined;
-  const range = Number.parseInt(match[1], 10);
-  return range >= 10 && range <= MAX_RANGE_KM ? range : undefined;
+  return rangeBounds(normalized).min;
+}
+
+/** "chay duoi 400km" / "it hon 300 km" -> maximum range in km (opposite of
+ * the minimum parser, so "dưới 400 km" never filters for range >= 400). */
+export function parseMaxRangeKm(normalized: string): number | undefined {
+  return rangeBounds(normalized).max;
 }
 
 /**

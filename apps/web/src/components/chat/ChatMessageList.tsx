@@ -65,9 +65,10 @@ function VehicleCard({ vehicle }: { vehicle: ChatVehicle }) {
       <div className="flex items-start justify-between gap-3">
         <div>
           <p className="text-sm font-bold text-slate-950">{getDisplayVehicleName(vehicle.slug, vehicle.name)}</p>
-          <p className="mt-0.5 text-[11px] font-medium text-slate-500">
-            {vehicle.category} • {vehicle.seats} chỗ
-          </p>
+          {(() => {
+            const subtitle = [vehicle.category, vehicle.seats > 0 ? `${vehicle.seats} chỗ` : ""].filter(Boolean).join(" • ");
+            return subtitle ? <p className="mt-0.5 text-[11px] font-medium text-slate-500">{subtitle}</p> : null;
+          })()}
         </div>
         <ArrowUpRight className="w-4 h-4 text-slate-400" />
       </div>
@@ -108,8 +109,8 @@ export function ChatMessageList({ messages }: { messages: ChatMessageView[] }) {
 
               {!isUser && message.vehicles && message.vehicles.length > 0 && (
                 <div className="mt-2 grid gap-2">
-                  {message.vehicles.map((vehicle) => (
-                    <VehicleCard key={vehicle.id} vehicle={vehicle} />
+                  {message.vehicles.map((vehicle, index) => (
+                    <VehicleCard key={`${index}-${vehicle.id}`} vehicle={vehicle} />
                   ))}
                 </div>
               )}

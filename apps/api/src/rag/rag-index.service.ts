@@ -1,5 +1,6 @@
 import { Injectable, OnModuleInit } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { CHAT_EXCLUDED_MODEL_SLUGS } from '../chat/chat.constants';
 import { CmsEventsService, type CmsPageLifecycleEvent } from '../cms/cms-events.controller';
 import type { CmsBlock } from '../cms/sanitizer';
 import { PrismaService } from '../prisma/prisma.service';
@@ -192,7 +193,9 @@ export class RagIndexService implements OnModuleInit {
         orderBy: { slug: 'asc' },
       }),
       this.prisma.vehicleModel.findMany({
-        where: { status: 'PUBLISHED' },
+        // Same storefront exclusion as the chat catalog: test fixtures /
+        // legacy aliases are never indexed as citable knowledge.
+        where: { status: 'PUBLISHED', slug: { notIn: [...CHAT_EXCLUDED_MODEL_SLUGS] } },
         select: {
           id: true,
           name: true,

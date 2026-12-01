@@ -1,3 +1,4 @@
+import { RAG_CHAT_OVERRIDE_SCORE, RAG_MIN_HYBRID_SCORE } from '../rag/rag.constants';
 import type { FeatureFlagService } from '../rag/feature-flag.service';
 import type { RagAnswerService } from '../rag/rag-answer.service';
 import type { PrismaService } from '../prisma/prisma.service';
@@ -75,7 +76,8 @@ describe('ChatService RAG hybrid (feature-flagged)', () => {
     const { service, mock, rag } = makeService({ flag: true, rag: 'answer' });
     const result = await service.postMessage({ message: 'Bảo hành pin bao nhiêu năm?' });
 
-    expect(rag.answer).toHaveBeenCalledWith('Bảo hành pin bao nhiêu năm?');
+    // No vehicle cards for this question -> base confidence bar is used.
+    expect(rag.answer).toHaveBeenCalledWith('Bảo hành pin bao nhiêu năm?', RAG_MIN_HYBRID_SCORE);
     expect(result.message.content).toBe('Pin được bảo hành 10 năm theo chính sách công bố. [1]');
     expect(result.citations).toEqual([
       { sourceType: 'cms', sourceKey: 'chinh-sach-bao-hanh', title: 'Chính sách bảo hành', href: '/cms/chinh-sach-bao-hanh' },
@@ -86,6 +88,13 @@ describe('ChatService RAG hybrid (feature-flagged)', () => {
     const assistantCreate = mock.chatMessage.create.mock.calls.find((call) => call[0].data.role === 'ASSISTANT');
     expect(assistantCreate[0].data.metadata).toMatchObject({ mode: 'rag', ragMode: 'llm' });
     expect(assistantCreate[0].data.metadata.citations).toHaveLength(1);
+  });
+
+  it('holds catalog questions to the stricter override bar', async () => {
+    const { service, rag } = makeService({ flag: true, rag: 'answer' });
+    await service.postMessage({ message: 'Xe dưới 700 triệu' });
+
+    expect(rag.answer).toHaveBeenCalledWith('Xe dưới 700 triệu', RAG_CHAT_OVERRIDE_SCORE);
   });
 
   it('falls back to the legacy reply when retrieval is not confident', async () => {
@@ -113,7 +122,7 @@ describe('ChatService RAG hybrid (feature-flagged)', () => {
         category: 'C-SUV',
         seats: 5,
         powertrain: 'ELECTRIC',
-        brand: { name: 'VinFast' },
+        brand: { name: 'Lạc Việt EV' },
         trims: [{ name: 'Eco', basePriceVnd: 850_000_000n, rangeKm: 431 }],
       },
     ]);
@@ -123,6 +132,12 @@ describe('ChatService RAG hybrid (feature-flagged)', () => {
 
     const result = await service.postMessage({ message: 'VF 7 giá bao nhiêu?' });
 
+    // Test fixtures / legacy aliases (nova-v8, vf-8) stay out of the chat catalog.
+    expect(mock.vehicleModel.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ slug: { notIn: expect.arrayContaining(['nova-v8', 'vf-8']) } }),
+      }),
+    );
     expect(result.vehicles).toHaveLength(1);
     const assistantCreate = mock.chatMessage.create.mock.calls.find((call) => call[0].data.role === 'ASSISTANT');
     expect(assistantCreate[0].data.metadata.vehicles[0]).toMatchObject({

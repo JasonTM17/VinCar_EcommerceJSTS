@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import {
+  CHAT_EXCLUDED_MODEL_SLUGS,
   MAX_LISTED_DEALERS,
   MAX_LISTED_VEHICLES,
   MAX_MESSAGE_LENGTH,
@@ -11,10 +12,10 @@ import {
   SUPPORT,
   formatVnd,
 } from './chat.constants';
-import { analyzeMessage, stripControlCharacters, type CatalogVehicle, type ChatUnderstanding } from './chat-nlu';
+import { analyzeMessage, stripControlCharacters, type CatalogVehicle, type ChatIntent, type ChatUnderstanding } from './chat-nlu';
 import { FeatureFlagService } from '../rag/feature-flag.service';
 import { RagAnswerService, type RagAnswer } from '../rag/rag-answer.service';
-import { RAG_CHAT_FLAG } from '../rag/rag.constants';
+import { RAG_CHAT_FLAG, RAG_CHAT_OVERRIDE_SCORE, RAG_MIN_HYBRID_SCORE } from '../rag/rag.constants';
 
 export type ChatAction = { label: string; href: string; type?: 'primary' | 'secondary' | 'external' };
 export type CompactVehicle = {
@@ -37,6 +38,10 @@ type ReplyPlan = {
 };
 
 type DealerSummary = { name: string; province: string; city: string; address: string; phone: string };
+
+/** Intents whose rule-based reply is a catalog answer with vehicle cards;
+ * RAG text may only override it at the stricter confidence bar. */
+const CATALOG_INTENTS: ReadonlySet<ChatIntent> = new Set(['PRICE', 'RANGE', 'SEATING', 'COMPARISON', 'MODEL_INFO']);
 
 @Injectable()
 export class ChatService {
@@ -71,8 +76,12 @@ export class ChatService {
     }
     let ragAnswer: RagAnswer | null = null;
     if (ragEnabled) {
+      // Catalog questions are served by the rule plan plus vehicle cards, so
+      // RAG text must be clearly confident to override them; support/policy
+      // questions ground at the base bar so they still get cited answers.
+      const ragMinScore = CATALOG_INTENTS.has(understanding.intent) ? RAG_CHAT_OVERRIDE_SCORE : RAG_MIN_HYBRID_SCORE;
       try {
-        ragAnswer = await this.rag.answer(message);
+        ragAnswer = await this.rag.answer(message, ragMinScore);
       } catch {
         // The answer service already never throws; this guard keeps chat
         // alive even if that contract regresses.
@@ -170,7 +179,7 @@ export class ChatService {
 
   private async loadCatalog(): Promise<CatalogVehicle[]> {
     return this.prisma.vehicleModel.findMany({
-      where: { status: 'PUBLISHED' },
+      where: { status: 'PUBLISHED', slug: { notIn: [...CHAT_EXCLUDED_MODEL_SLUGS] } },
       select: {
         id: true,
         name: true,
@@ -395,6 +404,7 @@ function selectMatchingVehicles(catalog: CatalogVehicle[], understanding: ChatUn
       if (understanding.minBudgetVnd !== undefined && (minPrice === null || minPrice < understanding.minBudgetVnd)) return false;
       const maxRange = vehicle.trims.reduce((highest, trim) => Math.max(highest, trim.rangeKm), 0);
       if (understanding.minRangeKm !== undefined && maxRange < understanding.minRangeKm) return false;
+      if (understanding.maxRangeKm !== undefined && maxRange > understanding.maxRangeKm) return false;
       return true;
     })
     .sort((a, b) => {
@@ -412,6 +422,7 @@ function noMatchReply(understanding: ChatUnderstanding): ReplyPlan {
   if (understanding.minBudgetVnd !== undefined) criteria.push(`ngân sách tối thiểu ${formatVnd(understanding.minBudgetVnd)} ₫`);
   if (understanding.minSeats !== undefined) criteria.push(`từ ${understanding.minSeats} chỗ`);
   if (understanding.minRangeKm !== undefined) criteria.push(`tầm di chuyển từ ${understanding.minRangeKm} km`);
+  if (understanding.maxRangeKm !== undefined) criteria.push(`tầm di chuyển tối đa ${understanding.maxRangeKm} km`);
   return {
     content: `Hiện chưa có mẫu xe đang mở bán đáp ứng đủ ${criteria.join(', ') || 'tiêu chí này'}. Anh/chị có thể nới ngân sách, giảm yêu cầu tầm di chuyển hoặc để tôi gợi ý mẫu gần nhất.`,
     suggestions: boundedSuggestions(['Tư vấn xe dưới 1 tỷ', 'Xe nào chạy xa nhất?', 'Xe 7 chỗ giá bao nhiêu?', 'Đặt lịch lái thử']),

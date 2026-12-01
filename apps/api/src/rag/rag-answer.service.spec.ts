@@ -39,6 +39,29 @@ describe('RagAnswerService', () => {
     await expect(service.answer('cứu hộ')).resolves.toBeNull();
   });
 
+  it('honors a caller-provided base bar for support questions', async () => {
+    // Support/process questions (no vehicle cards) may ground at the base
+    // RAG_MIN_HYBRID_SCORE even when below the catalog override bar.
+    const retrieve = jest.fn().mockResolvedValue([ranked(0.23)]);
+    const complete = jest.fn().mockResolvedValue('Cứu hộ 24/7 qua tổng đài. [1]');
+    const service = makeService(retrieve, complete);
+
+    const answer = await service.answer('hết pin giữa đường', 0.15);
+
+    expect(answer?.mode).toBe('llm');
+    expect(answer?.content).toContain('Cứu hộ');
+  });
+
+  it('keeps the rule-based reply for weakly grounded matches (override bar)', async () => {
+    // Above RAG_MIN_HYBRID_SCORE but below RAG_CHAT_OVERRIDE_SCORE: the
+    // deterministic plan + vehicle cards beat a loosely grounded answer.
+    const retrieve = jest.fn().mockResolvedValue([ranked(0.24), ranked(0.2, 'other')]);
+    const complete = jest.fn().mockResolvedValue('Trả lời tự do không có nguồn.');
+    const service = makeService(retrieve, complete);
+    await expect(service.answer('xe chạy xa nhất')).resolves.toBeNull();
+    expect(complete).not.toHaveBeenCalled();
+  });
+
   it('uses the LLM answer when generation succeeds and dedupes citations', async () => {
     const retrieve = jest
       .fn()

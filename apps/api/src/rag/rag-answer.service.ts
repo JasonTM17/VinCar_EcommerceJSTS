@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { stripControlCharacters } from '../chat/chat-nlu';
-import { RAG_MAX_PROMPT_CONTEXT_CHARS, RAG_MIN_HYBRID_SCORE, RAG_TOP_K } from './rag.constants';
+import { RAG_CHAT_OVERRIDE_SCORE, RAG_MAX_PROMPT_CONTEXT_CHARS, RAG_MIN_HYBRID_SCORE, RAG_TOP_K } from './rag.constants';
 import { RagIndexService } from './rag-index.service';
 import { RagLlmClient } from './rag-llm.client';
 import type { RankedChunk } from './rag-rank';
@@ -43,14 +43,21 @@ export class RagAnswerService {
     private readonly llm: RagLlmClient,
   ) {}
 
-  async answer(message: string): Promise<RagAnswer | null> {
+  /**
+   * `minScore` lets the caller pick the bar: catalog questions that already
+   * produced vehicle cards use RAG_CHAT_OVERRIDE_SCORE (rule plan wins unless
+   * retrieval is clearly confident); other questions use the base
+   * RAG_MIN_HYBRID_SCORE so support knowledge can still ground them.
+   */
+  async answer(message: string, minScore: number = RAG_CHAT_OVERRIDE_SCORE): Promise<RagAnswer | null> {
     try {
       const ranked = await this.index.retrieve(message);
-      if (ranked.length === 0 || ranked[0].score < RAG_MIN_HYBRID_SCORE) return null;
+      const overrideBar = Math.max(RAG_MIN_HYBRID_SCORE, minScore);
+      if (ranked.length === 0 || ranked[0].score < overrideBar) return null;
       // Only confident chunks may be cited or quoted: a weak tail match must
       // never leak into the answer the way a strong head match does. Ranked is
       // sorted desc, so this is a prefix of `ranked`.
-      const confident = ranked.filter((entry) => entry.score >= RAG_MIN_HYBRID_SCORE);
+      const confident = ranked.filter((entry) => entry.score >= overrideBar);
       const citations = citationsOf(confident);
       const context = buildContext(confident);
       const llmContent = await this.tryLlm(message, context);
