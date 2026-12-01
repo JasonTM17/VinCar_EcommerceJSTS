@@ -22,15 +22,16 @@ export const MessageRole = {
 
 /**
  * Non-vehicle support facts mirrored from the storefront constants
- * (apps/web/src/lib/constants.ts VINFAST_INFO). Kept here so replies stay
+ * (apps/web/src/lib/constants.ts LACVIET_INFO). Kept here so replies stay
  * consistent with the public site; never fabricate these per reply.
  */
 export const SUPPORT = {
-  brandName: 'VinFast',
-  hotlineDisplay: '1900 23 23 89',
-  hotlineHref: 'tel:1900232389',
+  brandName: 'Lạc Việt EV',
+  hotlineDisplay: '1900 26 02 88',
+  hotlineHref: 'tel:1900260288',
   warrantyYears: 10,
   warrantyKm: 200_000,
+  chargingNetwork: 'VIETCHARGE',
   chargingPorts: '150.000+',
   serviceProvinces: '63',
 } as const;

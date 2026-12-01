@@ -106,7 +106,9 @@ export class ChatService {
       const metadata: Record<string, unknown> = {
         intent: understanding.intent,
         actions: reply.actions,
-        vehicles: reply.vehicles.map((vehicle) => vehicle.slug),
+        // Full cards (not just slugs) so the storefront can re-render the
+        // vehicle cards when a session history is reloaded.
+        vehicles: reply.vehicles,
       };
       if (ragAnswer) {
         metadata.mode = 'rag';
@@ -327,7 +329,7 @@ function buildReply(understanding: ChatUnderstanding, catalog: CatalogVehicle[],
       };
     case 'CHARGING':
       return {
-        content: `${SUPPORT.brandName} công bố mạng lưới hơn ${SUPPORT.chargingPorts} cổng sạc trên toàn quốc. Trang Pin & Trạm sạc có thông tin về sạc nhanh, sạc tại nhà và bản đồ mạng lưới.`,
+        content: `${SUPPORT.brandName} công bố mạng lưới ${SUPPORT.chargingNetwork} hơn ${SUPPORT.chargingPorts} cổng sạc trên toàn quốc. Trang Pin & Trạm sạc có thông tin về sạc nhanh, sạc tại nhà và bản đồ mạng lưới.`,
         suggestions: boundedSuggestions(['Thời gian sạc bao lâu?', 'Xe nào tầm xa nhất?', 'Tìm showroom gần tôi', 'Đặt lịch lái thử']),
         actions: [{ label: 'Pin & trạm sạc', href: '/charging', type: 'primary' }],
         vehicles: referenced.slice(0, MAX_LISTED_VEHICLES),

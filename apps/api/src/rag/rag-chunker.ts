@@ -63,7 +63,7 @@ export function vehicleFactSheet(vehicle: CatalogVehicle): string {
 export function builtinSupportFacts(): string {
   return [
     `${SUPPORT.brandName} bảo hành ${SUPPORT.warrantyYears} năm hoặc ${SUPPORT.warrantyKm.toLocaleString('vi-VN')} km, tùy điều kiện nào đến trước.`,
-    `Mạng lưới hơn ${SUPPORT.chargingPorts} cổng sạc trên toàn quốc; dịch vụ hậu mãi tại ${SUPPORT.serviceProvinces} tỉnh thành.`,
+    `Mạng lưới ${SUPPORT.chargingNetwork} hơn ${SUPPORT.chargingPorts} cổng sạc trên toàn quốc; dịch vụ hậu mãi tại ${SUPPORT.serviceProvinces} tỉnh thành.`,
     `Tổng đài hỗ trợ khách hàng: ${SUPPORT.hotlineDisplay}.`,
   ].join('\n');
 }

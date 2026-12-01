@@ -6,6 +6,7 @@ import { Bot, MessageCircle, Send, Trash2, X } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { ChatMessageList } from "./ChatMessageList";
 import type { ChatHistoryResponse, ChatMessageResponse, ChatMessageView } from "./chat-types";
+import { normalizeHistoryVehicles } from "./chat-types";
 
 const SESSION_KEY = "autonova_chat_session_id";
 
@@ -50,6 +51,7 @@ export function ChatWidget() {
             createdAt: message.createdAt,
             actions: message.metadata?.actions,
             citations: message.metadata?.citations,
+            vehicles: normalizeHistoryVehicles(message.metadata?.vehicles),
           })),
         );
       })
@@ -123,6 +125,10 @@ export function ChatWidget() {
         },
       ]);
     } catch {
+      // The server never stored this message: drop the optimistic bubble and
+      // put the text back into the input so nothing is silently lost.
+      setMessages((current) => current.filter((message) => message.id !== userMessage.id));
+      setInput(text);
       setError("Không gửi được tin nhắn. Vui lòng thử lại.");
     } finally {
       setLoading(false);
@@ -217,9 +223,9 @@ export function ChatWidget() {
 
           <div className="border-t border-slate-200 bg-white px-3 py-2">
             <div className="mb-2 flex gap-2 overflow-x-auto pb-1">
-              {suggestions.map((suggestion) => (
+              {suggestions.map((suggestion, index) => (
                 <button
-                  key={suggestion}
+                  key={`${index}-${suggestion}`}
                   type="button"
                   onClick={() => void sendMessage(suggestion)}
                   disabled={loading}

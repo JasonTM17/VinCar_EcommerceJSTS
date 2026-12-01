@@ -210,7 +210,7 @@ function extractiveConsult(
     lines.push(`Rủi ro tồn kho: các dòng chưa có xe IN_STOCK — ${snapshot.outOfStockModels.join(', ')}.`);
   }
   lines.push(
-    `Cần theo dõi: ${snapshot.refundsRequested} hoàn cọc chờ duyệt, ${snapshot.activeCoupons} coupon đang chạy, ${snapshot.runningCampaigns} chiến dịch RUNNING; chi marketing ${vnd(snapshot.marketingSpendVnd)} vs giá trị quy${vnd(snapshot.attributedValueVnd)}.`,
+    `Cần theo dõi: ${snapshot.refundsRequested} hoàn cọc chờ duyệt, ${snapshot.activeCoupons} coupon đang chạy, ${snapshot.runningCampaigns} chiến dịch RUNNING; chi marketing ${vnd(snapshot.marketingSpendVnd)} so với giá trị quy đổi ${vnd(snapshot.attributedValueVnd)}.`,
   );
   knowledge.forEach((entry, index) => {
     lines.push(`• ${entry.chunk.title}: ${entry.chunk.content.replace(/\s+/g, ' ').slice(0, 200)}… [${index + 1}]`);

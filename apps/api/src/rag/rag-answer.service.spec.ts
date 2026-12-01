@@ -79,6 +79,21 @@ describe('RagAnswerService', () => {
     expect(answer?.mode).toBe('extractive');
   });
 
+  it('never cites or quotes chunks below the confidence threshold', async () => {
+    const retrieve = jest
+      .fn()
+      .mockResolvedValue([ranked(0.55), ranked(0.1, 'other', 'Nội dung hoàn toàn không liên quan.')]);
+    const complete = jest.fn().mockRejectedValue(new Error('provider down'));
+    const service = makeService(retrieve, complete);
+
+    const answer = await service.answer('bảo hành pin');
+
+    expect(answer?.citations).toHaveLength(1);
+    expect(answer?.citations[0].sourceKey).toBe('warranty');
+    expect(answer?.content).not.toContain('không liên quan');
+    expect(complete).toHaveBeenCalledWith(expect.any(String), expect.not.stringContaining('không liên quan'));
+  });
+
   it('never throws: a retrieval failure degrades to null', async () => {
     const service = makeService(jest.fn().mockRejectedValue(new Error('db down')), jest.fn());
     await expect(service.answer('bảo hành pin')).resolves.toBeNull();

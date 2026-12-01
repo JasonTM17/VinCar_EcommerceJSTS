@@ -69,7 +69,8 @@ describe('builtinSupportFacts', () => {
   it('mirrors the SUPPORT constants instead of fabricated numbers', () => {
     const facts = builtinSupportFacts();
     expect(facts).toContain('bảo hành 10 năm');
-    expect(facts).toContain('1900 23 23 89');
+    expect(facts).toContain('1900 26 02 88');
+    expect(facts).toContain('Lạc Việt EV');
   });
 });
 

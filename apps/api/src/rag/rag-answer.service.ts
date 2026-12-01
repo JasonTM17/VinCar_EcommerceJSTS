@@ -47,11 +47,15 @@ export class RagAnswerService {
     try {
       const ranked = await this.index.retrieve(message);
       if (ranked.length === 0 || ranked[0].score < RAG_MIN_HYBRID_SCORE) return null;
-      const citations = citationsOf(ranked);
-      const context = buildContext(ranked);
+      // Only confident chunks may be cited or quoted: a weak tail match must
+      // never leak into the answer the way a strong head match does. Ranked is
+      // sorted desc, so this is a prefix of `ranked`.
+      const confident = ranked.filter((entry) => entry.score >= RAG_MIN_HYBRID_SCORE);
+      const citations = citationsOf(confident);
+      const context = buildContext(confident);
       const llmContent = await this.tryLlm(message, context);
       if (llmContent) return { content: llmContent, citations, mode: 'llm' };
-      return { content: extractiveAnswer(ranked), citations, mode: 'extractive' };
+      return { content: extractiveAnswer(confident), citations, mode: 'extractive' };
     } catch {
       // Retrieval/generation failures degrade to the rule engine, never 500.
       return null;

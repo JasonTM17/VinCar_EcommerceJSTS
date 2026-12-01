@@ -102,4 +102,35 @@ describe('ChatService RAG hybrid (feature-flagged)', () => {
     const result = await service.postMessage({ message: 'Xe dưới 700 triệu' });
     expect(result.message.content).toContain('Hiện chưa có mẫu xe đang mở bán');
   });
+
+  it('persists full vehicle cards in metadata so history can re-render them', async () => {
+    const { prisma, mock } = makePrisma();
+    mock.vehicleModel.findMany.mockResolvedValue([
+      {
+        id: 'model-vf7',
+        name: 'VF 7',
+        slug: 'vf-7',
+        category: 'C-SUV',
+        seats: 5,
+        powertrain: 'ELECTRIC',
+        brand: { name: 'VinFast' },
+        trims: [{ name: 'Eco', basePriceVnd: 850_000_000n, rangeKm: 431 }],
+      },
+    ]);
+    const flags = { isEnabled: jest.fn().mockResolvedValue(false) } as unknown as FeatureFlagService;
+    const rag = { answer: jest.fn().mockResolvedValue(null) } as unknown as RagAnswerService;
+    const service = new ChatService(prisma, flags, rag);
+
+    const result = await service.postMessage({ message: 'VF 7 giá bao nhiêu?' });
+
+    expect(result.vehicles).toHaveLength(1);
+    const assistantCreate = mock.chatMessage.create.mock.calls.find((call) => call[0].data.role === 'ASSISTANT');
+    expect(assistantCreate[0].data.metadata.vehicles[0]).toMatchObject({
+      id: 'model-vf7',
+      slug: 'vf-7',
+      name: 'VF 7',
+      href: '/vehicles/vf-7',
+      priceFromVnd: '850000000',
+    });
+  });
 });

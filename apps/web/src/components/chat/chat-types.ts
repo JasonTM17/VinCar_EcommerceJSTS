@@ -46,9 +46,28 @@ export type ChatHistoryResponse = {
     role: "USER" | "ASSISTANT";
     content: string;
     createdAt: string;
-    metadata?: { actions?: ChatAction[]; citations?: ChatCitation[] } | null;
+    metadata?: {
+      actions?: ChatAction[];
+      citations?: ChatCitation[];
+      /** Full cards on new messages; legacy sessions stored bare slugs. */
+      vehicles?: Array<ChatVehicle | string>;
+    } | null;
   }>;
 };
+
+/** Keeps only well-formed vehicle cards; legacy slug strings are dropped. */
+export function normalizeHistoryVehicles(raw: unknown): ChatVehicle[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.filter(
+    (item): item is ChatVehicle =>
+      typeof item === "object" &&
+      item !== null &&
+      typeof (item as ChatVehicle).id === "string" &&
+      typeof (item as ChatVehicle).slug === "string" &&
+      typeof (item as ChatVehicle).name === "string" &&
+      typeof (item as ChatVehicle).href === "string",
+  );
+}
 
 export function formatVnd(value: string | null): string {
   return value ? `${Number(value).toLocaleString("vi-VN")} ₫` : "Đang cập nhật";
