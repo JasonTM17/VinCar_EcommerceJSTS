@@ -93,6 +93,12 @@ export function normalizeHistoryVehicles(raw: unknown): ChatVehicle[] {
   return cards;
 }
 
+/** Prices are BigInt VND strings; format them without a float round-trip. */
 export function formatVnd(value: string | null): string {
-  return value ? `${Number(value).toLocaleString("vi-VN")} ₫` : "Đang cập nhật";
+  if (!value) return "Đang cập nhật";
+  try {
+    return `${BigInt(value).toLocaleString("vi-VN")} ₫`;
+  } catch {
+    return `${Number(value).toLocaleString("vi-VN")} ₫`;
+  }
 }

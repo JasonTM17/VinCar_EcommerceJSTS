@@ -121,4 +121,45 @@ describe('RagAnswerService', () => {
     const service = makeService(jest.fn().mockRejectedValue(new Error('db down')), jest.fn());
     await expect(service.answer('bảo hành pin')).resolves.toBeNull();
   });
+
+  it('cites only the chunks that fit the prompt budget', async () => {
+    // The first chunk alone exhausts RAG_MAX_PROMPT_CONTEXT_CHARS, so the
+    // second is never quoted and must not appear as a source either.
+    const huge = ranked(0.7, 'big', 'Bảo hành pin. '.repeat(600));
+    const tail = ranked(0.6, 'tail', 'Nội dung thứ hai không vừa ngữ cảnh.');
+    const service = makeService(jest.fn().mockResolvedValue([huge, tail]), jest.fn().mockRejectedValue(new Error('down')));
+
+    const answer = await service.answer('bảo hành pin');
+
+    expect(answer?.mode).toBe('extractive');
+    expect(answer?.citations.map((citation) => citation.sourceKey)).toEqual(['big']);
+    expect(answer?.content).not.toContain('Nội dung thứ hai');
+  });
+
+  it('numbers citations by source so [n] maps to one chip, not one chunk', async () => {
+    const retrieve = jest.fn().mockResolvedValue([
+      ranked(0.6, 'warranty', 'Pin bảo hành 10 năm.'),
+      ranked(0.5, 'warranty', 'Suy giảm pin vượt ngưỡng được thay miễn phí.'),
+    ]);
+    const service = makeService(retrieve, jest.fn().mockRejectedValue(new Error('down')));
+
+    const answer = await service.answer('bảo hành pin');
+
+    expect(answer?.citations).toHaveLength(1);
+    expect(String(answer?.content).match(/\[\d+\]/g)).toEqual(['[1]', '[1]']);
+  });
+
+  it('cuts extractive excerpts on a word boundary', async () => {    const content = 'Bảo hành pin mười năm hoặc hai trăm nghìn km tùy điều kiện nào đến trước. '.repeat(10);
+    const service = makeService(jest.fn().mockResolvedValue([ranked(0.6, 'warranty', content)]), jest.fn().mockRejectedValue(new Error('down')));
+
+    const answer = await service.answer('bảo hành pin');
+    const line = String(answer?.content).split('\n').find((entry) => entry.startsWith('• ')) ?? '';
+    const excerpt = line.replace(/^• /, '').replace(/… \[\d+\]$/, '');
+    const flattened = content.replace(/\s+/g, ' ').trim();
+
+    expect(flattened.startsWith(excerpt)).toBe(true);
+    // The character right after the excerpt is the space we cut on, not a
+    // letter that would mean the word was split.
+    expect(flattened[excerpt.length]).toBe(' ');
+  });
 });

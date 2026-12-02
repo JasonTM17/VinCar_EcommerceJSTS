@@ -41,7 +41,11 @@ export class AdminAssistantController {
   @Get('snapshot')
   async snapshot(@CurrentUser() user: { role?: string }) {
     this.requireAdmin(user);
-    const enabled = await this.flags.isEnabled(RAG_ASSISTANT_FLAG, process.env.RAG_ADMIN_ASSISTANT_ENABLED === 'true');
+    // Fail closed: an unreadable flag renders the assistant disabled (503),
+    // never an opaque 500 from the snapshot endpoint.
+    const enabled = await this.flags
+      .isEnabled(RAG_ASSISTANT_FLAG, process.env.RAG_ADMIN_ASSISTANT_ENABLED === 'true')
+      .catch(() => false);
     if (!enabled) throw new ServiceUnavailableException(ASSISTANT_DISABLED_MESSAGE);
     return this.assistant.buildSnapshot();
   }

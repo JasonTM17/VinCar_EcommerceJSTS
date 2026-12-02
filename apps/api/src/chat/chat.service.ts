@@ -6,6 +6,7 @@ import {
   MAX_LISTED_DEALERS,
   MAX_LISTED_VEHICLES,
   MAX_MESSAGE_LENGTH,
+  MAX_SESSION_TITLE_LENGTH,
   MAX_SUGGESTIONS,
   MESSAGE_WINDOW,
   MessageRole,
@@ -39,9 +40,22 @@ type ReplyPlan = {
 
 type DealerSummary = { name: string; province: string; city: string; address: string; phone: string };
 
-/** Intents whose rule-based reply is a catalog answer with vehicle cards;
- * RAG text may only override it at the stricter confidence bar. */
-const CATALOG_INTENTS: ReadonlySet<ChatIntent> = new Set(['PRICE', 'RANGE', 'SEATING', 'COMPARISON', 'MODEL_INFO']);
+/**
+ * Intents whose rule-based reply is already a complete answer: the catalog
+ * answers with vehicle cards, GREETING/FALLBACK with an explicit line. RAG text
+ * may only replace them at the stricter confidence bar — otherwise an off-topic
+ * question ("thời tiết hôm nay thế nào") scores just above the base bar and is
+ * answered with a cited but unrelated page instead of the fallback line.
+ */
+const STRICT_RAG_INTENTS: ReadonlySet<ChatIntent> = new Set<ChatIntent>([
+  'PRICE',
+  'RANGE',
+  'SEATING',
+  'COMPARISON',
+  'MODEL_INFO',
+  'GREETING',
+  'FALLBACK',
+]);
 
 @Injectable()
 export class ChatService {
@@ -76,10 +90,10 @@ export class ChatService {
     }
     let ragAnswer: RagAnswer | null = null;
     if (ragEnabled) {
-      // Catalog questions are served by the rule plan plus vehicle cards, so
+      // Catalog and greeting/fallback answers are served by the rule plan, so
       // RAG text must be clearly confident to override them; support/policy
       // questions ground at the base bar so they still get cited answers.
-      const ragMinScore = CATALOG_INTENTS.has(understanding.intent) ? RAG_CHAT_OVERRIDE_SCORE : RAG_MIN_HYBRID_SCORE;
+      const ragMinScore = STRICT_RAG_INTENTS.has(understanding.intent) ? RAG_CHAT_OVERRIDE_SCORE : RAG_MIN_HYBRID_SCORE;
       try {
         ragAnswer = await this.rag.answer(message, ragMinScore);
       } catch {
@@ -155,7 +169,9 @@ export class ChatService {
     if (!session) return { sessionId, messages: [] };
     const newestFirst = await this.prisma.chatMessage.findMany({
       where: { sessionId: session.id },
-      orderBy: { createdAt: 'desc' },
+      // A message pair is written in one transaction; id breaks the millisecond
+      // tie so history never flips the assistant above the question it answers.
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: MESSAGE_WINDOW,
       select: { id: true, role: true, content: true, metadata: true, createdAt: true },
     });
@@ -451,5 +467,7 @@ function boundedSuggestions(suggestions: string[]): string[] {
 
 function deriveTitle(message: string): string {
   const compact = message.replace(/\s+/g, ' ').trim();
-  return compact.length <= 80 ? compact : `${compact.slice(0, 77)}…`;
+  return compact.length <= MAX_SESSION_TITLE_LENGTH
+    ? compact
+    : `${compact.slice(0, MAX_SESSION_TITLE_LENGTH - 3)}…`;
 }

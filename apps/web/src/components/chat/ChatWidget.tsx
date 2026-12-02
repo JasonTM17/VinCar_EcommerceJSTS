@@ -31,6 +31,8 @@ export function ChatWidget() {
   const inputRef = useRef<HTMLInputElement>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
   const loadedSessionRef = useRef<string | null>(null);
+  const historyAbortRef = useRef<AbortController | null>(null);
+  const sendingRef = useRef(false);
 
   useEffect(() => {
     setSessionId(window.localStorage.getItem(SESSION_KEY));
@@ -40,9 +42,11 @@ export function ChatWidget() {
     if (!open || !sessionId || loadedSessionRef.current === sessionId) return;
     loadedSessionRef.current = sessionId;
     const token = window.localStorage.getItem("autonova_token");
-    apiFetch<ChatHistoryResponse>(`/chat/sessions/${sessionId}/messages`, { token })
+    const controller = new AbortController();
+    historyAbortRef.current = controller;
+    apiFetch<ChatHistoryResponse>(`/chat/sessions/${sessionId}/messages`, { token, signal: controller.signal })
       .then((history) => {
-        if (history.messages.length === 0) return;
+        if (controller.signal.aborted || history.messages.length === 0) return;
         setMessages(
           history.messages.map((message) => ({
             id: message.id,
@@ -56,9 +60,13 @@ export function ChatWidget() {
         );
       })
       .catch(() => {
-        window.localStorage.removeItem(SESSION_KEY);
-        setSessionId(null);
+        if (controller.signal.aborted) return;
+        // A transient read failure (offline, 5xx) must not discard a usable
+        // conversation: keep the stored id and retry the load on the next open.
+        loadedSessionRef.current = null;
+        setError("Không tải được lịch sử trò chuyện. Vui lòng thử lại.");
       });
+    return () => controller.abort();
   }, [open, sessionId]);
 
   useEffect(() => {
@@ -76,6 +84,7 @@ export function ChatWidget() {
   }, [messages, loading, open]);
 
   const resetConversation = useCallback(() => {
+    historyAbortRef.current?.abort();
     window.localStorage.removeItem(SESSION_KEY);
     loadedSessionRef.current = null;
     setSessionId(null);
@@ -86,7 +95,11 @@ export function ChatWidget() {
 
   async function sendMessage(rawText: string) {
     const text = rawText.trim();
-    if (!text || loading) return;
+    // The ref closes the double-click window that state updates leave open.
+    if (!text || sendingRef.current) return;
+    sendingRef.current = true;
+    // A pending history load must not overwrite the messages of this send.
+    historyAbortRef.current?.abort();
     setError("");
     setInput("");
     setLoading(true);
@@ -131,6 +144,7 @@ export function ChatWidget() {
       setInput(text);
       setError("Không gửi được tin nhắn. Vui lòng thử lại.");
     } finally {
+      sendingRef.current = false;
       setLoading(false);
     }
   }
@@ -203,7 +217,11 @@ export function ChatWidget() {
             </button>
           </header>
 
-          <div className="custom-scrollbar flex-1 space-y-4 overflow-y-auto px-4 py-4">
+          <div
+            role="log"
+            aria-label="Hội thoại tư vấn"
+            className="custom-scrollbar flex-1 space-y-4 overflow-y-auto px-4 py-4"
+          >
             <ChatMessageList messages={messages} />
             {loading && (
               <div className="flex justify-start" aria-live="polite">

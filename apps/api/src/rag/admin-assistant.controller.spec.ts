@@ -53,4 +53,13 @@ describe('AdminAssistantController', () => {
     expect(flags.isEnabled).toHaveBeenCalledWith('RAG_ADMIN_ASSISTANT_ENABLED', expect.any(Boolean));
     expect(assistant.buildSnapshot).not.toHaveBeenCalled();
   });
+
+  it('fails closed when the flag read itself fails', async () => {
+    const { controller, assistant, flags } = makeController();
+    (flags.isEnabled as jest.Mock).mockRejectedValue(new Error('flag db down'));
+    const user = { sub: 'admin-1', role: 'ADMIN' };
+
+    await expect(controller.snapshot(user)).rejects.toBeInstanceOf(ServiceUnavailableException);
+    expect(assistant.buildSnapshot).not.toHaveBeenCalled();
+  });
 });

@@ -1,4 +1,4 @@
-import { analyzeMessage, matchModels, parseBudget, parseMaxRangeKm, parseRangeKm, parseSeats, stripControlCharacters, type CatalogVehicle } from './chat-nlu';
+import { analyzeMessage, matchModels, normalizeText, parseBudget, parseMaxRangeKm, parseRangeKm, parseSeats, stripControlCharacters, type CatalogVehicle } from './chat-nlu';
 
 const catalog: CatalogVehicle[] = [
   {
@@ -112,5 +112,42 @@ describe('chat NLU', () => {
 
   it('removes control characters instead of treating them as content', () => {
     expect(stripControlCharacters('xin\u0000 chao\u200b')).toBe('xin  chao ');
+  });
+
+  it('treats lower-bound wording as a minimum, never as a ceiling', () => {
+    // Filtering "từ 800 triệu" for <= 800 triệu answers the opposite question.
+    expect(parseBudget('xe từ 800 triệu')).toEqual({ minVnd: 800_000_000n });
+    expect(parseBudget('ít nhất 600 triệu')).toEqual({ minVnd: 600_000_000n });
+    expect(parseBudget('từ 1 tỷ trở lên')).toEqual({ minVnd: 1_000_000_000n });
+    expect(parseBudget('tối thiểu 900 triệu')).toEqual({ minVnd: 900_000_000n });
+    expect(analyzeMessage('xe từ 800 triệu', catalog)).toMatchObject({ minBudgetVnd: 800_000_000n });
+  });
+
+  it('reads compound amounts as one figure instead of the first half', () => {
+    expect(parseBudget('khoảng 2 tỷ 500 triệu')).toEqual({ maxVnd: 2_500_000_000n });
+    expect(parseBudget('1 tỷ 5')).toEqual({ maxVnd: 1_500_000_000n });
+    expect(parseBudget('1 tỷ 200')).toEqual({ maxVnd: 1_200_000_000n });
+    expect(parseBudget('2ty5')).toEqual({ maxVnd: 2_500_000_000n });
+    expect(parseBudget('từ 1 tỷ 200 đến 2 tỷ')).toEqual({ minVnd: 1_200_000_000n, maxVnd: 2_000_000_000n });
+    // Separate amounts keep their own bounds.
+    expect(parseBudget('1 tỷ đến 2 tỷ')).toEqual({ minVnd: 1_000_000_000n, maxVnd: 2_000_000_000n });
+  });
+
+  it('parses seat counts phrased after the noun', () => {
+    expect(parseSeats(normalizeText('xe có chỗ ngồi cho 7 người'))).toBe(7);
+    expect(parseSeats(normalizeText('chỗ ngồi 5'))).toBe(5);
+    expect(analyzeMessage('xe có chỗ ngồi cho 7 người', catalog)).toMatchObject({ intent: 'SEATING', minSeats: 7 });
+  });
+
+  it('routes a domain question to its domain instead of generic price words', () => {
+    expect(analyzeMessage('sạc pin giá bao nhiêu', catalog).intent).toBe('CHARGING');
+    expect(analyzeMessage('bảo dưỡng định kỳ giá bao nhiêu', catalog).intent).toBe('WARRANTY');
+    expect(analyzeMessage('trả trước bao nhiêu', catalog).intent).toBe('FINANCING');
+    expect(analyzeMessage('xe đi được bao nhiêu km', catalog).intent).toBe('RANGE');
+    expect(analyzeMessage('pin dung lượng bao nhiêu', catalog).intent).toBe('CHARGING');
+    expect(analyzeMessage('đặt lịch lái thử xe 7 chỗ', catalog).intent).toBe('TEST_DRIVE');
+    expect(analyzeMessage('giá lăn bánh của VF 5 Plus', catalog).intent).toBe('PRICE');
+    expect(analyzeMessage('xe nào rẻ nhất', catalog).intent).toBe('PRICE');
+    expect(analyzeMessage('cảm ơn bạn', catalog).intent).toBe('GREETING');
   });
 });

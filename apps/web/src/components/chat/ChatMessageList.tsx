@@ -29,11 +29,12 @@ function ActionLink({ action }: { action: ChatAction }) {
   );
 }
 
-function CitationChip({ citation }: { citation: ChatCitation }) {
+function CitationChip({ citation, index }: { citation: ChatCitation; index: number }) {
   const className =
     "inline-flex max-w-full items-center gap-1 rounded-full border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-600 hover:border-[#0066CC] hover:text-[#0066CC]";
   const content = (
     <>
+      <span className="shrink-0 tabular-nums">[{index}]</span>
       <BookOpen className="w-3 h-3 shrink-0" aria-hidden="true" />
       <span className="truncate">{citation.title}</span>
     </>
@@ -125,8 +126,12 @@ export function ChatMessageList({ messages }: { messages: ChatMessageView[] }) {
 
               {!isUser && message.citations && message.citations.length > 0 && (
                 <div role="list" aria-label="Nguồn tham chiếu" className="mt-2 flex flex-wrap gap-1.5">
-                  {message.citations.map((citation) => (
-                    <CitationChip key={`${message.id}-${citation.sourceType}-${citation.sourceKey}`} citation={citation} />
+                  {message.citations.map((citation, index) => (
+                    <CitationChip
+                      key={`${message.id}-${citation.sourceType}-${citation.sourceKey}`}
+                      citation={citation}
+                      index={index + 1}
+                    />
                   ))}
                 </div>
               )}

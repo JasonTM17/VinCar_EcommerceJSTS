@@ -58,11 +58,16 @@ export class RagAnswerService {
       // never leak into the answer the way a strong head match does. Ranked is
       // sorted desc, so this is a prefix of `ranked`.
       const confident = ranked.filter((entry) => entry.score >= overrideBar);
+      // Number citations by source, not by chunk: two chunks of the same page
+      // must not produce [1] and [2] that the reader cannot tell apart.
       const citations = citationsOf(confident);
-      const context = buildContext(confident);
+      const order = sourceOrder(citations);
+      const { context, used } = buildContext(confident, order);
+      const usedIds = usedSources(used);
+      const usedCitations = citations.filter((citation) => usedIds.has(sourceId(citation)));
       const llmContent = await this.tryLlm(message, context);
-      if (llmContent) return { content: llmContent, citations, mode: 'llm' };
-      return { content: extractiveAnswer(confident), citations, mode: 'extractive' };
+      if (llmContent) return { content: llmContent, citations: usedCitations, mode: 'llm' };
+      return { content: extractiveAnswer(used, order), citations: usedCitations, mode: 'extractive' };
     } catch {
       // Retrieval/generation failures degrade to the rule engine, never 500.
       return null;
@@ -94,19 +99,38 @@ function citationsOf(ranked: readonly RankedChunk[]): RagCitation[] {
   return citations;
 }
 
-function buildContext(ranked: readonly RankedChunk[]): string {
+function sourceId(source: { sourceType: string; sourceKey: string }): string {
+  return `${source.sourceType}:${source.sourceKey}`;
+}
+
+/** Citation label (1-based) per source, so [n] always maps to chip n. */
+function sourceOrder(citations: readonly RagCitation[]): Map<string, number> {
+  return new Map(citations.map((citation, index) => [sourceId(citation), index + 1]));
+}
+
+function usedSources(used: readonly RankedChunk[]): Set<string> {
+  return new Set(used.map((entry) => sourceId(entry.chunk)));
+}
+
+/** Fills the bounded prompt budget and reports the chunks that actually fit. */
+function buildContext(
+  ranked: readonly RankedChunk[],
+  order: ReadonlyMap<string, number>,
+): { context: string; used: RankedChunk[] } {
   const lines: string[] = [];
-  let used = 0;
-  for (let index = 0; index < ranked.length; index += 1) {
-    const chunk = ranked[index].chunk;
-    const label = `[${index + 1}] ${chunk.title}`;
-    const budget = RAG_MAX_PROMPT_CONTEXT_CHARS - used - label.length - 4;
+  const used: RankedChunk[] = [];
+  let usedChars = 0;
+  for (const entry of ranked) {
+    const chunk = entry.chunk;
+    const label = `[${order.get(sourceId(chunk)) ?? 0}] ${chunk.title}`;
+    const budget = RAG_MAX_PROMPT_CONTEXT_CHARS - usedChars - label.length - 4;
     if (budget <= 40) break;
     const content = chunk.content.slice(0, budget);
-    used += label.length + content.length + 4;
+    usedChars += label.length + content.length + 4;
+    used.push(entry);
     lines.push(`${label} — ${content}`);
   }
-  return lines.join('\n');
+  return { context: lines.join('\n'), used };
 }
 
 function buildUserPrompt(message: string, context: string): string {
@@ -114,13 +138,20 @@ function buildUserPrompt(message: string, context: string): string {
 }
 
 /** Deterministic offline answer composed from the retrieved chunks. */
-function extractiveAnswer(ranked: readonly RankedChunk[]): string {
+function extractiveAnswer(ranked: readonly RankedChunk[], order: ReadonlyMap<string, number>): string {
   const lines = ['Dựa trên thông tin đang công bố:'];
-  ranked.slice(0, RAG_TOP_K).forEach((entry, index) => {
-    const flattened = entry.chunk.content.replace(/\s+/g, ' ').trim();
-    const excerpt = flattened.slice(0, EXCERPT_CHARS);
-    const ellipsis = flattened.length > EXCERPT_CHARS ? '…' : '';
-    lines.push(`• ${excerpt}${ellipsis} [${index + 1}]`);
+  ranked.slice(0, RAG_TOP_K).forEach((entry) => {
+    const { excerpt, truncated } = excerptOf(entry.chunk.content, EXCERPT_CHARS);
+    lines.push(`• ${excerpt}${truncated ? '…' : ''} [${order.get(sourceId(entry.chunk)) ?? 0}]`);
   });
   return lines.join('\n').slice(0, MAX_ANSWER_CHARS);
+}
+
+/** Cuts at a word boundary so a quoted excerpt never ends mid-word. */
+function excerptOf(content: string, maxChars: number): { excerpt: string; truncated: boolean } {
+  const flattened = content.replace(/\s+/g, ' ').trim();
+  if (flattened.length <= maxChars) return { excerpt: flattened, truncated: false };
+  const cut = flattened.lastIndexOf(' ', maxChars);
+  const end = cut >= Math.floor(maxChars * 0.6) ? cut : maxChars;
+  return { excerpt: flattened.slice(0, end).trimEnd(), truncated: true };
 }

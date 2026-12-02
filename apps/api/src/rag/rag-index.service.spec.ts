@@ -63,7 +63,7 @@ function makePrisma(options: {
       findUnique: jest.fn(async ({ where }: { where: { sourceType_sourceKey: { sourceType: string; sourceKey: string } } }) =>
         storedDocs.get(`${where.sourceType_sourceKey.sourceType}:${where.sourceType_sourceKey.sourceKey}`) ?? null,
       ),
-      update: jest.fn(async ({ where }: { where: { id: string } }) => ({ id: where.id })),
+      update: jest.fn(async ({ where, data }: { where: { id: string }; data?: Record<string, unknown> }) => ({ id: where.id, ...data })),
       deleteMany: jest.fn(async () => ({ count: 0 })),
       groupBy: jest.fn(async () => [{ sourceType: 'cms', _count: { _all: 3 } }]),
       findFirst: jest.fn(async () => ({ syncedAt: new Date('2026-11-30T00:00:00Z') })),
@@ -168,6 +168,35 @@ describe('RagIndexService', () => {
 
     expect(raw.ragDocument.findUnique).toHaveBeenCalled();
     expect(storedChunks.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('refreshes the citation title when a source is renamed but its text is unchanged', async () => {
+    const vehicleHash = contentHash(paragraphsToChunks([vehicleFactSheet(vf7)]).join('\u0000'));
+    const builtinHash = contentHash(paragraphsToChunks([builtinSupportFacts()]).join('\u0000'));
+    const existing = new Map<string, StoredDoc>([
+      ['vehicle:vf-7', { id: 'doc-vf-7', sourceType: 'vehicle', sourceKey: 'vf-7', title: 'Tên cũ', href: '/vehicles/vf-7', contentHash: vehicleHash }],
+      ['builtin:support-facts', { id: 'doc-builtin', sourceType: 'builtin', sourceKey: 'support-facts', title: 'Thông tin hỗ trợ & bảo hành', href: null, contentHash: builtinHash }],
+    ]);
+    const { service, raw } = makeService({ vehicles: [vf7], existingDocs: existing });
+
+    await service.reindex();
+
+    // Same body -> no chunk rewrite, but the citation label must not stay stale.
+    expect(raw.$transaction).not.toHaveBeenCalled();
+    expect(raw.ragDocument.update).toHaveBeenCalledWith({
+      where: { id: 'doc-vf-7' },
+      data: expect.objectContaining({ title: 'VF 7', href: '/vehicles/vf-7' }),
+    });
+  });
+
+  it('shares one chunk read across concurrent retrievals', async () => {
+    const { service, raw } = makeService({ vehicles: [vf7] });
+    await service.reindex();
+    raw.ragChunk.findMany.mockClear();
+
+    await Promise.all([service.retrieve('VF 7 giá'), service.retrieve('VF 7 bảo hành'), service.retrieve('VF 7 tầm xa')]);
+
+    expect(raw.ragChunk.findMany).toHaveBeenCalledTimes(1);
   });
 
   it('drops a published page whose revision row is missing (lifecycle path)', async () => {

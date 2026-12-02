@@ -1,5 +1,6 @@
-import { Injectable, OnModuleInit } from '@nestjs/common';
+import { Injectable, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import type { Subscription } from 'rxjs';
 import { CHAT_EXCLUDED_MODEL_SLUGS } from '../chat/chat.constants';
 import { CmsEventsService, type CmsPageLifecycleEvent } from '../cms/cms-events.controller';
 import type { CmsBlock } from '../cms/sanitizer';
@@ -42,11 +43,14 @@ interface DocDraft {
  * in the same request cycle, without a redeploy.
  */
 @Injectable()
-export class RagIndexService implements OnModuleInit {
+export class RagIndexService implements OnModuleInit, OnModuleDestroy {
   private cache: RankableChunk[] | null = null;
+  /** In-flight cache read shared by concurrent retrievals (single-flight). */
+  private cacheLoad: Promise<RankableChunk[]> | null = null;
   private df = new Map<string, number>();
   private lastSyncAt = 0;
   private inflight: Promise<void> | null = null;
+  private lifecycleSubscription: Subscription | null = null;
   /** Bumped on every write; the cache loader re-reads when it changed mid-read. */
   private generation = 0;
   /** Serializes all index writers (CMS events vs full syncs) so concurrent
@@ -62,9 +66,16 @@ export class RagIndexService implements OnModuleInit {
    * immediately. A failing handler never breaks the CMS write itself; it
    * forces a full reconciliation on the next read instead. */
   onModuleInit() {
-    this.cmsEvents.lifecycle.subscribe((event) => {
+    this.lifecycleSubscription = this.cmsEvents.lifecycle.subscribe((event) => {
       void this.handleCmsEvent(event);
     });
+  }
+
+  /** Release the in-process subscription so a shutdown/reload cannot leak
+   * listeners or index writes from a discarded provider instance. */
+  onModuleDestroy() {
+    this.lifecycleSubscription?.unsubscribe();
+    this.lifecycleSubscription = null;
   }
 
   private runExclusive<T>(operation: () => Promise<T>): Promise<T> {
@@ -267,10 +278,18 @@ export class RagIndexService implements OnModuleInit {
     const hash = contentHash(chunks.join('\u0000'));
     const existing = await this.prisma.ragDocument.findUnique({
       where: { sourceType_sourceKey: { sourceType: draft.sourceType, sourceKey: draft.sourceKey } },
-      select: { id: true, contentHash: true },
+      select: { id: true, contentHash: true, title: true, href: true },
     });
     if (existing?.contentHash === hash) {
-      await this.prisma.ragDocument.update({ where: { id: existing.id }, data: { syncedAt: new Date() } });
+      // Unchanged body still refreshes the citation label: title/href live on
+      // the document row, and cached chunks carry that title, so a rename must
+      // also drop the chunk cache or every chip keeps the old page title.
+      const renamed = existing.title !== draft.title || existing.href !== draft.href;
+      await this.prisma.ragDocument.update({
+        where: { id: existing.id },
+        data: { syncedAt: new Date(), title: draft.title, href: draft.href },
+      });
+      if (renamed) this.invalidate();
       return;
     }
     await this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
@@ -298,10 +317,22 @@ export class RagIndexService implements OnModuleInit {
     // stale rows and re-read instead of installing outdated chunks.
     this.generation += 1;
     this.cache = null;
+    this.cacheLoad = null;
   }
 
-  private async loadCache(attempt = 0): Promise<RankableChunk[]> {
+  private async loadCache(): Promise<RankableChunk[]> {
     if (this.cache) return this.cache;
+    // Single-flight: a burst of chat messages after an invalidation shares one
+    // chunk read instead of each paying a full table scan.
+    if (!this.cacheLoad) {
+      this.cacheLoad = this.readCache().finally(() => {
+        this.cacheLoad = null;
+      });
+    }
+    return this.cacheLoad;
+  }
+
+  private async readCache(attempt = 0): Promise<RankableChunk[]> {
     const generationAtRead = this.generation;
     const rows = await this.prisma.ragChunk.findMany({
       orderBy: [{ documentId: 'asc' }, { ordinal: 'asc' }],
@@ -316,7 +347,7 @@ export class RagIndexService implements OnModuleInit {
     });
     if (generationAtRead !== this.generation && attempt < 3) {
       // A writer landed mid-read; re-read rather than install a stale cache.
-      return this.loadCache(attempt + 1);
+      return this.readCache(attempt + 1);
     }
     this.cache = rows.map((row) => ({
       documentId: row.documentId,

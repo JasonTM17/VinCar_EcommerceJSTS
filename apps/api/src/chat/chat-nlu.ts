@@ -80,6 +80,8 @@ const INTENT_CUES: Record<Exclude<ChatIntent, 'FALLBACK'>, ReadonlyArray<readonl
     ['gia la bao nhieu', 3],
     ['ngan sach', 3],
     ['budget', 3],
+    ['re nhat', 3],
+    ['lan banh', 3],
     ['muc gia', 2],
     ['gia ca', 2],
     ['gia xe', 2],
@@ -91,7 +93,9 @@ const INTENT_CUES: Record<Exclude<ChatIntent, 'FALLBACK'>, ReadonlyArray<readonl
   RANGE: [
     ['tam xa', 3],
     ['quang duong', 3],
+    ['bao nhieu km', 3],
     ['bao xa', 2],
+    ['di duoc', 2],
     ['chay duoc', 2],
     ['chay xa', 2],
     ['mot lan sac', 2],
@@ -138,6 +142,7 @@ const INTENT_CUES: Record<Exclude<ChatIntent, 'FALLBACK'>, ReadonlyArray<readonl
     ['tra gop', 3],
     ['lai suat', 3],
     ['vay mua xe', 3],
+    ['tra truoc', 3],
     ['vay', 2],
     ['cong tai chinh', 2],
     ['tra hang thang', 2],
@@ -152,12 +157,14 @@ const INTENT_CUES: Record<Exclude<ChatIntent, 'FALLBACK'>, ReadonlyArray<readonl
     ['sac nhanh', 3],
     ['sac o dau', 3],
     ['charging', 3],
+    ['dung luong', 2],
     ['o sac', 2],
     ['con sac', 2],
     ['sac', 1],
   ],
   WARRANTY: [
     ['bao hanh', 3],
+    ['bao duong dinh ky', 3],
     ['bao duong', 3],
     ['dich vu sau ban', 3],
     ['cuu ho', 3],
@@ -181,6 +188,9 @@ const INTENT_CUES: Record<Exclude<ChatIntent, 'FALLBACK'>, ReadonlyArray<readonl
   GREETING: [
     ['xin chao', 3],
     ['chao ban', 3],
+    ['cam on', 2],
+    ['thanks', 2],
+    ['tam biet', 2],
     ['hello', 2],
     ['halo', 2],
     ['alo', 2],
@@ -190,19 +200,24 @@ const INTENT_CUES: Record<Exclude<ChatIntent, 'FALLBACK'>, ReadonlyArray<readonl
   ],
 };
 
-/** Earlier entries win ties; FALLBACK applies when nothing scores. */
+/**
+ * Earlier entries win ties. Domain intents outrank PRICE because a domain
+ * question ("sạc pin giá bao nhiêu", "xe đi được bao nhiêu km") also contains
+ * price-shaped wording; PRICE stays above GREETING so "hi, giá xe?" still
+ * prices a car. FALLBACK applies when nothing scores.
+ */
 const INTENT_PRIORITY: ReadonlyArray<Exclude<ChatIntent, 'FALLBACK'>> = [
   'COMPARISON',
-  'PRICE',
   'RANGE',
-  'SEATING',
-  'MODEL_INFO',
   'TEST_DRIVE',
   'ORDER_DEPOSIT',
   'FINANCING',
   'CHARGING',
   'WARRANTY',
   'DEALERS',
+  'SEATING',
+  'MODEL_INFO',
+  'PRICE',
   'GREETING',
 ];
 
@@ -228,8 +243,19 @@ export function analyzeMessage(rawText: string, catalog: readonly CatalogVehicle
   for (const [intent, cues] of Object.entries(INTENT_CUES) as ReadonlyArray<
     [Exclude<ChatIntent, 'FALLBACK'>, ReadonlyArray<readonly [string, number]>]
   >) {
+    // A matched phrase claims its span, so "giá bao nhiêu" is not also counted
+    // as "giá" + "bao nhiêu"; without this, generic price words outvote the
+    // actual domain of the question ("sạc pin giá bao nhiêu", "xe đi được bao
+    // nhiêu km"). Cues are declared longest-first within each intent.
+    const claimed: Array<readonly [number, number]> = [];
     for (const [cue, weight] of cues) {
-      if (padded.includes(` ${cue} `)) bump(intent, weight);
+      const start = padded.indexOf(` ${cue} `);
+      if (start === -1) continue;
+      const from = start + 1;
+      const to = from + cue.length;
+      if (claimed.some(([claimedStart, claimedEnd]) => from < claimedEnd && claimedStart < to)) continue;
+      claimed.push([from, to]);
+      bump(intent, weight);
     }
   }
   if (budget.maxVnd !== undefined || budget.minVnd !== undefined) bump('PRICE', 3);
@@ -263,6 +289,8 @@ export function analyzeMessage(rawText: string, catalog: readonly CatalogVehicle
  * Parses one leading budget amount from Vietnamese phrasing:
  * "dưới 1,2 tỷ", "khoảng 700 triệu", "2ty", "1.000.000.000", "tren 2 ty".
  * Direction words decide the bound; without one, the amount is a ceiling.
+ * Compound amounts ("2 tỷ 500 triệu", "1 tỷ 5", "2ty5") are summed into one
+ * figure, because reading only the first half silently halves the budget.
  */
 export function parseBudget(rawText: string): { minVnd?: bigint; maxVnd?: bigint } {
   let digits = foldText(rawText).replace(/(\d),(\d)/g, '$1.$2');
@@ -272,18 +300,67 @@ export function parseBudget(rawText: string): { minVnd?: bigint; maxVnd?: bigint
 
   // Unit amounts ("500 triệu", "1,2 tỷ") plus raw long numbers ("1000000000"),
   // merged and ordered by position so mixed-unit ranges still pair correctly.
-  const amounts: Array<{ value: bigint; index: number }> = [];
+  const unitAmounts: Array<{ value: bigint; index: number; end: number; scale: 'ty' | 'trieu' }> = [];
   const withUnit = /(\d+(?:\.\d+)?)\s*(ty|ti|trieu|tr)(?![a-z])/g;
   for (const match of digits.matchAll(withUnit)) {
     const parsed = Number.parseFloat(match[1]);
     if (!Number.isFinite(parsed)) continue;
-    const scale = match[2] === 'ty' || match[2] === 'ti' ? 1e9 : 1e6;
-    const value = BigInt(Math.round(parsed * scale));
-    if (value > 0n && value <= MAX_BUDGET_VND) amounts.push({ value, index: match.index ?? 0 });
+    const scale = match[2] === 'ty' || match[2] === 'ti' ? 'ty' : 'trieu';
+    const value = BigInt(Math.round(parsed * (scale === 'ty' ? 1e9 : 1e6)));
+    const index = match.index ?? 0;
+    if (value > 0n && value <= MAX_BUDGET_VND) {
+      unitAmounts.push({ value, index, end: index + match[0].length, scale });
+    }
   }
+
+  // "2 tỷ 500 triệu" is one amount: a billion part followed by a million part.
+  // Two separate billions ("1 tỷ đến 2 tỷ") never merge, so ranges keep both
+  // bounds.
+  const amounts: Array<{ value: bigint; index: number; end: number; scale: 'ty' | 'trieu' | 'raw' }> = [];
+  for (const amount of unitAmounts) {
+    const previous = amounts[amounts.length - 1];
+    const gap = previous ? digits.slice(previous.end, amount.index) : '';
+    const merged = previous && previous.scale === 'ty' && amount.scale === 'trieu' && /^[\s,.]*$/.test(gap)
+      ? previous.value + amount.value
+      : null;
+    if (previous && merged !== null && merged <= MAX_BUDGET_VND) {
+      previous.value = merged;
+      previous.end = amount.end;
+      continue;
+    }
+    amounts.push({ ...amount });
+  }
+
+  // "1 tỷ 5" / "2ty5" / "1 tỷ 200": trailing digits fraction the billion part
+  // (5 -> .5 tỷ, 200 -> .2 tỷ). A trailing unit word means a separate amount
+  // ("2 tỷ 5 triệu" = 2.005 tỷ) and is left to the merge above.
+  const withFraction = /(\d+(?:\.\d+)?)\s*(?:ty|ti)\s*(\d{1,3})(?!\d)/g;
+  for (const match of digits.matchAll(withFraction)) {
+    const index = match.index ?? 0;
+    const end = index + match[0].length;
+    if (amounts.some((entry) => index >= entry.index && end <= entry.end)) continue;
+    if (/^\s*(?:ty|ti|trieu|tr)(?![a-z])/.test(digits.slice(end))) continue;
+    const base = Number.parseFloat(match[1]);
+    if (!Number.isFinite(base)) continue;
+    const fraction = Number.parseInt(match[2], 10) / 10 ** match[2].length;
+    const value = BigInt(Math.round((base + fraction) * 1e9));
+    if (value > 0n && value <= MAX_BUDGET_VND) {
+      // The fraction already includes the "2 tỷ" part it starts on.
+      for (let position = amounts.length - 1; position >= 0; position -= 1) {
+        const entry = amounts[position];
+        if (entry.index >= index && entry.end <= end) amounts.splice(position, 1);
+      }
+      amounts.push({ value, index, end, scale: 'ty' });
+    }
+  }
+
   for (const match of digits.matchAll(/(?:^|[^\d.])(\d{8,})(?![\d.])/g)) {
     const value = BigInt(match[1]);
-    if (value > 0n && value <= MAX_BUDGET_VND) amounts.push({ value, index: match.index ?? 0 });
+    if (value > 0n && value <= MAX_BUDGET_VND) {
+      const index = (match.index ?? 0) + match[0].length - match[1].length;
+      if (amounts.some((entry) => index >= entry.index && index < entry.end)) continue;
+      amounts.push({ value, index, end: index + match[1].length, scale: 'raw' });
+    }
   }
   if (amounts.length === 0) return {};
   amounts.sort((a, b) => a.index - b.index);
@@ -306,6 +383,11 @@ export function parseBudget(rawText: string): { minVnd?: bigint; maxVnd?: bigint
     if (lower && upper && lower.value <= upper.value) {
       return { minVnd: lower.value, maxVnd: upper.value };
     }
+  } else if (lowerPos !== -1) {
+    // "từ 800 triệu" / "ít nhất 600 triệu" / "từ 1 tỷ trở lên" are floors, not
+    // ceilings: filtering for <= the amount would answer the opposite question.
+    const lower = amounts.find((amount) => amount.index > lowerPos);
+    if (lower) return { minVnd: lower.value };
   }
 
   const first = amounts[0];
@@ -319,11 +401,12 @@ function firstMatchIndex(text: string, pattern: RegExp): number {
   return match ? match.index : -1;
 }
 
-/** "xe 7 cho" / "7 chỗ ngồi" -> minimum seat count. */
+/** "xe 7 cho" / "7 chỗ ngồi" / "chỗ ngồi cho 7 người" -> minimum seat count. */
 export function parseSeats(normalized: string): number | undefined {
-  const match = /(?:^|\s)(\d{1,2})\s*cho(?![a-z])/.exec(normalized);
-  if (!match) return undefined;
-  const seats = Number.parseInt(match[1], 10);
+  const direct = /(?:^|\s)(\d{1,2})\s*cho(?![a-z])/.exec(normalized);
+  // "chỗ ngồi" puts the number after the noun, which the direct form misses.
+  const reversed = /cho\s+ngoi(?:\s+cho)?\s+(\d{1,2})(?![a-z])/.exec(normalized);
+  const seats = Number.parseInt((direct ?? reversed)?.[1] ?? '', 10);
   return seats >= 1 && seats <= MAX_SEATS ? seats : undefined;
 }
 

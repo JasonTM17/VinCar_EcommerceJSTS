@@ -7,8 +7,8 @@ import { ChatService } from './chat.service';
 interface ChatPrismaMock {
   vehicleModel: { findMany: jest.Mock };
   dealer: { findMany: jest.Mock };
-  chatSession: { create: jest.Mock; update: jest.Mock };
-  chatMessage: { create: jest.Mock };
+  chatSession: { create: jest.Mock; update: jest.Mock; findUnique: jest.Mock };
+  chatMessage: { create: jest.Mock; findMany: jest.Mock };
   $transaction: jest.Mock;
 }
 
@@ -24,6 +24,7 @@ function makePrisma(): { prisma: PrismaService; mock: ChatPrismaMock } {
         ...data,
       })),
       update: jest.fn().mockResolvedValue({ id: 'session-1' }),
+      findUnique: jest.fn().mockResolvedValue(null),
     },
     chatMessage: {
       create: jest.fn().mockImplementation(async ({ data }: { data: { role: string; metadata?: unknown } }) => ({
@@ -31,6 +32,7 @@ function makePrisma(): { prisma: PrismaService; mock: ChatPrismaMock } {
         createdAt: new Date(),
         ...data,
       })),
+      findMany: jest.fn().mockResolvedValue([]),
     },
     $transaction: jest.fn(async (fn: (tx: unknown) => Promise<unknown>) => fn(mock)),
   };
@@ -97,6 +99,17 @@ describe('ChatService RAG hybrid (feature-flagged)', () => {
     expect(rag.answer).toHaveBeenCalledWith('Xe dưới 700 triệu', RAG_CHAT_OVERRIDE_SCORE);
   });
 
+  it('holds unknown and greeting intents to the strict bar so off-topic text keeps the rule reply', async () => {
+    const { service, rag } = makeService({ flag: true, rag: 'answer' });
+    await service.postMessage({ message: 'thời tiết hôm nay thế nào' });
+    await service.postMessage({ message: 'cảm ơn bạn' });
+
+    // A weak match on a question the rule engine does not understand must not
+    // become a cited but unrelated answer.
+    expect(rag.answer).toHaveBeenNthCalledWith(1, 'thời tiết hôm nay thế nào', RAG_CHAT_OVERRIDE_SCORE);
+    expect(rag.answer).toHaveBeenNthCalledWith(2, 'cảm ơn bạn', RAG_CHAT_OVERRIDE_SCORE);
+  });
+
   it('falls back to the legacy reply when retrieval is not confident', async () => {
     const { service, rag } = makeService({ flag: true, rag: 'null' });
     const result = await service.postMessage({ message: 'Xe dưới 700 triệu' });
@@ -110,6 +123,19 @@ describe('ChatService RAG hybrid (feature-flagged)', () => {
     const { service } = makeService({ flag: true, rag: 'throw' });
     const result = await service.postMessage({ message: 'Xe dưới 700 triệu' });
     expect(result.message.content).toContain('Hiện chưa có mẫu xe đang mở bán');
+  });
+
+  it('breaks same-millisecond history ties with a stable id order', async () => {
+    const { service, mock } = makeService({ flag: false, rag: 'null' });
+    mock.chatSession.findUnique.mockResolvedValue({ id: 'session-1', userId: null });
+
+    await service.listMessages('session-1');
+
+    // createdAt alone is ambiguous for the user/assistant pair written in one
+    // transaction; id keeps the order deterministic.
+    expect(mock.chatMessage.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ orderBy: [{ createdAt: 'desc' }, { id: 'desc' }] }),
+    );
   });
 
   it('persists full vehicle cards in metadata so history can re-render them', async () => {

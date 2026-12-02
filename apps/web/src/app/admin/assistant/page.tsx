@@ -53,7 +53,16 @@ const EXAMPLES = [
   "Số hoàn cọc chờ duyệt và các rủi ro cần theo dõi?",
 ];
 
-const vnd = (value: string) => `${Number(value).toLocaleString("vi-VN")} ₫`;
+/** Only the flag-off 503 should point the admin at the feature-flag screen. */
+const isAssistantDisabled = (error: string) => /feature flag|đang tắt|API 503/i.test(error);
+
+const vnd = (value: string) => {
+  try {
+    return `${BigInt(value).toLocaleString("vi-VN")} ₫`;
+  } catch {
+    return `${Number(value).toLocaleString("vi-VN")} ₫`;
+  }
+};
 
 export default function AdminAssistantPage() {
   const { message } = App.useApp();
@@ -172,7 +181,16 @@ export default function AdminAssistantPage() {
       </Card>
 
       {loaded && error && !snapshot ? (
-        <Alert type="warning" showIcon message={error} description="Bật feature flag RAG_ADMIN_ASSISTANT_ENABLED trong mục Feature flags để sử dụng trợ lý." />
+        isAssistantDisabled(error) ? (
+          <Alert
+            type="warning"
+            showIcon
+            message={error}
+            description="Bật feature flag RAG_ADMIN_ASSISTANT_ENABLED trong mục Feature flags để sử dụng trợ lý."
+          />
+        ) : (
+          <Alert type="error" showIcon message="Không tải được trợ lý AI" description={error} />
+        )
       ) : null}
 
       {snapshot ? (
@@ -206,7 +224,7 @@ export default function AdminAssistantPage() {
           </Typography.Paragraph>
           {result.citations && result.citations.length > 0 ? (
             <div role="list" aria-label="Nguồn tham chiếu" className="flex flex-wrap gap-1.5">
-              {result.citations.map((citation) =>
+              {result.citations.map((citation, index) =>
                 citation.href && citation.href.startsWith("/") ? (
                   <Link
                     key={`${citation.sourceType}-${citation.sourceKey}`}
@@ -214,7 +232,7 @@ export default function AdminAssistantPage() {
                     href={citation.href}
                     className="rounded-full border border-slate-200 px-2.5 py-1 text-xs font-semibold text-slate-600 hover:border-[#0066CC] hover:text-[#0066CC]"
                   >
-                    {citation.title}
+                    <span className="tabular-nums">[{index + 1}]</span> {citation.title}
                   </Link>
                 ) : (
                   <span
@@ -222,7 +240,7 @@ export default function AdminAssistantPage() {
                     role="listitem"
                     className="rounded-full border border-slate-200 px-2.5 py-1 text-xs font-semibold text-slate-500"
                   >
-                    {citation.title}
+                    <span className="tabular-nums">[{index + 1}]</span> {citation.title}
                   </span>
                 ),
               )}
@@ -247,7 +265,7 @@ export default function AdminAssistantPage() {
                 </Typography.Paragraph>
                 {row.citations && row.citations.length > 0 ? (
                   <div role="list" aria-label="Nguồn tham chiếu" className="flex flex-wrap gap-1.5">
-                    {row.citations.map((citation) =>
+                    {row.citations.map((citation, index) =>
                       citation.href && citation.href.startsWith("/") ? (
                         <Link
                           key={`${citation.sourceType}-${citation.sourceKey}`}
@@ -255,7 +273,7 @@ export default function AdminAssistantPage() {
                           href={citation.href}
                           className="rounded-full border border-slate-200 px-2.5 py-1 text-xs font-semibold text-slate-600 hover:border-[#0066CC] hover:text-[#0066CC]"
                         >
-                          {citation.title}
+                          <span className="tabular-nums">[{index + 1}]</span> {citation.title}
                         </Link>
                       ) : (
                         <span
@@ -263,7 +281,7 @@ export default function AdminAssistantPage() {
                           role="listitem"
                           className="rounded-full border border-slate-200 px-2.5 py-1 text-xs font-semibold text-slate-500"
                         >
-                          {citation.title}
+                          <span className="tabular-nums">[{index + 1}]</span> {citation.title}
                         </span>
                       ),
                     )}

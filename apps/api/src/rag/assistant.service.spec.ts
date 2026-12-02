@@ -68,7 +68,7 @@ function makeService(options: { flagEnabled: boolean; llm: 'ok' | 'fail' }) {
         ? jest.fn().mockResolvedValue('Nhận định: nên kiểm tra hoàn cọc. [1]')
         : jest.fn().mockRejectedValue(new Error('provider down')),
   } as unknown as RagLlmClient;
-  return { service: new AssistantService(prisma, audit, flags, index, llm), prisma, tx, audit, flags, llm };
+  return { service: new AssistantService(prisma, audit, flags, index, llm), prisma, tx, audit, flags, llm, index };
 }
 
 describe('AssistantService', () => {
@@ -112,5 +112,52 @@ describe('AssistantService', () => {
     expect(tx.assistantConsult.create).toHaveBeenCalledWith(
       expect.objectContaining({ data: expect.objectContaining({ mode: 'extractive' }) }),
     );
+  });
+
+  it('fails closed when the feature flag cannot be read', async () => {
+    const { service, flags, llm } = makeService({ flagEnabled: true, llm: 'ok' });
+    (flags as unknown as { isEnabled: jest.Mock }).isEnabled.mockRejectedValue(new Error('flag db down'));
+
+    await expect(service.consult('admin-1', 'Tồn kho thế nào?')).rejects.toBeInstanceOf(ServiceUnavailableException);
+    expect((llm as unknown as { complete: jest.Mock }).complete).not.toHaveBeenCalled();
+  });
+
+  it('answers from the snapshot when retrieval fails instead of 500ing', async () => {
+    const { service, index } = makeService({ flagEnabled: true, llm: 'fail' });
+    (index as unknown as { retrieve: jest.Mock }).retrieve.mockRejectedValue(new Error('index down'));
+
+    const result = await service.consult('admin-1', 'Tồn kho thế nào?');
+
+    expect(result.mode).toBe('extractive');
+    expect(result.citations).toEqual([]);
+    expect(result.answer).toContain('Nhận định 30 ngày');
+  });
+
+  it('numbers internal citations by source, not by chunk', async () => {
+    const { service, index } = makeService({ flagEnabled: true, llm: 'fail' });
+    const chunk = (ordinal: number, content: string) => ({
+      chunk: {
+        documentId: 'doc-1',
+        ordinal,
+        content,
+        embedding: [],
+        sourceType: 'cms',
+        sourceKey: 'chinh-sach-bao-hanh',
+        title: 'Chính sách bảo hành',
+        href: '/cms/chinh-sach-bao-hanh',
+      },
+      score: 0.5,
+      semantic: 0.4,
+      lexical: 0.6,
+    });
+    (index as unknown as { retrieve: jest.Mock }).retrieve.mockResolvedValue([
+      chunk(0, 'Pin bảo hành 10 năm.'),
+      chunk(1, 'Suy giảm pin vượt ngưỡng được thay miễn phí.'),
+    ]);
+
+    const result = await service.consult('admin-1', 'Chính sách bảo hành?');
+
+    expect(result.citations).toHaveLength(1);
+    expect(String(result.answer).match(/\[\d+\]/g)?.every((label) => label === '[1]')).toBe(true);
   });
 });

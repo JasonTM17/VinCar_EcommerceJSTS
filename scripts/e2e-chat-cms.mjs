@@ -31,6 +31,19 @@ const customerB = customerBLogin.json.token;
 const admin = await login("admin@autonova.local", "Admin123!");
 check("test identities authenticate", Boolean(customerA && customerB && admin));
 
+// A published e2e page is indexable and would be cited to chat users, so sweep
+// leftovers from earlier runs before creating this run's page.
+async function sweepE2ePages() {
+  const list = await call("/admin/cms/pages?status=PUBLISHED&limit=50", { token: admin });
+  const pages = Array.isArray(list.json?.data) ? list.json.data : [];
+  for (const page of pages) {
+    if (typeof page.slug === "string" && page.slug.startsWith("e2e-")) {
+      await call(`/admin/cms/pages/${page.id}/unpublish`, { method: "POST", token: admin });
+    }
+  }
+}
+await sweepE2ePages();
+
 // Chatbot ownership, persistence and deterministic catalog answer
 const chat = await call("/chat/messages", { method: "POST", token: customerA, body: { message: "VF 7 giá bao nhiêu và chạy được bao xa?", pageContext: "/vehicles/vf-7" } });
 check("chat answer is grounded in VF 7 catalog", chat.status === 201 && /(LV-Sport GT|VF 7)/i.test(chat.json.message?.content ?? "") && Array.isArray(chat.json.actions), JSON.stringify(chat.json).slice(0, 300));

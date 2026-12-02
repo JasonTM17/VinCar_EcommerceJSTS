@@ -20,7 +20,8 @@ import type { RankedChunk } from './rag-rank';
 
 const MAX_CONSULT_ANSWER_CHARS = 3_000;
 /** Shared with the controller so the flag-off 503s carry one consistent message. */
-export const ASSISTANT_DISABLED_MESSAGE = 'Trợ lý AI đang tắt. Bật feature flag RAG_ADMIN_ASSISTANT_ENABLED để sử dụng.';const ASSISTANT_SYSTEM_PROMPT = [
+export const ASSISTANT_DISABLED_MESSAGE = 'Trợ lý AI đang tắt. Bật feature flag RAG_ADMIN_ASSISTANT_ENABLED để sử dụng.';
+const ASSISTANT_SYSTEM_PROMPT = [
   'Bạn là trợ lý phân tích kinh doanh cho ban quản trị nền tảng thương mại xe điện.',
   'Trả lời tiếng Việt với cấu trúc rõ: (1) nhận định từ số liệu, (2) tư vấn hành động cụ thể, (3) rủi ro cần theo dõi. Tối đa 250 từ.',
   'CHỈ dựa trên SỐ LIỆU và KIẾN THỨC được cung cấp. Không bịa con số; khi thiếu dữ liệu, nêu rõ và đề xuất cách bổ sung.',
@@ -44,7 +45,10 @@ export class AssistantService {
   ) {}
 
   async consult(actorId: string, rawQuestion: string) {
-    const enabled = await this.flags.isEnabled(RAG_ASSISTANT_FLAG, process.env.RAG_ADMIN_ASSISTANT_ENABLED === 'true');
+    // Fail closed: an unreadable flag means "off", never a 500 on the surface.
+    const enabled = await this.flags
+      .isEnabled(RAG_ASSISTANT_FLAG, process.env.RAG_ADMIN_ASSISTANT_ENABLED === 'true')
+      .catch(() => false);
     if (!enabled) throw new ServiceUnavailableException(ASSISTANT_DISABLED_MESSAGE);
 
     const question = stripControlCharacters(rawQuestion).replace(/\s+/g, ' ').trim().slice(0, MAX_CONSULT_QUESTION_LENGTH);
@@ -52,7 +56,13 @@ export class AssistantService {
 
     const [knowledge, snapshot] = await Promise.all([this.retrieveKnowledge(question), this.buildSnapshot()]);
     const citations = citationsOf(knowledge);
-    const generation = await this.generate(question, snapshot, knowledge);
+    const order = sourceOrder(citations);
+    const { context, used } = buildKnowledgeContext(knowledge, order);
+    // Cite only what reached the prompt: a source trimmed by the context
+    // budget would be a chip the reader can never resolve.
+    const usedIds = usedSources(used);
+    const usedCitations = citations.filter((citation) => usedIds.has(sourceId(citation)));
+    const generation = await this.generate(question, snapshot, context, used, order);
 
     const consult = await this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
       const row = await tx.assistantConsult.create({
@@ -61,7 +71,7 @@ export class AssistantService {
           question,
           answer: generation.content,
           mode: generation.mode,
-          citations: (citations.length > 0 ? citations : undefined) as Prisma.InputJsonValue | undefined,
+          citations: (usedCitations.length > 0 ? usedCitations : undefined) as Prisma.InputJsonValue | undefined,
         },
         select: { id: true, createdAt: true },
       });
@@ -70,7 +80,7 @@ export class AssistantService {
         action: 'ASSISTANT_CONSULT',
         resource: 'AssistantConsult',
         resourceId: row.id,
-        meta: { mode: generation.mode, citations: citations.length, questionLength: question.length },
+        meta: { mode: generation.mode, citations: usedCitations.length, questionLength: question.length },
       });
       return row;
     });
@@ -81,7 +91,7 @@ export class AssistantService {
       question,
       answer: generation.content,
       mode: generation.mode,
-      citations,
+      citations: usedCitations,
       snapshot,
     };
   }
@@ -102,10 +112,15 @@ export class AssistantService {
     });
   }
 
-  /** Only confident chunks enter the prompt; weak matches stay out. */
+  /** Only confident chunks enter the prompt; weak matches stay out. A failed
+   * retrieval degrades to a snapshot-only consult instead of a 500. */
   private async retrieveKnowledge(question: string): Promise<RankedChunk[]> {
-    const ranked = await this.index.retrieve(question);
-    return ranked.filter((entry) => entry.score >= RAG_MIN_HYBRID_SCORE).slice(0, RAG_TOP_K);
+    try {
+      const ranked = await this.index.retrieve(question);
+      return ranked.filter((entry) => entry.score >= RAG_MIN_HYBRID_SCORE).slice(0, RAG_TOP_K);
+    } catch {
+      return [];
+    }
   }
 
   /**
@@ -152,10 +167,16 @@ export class AssistantService {
     };
   }
 
-  private async generate(question: string, snapshot: Awaited<ReturnType<AssistantService['buildSnapshot']>>, knowledge: readonly RankedChunk[]) {
+  private async generate(
+    question: string,
+    snapshot: Awaited<ReturnType<AssistantService['buildSnapshot']>>,
+    context: string,
+    knowledge: readonly RankedChunk[],
+    order: ReadonlyMap<string, number>,
+  ) {
     const userPrompt = [
       `SỐ LIỆU ${ASSISTANT_SNAPSHOT_DAYS} NGÀY GẦN NHẤT (JSON): ${JSON.stringify(snapshot)}`,
-      knowledge.length > 0 ? `KIẾN THỨC NỘI BỘ:\n${buildKnowledgeContext(knowledge)}` : 'KIẾN THỨC NỘI BỘ: (không có mục nào khớp)',
+      knowledge.length > 0 ? `KIẾN THỨC NỘI BỘ:\n${context}` : 'KIẾN THỨC NỘI BỘ: (không có mục nào khớp)',
       `CÂU HỎI: ${question}`,
     ].join('\n\n');
     try {
@@ -165,22 +186,40 @@ export class AssistantService {
     } catch {
       // Fall through to the deterministic snapshot summary below.
     }
-    return { content: extractiveConsult(snapshot, knowledge), mode: 'extractive' as const };
+    return { content: extractiveConsult(snapshot, knowledge, order), mode: 'extractive' as const };
   }
 }
 
-function buildKnowledgeContext(knowledge: readonly RankedChunk[]): string {
+function sourceId(source: { sourceType: string; sourceKey: string }): string {
+  return `${source.sourceType}:${source.sourceKey}`;
+}
+
+/** Citation label (1-based) per source, so [n] always maps to chip n. */
+function sourceOrder(citations: readonly RagCitation[]): Map<string, number> {
+  return new Map(citations.map((citation, index) => [sourceId(citation), index + 1]));
+}
+
+function usedSources(used: readonly RankedChunk[]): Set<string> {
+  return new Set(used.map((entry) => sourceId(entry.chunk)));
+}
+
+function buildKnowledgeContext(
+  knowledge: readonly RankedChunk[],
+  order: ReadonlyMap<string, number>,
+): { context: string; used: RankedChunk[] } {
   const lines: string[] = [];
-  let used = 0;
-  knowledge.forEach((entry, index) => {
-    const label = `[${index + 1}] ${entry.chunk.title}`;
-    const budget = RAG_MAX_PROMPT_CONTEXT_CHARS - used - label.length - 4;
+  const used: RankedChunk[] = [];
+  let usedChars = 0;
+  knowledge.forEach((entry) => {
+    const label = `[${order.get(sourceId(entry.chunk)) ?? 0}] ${entry.chunk.title}`;
+    const budget = RAG_MAX_PROMPT_CONTEXT_CHARS - usedChars - label.length - 4;
     if (budget <= 40) return;
     const content = entry.chunk.content.slice(0, budget);
-    used += label.length + content.length + 4;
+    usedChars += label.length + content.length + 4;
+    used.push(entry);
     lines.push(`${label} — ${content}`);
   });
-  return lines.join('\n');
+  return { context: lines.join('\n'), used };
 }
 
 function citationsOf(knowledge: readonly RankedChunk[]): RagCitation[] {
@@ -200,6 +239,7 @@ function citationsOf(knowledge: readonly RankedChunk[]): RagCitation[] {
 function extractiveConsult(
   snapshot: Awaited<ReturnType<AssistantService['buildSnapshot']>>,
   knowledge: readonly RankedChunk[],
+  order: ReadonlyMap<string, number>,
 ): string {
   const vnd = (value: string) => `${Number(value).toLocaleString('vi-VN')} ₫`;
   const lines: string[] = [];
@@ -212,8 +252,8 @@ function extractiveConsult(
   lines.push(
     `Cần theo dõi: ${snapshot.refundsRequested} hoàn cọc chờ duyệt, ${snapshot.activeCoupons} coupon đang chạy, ${snapshot.runningCampaigns} chiến dịch RUNNING; chi marketing ${vnd(snapshot.marketingSpendVnd)} so với giá trị quy đổi ${vnd(snapshot.attributedValueVnd)}.`,
   );
-  knowledge.forEach((entry, index) => {
-    lines.push(`• ${entry.chunk.title}: ${entry.chunk.content.replace(/\s+/g, ' ').slice(0, 200)}… [${index + 1}]`);
+  knowledge.forEach((entry) => {
+    lines.push(`• ${entry.chunk.title}: ${entry.chunk.content.replace(/\s+/g, ' ').slice(0, 200)}… [${order.get(sourceId(entry.chunk)) ?? 0}]`);
   });
   return lines.join('\n').slice(0, MAX_CONSULT_ANSWER_CHARS);
 }
