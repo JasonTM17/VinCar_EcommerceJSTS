@@ -7,6 +7,7 @@ import { SendOutlined } from "@ant-design/icons";
 import Link from "next/link";
 import { apiFetch } from "@/lib/api";
 import { TableEmpty } from "@/components/admin/antd/TableEmpty";
+import { FormattedAnswer } from "@/components/common/FormattedAnswer";
 
 const token = () => localStorage.getItem("autonova_token");
 
@@ -63,6 +64,34 @@ const vnd = (value: string) => {
     return `${Number(value).toLocaleString("vi-VN")} ₫`;
   }
 };
+
+function CitationList({ citations }: { citations: Citation[] | null | undefined }) {
+  if (!citations || citations.length === 0) return null;
+  return (
+    <div role="list" aria-label="Nguồn tham chiếu" className="flex flex-wrap gap-1.5">
+      {citations.map((citation, index) =>
+        citation.href && citation.href.startsWith("/") ? (
+          <Link
+            key={`${citation.sourceType}-${citation.sourceKey}`}
+            role="listitem"
+            href={citation.href}
+            className="rounded-full border border-slate-200 px-2.5 py-1 text-xs font-semibold text-slate-600 hover:border-[#0066CC] hover:text-[#0066CC]"
+          >
+            <span className="tabular-nums">[{index + 1}]</span> {citation.title}
+          </Link>
+        ) : (
+          <span
+            key={`${citation.sourceType}-${citation.sourceKey}`}
+            role="listitem"
+            className="rounded-full border border-slate-200 px-2.5 py-1 text-xs font-semibold text-slate-500"
+          >
+            <span className="tabular-nums">[{index + 1}]</span> {citation.title}
+          </span>
+        ),
+      )}
+    </div>
+  );
+}
 
 export default function AdminAssistantPage() {
   const { message } = App.useApp();
@@ -220,32 +249,9 @@ export default function AdminAssistantPage() {
           <Typography.Paragraph
             style={{ whiteSpace: "pre-line", marginBottom: result.citations && result.citations.length > 0 ? 12 : 0 }}
           >
-            {result.answer}
+            <FormattedAnswer text={result.answer} />
           </Typography.Paragraph>
-          {result.citations && result.citations.length > 0 ? (
-            <div role="list" aria-label="Nguồn tham chiếu" className="flex flex-wrap gap-1.5">
-              {result.citations.map((citation, index) =>
-                citation.href && citation.href.startsWith("/") ? (
-                  <Link
-                    key={`${citation.sourceType}-${citation.sourceKey}`}
-                    role="listitem"
-                    href={citation.href}
-                    className="rounded-full border border-slate-200 px-2.5 py-1 text-xs font-semibold text-slate-600 hover:border-[#0066CC] hover:text-[#0066CC]"
-                  >
-                    <span className="tabular-nums">[{index + 1}]</span> {citation.title}
-                  </Link>
-                ) : (
-                  <span
-                    key={`${citation.sourceType}-${citation.sourceKey}`}
-                    role="listitem"
-                    className="rounded-full border border-slate-200 px-2.5 py-1 text-xs font-semibold text-slate-500"
-                  >
-                    <span className="tabular-nums">[{index + 1}]</span> {citation.title}
-                  </span>
-                ),
-              )}
-            </div>
-          ) : null}
+          <CitationList citations={result.citations} />
         </Card>
       ) : null}
 
@@ -261,32 +267,9 @@ export default function AdminAssistantPage() {
             expandedRowRender: (row) => (
               <div className="max-w-2xl">
                 <Typography.Paragraph style={{ whiteSpace: "pre-line", marginBottom: row.citations?.length ? 8 : 0 }}>
-                  {row.answer}
+                  <FormattedAnswer text={row.answer} />
                 </Typography.Paragraph>
-                {row.citations && row.citations.length > 0 ? (
-                  <div role="list" aria-label="Nguồn tham chiếu" className="flex flex-wrap gap-1.5">
-                    {row.citations.map((citation, index) =>
-                      citation.href && citation.href.startsWith("/") ? (
-                        <Link
-                          key={`${citation.sourceType}-${citation.sourceKey}`}
-                          role="listitem"
-                          href={citation.href}
-                          className="rounded-full border border-slate-200 px-2.5 py-1 text-xs font-semibold text-slate-600 hover:border-[#0066CC] hover:text-[#0066CC]"
-                        >
-                          <span className="tabular-nums">[{index + 1}]</span> {citation.title}
-                        </Link>
-                      ) : (
-                        <span
-                          key={`${citation.sourceType}-${citation.sourceKey}`}
-                          role="listitem"
-                          className="rounded-full border border-slate-200 px-2.5 py-1 text-xs font-semibold text-slate-500"
-                        >
-                          <span className="tabular-nums">[{index + 1}]</span> {citation.title}
-                        </span>
-                      ),
-                    )}
-                  </div>
-                ) : null}
+                <CitationList citations={row.citations} />
               </div>
             ),
           }}

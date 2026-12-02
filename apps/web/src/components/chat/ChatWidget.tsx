@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
 import { Bot, MessageCircle, Send, Trash2, X } from "lucide-react";
-import { apiFetch } from "@/lib/api";
+import { ApiError, apiFetch } from "@/lib/api";
 import { ChatMessageList } from "./ChatMessageList";
 import type { ChatHistoryResponse, ChatMessageResponse, ChatMessageView } from "./chat-types";
 import { normalizeHistoryVehicles } from "./chat-types";
@@ -115,6 +115,9 @@ export function ChatWidget() {
       const response = await apiFetch<ChatMessageResponse>("/chat/messages", {
         method: "POST",
         token,
+        // LLM generation (up to 12s) plus cold start needs more headroom than
+        // the default 15s storefront read timeout.
+        timeoutMs: 30_000,
         body: JSON.stringify({
           ...(sessionId ? { sessionId } : {}),
           message: text,
@@ -137,12 +140,16 @@ export function ChatWidget() {
           citations: response.citations,
         },
       ]);
-    } catch {
+    } catch (err) {
       // The server never stored this message: drop the optimistic bubble and
       // put the text back into the input so nothing is silently lost.
       setMessages((current) => current.filter((message) => message.id !== userMessage.id));
       setInput(text);
-      setError("Không gửi được tin nhắn. Vui lòng thử lại.");
+      if (err instanceof ApiError && err.status === 429) {
+        setError("Bạn gửi hơi nhanh, vui lòng đợi một lát rồi thử lại.");
+      } else {
+        setError("Không gửi được tin nhắn. Vui lòng thử lại.");
+      }
     } finally {
       sendingRef.current = false;
       setLoading(false);

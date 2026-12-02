@@ -162,4 +162,31 @@ describe('RagAnswerService', () => {
     // letter that would mean the word was split.
     expect(flattened[excerpt.length]).toBe(' ');
   });
+
+  it('drops unused prompt sources and renumbers remaining LLM citations sequentially', async () => {
+    const retrieve = jest.fn().mockResolvedValue([
+      ranked(0.65, 'warranty', 'Bảo hành pin 10 năm.'),
+      ranked(0.45, 'deposit', 'Đặt cọc online 4 bước.'),
+      ranked(0.4, 'charging', 'Mạng sạc 150.000 cổng.'),
+    ]);
+    const complete = jest.fn().mockResolvedValue('Pin bảo hành 10 năm [1] và hỗ trợ sạc toàn quốc [3].');
+    const service = makeService(retrieve, complete);
+
+    const answer = await service.answer('bảo hành và sạc');
+
+    expect(answer?.mode).toBe('llm');
+    expect(answer?.content).toBe('Pin bảo hành 10 năm [1] và hỗ trợ sạc toàn quốc [2].');
+    expect(answer?.citations.map((citation) => citation.sourceKey)).toEqual(['warranty', 'charging']);
+  });
+
+  it('returns no citation chips when the LLM answer cites no sources', async () => {
+    const retrieve = jest.fn().mockResolvedValue([ranked(0.55, 'warranty')]);
+    const complete = jest.fn().mockResolvedValue('Ngữ cảnh chưa đủ thông tin, vui lòng liên hệ tổng đài.');
+    const service = makeService(retrieve, complete);
+
+    const answer = await service.answer('câu hỏi ngoài phụ lục');
+
+    expect(answer?.mode).toBe('llm');
+    expect(answer?.citations).toEqual([]);
+  });
 });

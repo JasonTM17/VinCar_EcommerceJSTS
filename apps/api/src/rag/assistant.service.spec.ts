@@ -160,4 +160,19 @@ describe('AssistantService', () => {
     expect(result.citations).toHaveLength(1);
     expect(String(result.answer).match(/\[\d+\]/g)?.every((label) => label === '[1]')).toBe(true);
   });
+
+  it('omits knowledge citations when the LLM answers solely from metrics without [n]', async () => {
+    const { service, llm, tx } = makeService({ flagEnabled: true, llm: 'ok' });
+    (llm as unknown as { complete: jest.Mock }).complete.mockResolvedValue(
+      'Nhận định: chi marketing hiện thấp hơn giá trị quy đổi trong 30 ngày.',
+    );
+
+    const result = await service.consult('admin-1', 'Chi marketing thế nào?');
+
+    expect(result.mode).toBe('llm');
+    expect(result.citations).toEqual([]);
+    expect(tx.assistantConsult.create).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ citations: undefined }) }),
+    );
+  });
 });

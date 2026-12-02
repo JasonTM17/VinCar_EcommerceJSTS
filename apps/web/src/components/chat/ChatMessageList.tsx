@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { ArrowUpRight, BookOpen, PhoneCall } from "lucide-react";
+import { FormattedAnswer } from "@/components/common/FormattedAnswer";
 import { getDisplayVehicleName } from "@/lib/car-assets";
 import type { ChatAction, ChatCitation, ChatMessageView, ChatVehicle } from "./chat-types";
 import { formatVnd } from "./chat-types";
@@ -104,7 +105,7 @@ export function ChatMessageList({ messages }: { messages: ChatMessageView[] }) {
                     : "rounded-bl-md border border-slate-200 bg-white text-slate-800"
                 } ${message.pending ? "opacity-70" : ""}`}
               >
-                {message.content}
+                {isUser ? message.content : <FormattedAnswer text={message.content} />}
                 {message.pending && <span className="ml-2 inline-flex animate-pulse">…</span>}
               </div>
 
