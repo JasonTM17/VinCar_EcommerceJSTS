@@ -89,6 +89,13 @@ if (sse.body) {
   }
 } else check("CMS SSE sends ready event", false, "missing body");
 
+// Teardown: the e2e page must not leak into the public surface — published
+// e2e-* pages would otherwise sit in GET /cms/pages and the storefront sitemap.
+const archived = await call(`/admin/cms/pages/${pageId}/archive`, { method: "POST", token: admin });
+check("teardown archives the e2e CMS page", archived.status === 200 || archived.status === 201, JSON.stringify(archived.json).slice(0, 200));
+const publicArchived = await call(`/cms/pages/${slug}`);
+check("archived page leaves the public surface", publicArchived.status === 404, String(publicArchived.status));
+
 const deleted = await call(`/chat/sessions/${sessionId}`, { method: "DELETE", token: customerA });
 check("owner can delete chat session", deleted.status === 200 && deleted.json.deleted === true, JSON.stringify(deleted.json));
 
