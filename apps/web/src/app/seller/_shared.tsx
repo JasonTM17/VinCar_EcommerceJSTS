@@ -299,6 +299,8 @@ export function statusTag(status: string) {
 const SELLER_MENU_ITEMS: MenuProps["items"] = [
   { key: "/seller", label: <Link href="/seller">Tổng quan</Link> },
   { key: "/seller/orders", label: <Link href="/seller/orders">Đơn hàng</Link> },
+  { key: "/seller/stats", label: <Link href="/seller/stats">Hiệu suất</Link> },
+  { key: "/seller/inventory", label: <Link href="/seller/inventory">Tồn kho</Link> },
   { key: "/seller/payouts", label: <Link href="/seller/payouts">Thanh toán</Link> },
   { key: "/", label: <Link href="/">Về cửa hàng</Link> },
 ];
@@ -314,6 +316,12 @@ function activeMenuKey(pathname: string): string {
   }
   if (pathname === "/seller/payouts" || pathname.startsWith("/seller/payouts/")) {
     return "/seller/payouts";
+  }
+  if (pathname === "/seller/stats" || pathname.startsWith("/seller/stats/")) {
+    return "/seller/stats";
+  }
+  if (pathname === "/seller/inventory" || pathname.startsWith("/seller/inventory/")) {
+    return "/seller/inventory";
   }
   return "";
 }
