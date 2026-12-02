@@ -217,8 +217,13 @@ export default function Admin() {
       setLoaded(true);
       return;
     }
-    const user = JSON.parse(rawUser) as { role?: string };
-    const userRole = user.role ?? null;
+    // Corrupt storage must degrade to "not signed in", never crash the hub.
+    let userRole: string | null = null;
+    try {
+      userRole = (JSON.parse(rawUser) as { role?: string }).role ?? null;
+    } catch {
+      userRole = null;
+    }
     setRole(userRole);
     if (!["ADMIN", "DEALER_MANAGER"].includes(userRole ?? "")) {
       setError("Tài khoản này không có quyền quản trị.");

@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { CheckCircle2, CreditCard, Loader2, Lock, Mail, QrCode, Wallet } from "lucide-react";
 import { apiFetch } from "@/lib/api";
+import { idempotencyKeyForAttempt } from "@/lib/idempotency";
 import { getCarImage, getDisplayVehicleName } from "@/lib/car-assets";
 
 interface Dealer {
@@ -43,6 +44,9 @@ export default function Checkout() {
   const [campaignCode, setCampaignCode] = useState("");
 
   const [loading, setLoading] = useState(false);
+  // One key per checkout attempt: a retry after a network error must return the
+  // already-created order instead of placing a duplicate.
+  const idempotencyKeyRef = useRef<string | null>(null);
   const [orderSuccess, setOrderSuccess] = useState<any>(null);
   const [error, setError] = useState("");
 
@@ -156,7 +160,7 @@ export default function Checkout() {
         body: JSON.stringify({
           quoteId: currentQuoteId,
           dealerId: selectedDealerId || "dealer-hcm",
-          idempotencyKey: crypto.randomUUID(),
+          idempotencyKey: idempotencyKeyForAttempt(idempotencyKeyRef),
           ...(couponResult?.code ? { couponCode: couponResult.code } : {}),
           ...(campaignCode.trim() ? { campaignCode: campaignCode.trim() } : {}),
         }),
@@ -172,6 +176,7 @@ export default function Checkout() {
       }
 
       localStorage.removeItem("autonova_quote");
+      idempotencyKeyRef.current = null;
       setOrderSuccess({ ...orderRes, status: paymentResult?.orderStatus ?? orderRes.status });
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));

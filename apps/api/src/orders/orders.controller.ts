@@ -4,9 +4,11 @@ import { AuthGuard } from '../auth/auth.guard';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { OrdersService } from './orders.service';
 class OrderDto {
-  @IsString() quoteId!: string;
-  @IsString() dealerId!: string;
-  @IsString() idempotencyKey!: string;
+  @IsString() @MaxLength(64) quoteId!: string;
+  @IsString() @MaxLength(64) dealerId!: string;
+  /** Client-generated retry key; the pattern matches UUIDs and slug-style keys. */
+  @IsString() @Matches(/^[A-Za-z0-9_-]{8,80}$/, { message: 'idempotencyKey must be 8-80 chars of letters, digits, "_" or "-"' })
+  idempotencyKey!: string;
   /** Optional coupon code; the discount itself is always computed server-side. */
   @IsOptional() @IsString() @Matches(/^[A-Za-z0-9_-]{3,32}$/) couponCode?: string;
   /** Optional utm_campaign code captured for marketing attribution. */

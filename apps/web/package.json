@@ -6,7 +6,7 @@
     "dev": "next dev",
     "build": "next build && node scripts/sync-standalone.mjs",
     "start": "node scripts/start-standalone.mjs",
-    "test": "node --test src/lib/api.test.mjs",
+    "test": "node --test src/lib/api.test.mjs src/lib/idempotency.test.mjs",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
