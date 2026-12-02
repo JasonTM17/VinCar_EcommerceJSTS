@@ -47,12 +47,6 @@ export function useAuth() {
     setUser(null);
   }, []);
 
-  const ensureGuestAuth = useCallback(async () => {
-    if (token) return token;
-    const res = await login("customer@autonova.local", "Customer123!");
-    return res.token;
-  }, [token, login]);
-
   return {
     token,
     user,
@@ -60,6 +54,5 @@ export function useAuth() {
     loading,
     login,
     logout,
-    ensureGuestAuth,
   };
 }

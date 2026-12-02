@@ -21,7 +21,7 @@ import {
   type FinanceSummary,
 } from "@/components/customer/FinanceSummaryCard";
 import { useAuth } from "@/hooks/useAuth";
-import { apiFetch } from "@/lib/api";
+import { ApiError, apiFetch } from "@/lib/api";
 import { formatVND } from "@/lib/formatters";
 import { getCarImage, getDisplayVehicleName } from "@/lib/car-assets";
 
@@ -146,12 +146,18 @@ export default function CustomerPortalPage() {
 
   useEffect(() => {
     if (!token) return;
+    // A rejected 401 means the stored token is dead: drop it so the page shows
+    // the sign-in prompt instead of an empty dashboard that looks like no data.
+    function onAuthFailure<T>(err: unknown, fallback: T): T {
+      if (err instanceof ApiError && err.status === 401) logout();
+      return fallback;
+    }
     setLoading(true);
     Promise.all([
-      apiFetch<OrderItem[]>("/orders", { token }).catch(() => []),
-      apiFetch<TestDriveBooking[]>("/me/test-drives", { token }).catch(() => []),
-      apiFetch<FinanceSummary>("/me/finance", { token }).catch(() => null),
-      apiFetch<NotificationItem[]>("/me/notifications", { token }).catch(() => []),
+      apiFetch<OrderItem[]>("/orders", { token }).catch((err) => onAuthFailure<OrderItem[]>(err, [])),
+      apiFetch<TestDriveBooking[]>("/me/test-drives", { token }).catch((err) => onAuthFailure<TestDriveBooking[]>(err, [])),
+      apiFetch<FinanceSummary>("/me/finance", { token }).catch((err) => onAuthFailure<FinanceSummary | null>(err, null)),
+      apiFetch<NotificationItem[]>("/me/notifications", { token }).catch((err) => onAuthFailure<NotificationItem[]>(err, [])),
     ])
       .then(([ordersRes, testDrivesRes, financeRes, notifRes]) => {
         setOrders(Array.isArray(ordersRes) ? ordersRes : []);
@@ -160,7 +166,7 @@ export default function CustomerPortalPage() {
         setNotifications(Array.isArray(notifRes) ? notifRes : []);
       })
       .finally(() => setLoading(false));
-  }, [token]);
+  }, [token, logout]);
 
   async function cancelTestDrive(id: string) {
     if (!token) return;
