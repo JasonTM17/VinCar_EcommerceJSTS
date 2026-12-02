@@ -662,7 +662,40 @@ export default function CustomerPortalPage() {
             )}
           </div>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+          <div className="space-y-6">
+            {/* Member snapshot from this account's own orders and finance rows. */}
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+              {[
+                {
+                  label: "Đơn hàng đã tạo",
+                  value: (finance?.totals?.orders ?? orders.length).toLocaleString("vi-VN"),
+                  hint: `${(finance?.totals?.activeOrders ?? 0).toLocaleString("vi-VN")} đang xử lý`,
+                },
+                {
+                  label: "Đã đặt cọc",
+                  value: formatVND(finance?.totals?.totalDepositsPaidVnd ?? "0"),
+                  hint: "Tổng tiền cọc đã thanh toán",
+                },
+                {
+                  label: "Tiết kiệm ưu đãi",
+                  value: formatVND(finance?.totals?.couponSavingsVnd ?? "0"),
+                  hint: "Nhờ mã giảm giá đã áp dụng",
+                },
+                {
+                  label: "Lịch lái thử",
+                  value: testDrives.length.toLocaleString("vi-VN"),
+                  hint: "Đã đăng ký tại showroom",
+                },
+              ].map((item) => (
+                <div key={item.label} className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200 shadow-sm">
+                  <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-500">{item.label}</p>
+                  <p className="mt-1.5 text-lg sm:text-xl font-extrabold text-slate-950">{item.value}</p>
+                  <p className="mt-1 text-[11px] text-slate-500">{item.hint}</p>
+                </div>
+              ))}
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
             <div className="bg-white p-6 rounded-3xl border border-slate-200 shadow-sm">
               <div className="w-10 h-10 rounded-xl bg-blue-50 text-[#0066CC] flex items-center justify-center mb-3">
                 <Tag className="w-5 h-5" />
@@ -700,6 +733,7 @@ export default function CustomerPortalPage() {
               <span className="text-[11px] font-bold text-amber-700 bg-amber-50 px-3 py-1 rounded-full">
                 Đặc quyền Lạc Việt Club
               </span>
+            </div>
             </div>
           </div>
         )}
