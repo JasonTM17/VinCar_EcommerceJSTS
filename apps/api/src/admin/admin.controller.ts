@@ -59,10 +59,28 @@ export class AdminController {
     if (!['ADMIN', 'DEALER_MANAGER'].includes(user.role)) throw new ForbiddenException('Admin only');
   }
 
+  /** Platform-wide surfaces (audit trail) stay ADMIN-only. */
+  private requirePlatformAdmin(user: any) {
+    if (user.role !== 'ADMIN') throw new ForbiddenException('Admin only');
+  }
+
+  /**
+   * DEALER_MANAGER runs the admin hub scoped to their own showroom; ADMIN is
+   * platform-wide. An unbound manager resolves to a dealer id that cannot
+   * exist so every read fails closed instead of leaking another dealer's rows.
+   */
+  private async dealerScope(user: { sub: string; role: string }): Promise<{ scoped: boolean; dealerId: string }> {
+    if (user.role !== 'DEALER_MANAGER') return { scoped: false, dealerId: '' };
+    const me = await this.prisma.user.findUnique({ where: { id: user.sub }, select: { dealerId: true } });
+    return { scoped: true, dealerId: me?.dealerId ?? '__unbound_dealer__' };
+  }
+
   @Get('orders')
-  orders(@CurrentUser() user: any) {
+  async orders(@CurrentUser() user: any) {
     this.requireAdmin(user);
+    const scope = await this.dealerScope(user);
     return this.prisma.order.findMany({
+      where: scope.scoped ? { dealerId: scope.dealerId } : {},
       // Never include the full user relation here: it carries passwordHash.
       include: { user: { select: { id: true, email: true, name: true, role: true } }, dealer: true, payments: true, refunds: true, quote: true, reservation: { include: { vehicleUnit: true } } },
       orderBy: { createdAt: 'desc' },
@@ -72,23 +90,26 @@ export class AdminController {
 
   @Get('audit-logs')
   audit(@CurrentUser() user: any) {
-    this.requireAdmin(user);
+    this.requirePlatformAdmin(user);
     return this.prisma.auditLog.findMany({ orderBy: { createdAt: 'desc' }, take: 100 });
   }
 
   @Post('test-drive-slots')
-  createSlot(@CurrentUser() user: any, @Body() dto: CreateSlotDto) {
+  async createSlot(@CurrentUser() user: any, @Body() dto: CreateSlotDto) {
     this.requireAdmin(user);
+    const scope = await this.dealerScope(user);
+    const dealerId = scope.scoped ? scope.dealerId : dto.dealerId;
     return this.prisma.testDriveSlot.create({
-      data: { dealerId: dto.dealerId, date: new Date(dto.date), startTime: dto.startTime, capacity: dto.capacity },
+      data: { dealerId, date: new Date(dto.date), startTime: dto.startTime, capacity: dto.capacity },
     });
   }
 
   @Get('sellers')
   async listSellers(@CurrentUser() user: any, @Query('dealerId') dealerId?: string) {
     this.requireAdmin(user);
+    const scope = await this.dealerScope(user);
     return this.prisma.user.findMany({
-      where: { role: 'SELLER', ...(dealerId ? { dealerId } : {}) },
+      where: { role: 'SELLER', ...(scope.scoped ? { dealerId: scope.dealerId } : dealerId ? { dealerId } : {}) },
       select: { id: true, email: true, name: true, role: true, dealerId: true, dealer: { select: { id: true, name: true } }, createdAt: true },
       orderBy: { createdAt: 'desc' },
       take: 200,
@@ -98,6 +119,8 @@ export class AdminController {
   @Post('sellers')
   async createSeller(@CurrentUser() user: any, @Body() dto: CreateSellerDto) {
     this.requireAdmin(user);
+    const scope = await this.dealerScope(user);
+    if (scope.scoped) dto.dealerId = scope.dealerId;
     const dealer = await this.prisma.dealer.findUnique({ where: { id: dto.dealerId } });
     if (!dealer || dealer.status !== 'ACTIVE') throw new BadRequestException('Dealer unavailable');
     const email = dto.email.trim().toLowerCase();
@@ -117,10 +140,14 @@ export class AdminController {
 
   /** Refund queue: cancellations and late captures produce REQUESTED rows for staff review. */
   @Get('refunds')
-  listRefunds(@CurrentUser() user: any, @Query('status') status?: string) {
+  async listRefunds(@CurrentUser() user: any, @Query('status') status?: string) {
     this.requireAdmin(user);
+    const scope = await this.dealerScope(user);
     return this.prisma.refund.findMany({
-      where: status ? { status } : {},
+      where: {
+        ...(status ? { status } : {}),
+        ...(scope.scoped ? { order: { dealerId: scope.dealerId } } : {}),
+      },
       include: { order: { select: { id: true, status: true, userId: true } } },
       orderBy: { createdAt: 'desc' },
       take: 200,
@@ -135,9 +162,14 @@ export class AdminController {
   @Post('refunds/:id/approve')
   async approveRefund(@CurrentUser() user: any, @Param('id') id: string, @Body() dto: RefundReviewDto) {
     this.requireAdmin(user);
+    const scope = await this.dealerScope(user);
     return this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
       const refund = await tx.refund.findUnique({ where: { id } });
       if (!refund) throw new NotFoundException('Refund not found');
+      if (scope.scoped) {
+        const owner = await tx.order.findUnique({ where: { id: refund.orderId }, select: { dealerId: true } });
+        if (owner?.dealerId !== scope.dealerId) throw new ForbiddenException('Refund belongs to another dealer');
+      }
       const claimed = await tx.refund.updateMany({ where: { id, status: 'REQUESTED' }, data: { status: 'PROCESSED' } });
       if (claimed.count === 0) throw new BadRequestException('Refund is not REQUESTED');
       await tx.payment.updateMany({ where: { orderId: refund.orderId, status: 'REFUND_PENDING' }, data: { status: 'REFUNDED' } });
@@ -166,9 +198,14 @@ export class AdminController {
   @Post('refunds/:id/reject')
   async rejectRefund(@CurrentUser() user: any, @Param('id') id: string, @Body() dto: RefundReviewDto) {
     this.requireAdmin(user);
+    const scope = await this.dealerScope(user);
     return this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
       const refund = await tx.refund.findUnique({ where: { id } });
       if (!refund) throw new NotFoundException('Refund not found');
+      if (scope.scoped) {
+        const owner = await tx.order.findUnique({ where: { id: refund.orderId }, select: { dealerId: true } });
+        if (owner?.dealerId !== scope.dealerId) throw new ForbiddenException('Refund belongs to another dealer');
+      }
       const claimed = await tx.refund.updateMany({ where: { id, status: 'REQUESTED' }, data: { status: 'REJECTED' } });
       if (claimed.count === 0) throw new BadRequestException('Refund is not REQUESTED');
       await tx.payment.updateMany({ where: { orderId: refund.orderId, status: 'REFUND_PENDING' }, data: { status: 'SUCCEEDED' } });

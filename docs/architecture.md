@@ -30,7 +30,9 @@ Cancellations of paid orders (and provider captures arriving after cancellation,
 
 ## Seller role and portal
 
-Users with role SELLER bind to one dealer (`User.dealerId`, managed via `POST/GET /admin/sellers`). The `/selling/*` endpoints are dealer-scoped reads: sellers see only their own dealer's orders, revenue series, inventory, upcoming test drives, payouts, and ledger balance; ADMIN/DEALER_MANAGER must pass an explicit `dealerId` query. The Next.js `/seller` portal renders these endpoints behind a client guard.
+Users with role SELLER bind to one dealer (`User.dealerId`, managed via `POST/GET /admin/sellers`). The `/selling/*` endpoints are dealer-scoped reads: sellers see only their own dealer's orders, revenue series, inventory, upcoming test drives, payouts, and ledger balance; ADMIN/DEALER_MANAGER must pass an explicit `dealerId` query. The Next.js `/seller` portal renders these endpoints behind a client guard (Tổng quan · Đơn hàng · Hiệu suất · Tồn kho · Thanh toán).
+
+The admin hub (`/admin`) is shared by ADMIN and DEALER_MANAGER, so every mixed-role endpoint resolves a dealer scope: ADMIN stays platform-wide while a DEALER_MANAGER is pinned to their own `User.dealerId` (looked up server-side, never from the JWT) for `GET /admin/orders`, `GET /admin/refunds` (through `order.dealerId`), `GET/POST /admin/sellers` and `POST /admin/test-drive-slots`; refund approve/reject re-checks the order owner before claiming. An unbound manager resolves to a non-existent dealer id, so reads fail closed instead of leaking. Platform-wide surfaces such as `GET /admin/audit-logs` stay ADMIN-only.
 
 ## One-shot vehicle recommendations
 

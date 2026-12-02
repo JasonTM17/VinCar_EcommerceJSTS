@@ -1,38 +1,190 @@
 import { ForbiddenException } from '@nestjs/common';
 
+import { AuditService } from '../audit/audit.service';
+import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 
 import { AdminController } from './admin.controller';
 
-describe('AdminController', () => {
-  const findMany = jest.fn();
-  const prisma = { order: { findMany }, auditLog: { findMany: jest.fn() }, testDriveSlot: { create: jest.fn() } } as unknown as PrismaService;
-  const audit = { record: jest.fn().mockResolvedValue(undefined) } as never;
-  const notifications = { publish: jest.fn().mockResolvedValue(undefined) } as never;
-  const controller = new AdminController(prisma, audit, notifications);
+function makeController() {
+  const orderFindMany = jest.fn().mockResolvedValue([]);
+  const orderFindUnique = jest.fn();
+  const auditFindMany = jest.fn().mockResolvedValue([]);
+  const slotCreate = jest.fn().mockResolvedValue({});
+  const refundFindMany = jest.fn().mockResolvedValue([]);
+  const refundFindUnique = jest.fn();
+  const refundUpdateMany = jest.fn();
+  const paymentUpdateMany = jest.fn();
+  const userFindUnique = jest.fn();
+  const userFindMany = jest.fn().mockResolvedValue([]);
+  const userCreate = jest.fn();
+  const dealerFindUnique = jest.fn();
+  const record = jest.fn().mockResolvedValue(undefined);
+  const publish = jest.fn().mockResolvedValue(undefined);
 
-  beforeEach(() => {
-    findMany.mockReset().mockResolvedValue([]);
+  const tx = {
+    order: { findUnique: orderFindUnique },
+    refund: { findUnique: refundFindUnique, updateMany: refundUpdateMany },
+    payment: { updateMany: paymentUpdateMany },
+  };
+  const prisma = {
+    order: { findMany: orderFindMany },
+    auditLog: { findMany: auditFindMany },
+    testDriveSlot: { create: slotCreate },
+    refund: { findMany: refundFindMany },
+    user: { findUnique: userFindUnique, findMany: userFindMany, create: userCreate },
+    dealer: { findUnique: dealerFindUnique },
+    $transaction: jest.fn((cb: (client: unknown) => unknown) => cb(tx)),
+  } as unknown as PrismaService;
+
+  const controller = new AdminController(
+    prisma,
+    { record } as unknown as AuditService,
+    { publish } as unknown as NotificationsService,
+  );
+  return {
+    controller,
+    mocks: {
+      orderFindMany,
+      orderFindUnique,
+      auditFindMany,
+      slotCreate,
+      refundFindMany,
+      refundFindUnique,
+      refundUpdateMany,
+      paymentUpdateMany,
+      userFindUnique,
+      userFindMany,
+      userCreate,
+      dealerFindUnique,
+      record,
+      publish,
+    },
+  };
+}
+
+const ADMIN = { sub: 'admin-1', role: 'ADMIN' };
+const MANAGER = { sub: 'mgr-1', role: 'DEALER_MANAGER' };
+
+describe('AdminController roles', () => {
+  it('denies CUSTOMER/SELLER on every staff surface', async () => {
+    const { controller, mocks } = makeController();
+    for (const role of ['CUSTOMER', 'SELLER']) {
+      const user = { sub: 'u1', role };
+      // orders/refunds/sellers are async, so the guard rejects the promise.
+      await expect(controller.orders(user)).rejects.toBeInstanceOf(ForbiddenException);
+      await expect(controller.listRefunds(user)).rejects.toBeInstanceOf(ForbiddenException);
+      await expect(controller.listSellers(user)).rejects.toBeInstanceOf(ForbiddenException);
+      expect(() => controller.audit(user)).toThrow(ForbiddenException);
+    }
+    expect(mocks.orderFindMany).not.toHaveBeenCalled();
+    expect(mocks.auditFindMany).not.toHaveBeenCalled();
+    expect(mocks.refundFindMany).not.toHaveBeenCalled();
+    expect(mocks.userFindMany).not.toHaveBeenCalled();
   });
 
-  it('denies non-admin roles on GET admin/orders', () => {
-    expect(() => controller.orders({ sub: 'u1', role: 'CUSTOMER' })).toThrow(ForbiddenException);
-    expect(findMany).not.toHaveBeenCalled();
+  it('keeps the platform audit trail ADMIN-only', () => {
+    const { controller, mocks } = makeController();
+    expect(() => controller.audit(MANAGER)).toThrow(ForbiddenException);
+    expect(mocks.auditFindMany).not.toHaveBeenCalled();
+    expect(controller.audit(ADMIN)).toBeDefined();
   });
+});
 
-  it('never selects the password hash when listing orders for staff', () => {
-    controller.orders({ sub: 'admin-1', role: 'ADMIN' });
-
-    const args = findMany.mock.calls[0][0];
+describe('AdminController dealer scoping', () => {
+  it('ADMIN lists orders across the platform', async () => {
+    const { controller, mocks } = makeController();
+    await controller.orders(ADMIN);
+    const args = mocks.orderFindMany.mock.calls[0][0];
+    expect(args.where).toEqual({});
     expect(args.take).toBe(100);
-    // The user relation must be reduced to non-sensitive fields.
+    // The user relation must stay reduced to non-sensitive fields.
     expect(args.include.user).toEqual({ select: { id: true, email: true, name: true, role: true } });
     expect(JSON.stringify(args.include.user)).not.toContain('passwordHash');
-    expect(args.include.user).not.toBe(true);
+    expect(mocks.userFindUnique).not.toHaveBeenCalled();
   });
 
-  it('denies non-admin roles on GET admin/audit-logs', () => {
-    expect(() => controller.audit({ sub: 'u1', role: 'DEALER_MANAGER' })).not.toThrow();
-    expect(() => controller.audit({ sub: 'u2', role: 'CUSTOMER' })).toThrow(ForbiddenException);
+  it('a DEALER_MANAGER only sees orders of their own dealer', async () => {
+    const { controller, mocks } = makeController();
+    mocks.userFindUnique.mockResolvedValue({ dealerId: 'dealer-hcm' });
+    await controller.orders(MANAGER);
+    expect(mocks.orderFindMany.mock.calls[0][0].where).toEqual({ dealerId: 'dealer-hcm' });
+  });
+
+  it('an unbound DEALER_MANAGER fails closed instead of seeing everything', async () => {
+    const { controller, mocks } = makeController();
+    mocks.userFindUnique.mockResolvedValue({ dealerId: null });
+    await controller.orders(MANAGER);
+    expect(mocks.orderFindMany.mock.calls[0][0].where).toEqual({ dealerId: '__unbound_dealer__' });
+  });
+
+  it('ignores a dealerId query from a DEALER_MANAGER when listing sellers', async () => {
+    const { controller, mocks } = makeController();
+    mocks.userFindUnique.mockResolvedValue({ dealerId: 'dealer-hcm' });
+    await controller.listSellers(MANAGER, 'dealer-hanoi');
+    expect(mocks.userFindMany.mock.calls[0][0].where).toEqual({ role: 'SELLER', dealerId: 'dealer-hcm' });
+  });
+
+  it('ADMIN still filters sellers by the requested dealer', async () => {
+    const { controller, mocks } = makeController();
+    await controller.listSellers(ADMIN, 'dealer-hanoi');
+    expect(mocks.userFindMany.mock.calls[0][0].where).toEqual({ role: 'SELLER', dealerId: 'dealer-hanoi' });
+  });
+
+  it('scopes the refund queue through the order relation', async () => {
+    const { controller, mocks } = makeController();
+    mocks.userFindUnique.mockResolvedValue({ dealerId: 'dealer-hcm' });
+    await controller.listRefunds(MANAGER, 'REQUESTED');
+    expect(mocks.refundFindMany.mock.calls[0][0].where).toEqual({
+      status: 'REQUESTED',
+      order: { dealerId: 'dealer-hcm' },
+    });
+    mocks.refundFindMany.mockClear();
+    await controller.listRefunds(ADMIN, 'REQUESTED');
+    expect(mocks.refundFindMany.mock.calls[0][0].where).toEqual({ status: 'REQUESTED' });
+  });
+
+  it('forces a manager-created slot onto their own dealer', async () => {
+    const { controller, mocks } = makeController();
+    mocks.userFindUnique.mockResolvedValue({ dealerId: 'dealer-hcm' });
+    await controller.createSlot(MANAGER, { dealerId: 'dealer-hanoi', date: '2026-03-01', startTime: '09:00', capacity: 3 });
+    expect(mocks.slotCreate.mock.calls[0][0].data.dealerId).toBe('dealer-hcm');
+  });
+
+  it('forces a manager-created seller onto their own dealer', async () => {
+    const { controller, mocks } = makeController();
+    mocks.userFindUnique.mockResolvedValueOnce({ dealerId: 'dealer-hcm' }).mockResolvedValueOnce(null);
+    mocks.dealerFindUnique.mockResolvedValue({ id: 'dealer-hcm', status: 'ACTIVE' });
+    mocks.userCreate.mockResolvedValue({ id: 'seller-1' });
+    await controller.createSeller(MANAGER, {
+      email: 'new.seller@example.com',
+      password: 'Password123!',
+      name: 'Seller Mới',
+      dealerId: 'dealer-hanoi',
+    });
+    expect(mocks.userCreate.mock.calls[0][0].data.dealerId).toBe('dealer-hcm');
+  });
+});
+
+describe('AdminController refund review scoping', () => {
+  it('refuses to process a refund whose order belongs to another dealer', async () => {
+    const { controller, mocks } = makeController();
+    mocks.userFindUnique.mockResolvedValue({ dealerId: 'dealer-hcm' });
+    mocks.refundFindUnique.mockResolvedValue({ id: 'r1', orderId: 'o1', amountVnd: 100n });
+    mocks.orderFindUnique.mockResolvedValue({ dealerId: 'dealer-hanoi' });
+    await expect(controller.approveRefund(MANAGER, 'r1', {})).rejects.toBeInstanceOf(ForbiddenException);
+    expect(mocks.refundUpdateMany).not.toHaveBeenCalled();
+  });
+
+  it('processes a refund for the manager own dealer and audits it', async () => {
+    const { controller, mocks } = makeController();
+    mocks.userFindUnique.mockResolvedValue({ dealerId: 'dealer-hcm' });
+    mocks.refundFindUnique.mockResolvedValue({ id: 'r1', orderId: 'o1', amountVnd: 100n });
+    mocks.orderFindUnique.mockResolvedValue({ dealerId: 'dealer-hcm', userId: 'u1' });
+    mocks.refundUpdateMany.mockResolvedValue({ count: 1 });
+    mocks.paymentUpdateMany.mockResolvedValue({ count: 1 });
+    await controller.approveRefund(MANAGER, 'r1', { note: 'ok' });
+    expect(mocks.refundUpdateMany).toHaveBeenCalled();
+    expect(mocks.record).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ action: 'REFUND_PROCESSED' }));
   });
 });
