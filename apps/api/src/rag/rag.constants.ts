@@ -44,11 +44,18 @@ export const RAG_ASSISTANT_FLAG = 'RAG_ADMIN_ASSISTANT_ENABLED';
 export const FLAG_CACHE_TTL_MS = 5_000;
 
 /**
- * LLM generation reuses the OpenAI-compatible LongCat endpoint already
- * proven by the recommendations module — one provider, one key, no new
- * dependency. A missing key never breaks the feature: the extractive
- * fallback answers from the retrieved chunks instead.
+ * Primary RAG generation provider: DeepSeek's OpenAI-compatible endpoint.
+ * Setting `DEEPSEEK_API_KEY` selects it; without any key the answers fall back
+ * to deterministic extractive synthesis, so generation is always optional.
+ * Base URL/model/timeout are env-tunable so a proxy or the reasoning model can
+ * be swapped without a redeploy. The timeout stays inside the storefront's
+ * 15s request budget.
  */
+export const DEEPSEEK_BASE_URL = (process.env.DEEPSEEK_BASE_URL ?? 'https://api.deepseek.com').replace(/\/+$/, '');
+export const DEEPSEEK_MODEL = process.env.DEEPSEEK_MODEL?.trim() || 'deepseek-chat';
+export const DEEPSEEK_TIMEOUT_MS = clampInt(process.env.DEEPSEEK_TIMEOUT_MS, 3_000, 15_000, 12_000);
+
+/** Legacy fallback provider (kept for existing deployments). */
 export const RAG_LLM_ENDPOINT = 'https://api.longcat.chat/openai/v1/chat/completions';
 export const RAG_LLM_MODEL = 'LongCat-2.5';
 export const RAG_LLM_TIMEOUT_MS = 12_000;

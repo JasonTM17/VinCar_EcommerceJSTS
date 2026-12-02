@@ -47,6 +47,12 @@ services:
       PAYMENT_WEBHOOK_SECRET: ${PAYMENT_WEBHOOK_SECRET:-mock-secret}
       WEB_ORIGIN: ${WEB_ORIGIN:-http://localhost:3000}
       PORT: "4000"
+      # RAG generation: DeepSeek first, legacy LongCat key as fallback, and
+      # deterministic extractive answers when neither key is set.
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
+      DEEPSEEK_MODEL: ${DEEPSEEK_MODEL:-deepseek-chat}
+      DEEPSEEK_BASE_URL: ${DEEPSEEK_BASE_URL:-https://api.deepseek.com}
+      LONGCAT_API_KEY: ${LONGCAT_API_KEY:-}
     depends_on:
       db:
         condition: service_healthy
