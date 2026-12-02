@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import { notFound } from "next/navigation";
 import { apiFetch, type Vehicle } from "@/lib/api";
 import { VehicleDetailClient } from "@/components/vehicles/VehicleDetailClient";
 import { JsonLd } from "@/components/seo/JsonLd";
@@ -63,18 +63,8 @@ export default async function Detail({ params }: { params: Promise<{ slug: strin
   }
 
   if (!vehicle) {
-    return (
-      <main className="max-w-4xl mx-auto px-4 py-24 text-center">
-        <h1 className="font-display text-3xl font-medium text-slate-900">Không tìm thấy mẫu xe này</h1>
-        <p className="mt-2 text-sm text-slate-500">Mẫu xe không tồn tại hoặc đã ngừng kinh doanh.</p>
-        <Link
-          href="/vehicles"
-          className="mt-6 inline-block rounded-full bg-slate-950 hover:bg-[#0066CC] text-white text-xs font-semibold px-6 py-3 transition"
-        >
-          Về danh sách xe
-        </Link>
-      </main>
-    );
+    // Real 404 (not a soft-200 "not found" block) so crawlers drop dead URLs.
+    notFound();
   }
 
   const displayName = getDisplayVehicleName(vehicle.slug, vehicle.name);
