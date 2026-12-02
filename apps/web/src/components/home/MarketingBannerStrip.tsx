@@ -13,6 +13,26 @@ type Banner = {
   linkUrl?: string | null;
 };
 
+/** Extracts the campaign code a banner link carries (utm_campaign/campaign). */
+function campaignCodeFromUrl(linkUrl: string): string | null {
+  try {
+    const params = new URL(linkUrl, window.location.origin).searchParams;
+    return params.get("utm_campaign") || params.get("campaign");
+  } catch {
+    return null;
+  }
+}
+
+/** Fire-and-forget CLICKED funnel event; a 400 for a non-running campaign is ignored. */
+function trackBannerClick(linkUrl: string) {
+  const campaignCode = campaignCodeFromUrl(linkUrl)?.trim();
+  if (!campaignCode) return;
+  apiFetch<unknown>("/marketing/track", {
+    method: "POST",
+    body: JSON.stringify({ campaignCode, type: "CLICKED" }),
+  }).catch(() => {});
+}
+
 function BannerCard({ banner }: { banner: Banner }) {
   return (
     <article className="group h-full rounded-3xl border border-slate-200 bg-white shadow-sm overflow-hidden transition-shadow duration-300 hover:shadow-lg">
@@ -98,7 +118,12 @@ export function MarketingBannerStrip() {
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
           {banners.map((banner) =>
             banner.linkUrl ? (
-              <Link key={banner.id} href={banner.linkUrl} className="block h-full">
+              <Link
+                key={banner.id}
+                href={banner.linkUrl}
+                className="block h-full"
+                onClick={() => trackBannerClick(banner.linkUrl!)}
+              >
                 <BannerCard banner={banner} />
               </Link>
             ) : (

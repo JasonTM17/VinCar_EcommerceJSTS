@@ -91,6 +91,27 @@ describe('CmsService.getPublishedPageBySlug', () => {
   });
 });
 
+describe('CmsService.listPublishedPages', () => {
+  it('selects only published, versioned pages with the sitemap-safe shape, bounded to 200', async () => {
+    const { service, tx } = makeService();
+    const rows = [
+      { slug: 'khuyen-mai', title: 'Khuyến mãi', publishedAt: new Date('2026-02-02') },
+      { slug: 'tin-tuc', title: 'Tin tức', publishedAt: new Date('2026-01-02') },
+    ];
+    tx.cmsPage.findMany.mockResolvedValue(rows);
+    const result = await service.listPublishedPages();
+    expect(result).toEqual(rows);
+    expect(tx.cmsPage.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { status: 'PUBLISHED', publishedVersion: { not: null } },
+        orderBy: { publishedAt: 'desc' },
+        take: 200,
+        select: { slug: true, title: true, publishedAt: true },
+      }),
+    );
+  });
+});
+
 describe('CmsService.createPage', () => {
   it('creates the page plus initial revision v1 and an audit record in one transaction', async () => {
     const { service, tx, audit } = makeService();

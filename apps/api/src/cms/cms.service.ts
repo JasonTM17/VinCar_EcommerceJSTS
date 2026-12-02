@@ -41,6 +41,16 @@ export class CmsService {
     private readonly events: CmsEventsService,
   ) {}
 
+  /** Public storefront listing: published pages only, for the sitemap/SEO surface. */
+  listPublishedPages() {
+    return this.prisma.cmsPage.findMany({
+      where: { status: 'PUBLISHED', publishedVersion: { not: null } },
+      orderBy: { publishedAt: 'desc' },
+      take: 200,
+      select: { slug: true, title: true, publishedAt: true },
+    });
+  }
+
   async getPublishedPageBySlug(slug: string) {
     const page = await this.prisma.cmsPage.findUnique({ where: { slug } });
     if (!page || page.status !== 'PUBLISHED' || page.publishedVersion === null) throw new NotFoundException('Page not found');

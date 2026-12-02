@@ -26,20 +26,34 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     { url: `${SITE_URL}/recommend`, lastModified, changeFrequency: "monthly", priority: 0.6 },
   ];
 
-  try {
-    const res = await fetch(`${API_BASE}/vehicles?limit=50`, { cache: "no-store" });
-    if (!res.ok) return staticEntries;
-    const json = (await res.json()) as { data?: Array<{ slug: string; updatedAt?: string }> };
-    const vehicleEntries: MetadataRoute.Sitemap = (json.data ?? [])
-      .filter((v) => isShowroomVehicle(v.slug))
-      .map((v) => ({
-        url: `${SITE_URL}/vehicles/${v.slug}`,
-        lastModified: v.updatedAt ? new Date(v.updatedAt) : lastModified,
-        changeFrequency: "weekly",
-        priority: 0.85,
-      }));
-    return [...staticEntries, ...vehicleEntries];
-  } catch {
-    return staticEntries;
-  }
+  const [vehicleEntries, cmsEntries] = await Promise.all([
+    fetch(`${API_BASE}/vehicles?limit=50`, { cache: "no-store" })
+      .then(async (res) => {
+        if (!res.ok) return [] as MetadataRoute.Sitemap;
+        const json = (await res.json()) as { data?: Array<{ slug: string; updatedAt?: string }> };
+        return (json.data ?? [])
+          .filter((v) => isShowroomVehicle(v.slug))
+          .map((v) => ({
+            url: `${SITE_URL}/vehicles/${v.slug}`,
+            lastModified: v.updatedAt ? new Date(v.updatedAt) : lastModified,
+            changeFrequency: "weekly" as const,
+            priority: 0.85,
+          }));
+      })
+      .catch(() => [] as MetadataRoute.Sitemap),
+    fetch(`${API_BASE}/cms/pages`, { cache: "no-store" })
+      .then(async (res) => {
+        if (!res.ok) return [] as MetadataRoute.Sitemap;
+        const pages = (await res.json()) as Array<{ slug: string; publishedAt?: string | null }>;
+        return pages.map((p) => ({
+          url: `${SITE_URL}/cms/${p.slug}`,
+          lastModified: p.publishedAt ? new Date(p.publishedAt) : lastModified,
+          changeFrequency: "weekly" as const,
+          priority: 0.7,
+        }));
+      })
+      .catch(() => [] as MetadataRoute.Sitemap),
+  ]);
+
+  return [...staticEntries, ...vehicleEntries, ...cmsEntries];
 }

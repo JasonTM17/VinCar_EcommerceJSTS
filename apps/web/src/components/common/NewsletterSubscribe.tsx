@@ -24,9 +24,15 @@ export function NewsletterSubscribe() {
     setState("submitting");
     setMessage("");
     try {
+      // Attribute the signup to the campaign the visitor arrived with (stored
+      // by the Header) so newsletter KPIs link back to the MarketingCampaign.
+      const campaignCode = localStorage.getItem("autonova_utm_campaign")?.trim();
       await apiFetch<unknown>("/marketing/newsletter/subscribe", {
         method: "POST",
-        body: JSON.stringify({ email: trimmed }),
+        body: JSON.stringify({
+          email: trimmed,
+          ...(campaignCode ? { campaignCode } : {}),
+        }),
       });
       setState("success");
       setMessage("Đăng ký thành công!");
