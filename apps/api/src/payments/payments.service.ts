@@ -38,13 +38,48 @@ export class PaymentsService {
       if (payment.status === 'SUCCEEDED' && payment.order.status === 'DEPOSIT_PAID') {
         return { ok: true, alreadyPaid: true, paymentId: payment.id, orderId: payment.orderId };
       }
-      if (payment.status !== 'CREATED' || payment.order.status !== 'PENDING_DEPOSIT') {
+      if (payment.status !== 'CREATED') {
         throw new BadRequestException(`Payment cannot be completed from status ${payment.status}/${payment.order.status}`);
       }
 
-      const claimed = await tx.payment.updateMany({ where: { id: payment.id, status: 'CREATED' }, data: { status: 'SUCCEEDED' } });
-      if (claimed.count === 0) throw new BadRequestException('Payment state changed; refresh and retry');
-      await tx.order.update({ where: { id: payment.orderId }, data: { status: 'DEPOSIT_PAID' } });
+      const claimed = await tx.payment.updateMany({
+        where: { id: payment.id, status: 'CREATED', order: { status: 'PENDING_DEPOSIT' } },
+        data: { status: 'SUCCEEDED' },
+      });
+      if (claimed.count === 0) {
+        const current = await tx.payment.findUnique({ where: { id: paymentId }, include: { order: true } });
+        if (current?.status === 'SUCCEEDED' && current.order.status === 'DEPOSIT_PAID') {
+          return { ok: true, alreadyPaid: true, paymentId: current.id, orderId: current.orderId };
+        }
+        if (current?.status === 'CREATED' && current.order.status === 'CANCELLED') {
+          const refundClaim = await tx.payment.updateMany({ where: { id: current.id, status: 'CREATED' }, data: { status: 'REFUND_PENDING' } });
+          if (refundClaim.count > 0) {
+            const existingRefund = await tx.refund.findFirst({ where: { orderId: current.orderId } });
+            if (!existingRefund) {
+              await tx.refund.create({
+                data: { orderId: current.orderId, amountVnd: current.amountVnd, reason: 'Captured after order cancellation', status: 'REQUESTED' },
+              });
+            }
+            await this.notifications.publish(tx, 'REFUND_REQUESTED', {
+              userId,
+              orderId: current.orderId,
+              amountVnd: current.amountVnd.toString(),
+            });
+            await this.audit.record(tx, {
+              actorId: userId,
+              action: 'REFUND_REQUESTED',
+              resource: 'Payment',
+              resourceId: current.id,
+              meta: { amountVnd: current.amountVnd.toString(), orderId: current.orderId, reason: 'late capture on a cancelled order', source: 'mock-checkout' },
+            });
+            return { ok: true, paymentId: current.id, orderId: current.orderId, orderStatus: current.order.status, refundRequested: true };
+          }
+        }
+        throw new BadRequestException('Payment state changed; refresh and retry');
+      }
+
+      const transitioned = await tx.order.updateMany({ where: { id: payment.orderId, status: 'PENDING_DEPOSIT' }, data: { status: 'DEPOSIT_PAID' } });
+      if (transitioned.count === 0) throw new BadRequestException('Order state changed; refresh and retry');
       // Revenue realization point: accrue the platform commission and credit
       // the dealer ledger atomically with the status change.
       await this.settlement.accrueForOrder(tx, {

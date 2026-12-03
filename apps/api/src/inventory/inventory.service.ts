@@ -36,7 +36,7 @@ export class InventoryService {
     const now = new Date();
     const expired = await this.prisma.inventoryReservation.findMany({
       where: { status: 'HELD', expiresAt: { lt: now }, order: { status: 'PENDING_DEPOSIT' } },
-      include: { vehicleUnit: true },
+      include: { vehicleUnit: true, order: { select: { userId: true } } },
     });
 
     let released = 0;
@@ -60,6 +60,20 @@ export class InventoryService {
             WHERE "id" = ${reservation.vehicleUnitId} AND "status" = 'RESERVED'
           `;
         }
+        await tx.couponRedemption.deleteMany({ where: { orderId: reservation.orderId } });
+        await tx.marketingEvent.deleteMany({ where: { orderId: reservation.orderId, type: 'CONVERTED' } });
+        await tx.outboxEvent.create({
+          data: { type: 'ORDER_CANCELLED', payload: { userId: reservation.order?.userId ?? null, orderId: reservation.orderId, refundVnd: '0' } },
+        });
+        await tx.auditLog.create({
+          data: {
+            actorId: null,
+            action: 'ORDER_CANCELLED',
+            resource: 'Order',
+            resourceId: reservation.orderId,
+            meta: { reason: 'Deposit reservation expired', source: 'inventory-expiry' },
+          },
+        });
         return true;
       });
       if (didRelease) released += 1;
@@ -77,11 +91,15 @@ export class InventoryService {
       const unit = await tx.vehicleUnit.findUnique({ where: { id: vehicleUnitId } });
       if (!unit || unit.dealerId !== order.dealerId) throw new NotFoundException('Unit not found for this dealer');
       if (unit.status !== 'IN_STOCK' && unit.status !== 'RESERVED') throw new BadRequestException(`Unit is not available (status: ${unit.status})`);
+      if (unit.status === 'RESERVED' && !(order.reservation?.status === 'HELD' && order.reservation.vehicleUnitId === unit.id)) {
+        throw new BadRequestException('Unit is reserved for another order');
+      }
 
-      await tx.$executeRaw`
+      const allocated = await tx.$executeRaw`
         UPDATE "VehicleUnit" SET "status" = 'ALLOCATED', "vin" = COALESCE("vin", ${`VIN-${unit.id}`})
         WHERE "id" = ${unit.id} AND "status" IN ('IN_STOCK', 'RESERVED')
       `;
+      if (allocated === 0) throw new BadRequestException('Unit state changed; refresh and retry');
 
       if (order.reservation) {
         await tx.inventoryReservation.update({ where: { id: order.reservation.id }, data: { status: 'CONVERTED', vehicleUnitId: unit.id } });
