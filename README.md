@@ -177,7 +177,10 @@ Quản trị: `/admin/assistant` (Trợ lý AI) và `/admin/feature-flags` (Feat
 - `DATABASE_URL` — **bắt buộc** (chuỗi kết nối PostgreSQL); API và worker sẽ không khởi động nếu thiếu.
 - `JWT_SECRET` và `PAYMENT_WEBHOOK_SECRET` — ở môi trường production (`NODE_ENV=production`) **bắt buộc đặt giá trị thật, không được dùng giá trị mặc định** (`dev-secret` / `mock-secret`); API kiểm tra bằng `assertRequiredEnv` và từ chối khởi động nếu phát hiện cấu hình không an toàn.
 - `MOCK_PAYMENTS_ENABLED` — chỉ có tác dụng ngoài production (mặc định tắt ở production để không cho phép thanh toán mô phỏng).
-- `WEB_ORIGIN` — origin của storefront được phép qua CORS (mặc định `http://localhost:3000`).
+- `WEB_ORIGIN` — danh sách origin storefront được phép qua CORS, phân tách bằng dấu phẩy (mặc định `http://localhost:3000`).
+- `TRUST_PROXY` — cấu hình trusted proxy của Express; mặc định `1` ở production và tắt ngoài production.
+- `SWAGGER_ENABLED` — chỉ đặt `true` nếu thực sự muốn mở `/docs` ở production; ngoài production `/docs` luôn bật.
+- `MAINTENANCE_ENABLED` / `MAINTENANCE_INTERVAL_MS` — vòng maintenance nhúng trong API. Production mặc định bật, mỗi 15s–5 phút (mặc định 60s) giải phóng giữ chỗ hết hạn và dispatch outbox một cách nguyên tử; có thể tắt khi vận hành worker riêng.
 - `PORT` — cổng lắng nghe của API (mặc định `4000`).
 - `OUTBOX_POLL_MS` — chu kỳ poll của worker outbox tính bằng ms (mặc định `15000`, cộng thêm jitter ngẫu nhiên nhỏ mỗi lượt).
 - `DEEPSEEK_API_KEY` — tùy chọn; bật sinh câu trả lời LLM cho cả hai bề mặt RAG (chatbot + trợ lý quản trị) qua endpoint tương thích OpenAI của DeepSeek. Có thể chỉnh `DEEPSEEK_MODEL` (mặc định `deepseek-chat`), `DEEPSEEK_BASE_URL`, `DEEPSEEK_TIMEOUT_MS` (3–15s, mặc định 12s).
@@ -195,7 +198,7 @@ Quản trị: `/admin/assistant` (Trợ lý AI) và `/admin/feature-flags` (Feat
 
 ## 🧾 Worker Outbox
 
-Worker (`apps/worker`) poll `dispatchOutbox` mỗi `OUTBOX_POLL_MS` với jitter ngẫu nhiên nhỏ và một in-flight guard nên các lượt poll không bao giờ chồng lấn; timer poll được xóa khi nhận SIGTERM/SIGINT. `dispatchOutbox` claim từng event bằng một `updateMany` nguyên tử (PENDING → PROCESSING chỉ khi row vẫn còn PENDING) nên nhiều worker hoặc admin dispatch đồng thời không thể gửi trùng notification; claim bị bỏ quên (worker crash) sẽ được reclaim về PENDING sau một lease (mặc định 5 phút).
+Worker chuyên trách (`apps/worker`) hoặc maintenance loop nhúng của API đều poll `dispatchOutbox` mỗi chu kỳ cấu hình với jitter ngẫu nhiên nhỏ và một in-flight guard nên các lượt poll không bao giờ chồng lấn; timer poll được xóa khi nhận SIGTERM/SIGINT. `dispatchOutbox` claim từng event bằng một `updateMany` nguyên tử (PENDING → PROCESSING chỉ khi row vẫn còn PENDING) nên nhiều worker hoặc admin dispatch đồng thời không thể gửi trùng notification; claim bị bỏ quên (worker crash) sẽ được reclaim về PENDING sau một lease (mặc định 5 phút).
 
 ---
 

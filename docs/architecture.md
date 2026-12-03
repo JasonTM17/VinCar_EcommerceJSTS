@@ -59,7 +59,10 @@ The chunk cache, CMS lifecycle hub and flag cache are in-process state per repli
 - `DATABASE_URL` — required (PostgreSQL connection string); the API and worker refuse to start without it.
 - `JWT_SECRET` and `PAYMENT_WEBHOOK_SECRET` — in production (`NODE_ENV=production`) both must be set to non-default values; `assertRequiredEnv` rejects the development fallbacks (`dev-secret` / `mock-secret`) so a misconfigured deployment fails fast.
 - `MOCK_PAYMENTS_ENABLED` — only honored outside production; leave unset/`false` in production so mock payments stay disabled.
-- `WEB_ORIGIN` — allowed storefront origin for CORS (default `http://localhost:3000`).
+- `WEB_ORIGIN` — comma-separated allowed storefront origins for CORS (default `http://localhost:3000`).
+- `TRUST_PROXY` — Express trusted-proxy setting; defaults to `1` in production, off otherwise.
+- `SWAGGER_ENABLED` — production `/docs` is disabled unless this is explicitly `true`.
+- `MAINTENANCE_ENABLED` / `MAINTENANCE_INTERVAL_MS` — embedded production maintenance loop (default on in production, 60s cadence clamped 15s–5min) releasing expired holds and dispatching outbox rows atomically; disable it only when a dedicated worker fleet owns that duty.
 - `PORT` — API listen port (default `4000`).
 - `OUTBOX_POLL_MS` — outbox worker poll interval in ms (default `15000`, plus a small random jitter per tick).
 - `DEEPSEEK_API_KEY` — optional; primary LLM provider for both RAG surfaces (chatbot + admin assistant), OpenAI-compatible. `DEEPSEEK_MODEL` (default `deepseek-chat`), `DEEPSEEK_BASE_URL` and `DEEPSEEK_TIMEOUT_MS` (clamped 3–15s, default 12s) tune it.
@@ -70,7 +73,7 @@ The chunk cache, CMS lifecycle hub and flag cache are in-process state per repli
 
 ## Security
 
-Every API response passes the `securityHeaders` middleware (`X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Permissions-Policy`, and a CSP; `Strict-Transport-Security` is added when `NODE_ENV=production`). Payment webhooks are authenticated with an HMAC-SHA256 signature over the raw body (`x-signature` header, verified against `PAYMENT_WEBHOOK_SECRET`). Rate limiting is applied globally (default 600 requests/minute per IP, stricter on auth/chat endpoints) using in-memory storage per process — behind a reverse proxy configure trusted-proxy handling, and for multiple API replicas use shared throttle storage.
+Every API response passes the `securityHeaders` middleware (`X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Permissions-Policy`, and a CSP; `Strict-Transport-Security` is added when `NODE_ENV=production`). Payment webhooks are authenticated with an HMAC-SHA256 signature over the raw body (`x-signature` header, verified against `PAYMENT_WEBHOOK_SECRET`). Rate limiting is applied globally (default 600 requests/minute per IP, stricter on auth/chat endpoints) using in-memory storage per process. Production enables `trust proxy` by default so Render/reverse-proxy client IPs are used; set `TRUST_PROXY=false` for direct deployments, and use shared throttle storage for multiple API replicas.
 
 ## Database indexes
 

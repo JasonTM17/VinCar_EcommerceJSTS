@@ -14,8 +14,8 @@ Node 24, pnpm 11, TypeScript 5.9. API: NestJS 11 + Prisma 6 + PostgreSQL 16
 
 ## Commands
 - `docker compose up -d db redis` — start PostgreSQL + Redis.
-- `pnpm install` then `pnpm db:push` then `pnpm db:seed` — schema sync +
-  idempotent seed (identities: admin@autonova.local / Admin123!,
+- `pnpm install` then `pnpm --filter @autonova/api exec prisma migrate deploy`
+  then `pnpm db:seed` — migration-backed schema sync + idempotent seed (identities: admin@autonova.local / Admin123!,
   customer@autonova.local / Customer123!, seller@autonova.local / Seller123!).
 - `pnpm dev` — API :4000 + web :3000 (+ worker).
 - `pnpm typecheck` / `pnpm test` / `pnpm build` — the exact CI gates.
