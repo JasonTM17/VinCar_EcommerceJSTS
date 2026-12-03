@@ -127,6 +127,7 @@ export function ChatMessageList({ messages }: { messages: ChatMessageView[] }) {
 
               {!isUser && message.citations && message.citations.length > 0 && (
                 <div role="list" aria-label="Nguồn tham chiếu" className="mt-2 flex flex-wrap gap-1.5">
+                  <p className="w-full text-[10px] font-bold uppercase tracking-[0.14em] text-slate-400">Nguồn đã công bố</p>
                   {message.citations.map((citation, index) => (
                     <CitationChip
                       key={`${message.id}-${citation.sourceType}-${citation.sourceKey}`}

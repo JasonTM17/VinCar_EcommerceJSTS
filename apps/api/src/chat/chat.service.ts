@@ -15,7 +15,7 @@ import {
 } from './chat.constants';
 import { analyzeMessage, stripControlCharacters, type CatalogVehicle, type ChatIntent, type ChatUnderstanding } from './chat-nlu';
 import { FeatureFlagService } from '../rag/feature-flag.service';
-import { RagAnswerService, type RagAnswer } from '../rag/rag-answer.service';
+import { RagAnswerService, type RagAnswer, type RagAnswerContext } from '../rag/rag-answer.service';
 import { RAG_CHAT_FLAG, RAG_CHAT_OVERRIDE_SCORE, RAG_MIN_HYBRID_SCORE } from '../rag/rag.constants';
 
 export type ChatAction = { label: string; href: string; type?: 'primary' | 'secondary' | 'external' };
@@ -70,7 +70,7 @@ export class ChatService {
     const pageContext = input.pageContext ? stripControlCharacters(input.pageContext).trim() : undefined;
     const catalog = await this.loadCatalog();
     const understanding = analyzeMessage(message, catalog);
-    this.applyPageContext(pageContext, understanding, catalog);
+    const pageVehicle = this.applyPageContext(pageContext, understanding, catalog);
 
     const dealerSummaries = understanding.intent === 'DEALERS' ? await this.loadDealers() : [];
     const reply = buildReply(understanding, catalog, dealerSummaries);
@@ -95,7 +95,17 @@ export class ChatService {
       // questions ground at the base bar so they still get cited answers.
       const ragMinScore = STRICT_RAG_INTENTS.has(understanding.intent) ? RAG_CHAT_OVERRIDE_SCORE : RAG_MIN_HYBRID_SCORE;
       try {
-        ragAnswer = await this.rag.answer(message, ragMinScore);
+        const prior = await this.loadPriorTurns(input.sessionId, userId);
+        const ragContext: RagAnswerContext | undefined =
+          pageVehicle || prior.length > 0
+            ? {
+                ...(pageVehicle ? { focusVehicle: { name: pageVehicle.name, slug: pageVehicle.slug } } : {}),
+                ...(prior.length > 0 ? { prior } : {}),
+              }
+            : undefined;
+        ragAnswer = ragContext
+          ? await this.rag.answer(message, ragMinScore, ragContext)
+          : await this.rag.answer(message, ragMinScore);
       } catch {
         // The answer service already never throws; this guard keeps chat
         // alive even if that contract regresses.
@@ -222,14 +232,46 @@ export class ChatService {
     });
   }
 
-  private applyPageContext(pageContext: string | undefined, understanding: ChatUnderstanding, catalog: CatalogVehicle[]) {
-    if (!pageContext || understanding.referencedModels.length > 0) return;
+  private applyPageContext(
+    pageContext: string | undefined,
+    understanding: ChatUnderstanding,
+    catalog: CatalogVehicle[],
+  ): CatalogVehicle | null {
+    if (!pageContext || understanding.referencedModels.length > 0) return null;
     const match = /\/vehicles\/([a-z0-9-]+)/i.exec(pageContext);
-    if (!match) return;
+    if (!match) return null;
     const vehicle = catalog.find((entry) => entry.slug === match[1].toLowerCase());
-    if (vehicle) {
-      understanding.referencedModels.push(vehicle);
-      if (understanding.intent === 'FALLBACK') understanding.intent = 'MODEL_INFO';
+    if (!vehicle) return null;
+    understanding.referencedModels.push(vehicle);
+    if (understanding.intent === 'FALLBACK') understanding.intent = 'MODEL_INFO';
+    return vehicle;
+  }
+
+  /** Last few stored turns. A read failure leaves RAG without history instead of failing the chat. */
+  private async loadPriorTurns(
+    sessionId: string | undefined,
+    userId?: string,
+  ): Promise<Array<{ role: 'USER' | 'ASSISTANT'; content: string }>> {
+    if (!sessionId) return [];
+    try {
+      const session = await this.findAccessibleSession(this.prisma, sessionId, userId);
+      if (!session) return [];
+      const rows = await this.prisma.chatMessage.findMany({
+        where: { sessionId: session.id, role: { in: [MessageRole.USER, MessageRole.ASSISTANT] } },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        take: 4,
+        select: { role: true, content: true },
+      });
+      return rows
+        .reverse()
+        .filter((row) => row.role === MessageRole.USER || row.role === MessageRole.ASSISTANT)
+        .map((row) => ({
+          role: row.role === MessageRole.USER ? 'USER' as const : 'ASSISTANT' as const,
+          content: stripControlCharacters(row.content).trim().slice(0, 240),
+        }))
+        .filter((row) => row.content.length > 0);
+    } catch {
+      return [];
     }
   }
 }

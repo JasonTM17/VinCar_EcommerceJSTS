@@ -7,6 +7,7 @@ import { ApiError, apiFetch } from "@/lib/api";
 import { ChatMessageList } from "./ChatMessageList";
 import type { ChatHistoryResponse, ChatMessageResponse, ChatMessageView } from "./chat-types";
 import { normalizeHistoryVehicles } from "./chat-types";
+import { chatSuggestions, vehicleSlugFromPath } from "@/lib/chat-ui";
 
 const SESSION_KEY = "autonova_chat_session_id";
 
@@ -16,13 +17,11 @@ const WELCOME: ChatMessageView = {
   content: "Xin chào! Anh/chị cần tư vấn mẫu xe Lạc Việt EV, giá lăn bánh, tầm di chuyển hay lịch lái thử?",
 };
 
-const DEFAULT_SUGGESTIONS = ["Xe dưới 700 triệu", "Xe 7 chỗ", "So sánh LV-Sport GT và LV-7 MPV", "Đặt lái thử"];
-
 export function ChatWidget() {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
   const [messages, setMessages] = useState<ChatMessageView[]>([WELCOME]);
-  const [suggestions, setSuggestions] = useState(DEFAULT_SUGGESTIONS);
+  const [suggestions, setSuggestions] = useState<readonly string[]>(() => chatSuggestions(pathname));
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
@@ -37,6 +36,10 @@ export function ChatWidget() {
   useEffect(() => {
     setSessionId(window.localStorage.getItem(SESSION_KEY));
   }, []);
+
+  useEffect(() => {
+    setSuggestions(chatSuggestions(pathname));
+  }, [pathname]);
 
   useEffect(() => {
     if (!open || !sessionId || loadedSessionRef.current === sessionId) return;
@@ -80,7 +83,8 @@ export function ChatWidget() {
   }, [open]);
 
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ block: "end", behavior: "smooth" });
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    bottomRef.current?.scrollIntoView({ block: "end", behavior: reduce ? "auto" : "smooth" });
   }, [messages, loading, open]);
 
   const resetConversation = useCallback(() => {
@@ -89,9 +93,9 @@ export function ChatWidget() {
     loadedSessionRef.current = null;
     setSessionId(null);
     setMessages([WELCOME]);
-    setSuggestions(DEFAULT_SUGGESTIONS);
+    setSuggestions(chatSuggestions(pathname));
     setError("");
-  }, []);
+  }, [pathname]);
 
   async function sendMessage(rawText: string) {
     const text = rawText.trim();
@@ -185,7 +189,9 @@ export function ChatWidget() {
             </span>
             <div className="min-w-0 flex-1">
               <h2 className="text-sm font-semibold">Tư vấn xe Lạc Việt EV</h2>
-              <p className="text-[11px] text-[#C9C5BD]">Trả lời theo dữ liệu đang mở bán</p>
+              <p className="text-[11px] text-[#C9C5BD]">
+                {vehicleSlugFromPath(pathname) ? "Đang xem trang xe này" : "Trả lời theo dữ liệu đang mở bán"}
+              </p>
             </div>
             {confirmDelete ? (
               <div className="flex items-center gap-1.5">
@@ -297,7 +303,7 @@ export function ChatWidget() {
         onClick={() => setOpen((value) => !value)}
         aria-expanded={open}
         aria-label={open ? "Đóng tư vấn xe" : "Mở tư vấn xe"}
-        className="fixed bottom-5 right-5 z-[70] flex h-14 w-14 items-center justify-center rounded-full bg-slate-950 text-white shadow-2xl transition-transform hover:scale-105 hover:bg-[#0066CC] cursor-pointer"
+        className="fixed bottom-5 right-5 z-[70] flex h-14 w-14 items-center justify-center rounded-full bg-slate-950 text-white shadow-2xl transition-transform hover:scale-105 hover:bg-[#0066CC] motion-reduce:transform-none cursor-pointer"
       >
         {open ? <X className="w-6 h-6" /> : <MessageCircle className="w-6 h-6" />}
       </button>
