@@ -40,11 +40,13 @@ services:
     build:
       context: .
       dockerfile: apps/api/Dockerfile
+    ports:
+      - "127.0.0.1:4000:4000"
     environment:
       DATABASE_URL: postgresql://${DB_USER:-autonova}:${DB_PASSWORD:?DB_PASSWORD is required}@db:5432/${DB_NAME:-autonova}?schema=public
       REDIS_URL: redis://redis:6379
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET is required}
-      PAYMENT_WEBHOOK_SECRET: ${PAYMENT_WEBHOOK_SECRET:-mock-secret}
+      PAYMENT_WEBHOOK_SECRET: ${PAYMENT_WEBHOOK_SECRET:?PAYMENT_WEBHOOK_SECRET is required}
       WEB_ORIGIN: ${WEB_ORIGIN:-http://localhost:3000}
       PORT: "4000"
       # RAG generation: DeepSeek first, legacy LongCat key as fallback, and
@@ -80,8 +82,11 @@ services:
     build:
       context: .
       dockerfile: apps/web/Dockerfile
+      args:
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:4000/api/v1}
     environment:
       NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:4000/api/v1}
+      API_INTERNAL_URL: http://api:4000/api/v1
     ports:
       - "127.0.0.1:3000:3000"
     depends_on:

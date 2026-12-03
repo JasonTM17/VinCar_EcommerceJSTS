@@ -1,4 +1,7 @@
-const DEFAULT_API = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000/api/v1";
+const DEFAULT_API =
+  typeof window === "undefined"
+    ? (process.env.API_INTERNAL_URL ?? process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000/api/v1")
+    : (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000/api/v1");
 
 const DEFAULT_TIMEOUT_MS = 15000;
 
