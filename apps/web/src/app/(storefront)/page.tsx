@@ -1,5 +1,6 @@
 import { CampaignHero } from "@/components/storefront/CampaignHero";
 import { CatalogShowcase } from "@/components/storefront/CatalogShowcase";
+import { PurchasePath } from "@/components/home/PurchasePath";
 import { MarketingBannerStrip } from "@/components/home/MarketingBannerStrip";
 import { HomeCampaignSection } from "@/components/home/HomeCampaignSection";
 import { HomeLineup } from "@/components/home/HomeLineup";
@@ -13,6 +14,7 @@ export default function Home() {
   return (
     <main className="flex min-h-screen flex-col bg-transparent">
       <CampaignHero />
+      <PurchasePath />
       <CatalogShowcase />
       <MarketingBannerStrip />
       <HomeCampaignSection />

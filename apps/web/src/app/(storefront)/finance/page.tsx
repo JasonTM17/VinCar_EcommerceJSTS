@@ -4,6 +4,8 @@ import { useMemo, useState, useEffect, use } from "react";
 import Link from "next/link";
 import { Loader2 } from "lucide-react";
 import { apiFetch } from "@/lib/api";
+import { loanPrincipalVnd } from "@/lib/commerce";
+import { formatVND } from "@/lib/formatters";
 
 type FinanceResult = {
   monthlyPaymentVnd: string;
@@ -13,8 +15,6 @@ type FinanceResult = {
   schedule: { month: number; paymentVnd: string; interestVnd: string; principalVnd: string; balanceAfterVnd: string }[];
   disclaimer: string;
 };
-
-const toVnd = (value: string | number | bigint) => `${Number(value).toLocaleString("vi-VN")} ₫`;
 
 export default function Finance({
   searchParams,
@@ -39,9 +39,11 @@ export default function Finance({
     }
   }, [sp?.price]);
 
-  const downAmount = Math.round((price * downPercent) / 100);
-  const principal = Math.max(0, price - downAmount);
-  const canSubmit = principal > 0 && months > 0 && rate >= 0;
+  const priceText = Number.isSafeInteger(price) && price > 0 ? String(price) : "";
+  const principalText = loanPrincipalVnd(priceText, downPercent);
+  const principal = principalText ? BigInt(principalText) : 0n;
+  const downAmount = priceText && principalText ? (BigInt(priceText) - principal).toString() : "0";
+  const canSubmit = principal > 0n && months > 0 && rate >= 0;
 
   async function simulate() {
     setLoading(true);
@@ -50,7 +52,7 @@ export default function Finance({
       const data = await apiFetch<FinanceResult>("/finance/simulate", {
         method: "POST",
         body: JSON.stringify({
-          principalVnd: String(principal),
+          principalVnd: principal.toString(),
           annualRateBps: Math.round(rate * 100),
           termMonths: months,
           method,
@@ -106,7 +108,7 @@ export default function Finance({
                 onChange={(e) => setPrice(Number(e.target.value))}
                 className="w-full rounded-lg border border-slate-300 bg-slate-50 px-4 py-2.5 text-sm text-[#003F87] font-extrabold focus:border-[#003F87] outline-none"
               />
-              <span className="text-xs text-slate-500 mt-1 block">Hiện tại: {toVnd(price)}</span>
+              <span className="text-xs text-slate-500 mt-1 block">Hiện tại: {formatVND(priceText || 0)}</span>
             </div>
 
             {/* Down Payment Percent Slider */}
@@ -115,7 +117,7 @@ export default function Finance({
                 <label className="text-xs font-bold text-[#003F87] uppercase tracking-wider">
                   2. Tỷ lệ trả trước: {downPercent}%
                 </label>
-                <strong className="text-xs text-[#003F87]">{toVnd(downAmount)}</strong>
+                <strong className="text-xs text-[#003F87]">{formatVND(downAmount)}</strong>
               </div>
               <input
                 type="range"
@@ -201,7 +203,7 @@ export default function Finance({
             {/* Loan Principal Highlight */}
             <div className="p-3 bg-blue-50/70 rounded-xl border border-blue-200 text-xs flex justify-between items-center">
               <span className="text-slate-600">Số tiền cần vay ngân hàng:</span>
-              <strong className="text-sm font-extrabold text-[#003F87]">{toVnd(principal)}</strong>
+              <strong className="text-sm font-extrabold text-[#003F87]">{formatVND(principalText)}</strong>
             </div>
 
             {error && <p className="text-xs text-red-600 bg-red-50 p-3 rounded-lg">{error}</p>}
@@ -223,7 +225,7 @@ export default function Finance({
                     SỐ TIỀN THANH TOÁN MỖI THÁNG (KỲ ĐẦU TIÊN):
                   </span>
                   <div className="text-3xl sm:text-4xl font-extrabold mt-1 text-white">
-                    {toVnd(result.monthlyPaymentVnd)}
+                    {formatVND(result.monthlyPaymentVnd)}
                   </div>
                   <span className="text-xs text-slate-300 mt-1 block">
                     Đã bao gồm gốc và lãi theo kỳ hạn {months} tháng
@@ -234,17 +236,17 @@ export default function Finance({
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 text-xs">
                   <div className="p-3 bg-slate-50 rounded-xl border border-slate-100">
                     <span className="text-slate-400 block text-[11px]">Tiền trả trước ({downPercent}%):</span>
-                    <strong className="text-slate-800 text-sm">{toVnd(downAmount)}</strong>
+                    <strong className="text-slate-800 text-sm">{formatVND(downAmount)}</strong>
                   </div>
 
                   <div className="p-3 bg-slate-50 rounded-xl border border-slate-100">
                     <span className="text-slate-400 block text-[11px]">Tổng tiền lãi ước tính:</span>
-                    <strong className="text-slate-800 text-sm">{toVnd(result.totalInterestVnd)}</strong>
+                    <strong className="text-slate-800 text-sm">{formatVND(result.totalInterestVnd)}</strong>
                   </div>
 
                   <div className="p-3 bg-slate-50 rounded-xl border border-slate-100 col-span-2 sm:col-span-1">
                     <span className="text-slate-400 block text-[11px]">Tổng số tiền gốc + lãi:</span>
-                    <strong className="text-[#003F87] text-sm">{toVnd(result.totalPaymentVnd)}</strong>
+                    <strong className="text-[#003F87] text-sm">{formatVND(result.totalPaymentVnd)}</strong>
                   </div>
                 </div>
 
@@ -268,10 +270,10 @@ export default function Finance({
                         {preview?.map((row) => (
                           <tr key={row.month} className="hover:bg-slate-50">
                             <td className="py-2 px-3 font-semibold text-slate-700">Tháng {row.month}</td>
-                            <td className="py-2 px-3 font-bold text-[#003F87]">{toVnd(row.paymentVnd)}</td>
-                            <td className="py-2 px-3 text-slate-700">{toVnd(row.principalVnd)}</td>
-                            <td className="py-2 px-3 text-slate-500">{toVnd(row.interestVnd)}</td>
-                            <td className="py-2 px-3 font-medium text-slate-600">{toVnd(row.balanceAfterVnd)}</td>
+                            <td className="py-2 px-3 font-bold text-[#003F87]">{formatVND(row.paymentVnd)}</td>
+                            <td className="py-2 px-3 text-slate-700">{formatVND(row.principalVnd)}</td>
+                            <td className="py-2 px-3 text-slate-500">{formatVND(row.interestVnd)}</td>
+                            <td className="py-2 px-3 font-medium text-slate-600">{formatVND(row.balanceAfterVnd)}</td>
                           </tr>
                         ))}
                       </tbody>
@@ -284,12 +286,17 @@ export default function Finance({
 
                 {/* Action button */}
                 <div className="pt-2">
-                  <Link
-                    href="/configurator"
-                    className="w-full bg-[#003F87] hover:bg-[#002D62] text-white text-xs font-bold py-3.5 rounded-xl text-center block shadow transition-all"
-                  >
-                    Tiến hành cấu hình xe & Đặt cọc
-                  </Link>
+                  <div className="grid gap-2 sm:grid-cols-3">
+                    <Link href={`/on-road?price=${priceText}`} className="rounded-xl border border-slate-200 py-3 text-center text-xs font-bold text-[#003F87]">
+                      Lăn bánh
+                    </Link>
+                    <Link href="/test-drive" className="rounded-xl border border-slate-200 py-3 text-center text-xs font-bold text-[#003F87]">
+                      Lái thử
+                    </Link>
+                    <Link href="/configurator" className="rounded-xl bg-[#003F87] py-3 text-center text-xs font-bold text-white hover:bg-[#002D62]">
+                      Đặt cọc
+                    </Link>
+                  </div>
                 </div>
               </div>
             ) : (

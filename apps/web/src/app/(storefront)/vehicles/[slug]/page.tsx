@@ -4,6 +4,7 @@ import { apiFetch, type Vehicle } from "@/lib/api";
 import { VehicleDetailClient } from "@/components/vehicles/VehicleDetailClient";
 import { JsonLd } from "@/components/seo/JsonLd";
 import { getDisplayVehicleName, getHeroImage, getRealGalleryViews } from "@/lib/car-assets";
+import { schemaPrice } from "@/lib/commerce";
 
 export const dynamic = "force-dynamic";
 
@@ -68,8 +69,9 @@ export default async function Detail({ params }: { params: Promise<{ slug: strin
   }
 
   const displayName = getDisplayVehicleName(vehicle.slug, vehicle.name);
-  const heroImage = getHeroImage(vehicle.slug)?.src;
+  const heroImage = vehicle.heroImage || vehicle.cardImage || getHeroImage(vehicle.slug)?.src;
   const baseTrim = vehicle.trims[0];
+  const offerPrice = schemaPrice(baseTrim?.basePriceVnd);
   const productJsonLd = {
     "@context": "https://schema.org",
     "@type": "Product",
@@ -78,11 +80,11 @@ export default async function Detail({ params }: { params: Promise<{ slug: strin
     description: `${displayName} là mẫu xe điện ${vehicle.category} ${vehicle.seats} chỗ của Lạc Việt EV, tầm di chuyển đến ${baseTrim?.rangeKm ?? 400} km mỗi lần sạc.`,
     url: `${SITE_URL}/vehicles/${vehicle.slug}`,
     brand: { "@type": "Brand", name: "Lạc Việt EV" },
-    ...(baseTrim
+    ...(offerPrice
       ? {
           offers: {
             "@type": "Offer",
-            price: Number(baseTrim.basePriceVnd),
+            price: offerPrice,
             priceCurrency: "VND",
             availability: "https://schema.org/InStock",
           },
