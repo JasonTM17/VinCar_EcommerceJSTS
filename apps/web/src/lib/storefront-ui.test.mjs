@@ -1,0 +1,218 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+const ui = await import("./storefront-ui.ts");
+const { serializeVehicle } = await import("../../../api/src/catalog/serialize-vehicle.ts");
+const { formatVND } = await import("./formatters.ts");
+const { getCarImage, getHeroBannerImage } = await import("./car-assets.ts");
+
+test("hero campaigns stay in branch order and point at the cover srcset", () => {
+  assert.deepEqual(ui.HERO_CAMPAIGN_IDS, ["offer", "sedan-s3", "prestige", "trail-x7", "warranty"]);
+  for (const campaign of ui.HERO_CAMPAIGNS) {
+    assert.match(campaign.image, new RegExp(`/assets/cars/covers/cover-${campaign.id}-1920w\\.webp$`));
+    assert.match(campaign.srcSet, new RegExp(`/assets/cars/covers/cover-${campaign.id}-1920w\\.webp 1920w`));
+    assert.match(campaign.srcSet, /2560w/);
+    assert.match(campaign.srcSet, /3840w/);
+  }
+});
+
+test("nav destinations keep the five storefront labels in order", () => {
+  const labels = ui.NAV_DESTINATIONS.map((item) => item.label).join(" | ");
+  let cursor = 0;
+  for (const label of ui.NAV_LABELS) {
+    const at = labels.indexOf(label, cursor);
+    assert.notEqual(at, -1, label);
+    cursor = at + label.length;
+  }
+  assert.equal(ui.NAV_DESTINATIONS.length, 5);
+});
+
+test("dismiss clears the open menu, dialog, narrow nav, and scroll lock", () => {
+  const open = ui.openDialog("compare");
+  assert.equal(open.dialogId, "compare");
+  assert.equal(open.scrollLocked, true);
+  const withMenu = ui.openMenu(ui.toggleNarrow(ui.closedOverlay()), "san-pham");
+  assert.equal(withMenu.narrowOpen, true);
+  assert.equal(withMenu.menuId, "san-pham");
+  assert.equal(withMenu.scrollLocked, true);
+
+  const closed = ui.dismissOverlays();
+  assert.equal(closed.menuId, null);
+  assert.equal(closed.dialogId, null);
+  assert.equal(closed.narrowOpen, false);
+  assert.equal(closed.scrollLocked, false);
+
+  const body = { style: { overflow: "hidden" }, dataset: { scrollLock: "true" } };
+  ui.applyScrollLock(false, body);
+  assert.equal(body.style.overflow, "");
+  assert.equal(body.dataset.scrollLock, undefined);
+});
+
+test("reduced motion skips the showcase count-up", () => {
+  assert.equal(ui.countUpValue(0, 12, true), 12);
+  const stepped = ui.countUpValue(0, 12, false);
+  assert.ok(stepped > 0 && stepped < 12);
+});
+
+test("a mapped card price equals the serializer output for the same published model", () => {
+  const serialized = serializeVehicle({
+    id: "m-sedan",
+    name: "LV-Sedan S3",
+    slug: "lv-sedan-s3",
+    status: "PUBLISHED",
+    category: "Sedan",
+    seats: 5,
+    powertrain: "Electric",
+    segment: "pho-thong",
+    bodyStyle: "Sedan 5 chỗ",
+    cardImage: "/assets/cars/studio-4k/lv-sedan-s3-pearl.webp",
+    heroImage: "/assets/cars/covers/cover-sedan-s3-1920w.webp",
+    gallery: [{ src: "/assets/cars/studio-4k/lv-sedan-s3-pearl.webp", label: "Studio" }],
+    specGroups: [{ title: "Phiên bản", rows: [{ label: "Standard", value: "430 km" }] }],
+    listing: { popular: true, fresh: true, offer: false },
+    brand: { name: "Lạc Việt EV", slug: "vinfast" },
+    trims: [
+      {
+        id: "t-plus",
+        name: "Plus",
+        basePriceVnd: 536000000n,
+        rangeKm: 495,
+        batteryKwh: { toString: () => "72.00" },
+        colors: [{ name: "Đen", hex: "#111827", surchargeVnd: 0n }],
+        options: [{ name: "Sạc", priceVnd: 9500000n }],
+      },
+      {
+        id: "t-std",
+        name: "Standard",
+        basePriceVnd: 479000000n,
+        rangeKm: 430,
+        batteryKwh: { toString: () => "60.00" },
+        colors: [{ name: "Ngọc", hex: "#F8FAFC", surchargeVnd: 0n }],
+        options: [],
+      },
+    ],
+  });
+
+  assert.equal(serialized.trims[0].basePriceVnd, "536000000");
+  assert.equal(serialized.trims[1].basePriceVnd, "479000000");
+  assert.equal(serialized.brand.slug, undefined);
+  const card = ui.toShowcaseCard(serialized);
+  assert.ok(card);
+  assert.equal(card.priceVnd, "479000000");
+  assert.equal(card.priceLabel, formatVND(serialized.trims[1].basePriceVnd));
+  assert.match(card.priceLabel, /479\.000\.000/);
+  assert.match(card.priceLabel, /₫/);
+  assert.equal(ui.toShowcaseCard({ ...serialized, status: "DRAFT" }), null);
+});
+
+test("the installment label is the simulate payment, and insurance without a premium stays blank", () => {
+  const simulation = {
+    principalVnd: "479000000",
+    annualRateBps: 750,
+    termMonths: 36,
+    method: "EQUAL_PAYMENT",
+    monthlyPaymentVnd: "14900231",
+  };
+  assert.equal(ui.installmentLabel(simulation), formatVND(simulation.monthlyPaymentVnd));
+  assert.equal(ui.installmentLabel({ monthlyPaymentVnd: "14900231.5" }), null);
+  assert.equal(ui.insurancePremiumLabel(null), null);
+  assert.equal(ui.insurancePremiumLabel(undefined), null);
+  assert.equal(ui.insurancePremiumLabel("2500000"), formatVND("2500000"));
+});
+
+test("a chat failure still resolves to the deterministic consult reply", () => {
+  assert.equal(ui.consultReply(null, true), ui.AI_FALLBACK_REPLY);
+  assert.equal(ui.consultReply({ message: { content: "" } }, false), ui.AI_FALLBACK_REPLY);
+  assert.equal(ui.consultReply({ message: { content: "Pin được bảo hành 10 năm." } }, false), "Pin được bảo hành 10 năm.");
+});
+
+test("detail hero and turntable use catalog image urls instead of the VF7 fallback", () => {
+  const vehicle = {
+    slug: "lv-sedan-s3",
+    heroImage: "/assets/cars/covers/cover-sedan-s3-1920w.webp",
+    cardImage: "/assets/cars/studio-4k/lv-sedan-s3-pearl.webp",
+    seats: 5,
+    trims: [
+      {
+        name: "Standard",
+        basePriceVnd: "479000000",
+        rangeKm: 430,
+        powerHp: 174,
+        accelLabel: "7,8 giây",
+        colors: [
+          {
+            name: "Đen",
+            hex: "#111827",
+            surchargeVnd: "0",
+            imageUrl: "/assets/cars/catalog-32/lv-sedan-s3-black.webp",
+          },
+        ],
+      },
+    ],
+  };
+  const color = vehicle.trims[0].colors[0];
+  assert.equal(ui.detailHeroImage(vehicle), vehicle.heroImage);
+  assert.notEqual(ui.detailHeroImage(vehicle), getHeroBannerImage(vehicle.slug));
+  assert.equal(ui.detailTurntableImage(vehicle, color), color.imageUrl);
+  assert.notEqual(ui.detailTurntableImage(vehicle, color), getCarImage(vehicle.slug));
+  assert.equal(ui.detailTurntableImage(vehicle, { imageUrl: "  " }), vehicle.cardImage);
+  assert.equal(ui.detailHeroImage({ slug: vehicle.slug, heroImage: " ", cardImage: "" }), getHeroBannerImage(vehicle.slug));
+  assert.equal(
+    ui.detailTurntableMode({ posterImage: vehicle.cardImage, hasSpin: false, hasReal: false }),
+    "studio",
+  );
+  assert.equal(ui.detailTurntableMode({ posterImage: vehicle.cardImage, hasSpin: true, hasReal: false }), "3d");
+
+  const readout = ui.detailReadout({ seats: vehicle.seats, trim: vehicle.trims[0], editorial: null });
+  assert.equal(readout.accelLabel, vehicle.trims[0].accelLabel);
+  assert.match(readout.powerLabel, new RegExp(String(vehicle.trims[0].powerHp)));
+  assert.equal(readout.seats, vehicle.seats);
+  assert.equal(readout.payloadKg, null);
+  assert.notEqual(readout.accelLabel, "4,8 giây");
+  assert.notEqual(readout.powerLabel, "Thuần điện");
+  const powerNote = ui.detailPowerNote({ powerLabel: readout.powerLabel, powertrain: "Electric" });
+  assert.equal(powerNote, readout.powerLabel);
+  assert.equal(ui.detailPowerNote({ powerLabel: null, powertrain: "Electric" }), "Electric");
+  assert.equal(ui.detailPowerNote({ powerLabel: null, powertrain: "  " }), null);
+  assert.doesNotMatch(powerNote ?? "", /Thuần điện/);
+  const story = ui.detailStoryPower(readout.powerLabel);
+  assert.match(story.body, new RegExp(String(vehicle.trims[0].powerHp)));
+  assert.match(story.caption, new RegExp(String(vehicle.trims[0].powerHp)));
+  assert.doesNotMatch(story.body, /349/);
+  assert.doesNotMatch(story.caption, /349/);
+  const blankStory = ui.detailStoryPower(null);
+  assert.equal(blankStory.caption, "ĐỘNG CƠ ĐIỆN");
+  assert.doesNotMatch(blankStory.body, /HP/);
+  const stats = ui.detailHeroStats({
+    powerLabel: readout.powerLabel,
+    accelLabel: readout.accelLabel,
+    rangeKm: vehicle.trims[0].rangeKm,
+    seats: vehicle.seats,
+  });
+  assert.ok(stats.some((stat) => stat.value === readout.powerLabel));
+  assert.equal(stats.some((stat) => stat.value.includes("349")), false);
+  const withoutPower = ui.detailHeroStats({
+    powerLabel: null,
+    accelLabel: readout.accelLabel,
+    rangeKm: vehicle.trims[0].rangeKm,
+    seats: vehicle.seats,
+  });
+  assert.equal(withoutPower.some((stat) => stat.label === "Công suất"), false);
+
+  const editorial = { accelerationSec: "5,8 s", powerHp: 201, payloadKg: 450 };
+  const kept = ui.detailReadout({ seats: vehicle.seats, trim: vehicle.trims[0], editorial });
+  assert.equal(kept.accelLabel, editorial.accelerationSec);
+  assert.match(kept.powerLabel, /201/);
+  assert.equal(kept.payloadKg, editorial.payloadKg);
+  assert.equal(kept.seats, vehicle.seats);
+});
+
+test("search uses the catalog text query and a missing VR url is unavailable", () => {
+  assert.equal(ui.catalogSearchPath("Sedan S3"), "/vehicles?q=Sedan+S3&limit=50");
+  assert.equal(ui.vrAvailability(""), "unavailable");
+  assert.equal(ui.vrAvailability(null), "unavailable");
+  assert.equal(ui.vrAvailability("https://tours.example/lacviet"), "embed");
+  assert.equal(ui.themeFromStorage("dark"), "dark");
+  assert.equal(ui.themeFromStorage("light"), "light");
+  assert.equal(ui.themeFromStorage(null), "light");
+});

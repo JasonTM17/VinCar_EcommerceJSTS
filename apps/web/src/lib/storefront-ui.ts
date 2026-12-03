@@ -1,0 +1,463 @@
+import { getCarImage, getHeroBannerImage } from "./car-assets.ts";
+import { formatVND } from "./formatters.ts";
+
+export const THEME_STORAGE_KEY = "lv-theme-mode";
+
+export const NAV_DESTINATIONS = [
+  { id: "san-pham", label: "Sản phẩm" },
+  { id: "cong-nghe", label: "Công nghệ" },
+  { id: "dich-vu", label: "Dịch vụ" },
+  { id: "tin-tuc", label: "Tin tức & Khuyến mãi" },
+  { id: "ve-lac-viet", label: "Về Lạc Việt EV" },
+] as const;
+
+export type NavId = (typeof NAV_DESTINATIONS)[number]["id"];
+
+/** Labels the homepage must contain, in this order. */
+export const NAV_LABELS = ["Sản phẩm", "Công nghệ", "Dịch vụ", "Tin tức", "Về Lạc Việt"] as const;
+
+export const HEADER_TOOLS = [
+  { id: "vr-showroom", label: "VR Showroom" },
+  { id: "compare", label: "So sánh xe" },
+  { id: "cost-estimator", label: "Ước tính chi phí" },
+  { id: "showrooms", label: "Showroom" },
+  { id: "test-drive", label: "Đăng ký lái thử" },
+  { id: "search", label: "Tìm kiếm" },
+  { id: "product-detail", label: "Chi tiết sản phẩm" },
+  { id: "tech-detail", label: "Chi tiết công nghệ" },
+] as const;
+
+export type ToolId = (typeof HEADER_TOOLS)[number]["id"];
+
+export const SHOWCASE_SEGMENTS = [
+  { id: "do-thi", label: "Đô thị" },
+  { id: "pho-thong", label: "Phổ thông" },
+  { id: "gia-dinh", label: "Gia đình" },
+  { id: "hieu-nang", label: "Hiệu năng" },
+  { id: "doanh-nghiep", label: "Doanh nghiệp" },
+] as const;
+
+export type ShowcaseTab = "all" | "popular" | "fresh" | "offer";
+export type ShowcaseSort = "featured" | "price-asc" | "price-desc" | "range";
+
+const cover = (name: string) => ({
+  image: `/assets/cars/covers/cover-${name}-1920w.webp`,
+  srcSet: [
+    `/assets/cars/covers/cover-${name}-1920w.webp 1920w`,
+    `/assets/cars/covers/cover-${name}-2560w.webp 2560w`,
+    `/assets/cars/covers/cover-${name}-3840w.webp 3840w`,
+  ].join(", "),
+});
+
+export const HERO_CAMPAIGNS = [
+  {
+    id: "offer",
+    tabLabel: "Ưu đãi năm mới",
+    vehicleSlug: "vf-5-plus",
+    tone: "dark" as const,
+    ...cover("offer"),
+    alt: "Lạc Việt EV — Ưu đãi năm mới giảm thẳng 10%",
+    eyebrow: "ƯU ĐÃI NĂM MỚI",
+    headline: "Ưu Đãi Năm Mới",
+    subtitle: "Giảm thẳng 10% — Áp dụng toàn bộ dòng xe Lạc Việt EV",
+    primaryLabel: "Khám phá ưu đãi",
+    primaryTool: "product-detail" as ToolId,
+  },
+  {
+    id: "sedan-s3",
+    tabLabel: "LV-Sedan S3",
+    vehicleSlug: "lv-sedan-s3",
+    tone: "light" as const,
+    ...cover("sedan-s3"),
+    alt: "Lạc Việt LV-Sedan S3 — Cabin thông minh với màn hình trung tâm 15,6 inch",
+    eyebrow: "RA MẮT",
+    headline: "LV-SEDAN S3",
+    subtitle: "Màn hình trung tâm 15,6 inch · Trợ lý AI tiếng Việt · Sạc 10–80% trong 24 phút",
+    primaryLabel: "Khám phá LV-Sedan S3",
+    primaryTool: "product-detail" as ToolId,
+  },
+  {
+    id: "prestige",
+    tabLabel: "LV-7 Prestige",
+    vehicleSlug: "lv-7-prestige",
+    tone: "dark" as const,
+    ...cover("prestige"),
+    alt: "Lạc Việt LV-7 Prestige — Khoang thương gia 6 và 7 chỗ",
+    eyebrow: "LV-7 PRESTIGE",
+    headline: "Sáu chỗ hay bảy chỗ, đều sang trọng",
+    subtitle: "Chuyên cơ mặt đất cho gia đình đa thế hệ — trần kính toàn cảnh, ghế da kem cao cấp.",
+    primaryLabel: "Khám phá LV-7 Prestige",
+    primaryTool: "product-detail" as ToolId,
+  },
+  {
+    id: "trail-x7",
+    tabLabel: "LV-Trail X7",
+    vehicleSlug: "lv-trail-x7",
+    tone: "dark" as const,
+    ...cover("trail-x7"),
+    alt: "Lạc Việt LV-Trail X7 — SUV điện 4x4",
+    eyebrow: "LV-TRAIL X7 · 4X4 THUẦN ĐIỆN",
+    headline: "LV-TRAIL X7",
+    subtitle: "Ba khóa vi sai · Gầm cao 260 mm · Lội nước 800 mm",
+    primaryLabel: "Khám phá LV-Trail X7",
+    primaryTool: "product-detail" as ToolId,
+  },
+  {
+    id: "warranty",
+    tabLabel: "Bảo vệ hành trình",
+    vehicleSlug: "vf-7",
+    tone: "dark" as const,
+    ...cover("warranty"),
+    alt: "Lạc Việt LV-Sport GT — Bảo vệ mọi hành trình",
+    eyebrow: "CAM KẾT AN TÂM TOÀN DIỆN",
+    headline: "BẢO VỆ MỌI HÀNH TRÌNH",
+    subtitle: "Bảo hành pin 10 năm · Cứu hộ 24/7 · Sạc VIETCHARGE toàn quốc",
+    primaryLabel: "Xem chính sách bảo hành",
+    primaryTool: "product-detail" as ToolId,
+  },
+] as const;
+
+export const HERO_CAMPAIGN_IDS = HERO_CAMPAIGNS.map((campaign) => campaign.id);
+
+export const TECHNOLOGIES = [
+  {
+    id: "tech-lv-power",
+    label: "Pin & sạc",
+    summary: "Pin LFP/NMC theo phiên bản, sạc AC tại nhà và sạc nhanh DC trên mạng VIETCHARGE.",
+  },
+  {
+    id: "tech-lv-safe-sense",
+    label: "An toàn chủ động",
+    summary: "Hỗ trợ phanh khẩn cấp, giữ làn và giám sát điểm mù trên các bản có gói ADAS.",
+  },
+  {
+    id: "tech-lv-platform",
+    label: "Nền tảng xe",
+    summary: "Khung gầm thuần điện, trọng tâm thấp và khoang pin đặt giữa sàn.",
+  },
+  {
+    id: "tech-lv-assistant",
+    label: "Trợ lý thông minh",
+    summary: "Điều khiển bằng tiếng Việt cho điều hòa, dẫn đường và lịch lái thử.",
+  },
+] as const;
+
+export type CatalogTrim = {
+  id?: string;
+  name: string;
+  basePriceVnd: string;
+  rangeKm: number;
+  batteryKwh?: string | null;
+  powerHp?: number | null;
+  accelLabel?: string | null;
+  colors: Array<{
+    id?: string;
+    name: string;
+    hex: string;
+    surchargeVnd: string;
+    imageUrl?: string | null;
+  }>;
+};
+
+export type CatalogVehicle = {
+  id?: string;
+  name: string;
+  slug: string;
+  status?: string;
+  category?: string;
+  seats?: number;
+  powertrain?: string;
+  segment?: string | null;
+  bodyStyle?: string | null;
+  cardImage?: string | null;
+  heroImage?: string | null;
+  gallery?: Array<{ src: string; label: string }> | null;
+  specGroups?: Array<{ title: string; rows: Array<{ label: string; value: string }> }> | null;
+  listing?: { popular?: boolean; fresh?: boolean; offer?: boolean } | null;
+  trims: CatalogTrim[];
+};
+
+export type ShowcaseCard = {
+  slug: string;
+  name: string;
+  segment: string;
+  bodyStyle: string;
+  image: string;
+  priceVnd: string;
+  priceLabel: string;
+  rangeKm: number;
+  seats: number;
+  popular: boolean;
+  fresh: boolean;
+  offer: boolean;
+};
+
+export type OverlayState = {
+  menuId: NavId | null;
+  dialogId: ToolId | null;
+  narrowOpen: boolean;
+  scrollLocked: boolean;
+};
+
+export type ToolContext = {
+  modelSlug: string | null;
+  techId: string | null;
+  compareSlugs: string[];
+  costTab: "finance" | "insurance";
+};
+
+export function closedOverlay(): OverlayState {
+  return { menuId: null, dialogId: null, narrowOpen: false, scrollLocked: false };
+}
+
+export function openMenu(state: OverlayState, menuId: NavId): OverlayState {
+  const next = state.menuId === menuId ? null : menuId;
+  const scrollLocked = next !== null || state.narrowOpen;
+  return { menuId: next, dialogId: null, narrowOpen: state.narrowOpen, scrollLocked };
+}
+
+export function toggleNarrow(state: OverlayState): OverlayState {
+  const narrowOpen = !state.narrowOpen;
+  return {
+    menuId: narrowOpen ? state.menuId : null,
+    dialogId: null,
+    narrowOpen,
+    scrollLocked: narrowOpen,
+  };
+}
+
+export function openDialog(dialogId: ToolId): OverlayState {
+  return { menuId: null, dialogId, narrowOpen: false, scrollLocked: true };
+}
+
+export function dismissOverlays(): OverlayState {
+  return closedOverlay();
+}
+
+export function applyScrollLock(locked: boolean, target?: { style: { overflow: string }; dataset?: { scrollLock?: string } }) {
+  const node = target ?? (typeof document !== "undefined" ? document.body : undefined);
+  if (!node) return;
+  node.style.overflow = locked ? "hidden" : "";
+  if (node.dataset) {
+    if (locked) node.dataset.scrollLock = "true";
+    else delete node.dataset.scrollLock;
+  }
+}
+
+export function themeFromStorage(value: string | null): "light" | "dark" {
+  return value === "dark" ? "dark" : "light";
+}
+
+export function countUpValue(current: number, target: number, reducedMotion: boolean): number {
+  if (!Number.isFinite(target) || target <= 0) return 0;
+  if (reducedMotion) return target;
+  if (current >= target) return target;
+  const step = Math.max(1, Math.ceil((target - current) / 10));
+  return Math.min(target, current + step);
+}
+
+export function lowestPriceVnd(trims: Array<{ basePriceVnd: string }>): string | null {
+  const prices = trims.map((trim) => trim.basePriceVnd).filter((price) => /^\d+$/.test(price));
+  if (prices.length === 0) return null;
+  return prices.reduce((min, price) => (BigInt(price) < BigInt(min) ? price : min));
+}
+
+export function toShowcaseCard(vehicle: CatalogVehicle): ShowcaseCard | null {
+  if (vehicle.status && vehicle.status !== "PUBLISHED") return null;
+  const priceVnd = lowestPriceVnd(vehicle.trims);
+  if (!priceVnd) return null;
+  const rangeKm = vehicle.trims.reduce((max, trim) => Math.max(max, trim.rangeKm || 0), 0);
+  return {
+    slug: vehicle.slug,
+    name: vehicle.name,
+    segment: vehicle.segment || "khac",
+    bodyStyle: vehicle.bodyStyle || vehicle.category || "",
+    image: vehicle.cardImage || vehicle.heroImage || "",
+    priceVnd,
+    priceLabel: formatVND(priceVnd),
+    rangeKm,
+    seats: vehicle.seats ?? 0,
+    popular: Boolean(vehicle.listing?.popular),
+    fresh: Boolean(vehicle.listing?.fresh),
+    offer: Boolean(vehicle.listing?.offer),
+  };
+}
+
+export function showcaseCards(vehicles: CatalogVehicle[]): ShowcaseCard[] {
+  return vehicles.flatMap((vehicle) => {
+    const card = toShowcaseCard(vehicle);
+    return card ? [card] : [];
+  });
+}
+
+export function filterShowcase(
+  cards: ShowcaseCard[],
+  input: { segment?: string | null; tab?: ShowcaseTab; query?: string },
+): ShowcaseCard[] {
+  const query = input.query?.trim().toLocaleLowerCase("vi") ?? "";
+  return cards.filter((card) => {
+    if (input.segment && card.segment !== input.segment) return false;
+    if (input.tab === "popular" && !card.popular) return false;
+    if (input.tab === "fresh" && !card.fresh) return false;
+    if (input.tab === "offer" && !card.offer) return false;
+    if (!query) return true;
+    return `${card.name} ${card.bodyStyle} ${card.slug}`.toLocaleLowerCase("vi").includes(query);
+  });
+}
+
+export function sortShowcase(cards: ShowcaseCard[], sort: ShowcaseSort): ShowcaseCard[] {
+  const next = [...cards];
+  if (sort === "price-asc") next.sort((a, b) => (BigInt(a.priceVnd) < BigInt(b.priceVnd) ? -1 : 1));
+  else if (sort === "price-desc") next.sort((a, b) => (BigInt(a.priceVnd) > BigInt(b.priceVnd) ? -1 : 1));
+  else if (sort === "range") next.sort((a, b) => b.rangeKm - a.rangeKm);
+  else next.sort((a, b) => Number(b.popular) - Number(a.popular) || a.name.localeCompare(b.name, "vi"));
+  return next;
+}
+
+export function heroPriceLabel(vehicles: CatalogVehicle[], slug: string): string | null {
+  const vehicle = vehicles.find((item) => item.slug === slug && (!item.status || item.status === "PUBLISHED"));
+  if (!vehicle) return null;
+  const card = toShowcaseCard(vehicle);
+  return card ? `Từ ${card.priceLabel}` : null;
+}
+
+export function catalogSearchPath(query: string): string {
+  const params = new URLSearchParams();
+  const text = query.trim();
+  if (text) params.set("q", text);
+  params.set("limit", "50");
+  return `/vehicles?${params.toString()}`;
+}
+
+export function installmentLabel(simulation: { monthlyPaymentVnd?: string | null } | null | undefined): string | null {
+  const value = simulation?.monthlyPaymentVnd;
+  if (!value || !/^\d+$/.test(value)) return null;
+  return formatVND(value);
+}
+
+/** A premium is shown only when the server returned an integer VND string. */
+export function insurancePremiumLabel(premiumVnd: string | null | undefined): string | null {
+  if (!premiumVnd || !/^\d+$/.test(premiumVnd)) return null;
+  return formatVND(premiumVnd);
+}
+
+export function vrAvailability(vrUrl: string | null | undefined): "embed" | "unavailable" {
+  return vrUrl && vrUrl.trim().length > 0 ? "embed" : "unavailable";
+}
+
+export const AI_FALLBACK_REPLY =
+  "Mình chưa kết nối được bộ tư vấn lúc này. Anh/chị xem thông số và giá niêm yết trên trang, hoặc đăng ký lái thử để được gọi lại.";
+
+export function consultReply(
+  result: { message?: { content?: string | null } | null } | null | undefined,
+  failed: boolean,
+): string {
+  if (!failed) {
+    const content = result?.message?.content?.trim();
+    if (content) return content;
+  }
+  return AI_FALLBACK_REPLY;
+}
+
+function firstUrl(...values: Array<string | null | undefined>): string | null {
+  for (const value of values) {
+    const text = value?.trim();
+    if (text) return text;
+  }
+  return null;
+}
+
+/** Hero on the detail page. Catalog art wins over the VF7 banner fallback. */
+export function detailHeroImage(vehicle: Pick<CatalogVehicle, "slug" | "heroImage" | "cardImage">): string {
+  return firstUrl(vehicle.heroImage, vehicle.cardImage) ?? getHeroBannerImage(vehicle.slug);
+}
+
+/** Turntable still. The selected color's file wins, then the catalog card, then the slug fallback. */
+export function detailTurntableImage(
+  vehicle: Pick<CatalogVehicle, "slug" | "heroImage" | "cardImage">,
+  color?: { imageUrl?: string | null } | null,
+): string {
+  return firstUrl(color?.imageUrl, vehicle.cardImage, vehicle.heroImage) ?? getCarImage(vehicle.slug);
+}
+
+/** Photo mode when this slug has no spin or gallery frames of its own. */
+export function detailTurntableMode(input: {
+  posterImage?: string | null;
+  hasSpin: boolean;
+  hasReal: boolean;
+}): "studio" | "3d" {
+  if (input.posterImage?.trim() && !input.hasSpin && !input.hasReal) return "studio";
+  return "3d";
+}
+
+export type DetailReadout = {
+  accelLabel: string | null;
+  powerLabel: string | null;
+  seats: number | null;
+  payloadKg: number | null;
+};
+
+/**
+ * Telemetry for the detail hero. Editorial copy is only for slugs that have it.
+ * Otherwise the numbers are the serialized trim and the model seat count.
+ * Payload is omitted when the catalog did not supply one.
+ */
+/** Story copy. The horsepower number is included only when the catalog returned one. */
+export function detailStoryPower(powerLabel: string | null): { body: string; caption: string } {
+  if (!powerLabel) {
+    return {
+      body: "Động cơ điện với độ bám đường cân bằng và phản hồi chân ga tức thì trên xa lộ lẫn nội đô.",
+      caption: "ĐỘNG CƠ ĐIỆN",
+    };
+  }
+  return {
+    body: `Động cơ điện đạt công suất tối đa ${powerLabel} với độ bám đường cân bằng và phản hồi chân ga tức thì trên xa lộ lẫn nội đô.`,
+    caption: `ĐỘNG CƠ ĐIỆN · ${powerLabel}`,
+  };
+}
+
+export function detailHeroStats(input: {
+  powerLabel: string | null;
+  accelLabel: string | null;
+  rangeKm: number;
+  seats: number | null;
+}): Array<{ label: string; value: string }> {
+  const stats: Array<{ label: string; value: string }> = [];
+  if (input.powerLabel) stats.push({ label: "Công suất", value: input.powerLabel });
+  if (input.rangeKm > 0) stats.push({ label: "Tầm hoạt động", value: `${input.rangeKm} km` });
+  if (input.accelLabel) stats.push({ label: "0–100 km/h", value: input.accelLabel });
+  if (input.seats) stats.push({ label: "Chỗ ngồi", value: `${input.seats} chỗ` });
+  return stats;
+}
+
+/** Power phrase for the detail panel. Only a catalog power label or the serialized powertrain string. */
+export function detailPowerNote(input: {
+  powerLabel: string | null;
+  powertrain?: string | null;
+}): string | null {
+  if (input.powerLabel) return input.powerLabel;
+  const powertrain = input.powertrain?.trim();
+  return powertrain || null;
+}
+
+export function detailReadout(input: {
+  seats?: number | null;
+  trim?: Pick<CatalogTrim, "accelLabel" | "powerHp"> | null;
+  editorial?: { accelerationSec?: string | null; powerHp?: number | null; payloadKg?: number | null } | null;
+}): DetailReadout {
+  const accelLabel = input.editorial?.accelerationSec?.trim() || input.trim?.accelLabel?.trim() || null;
+  const powerHp = input.editorial?.powerHp ?? input.trim?.powerHp ?? null;
+  const seats = input.seats != null && input.seats > 0 ? input.seats : null;
+  const payloadKg = input.editorial?.payloadKg != null && input.editorial.payloadKg > 0 ? input.editorial.payloadKg : null;
+  return {
+    accelLabel,
+    powerLabel: powerHp != null && Number.isFinite(powerHp) ? `${powerHp} HP` : null,
+    seats,
+    payloadKg,
+  };
+}
+
+export function findVehicle(vehicles: CatalogVehicle[], slug: string | null | undefined): CatalogVehicle | null {
+  if (!slug) return null;
+  return vehicles.find((vehicle) => vehicle.slug === slug && (!vehicle.status || vehicle.status === "PUBLISHED")) ?? null;
+}

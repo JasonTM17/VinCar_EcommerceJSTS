@@ -1,0 +1,482 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import { X } from "lucide-react";
+import { apiFetch } from "@/lib/api";
+import { EditorialPanel } from "@/components/storefront/EditorialPanel";
+import { useStorefront } from "@/components/storefront/storefront-context";
+import {
+  HEADER_TOOLS,
+  TECHNOLOGIES,
+  catalogSearchPath,
+  findVehicle,
+  installmentLabel,
+  insurancePremiumLabel,
+  lowestPriceVnd,
+  showcaseCards,
+  vrAvailability,
+  type CatalogVehicle,
+} from "@/lib/storefront-ui";
+
+type DealerRow = {
+  id: string;
+  name: string;
+  province: string;
+  city: string;
+  address: string;
+  phone: string;
+  vrUrl?: string | null;
+};
+
+type SlotRow = { id: string; date: string; startTime: string; capacity: number; booked: number };
+
+type FinanceResult = {
+  monthlyPaymentVnd: string;
+  totalInterestVnd: string;
+  totalPaymentVnd: string;
+};
+
+export function CustomerToolDialogs() {
+  const { overlay, tool, vehicles, dismiss } = useStorefront();
+  const dialogId = overlay.dialogId;
+  if (!dialogId) return null;
+  const title = HEADER_TOOLS.find((item) => item.id === dialogId)?.label ?? "Công cụ";
+
+  return (
+    <div className="fixed inset-0 z-[80] flex items-start justify-center bg-black/60 px-4 py-10" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && dismiss()}>
+      <div role="dialog" aria-modal="true" aria-label={title} className="max-h-[85vh] w-full max-w-4xl overflow-y-auto rounded-3xl bg-white p-5 text-slate-900 shadow-2xl sm:p-7">
+        <div className="mb-4 flex items-center justify-between gap-3">
+          <h2 className="font-display text-2xl text-slate-950">{title}</h2>
+          <button type="button" onClick={dismiss} aria-label="Đóng" className="rounded-full p-2 text-slate-500 hover:bg-slate-100">
+            <X className="h-5 w-5" />
+          </button>
+        </div>
+        {dialogId === "vr-showroom" && <VrPanel />}
+        {dialogId === "compare" && <ComparePanel initialSlugs={tool.compareSlugs} vehicles={vehicles} />}
+        {dialogId === "cost-estimator" && <CostPanel vehicles={vehicles} modelSlug={tool.modelSlug} initialTab={tool.costTab} />}
+        {dialogId === "showrooms" && <ShowroomPanel />}
+        {dialogId === "test-drive" && <TestDrivePanel vehicles={vehicles} modelSlug={tool.modelSlug} />}
+        {dialogId === "search" && <SearchPanel />}
+        {dialogId === "product-detail" && <ProductPanel vehicles={vehicles} modelSlug={tool.modelSlug} />}
+        {dialogId === "tech-detail" && <TechPanel techId={tool.techId} />}
+      </div>
+    </div>
+  );
+}
+
+function useDealers(active: boolean) {
+  const [dealers, setDealers] = useState<DealerRow[]>([]);
+  useEffect(() => {
+    if (!active) return;
+    let cancelled = false;
+    apiFetch<DealerRow[]>("/dealers")
+      .then((rows) => {
+        if (!cancelled) setDealers(rows);
+      })
+      .catch(() => {
+        if (!cancelled) setDealers([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [active]);
+  return dealers;
+}
+
+function VrPanel() {
+  const dealers = useDealers(true);
+  const [dealerId, setDealerId] = useState("");
+  const dealer = dealers.find((item) => item.id === dealerId) ?? dealers[0];
+  const mode = vrAvailability(dealer?.vrUrl);
+
+  return (
+    <div className="space-y-4">
+      <label className="block text-sm">
+        Showroom
+        <select value={dealer?.id ?? ""} onChange={(event) => setDealerId(event.target.value)} className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2">
+          {dealers.map((item) => (
+            <option key={item.id} value={item.id}>
+              {item.name}
+            </option>
+          ))}
+        </select>
+      </label>
+      {mode === "embed" && dealer?.vrUrl ? (
+        <iframe title={`VR ${dealer.name}`} src={dealer.vrUrl} className="h-80 w-full rounded-2xl border-0" />
+      ) : (
+        <div className="rounded-2xl bg-slate-950 px-6 py-10 text-white">
+          <p className="text-lg font-extrabold">Sắp ra mắt</p>
+          <p className="mt-2 text-sm text-white/80">
+            Không gian tham quan VR 360° của <strong>{dealer?.name ?? "showroom"}</strong> hiện đang hoàn thiện.
+          </p>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ShowroomPanel() {
+  const dealers = useDealers(true);
+  if (dealers.length === 0) return <p className="text-sm text-slate-500">Chưa tải được danh sách showroom.</p>;
+  return (
+    <ul className="grid gap-3 sm:grid-cols-2">
+      {dealers.map((dealer) => (
+        <li key={dealer.id} className="rounded-2xl border border-slate-200 p-4">
+          <p className="font-semibold">{dealer.name}</p>
+          <p className="mt-1 text-sm text-slate-600">{dealer.address}</p>
+          <p className="mt-1 text-sm">{dealer.phone}</p>
+          <Link href="/dealers" className="mt-2 inline-flex text-sm font-semibold text-[#0066CC]">
+            Trang showroom
+          </Link>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function ComparePanel({ vehicles, initialSlugs }: { vehicles: CatalogVehicle[]; initialSlugs: string[] }) {
+  const cards = showcaseCards(vehicles);
+  const [slugs, setSlugs] = useState<string[]>(initialSlugs.slice(0, 3));
+  const chosen = slugs.map((slug) => cards.find((card) => card.slug === slug)).filter((card): card is NonNullable<typeof card> => Boolean(card));
+
+  return (
+    <div className="space-y-4">
+      <div className="grid gap-2 sm:grid-cols-3">
+        {[0, 1, 2].map((index) => (
+          <select
+            key={index}
+            value={slugs[index] ?? ""}
+            onChange={(event) => {
+              const next = [...slugs];
+              next[index] = event.target.value;
+              setSlugs(next.filter(Boolean));
+            }}
+            className="rounded-xl border border-slate-200 px-3 py-2 text-sm"
+          >
+            <option value="">Chọn xe</option>
+            {cards.map((card) => (
+              <option key={card.slug} value={card.slug}>
+                {card.name}
+              </option>
+            ))}
+          </select>
+        ))}
+      </div>
+      {chosen.length > 0 && (
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-sm">
+            <thead>
+              <tr>
+                <th className="py-2 pr-3 font-medium text-slate-500">Hạng mục</th>
+                {chosen.map((card) => (
+                  <th key={card.slug} className="py-2 pr-3">{card.name}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td className="py-2 pr-3 text-slate-500">Giá từ</td>
+                {chosen.map((card) => (
+                  <td key={card.slug} className="py-2 pr-3 font-semibold">{card.priceLabel}</td>
+                ))}
+              </tr>
+              <tr>
+                <td className="py-2 pr-3 text-slate-500">Tầm hoạt động</td>
+                {chosen.map((card) => (
+                  <td key={card.slug} className="py-2 pr-3">{card.rangeKm} km</td>
+                ))}
+              </tr>
+              <tr>
+                <td className="py-2 pr-3 text-slate-500">Số chỗ</td>
+                {chosen.map((card) => (
+                  <td key={card.slug} className="py-2 pr-3">{card.seats}</td>
+                ))}
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      )}
+      <Link href="/compare" className="inline-flex text-sm font-semibold text-[#0066CC]">
+        Mở trang so sánh
+      </Link>
+    </div>
+  );
+}
+
+function CostPanel({
+  vehicles,
+  modelSlug,
+  initialTab,
+}: {
+  vehicles: CatalogVehicle[];
+  modelSlug: string | null;
+  initialTab: "finance" | "insurance";
+}) {
+  const vehicle = findVehicle(vehicles, modelSlug) ?? vehicles.find((item) => !item.status || item.status === "PUBLISHED");
+  const principalDefault = vehicle ? lowestPriceVnd(vehicle.trims) ?? "500000000" : "500000000";
+  const [tab, setTab] = useState(initialTab);
+  const [principal, setPrincipal] = useState(principalDefault);
+  const [rateBps, setRateBps] = useState("750");
+  const [termMonths, setTermMonths] = useState("36");
+  const [method, setMethod] = useState<"EQUAL_PAYMENT" | "EQUAL_PRINCIPAL">("EQUAL_PAYMENT");
+  const [result, setResult] = useState<FinanceResult | null>(null);
+  const [error, setError] = useState("");
+  const payment = installmentLabel(result);
+  const premium = insurancePremiumLabel(null);
+
+  async function simulate() {
+    setError("");
+    setResult(null);
+    if (!/^\d+$/.test(principal) || principal === "0") {
+      setError("Số tiền vay phải là số nguyên VND.");
+      return;
+    }
+    try {
+      const response = await apiFetch<FinanceResult>("/finance/simulate", {
+        method: "POST",
+        body: JSON.stringify({
+          principalVnd: principal,
+          annualRateBps: Number(rateBps),
+          termMonths: Number(termMonths),
+          method,
+        }),
+      });
+      setResult(response);
+    } catch {
+      setError("Chưa lấy được lịch trả góp.");
+    }
+  }
+
+  return (
+    <div className="space-y-4">
+      <div className="flex gap-2">
+        <button type="button" onClick={() => setTab("finance")} className={tab === "finance" ? "rounded-full bg-slate-950 px-3 py-1.5 text-xs text-white" : "rounded-full border px-3 py-1.5 text-xs"}>
+          Trả góp
+        </button>
+        <button type="button" onClick={() => setTab("insurance")} className={tab === "insurance" ? "rounded-full bg-slate-950 px-3 py-1.5 text-xs text-white" : "rounded-full border px-3 py-1.5 text-xs"}>
+          Bảo hiểm
+        </button>
+      </div>
+      {tab === "finance" ? (
+        <form
+          className="grid gap-3 sm:grid-cols-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void simulate();
+          }}
+        >
+          <label className="text-sm">
+            Số tiền vay (VND)
+            <input value={principal} onChange={(event) => setPrincipal(event.target.value.replace(/[^\d]/g, ""))} inputMode="numeric" className="mt-1 w-full rounded-xl border px-3 py-2" />
+          </label>
+          <label className="text-sm">
+            Lãi suất (bps, 750 = 7,5%/năm)
+            <input value={rateBps} onChange={(event) => setRateBps(event.target.value.replace(/[^\d]/g, ""))} inputMode="numeric" className="mt-1 w-full rounded-xl border px-3 py-2" />
+          </label>
+          <label className="text-sm">
+            Kỳ hạn (tháng)
+            <input value={termMonths} onChange={(event) => setTermMonths(event.target.value.replace(/[^\d]/g, ""))} inputMode="numeric" className="mt-1 w-full rounded-xl border px-3 py-2" />
+          </label>
+          <label className="text-sm">
+            Phương thức
+            <select value={method} onChange={(event) => setMethod(event.target.value as "EQUAL_PAYMENT" | "EQUAL_PRINCIPAL")} className="mt-1 w-full rounded-xl border px-3 py-2">
+              <option value="EQUAL_PAYMENT">Trả đều</option>
+              <option value="EQUAL_PRINCIPAL">Gốc đều</option>
+            </select>
+          </label>
+          <div className="sm:col-span-2 flex flex-wrap items-center gap-3">
+            <button type="submit" className="rounded-full bg-[#0066CC] px-4 py-2 text-sm font-semibold text-white">
+              Tính trả góp
+            </button>
+            <Link href="/finance" className="text-sm font-semibold text-[#0066CC]">
+              Mở trang trả góp
+            </Link>
+          </div>
+          {payment && <p className="sm:col-span-2 font-display text-3xl">{payment} / tháng</p>}
+          {error && <p className="sm:col-span-2 text-sm text-red-600">{error}</p>}
+        </form>
+      ) : (
+        <div className="rounded-2xl bg-slate-50 p-5 text-sm leading-6">
+          {premium ? <p>Phí bảo hiểm: {premium}</p> : <p>Chưa có phí bảo hiểm từ hệ thống. Phí lăn bánh nằm ở trang dự toán, không gồm một mức bảo hiểm tự tính.</p>}
+          <Link href="/on-road" className="mt-3 inline-flex font-semibold text-[#0066CC]">
+            Mở dự toán lăn bánh
+          </Link>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function TestDrivePanel({ vehicles, modelSlug }: { vehicles: CatalogVehicle[]; modelSlug: string | null }) {
+  const dealers = useDealers(true);
+  const cards = showcaseCards(vehicles);
+  const [dealerId, setDealerId] = useState("");
+  const [slug, setSlug] = useState(modelSlug ?? cards[0]?.slug ?? "");
+  const [slots, setSlots] = useState<SlotRow[]>([]);
+  const [slotId, setSlotId] = useState("");
+  const [message, setMessage] = useState("");
+  const dealer = dealerId || dealers[0]?.id || "";
+
+  useEffect(() => {
+    if (!dealer) return;
+    let cancelled = false;
+    apiFetch<SlotRow[]>(`/test-drive-slots?dealerId=${encodeURIComponent(dealer)}`)
+      .then((rows) => {
+        if (!cancelled) setSlots(rows);
+      })
+      .catch(() => {
+        if (!cancelled) setSlots([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [dealer]);
+
+  async function submit() {
+    const token = window.localStorage.getItem("autonova_token");
+    if (!token) {
+      setMessage("Đăng nhập để gửi lịch lái thử.");
+      return;
+    }
+    if (!dealer || !slotId || !slug) {
+      setMessage("Chọn showroom, khung giờ và mẫu xe.");
+      return;
+    }
+    try {
+      await apiFetch("/test-drives", {
+        method: "POST",
+        token,
+        body: JSON.stringify({ dealerId: dealer, slotId, modelSlug: slug }),
+      });
+      setMessage("Đã đăng ký lái thử.");
+    } catch {
+      setMessage("Chưa đặt được lịch. Kiểm tra khung giờ còn chỗ.");
+    }
+  }
+
+  return (
+    <form
+      className="grid gap-3"
+      onSubmit={(event) => {
+        event.preventDefault();
+        void submit();
+      }}
+    >
+      <select value={dealer} onChange={(event) => setDealerId(event.target.value)} className="rounded-xl border px-3 py-2">
+        {dealers.map((item) => (
+          <option key={item.id} value={item.id}>
+            {item.name}
+          </option>
+        ))}
+      </select>
+      <select value={slug} onChange={(event) => setSlug(event.target.value)} className="rounded-xl border px-3 py-2">
+        {cards.map((card) => (
+          <option key={card.slug} value={card.slug}>
+            {card.name}
+          </option>
+        ))}
+      </select>
+      <select value={slotId} onChange={(event) => setSlotId(event.target.value)} className="rounded-xl border px-3 py-2">
+        <option value="">Khung giờ</option>
+        {slots.map((slot) => (
+          <option key={slot.id} value={slot.id}>
+            {new Date(slot.date).toLocaleDateString("vi-VN")} · {slot.startTime}
+          </option>
+        ))}
+      </select>
+      <div className="flex flex-wrap items-center gap-3">
+        <button type="submit" className="rounded-full bg-[#0066CC] px-4 py-2 text-sm font-semibold text-white">
+          Gửi đăng ký
+        </button>
+        <Link href="/login" className="text-sm font-semibold text-[#0066CC]">
+          Đăng nhập
+        </Link>
+        <Link href="/test-drive" className="text-sm font-semibold text-[#0066CC]">
+          Mở trang lái thử
+        </Link>
+      </div>
+      {message && <p className="text-sm">{message}</p>}
+    </form>
+  );
+}
+
+function SearchPanel() {
+  const [query, setQuery] = useState("");
+  const [results, setResults] = useState<CatalogVehicle[]>([]);
+  const path = useMemo(() => catalogSearchPath(query), [query]);
+
+  useEffect(() => {
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      apiFetch<{ data: CatalogVehicle[] }>(path)
+        .then((response) => {
+          if (!cancelled) setResults(response.data ?? []);
+        })
+        .catch(() => {
+          if (!cancelled) setResults([]);
+        });
+    }, 250);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [path]);
+
+  const cards = showcaseCards(results);
+
+  return (
+    <div>
+      <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Tìm mẫu xe" className="w-full rounded-xl border px-3 py-2" autoFocus />
+      <ul className="mt-4 divide-y">
+        {cards.map((card) => (
+          <li key={card.slug} className="flex items-center justify-between py-3">
+            <Link href={`/vehicles/${card.slug}`} className="font-medium">
+              {card.name}
+            </Link>
+            <span className="text-sm font-semibold text-[#0066CC]">{card.priceLabel}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function ProductPanel({ vehicles, modelSlug }: { vehicles: CatalogVehicle[]; modelSlug: string | null }) {
+  const cards = showcaseCards(vehicles);
+  const [slug, setSlug] = useState(modelSlug ?? cards[0]?.slug ?? "");
+  const vehicle = findVehicle(vehicles, slug);
+  return (
+    <div className="space-y-4">
+      <select value={slug} onChange={(event) => setSlug(event.target.value)} className="w-full rounded-xl border px-3 py-2">
+        {cards.map((card) => (
+          <option key={card.slug} value={card.slug}>
+            {card.name}
+          </option>
+        ))}
+      </select>
+      {vehicle ? <EditorialPanel vehicle={vehicle} /> : <p className="text-sm text-slate-500">Chọn một mẫu đang mở bán.</p>}
+    </div>
+  );
+}
+
+function TechPanel({ techId }: { techId: string | null }) {
+  const [id, setId] = useState(techId ?? TECHNOLOGIES[0].id);
+  const tech = TECHNOLOGIES.find((item) => item.id === id) ?? TECHNOLOGIES[0];
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap gap-2">
+        {TECHNOLOGIES.map((item) => (
+          <button key={item.id} type="button" onClick={() => setId(item.id)} className={item.id === tech.id ? "rounded-full bg-slate-950 px-3 py-1.5 text-xs text-white" : "rounded-full border px-3 py-1.5 text-xs"}>
+            {item.label}
+          </button>
+        ))}
+      </div>
+      <h3 className="font-display text-3xl">{tech.label}</h3>
+      <p className="max-w-2xl text-sm leading-7 text-slate-600">{tech.summary}</p>
+      <Link href="/charging" className="inline-flex text-sm font-semibold text-[#0066CC]">
+        Mạng sạc VIETCHARGE
+      </Link>
+    </div>
+  );
+}

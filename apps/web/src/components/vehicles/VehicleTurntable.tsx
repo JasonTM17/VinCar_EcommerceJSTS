@@ -28,6 +28,7 @@ import {
   getRealGalleryViews,
   getSpinViews,
 } from "@/lib/car-assets";
+import { detailTurntableMode } from "@/lib/storefront-ui";
 import { CAMERA_PRESETS, type CameraPresetId } from "./Vehicle3DCanvas";
 
 const Vehicle3DCanvas = dynamic(
@@ -38,6 +39,7 @@ const Vehicle3DCanvas = dynamic(
 export type VehicleTurntableProps = {
   slug: string;
   vehicleName?: string;
+  posterImage?: string | null;
   accentHex?: string;
   colorName?: string;
   colorChangeSeq?: number;
@@ -54,6 +56,7 @@ type ViewMode = "real" | "studio" | "3d";
 export function VehicleTurntable({
   slug,
   vehicleName,
+  posterImage,
   accentHex,
   colorName,
   colorChangeSeq = 0,
@@ -63,8 +66,15 @@ export function VehicleTurntable({
   const realViews = getRealGalleryViews(slug);
   const spinViews = getSpinViews(slug);
   const name = getDisplayVehicleName(slug, vehicleName ?? "Lạc Việt EV");
+  const photoSrc = posterImage?.trim() || getCarImage(slug);
 
-  const [viewMode, setViewMode] = useState<ViewMode>("3d");
+  const [viewMode, setViewMode] = useState<ViewMode>(
+    detailTurntableMode({
+      posterImage: photoSrc,
+      hasSpin: Boolean(spinViews?.length),
+      hasReal: Boolean(realViews?.length),
+    }),
+  );
   const [preset, setPreset] = useState<CameraPresetId>("hero34");
   const [resetSeq, setResetSeq] = useState(0);
   const [zoomTrigger, setZoomTrigger] = useState({ delta: 0, seq: 0 });
@@ -512,7 +522,7 @@ export function VehicleTurntable({
                   />
                 ))
               ) : (
-                <img src={getCarImage(slug)} alt={name} className="max-h-full max-w-full object-contain p-4" />
+                <img src={photoSrc} alt={name} className="max-h-full max-w-full object-contain p-4" />
               )}
             </div>
 

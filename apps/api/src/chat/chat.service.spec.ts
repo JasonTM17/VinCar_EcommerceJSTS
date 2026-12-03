@@ -122,7 +122,23 @@ describe('ChatService RAG hybrid (feature-flagged)', () => {
   it('never lets a retrieval failure break chat', async () => {
     const { service } = makeService({ flag: true, rag: 'throw' });
     const result = await service.postMessage({ message: 'Xe dưới 700 triệu' });
+    expect(result.message).toEqual(expect.objectContaining({ role: 'ASSISTANT' }));
     expect(result.message.content).toContain('Hiện chưa có mẫu xe đang mở bán');
+  });
+
+  it('returns a reply object when the feature-flag lookup fails', async () => {
+    const { prisma } = makePrisma();
+    const flags = {
+      isEnabled: jest.fn().mockRejectedValue(new Error('flag table down')),
+    } as unknown as FeatureFlagService;
+    const rag = { answer: jest.fn() } as unknown as RagAnswerService;
+    const service = new ChatService(prisma, flags, rag);
+
+    const result = await service.postMessage({ message: 'Xe dưới 700 triệu' });
+
+    expect(result.message.content.length).toBeGreaterThan(0);
+    expect(result.message.role).toBe('ASSISTANT');
+    expect(rag.answer).not.toHaveBeenCalled();
   });
 
   it('breaks same-millisecond history ties with a stable id order', async () => {

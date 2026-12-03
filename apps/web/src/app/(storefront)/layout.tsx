@@ -1,9 +1,9 @@
 import type { ReactNode } from "react";
 import type { Metadata } from "next";
-import { Header } from "@/components/common/Header";
 import { Footer } from "@/components/common/Footer";
 import { ChatWidget } from "@/components/chat/ChatWidget";
 import { JsonLd } from "@/components/seo/JsonLd";
+import { StorefrontShell } from "@/components/storefront/StorefrontShell";
 
 const SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000").replace(/\/+$/, "");
 
@@ -51,10 +51,14 @@ const websiteJsonLd = {
 export default function StorefrontLayout({ children }: { children: ReactNode }) {
   return (
     <div className="flex min-h-screen flex-col">
+      <script
+        dangerouslySetInnerHTML={{
+          __html: `try{if(localStorage.getItem("lv-theme-mode")==="dark")document.documentElement.setAttribute("data-theme","dark")}catch(e){}`,
+        }}
+      />
       <JsonLd data={organizationJsonLd} />
       <JsonLd data={websiteJsonLd} />
-      <Header />
-      <div className="flex-1">{children}</div>
+      <StorefrontShell>{children}</StorefrontShell>
       <Footer />
       <ChatWidget />
     </div>

@@ -6,7 +6,7 @@
     "dev": "nest start --watch",
     "build": "nest build",
     "start": "node dist/main.js",
-    "test": "jest --passWithNoTests",
+    "test": "jest --passWithNoTests && node --test src/finance/finance.simulate.test.mjs src/catalog/storefront-migration.test.mjs",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

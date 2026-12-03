@@ -1,6 +1,7 @@
 import { PrismaClient } from '@prisma/client';
 import type { Prisma } from '@prisma/client';
 import * as bcrypt from 'bcryptjs';
+import { seedStorefrontCatalog } from './storefront-catalog';
 
 const prisma = new PrismaClient();
 
@@ -513,6 +514,8 @@ async function main() {
 
     seededModelsBySlug.set(car.slug, { modelId: vModel.id, trimIds });
   }
+
+  await seedStorefrontCatalog(prisma, vinfast.id);
 
   // 3. Dealers across Vietnam
   const dealer = await prisma.dealer.upsert({

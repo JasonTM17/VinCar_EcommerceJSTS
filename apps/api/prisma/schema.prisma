@@ -46,6 +46,14 @@ model VehicleModel {
   seats     Int
   powertrain String
   status    String       @default("PUBLISHED")
+  /// Storefront grouping key (do-thi, pho-thong, gia-dinh, hieu-nang, doanh-nghiep).
+  segment    String?
+  bodyStyle  String?
+  cardImage  String?
+  heroImage  String?
+  gallery    Json?
+  specGroups Json?
+  listing    Json?
   trims     VehicleTrim[]
   createdAt DateTime     @default(now())
   promotions PromotionModel[]
@@ -62,6 +70,8 @@ model VehicleTrim {
   basePriceVnd BigInt
   rangeKm      Int
   batteryKwh   Decimal?        @db.Decimal(10, 2)
+  powerHp      Int?
+  accelLabel   String?
   colors       ExteriorColor[]
   options      TrimOption[]
   excludedFrom PromotionExcludedTrim[]
@@ -77,6 +87,7 @@ model ExteriorColor {
   name          String
   hex           String
   surchargeVnd  BigInt       @default(0)
+  imageUrl      String?
 
   @@index([trimId])
 }
@@ -98,6 +109,8 @@ model Dealer {
   city            String
   address         String
   phone           String
+  /// Empty until a 360 tour is published. The storefront shows “Sắp ra mắt” instead of an embed.
+  vrUrl           String?
   status          String           @default("ACTIVE")
   testDrives      TestDrive[]
   orders          Order[]

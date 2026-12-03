@@ -1,5 +1,7 @@
+import { NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { CatalogController } from './catalog.controller';
+import { serializeVehicle } from './serialize-vehicle';
 
 describe('CatalogController', () => {
   const findMany = jest.fn();
@@ -57,5 +59,44 @@ describe('CatalogController', () => {
     expect(findMany).not.toHaveBeenCalled();
     expect(response.data).toEqual([]);
     expect(response.meta).toEqual({ page: Number.MAX_SAFE_INTEGER, limit: 50, total: 0, pages: 0 });
+  });
+
+  it('serializes prices as integer VND strings and keeps gallery and spec groups', () => {
+    const payload = serializeVehicle({
+      id: 'm1',
+      name: 'LV-Sedan S3',
+      slug: 'lv-sedan-s3',
+      status: 'PUBLISHED',
+      brand: { id: 'brand-1', name: 'Lạc Việt EV', slug: 'vinfast' },
+      gallery: [{ src: '/assets/cars/studio-4k/lv-sedan-s3-pearl.webp', label: 'Studio' }],
+      specGroups: [{ title: 'Phiên bản', rows: [{ label: 'Standard', value: '430 km' }] }],
+      trims: [
+        {
+          name: 'Standard',
+          basePriceVnd: 479000000n,
+          rangeKm: 430,
+          batteryKwh: { toString: () => '60.00' },
+          colors: [{ name: 'Đen', hex: '#111', surchargeVnd: 0n, imageUrl: '/assets/cars/catalog-32/lv-sedan-s3-black.webp' }],
+          options: [{ name: 'Sạc', priceVnd: 9500000n }],
+        },
+      ],
+    });
+
+    expect(payload.trims[0].basePriceVnd).toBe('479000000');
+    expect(payload.trims[0].colors[0].surchargeVnd).toBe('0');
+    expect(payload.trims[0].options[0].priceVnd).toBe('9500000');
+    expect(payload.trims[0].colors[0].imageUrl).toBe('/assets/cars/catalog-32/lv-sedan-s3-black.webp');
+    expect(payload.gallery).toEqual([{ src: '/assets/cars/studio-4k/lv-sedan-s3-pearl.webp', label: 'Studio' }]);
+    expect(payload.specGroups[0].rows[0]).toEqual({ label: 'Standard', value: '430 km' });
+    expect(payload.brand).toEqual({ name: 'Lạc Việt EV' });
+    expect(JSON.stringify(payload)).not.toMatch(/479000000\.|9500000\./);
+  });
+
+  it('does not publish an unpublished model', async () => {
+    const findUnique = jest.fn().mockResolvedValue({ slug: 'hidden', status: 'DRAFT', trims: [] });
+    const draftController = new CatalogController({ vehicleModel: { findUnique } } as unknown as PrismaService);
+
+    await expect(draftController.detail('hidden')).rejects.toBeInstanceOf(NotFoundException);
+    expect(findUnique).toHaveBeenCalledWith(expect.objectContaining({ where: { slug: 'hidden' } }));
   });
 });

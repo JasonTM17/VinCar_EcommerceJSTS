@@ -1,9 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import { EDITORIAL_VEHICLES, FLAGSHIP_SLUGS } from "@/lib/car-assets";
+import { apiFetch } from "@/lib/api";
+import { installmentLabel } from "@/lib/storefront-ui";
+import { formatVND } from "@/lib/formatters";
 
 const BASE_PRICES: Record<string, number> = {
   "vf-7": 850_000_000,
@@ -37,14 +40,34 @@ export function HomeCostCalculator() {
   const onRoadTotal = effectivePrice + selectedCity.plateFee + registrationTax;
 
   const prepaidAmount = Math.round((effectivePrice * prepaidPercent) / 100);
-  const loanAmount = effectivePrice - prepaidAmount;
-  const months = years * 12;
-  const monthlyRate = 0.075 / 12;
-  const monthlyPayment =
-    loanAmount > 0
-      ? (loanAmount * monthlyRate * Math.pow(1 + monthlyRate, months)) /
-        (Math.pow(1 + monthlyRate, months) - 1)
-      : 0;
+  const loanVnd = (BigInt(effectivePrice) * BigInt(100 - prepaidPercent)) / 100n;
+  const [paymentLabel, setPaymentLabel] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (loanVnd <= 0n) {
+      setPaymentLabel(formatVND(0));
+      return;
+    }
+    let cancelled = false;
+    apiFetch<{ monthlyPaymentVnd: string }>("/finance/simulate", {
+      method: "POST",
+      body: JSON.stringify({
+        principalVnd: loanVnd.toString(),
+        annualRateBps: 750,
+        termMonths: years * 12,
+        method: "EQUAL_PAYMENT",
+      }),
+    })
+      .then((result) => {
+        if (!cancelled) setPaymentLabel(installmentLabel(result));
+      })
+      .catch(() => {
+        if (!cancelled) setPaymentLabel("Chưa có số trả góp");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [loanVnd, years]);
 
   return (
     <section id="calculator" className="bg-white text-slate-900 py-20 px-6 lg:px-16 border-t border-slate-200 scroll-mt-16">
@@ -135,7 +158,7 @@ export function HomeCostCalculator() {
             <div>
               <div className="flex justify-between text-xs uppercase tracking-wider text-slate-500 font-semibold mb-2">
                 <span>Thời hạn vay</span>
-                <span className="text-[#0066CC]">{years} năm ({months} tháng)</span>
+                <span className="text-[#0066CC]">{years} năm ({years * 12} tháng)</span>
               </div>
               <input
                 type="range"
@@ -173,7 +196,7 @@ export function HomeCostCalculator() {
                 Ước tính trả góp mỗi tháng (~7.5%/năm)
               </span>
               <div className="font-display text-3xl font-semibold text-white mt-1">
-                {formatVnd(monthlyPayment)}
+                {paymentLabel ?? "Đang lấy số trả góp"}
                 <span className="text-xs font-normal text-slate-400"> / tháng</span>
               </div>
             </div>

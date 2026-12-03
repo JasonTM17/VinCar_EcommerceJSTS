@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { ArrowRight, Loader2 } from "lucide-react";
 import { apiFetch, type Vehicle } from "@/lib/api";
 import { getDisplayColorName, getDisplayVehicleName, isShowroomVehicle } from "@/lib/car-assets";
+import { detailTurntableImage } from "@/lib/storefront-ui";
 import { VehicleTurntable } from "@/components/vehicles/VehicleTurntable";
 
 const toVnd = (val: string | number | bigint) => `${Number(val).toLocaleString("vi-VN")} ₫`;
@@ -174,6 +175,7 @@ export default function Configurator({
               <VehicleTurntable
                 slug={selectedVehicle.slug}
                 vehicleName={displayName}
+                posterImage={detailTurntableImage(selectedVehicle, currentColor)}
                 accentHex={currentColor?.hex}
                 colorName={getDisplayColorName(currentColor?.name)}
                 colorChangeSeq={colorChangeSeq}

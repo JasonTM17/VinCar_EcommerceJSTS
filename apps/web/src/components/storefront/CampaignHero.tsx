@@ -1,0 +1,73 @@
+"use client";
+
+import { useState } from "react";
+import { HERO_CAMPAIGNS, heroPriceLabel } from "@/lib/storefront-ui";
+import { useStorefront } from "@/components/storefront/storefront-context";
+
+export function CampaignHero() {
+  const { vehicles, openTool } = useStorefront();
+  const [active, setActive] = useState(0);
+  const current = HERO_CAMPAIGNS[active] ?? HERO_CAMPAIGNS[0];
+
+  return (
+    <section className="relative min-h-[72vh] w-full overflow-hidden bg-[#0B0B0C]" data-hero="campaigns">
+      {HERO_CAMPAIGNS.map((campaign, index) => {
+        const visible = index === active;
+        const price = heroPriceLabel(vehicles, campaign.vehicleSlug);
+        return (
+          <article
+            key={campaign.id}
+            id={`hero-${campaign.id}`}
+            data-campaign={campaign.id}
+            hidden={!visible}
+            className={visible ? "absolute inset-0 min-h-[72vh]" : "absolute inset-0 hidden"}
+          >
+            <img
+              src={campaign.image}
+              srcSet={campaign.srcSet}
+              sizes="100vw"
+              alt={campaign.alt}
+              className="absolute inset-0 h-full w-full object-cover"
+            />
+            <div className={campaign.tone === "light" ? "absolute inset-0 bg-gradient-to-r from-white/80 via-white/35 to-transparent" : "absolute inset-0 bg-gradient-to-r from-black/70 via-black/25 to-transparent"} />
+            <div className={`relative z-10 flex min-h-[72vh] max-w-3xl flex-col justify-end px-6 pb-28 pt-16 lg:px-16 ${campaign.tone === "light" ? "text-slate-950" : "text-white"}`}>
+              <p className="text-[11px] font-semibold uppercase tracking-[0.22em]">{campaign.eyebrow}</p>
+              <h1 className="font-display mt-3 text-4xl font-medium leading-tight sm:text-6xl">{campaign.headline}</h1>
+              <p className="mt-4 max-w-xl text-sm leading-7 sm:text-base">{campaign.subtitle}</p>
+              {price && <p className="mt-4 text-lg font-semibold">{price}</p>}
+              <div className="mt-6 flex flex-wrap gap-3">
+                <button
+                  type="button"
+                  onClick={() => openTool(campaign.primaryTool, { modelSlug: campaign.vehicleSlug })}
+                  className="rounded-full bg-[#0066CC] px-5 py-2.5 text-sm font-semibold text-white"
+                >
+                  {campaign.primaryLabel}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openTool("test-drive", { modelSlug: campaign.vehicleSlug })}
+                  className="rounded-full border border-current px-5 py-2.5 text-sm font-semibold"
+                >
+                  Đăng ký lái thử
+                </button>
+              </div>
+            </div>
+          </article>
+        );
+      })}
+      <div className="absolute inset-x-0 bottom-0 z-20 flex gap-2 overflow-x-auto px-6 py-4 lg:px-16">
+        {HERO_CAMPAIGNS.map((campaign, index) => (
+          <button
+            key={campaign.id}
+            type="button"
+            onClick={() => setActive(index)}
+            className={`shrink-0 rounded-full px-3 py-1.5 text-xs font-semibold ${index === active ? "bg-white text-slate-950" : "bg-black/40 text-white"}`}
+          >
+            {campaign.tabLabel}
+          </button>
+        ))}
+      </div>
+      <p className="sr-only">{current.headline}</p>
+    </section>
+  );
+}
