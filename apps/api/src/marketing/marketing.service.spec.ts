@@ -285,6 +285,175 @@ describe('MarketingService.recordCampaignEvents', () => {
     const service = makeService(eventPrisma(null));
     await expect(service.recordCampaignEvents('camp-404', { type: 'CLICKED', count: 10 })).rejects.toThrow(NotFoundException);
   });
+
+  it('records a funnel batch above 50 and counts a malformed batch as one', async () => {
+    const prisma = eventPrisma(campaign());
+    const service = makeService(prisma);
+    const recorded = await service.recordCampaignEvents('camp-1', { type: 'OPENED', count: 51 });
+    expect(recorded).toEqual({ recorded: 51, batched: true });
+    const created = prisma.marketingEvent.create.mock.calls[0][0].data as {
+      type: string;
+      valueVnd: bigint;
+      metadata: { batchCount: number };
+    };
+    expect(created).toEqual({ campaignId: 'camp-1', type: 'OPENED', valueVnd: 0n, metadata: { batchCount: 51 } });
+    const stats = service.buildCampaignStats([
+      created,
+      { type: 'OPENED', valueVnd: 0n, metadata: { batchCount: 'nope' } },
+      { type: 'SPEND', valueVnd: 10n },
+      { type: 'CONVERTED', valueVnd: 4n },
+    ]);
+    expect(stats.opened).toBe(52);
+    expect(stats.spendVnd).toBe('10');
+    expect(stats.convertedValueVnd).toBe('4');
+    expect(stats.sent).toBe(0);
+  });
+});
+
+describe('MarketingService.listBanners', () => {
+  it('omits a hidden banner and an out-of-window banner from the public list while an active in-window banner remains', async () => {
+    const now = Date.now();
+    const banners = [
+      { id: 'hidden', title: 'Ẩn', status: 'HIDDEN', placement: 'HOME_HERO', priority: 100, startsAt: null, endsAt: null },
+      {
+        id: 'future',
+        title: 'Chưa tới',
+        status: 'ACTIVE',
+        placement: 'HOME_HERO',
+        priority: 90,
+        startsAt: new Date(now + 86_400_000),
+        endsAt: null,
+      },
+      {
+        id: 'ended',
+        title: 'Đã hết',
+        status: 'ACTIVE',
+        placement: 'HOME_HERO',
+        priority: 80,
+        startsAt: null,
+        endsAt: new Date(now - 86_400_000),
+      },
+      { id: 'low', title: 'Thấp', status: 'ACTIVE', placement: 'HOME_HERO', priority: 1, startsAt: null, endsAt: null },
+      {
+        id: 'high',
+        title: 'Cao',
+        status: 'ACTIVE',
+        placement: 'HOME_HERO',
+        priority: 10,
+        startsAt: new Date(now - 86_400_000),
+        endsAt: new Date(now + 86_400_000),
+      },
+      { id: 'other', title: 'Khác vị trí', status: 'ACTIVE', placement: 'CHECKOUT', priority: 99, startsAt: null, endsAt: null },
+    ];
+    const prisma = { banner: { findMany: jest.fn().mockResolvedValue(banners) } };
+    const service = makeService(prisma);
+
+    const visible = await service.listBanners('HOME_HERO');
+
+    expect(visible.map((banner) => banner.id)).toEqual(['high', 'low']);
+  });
+});
+
+describe('MarketingService banner writes', () => {
+  const stored = {
+    id: 'banner-1',
+    title: 'Cũ',
+    subtitle: null,
+    imageUrl: '/old.jpg',
+    linkUrl: null,
+    placement: 'HOME_HERO',
+    status: 'ACTIVE',
+    priority: 0,
+    startsAt: null as Date | null,
+    endsAt: null as Date | null,
+  };
+
+  it('creates a banner and updates its content, placement, priority, and window', async () => {
+    const prisma = {
+      banner: {
+        create: jest.fn().mockResolvedValue({ id: 'banner-1' }),
+        findUnique: jest.fn().mockResolvedValue(stored),
+        update: jest.fn().mockResolvedValue({ id: 'banner-1' }),
+      },
+    };
+    const service = makeService(prisma);
+    await service.createBanner({
+      title: ' Ra mắt ',
+      imageUrl: ' /hero.jpg ',
+      placement: 'HOME_STRIP',
+      priority: 4,
+      startsAt: '2026-12-01T00:00:00.000Z',
+      endsAt: '2026-12-31T00:00:00.000Z',
+    });
+    expect(prisma.banner.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        title: 'Ra mắt',
+        imageUrl: '/hero.jpg',
+        placement: 'HOME_STRIP',
+        priority: 4,
+        startsAt: new Date('2026-12-01T00:00:00.000Z'),
+        endsAt: new Date('2026-12-31T00:00:00.000Z'),
+      }),
+    });
+
+    await service.updateBanner('banner-1', {
+      title: 'Mới',
+      placement: 'CHECKOUT',
+      priority: 8,
+      startsAt: '2026-12-02T00:00:00.000Z',
+      endsAt: '2026-12-20T00:00:00.000Z',
+    });
+    expect(prisma.banner.update).toHaveBeenCalledWith({
+      where: { id: 'banner-1' },
+      data: expect.objectContaining({
+        title: 'Mới',
+        placement: 'CHECKOUT',
+        priority: 8,
+        startsAt: new Date('2026-12-02T00:00:00.000Z'),
+        endsAt: new Date('2026-12-20T00:00:00.000Z'),
+      }),
+    });
+  });
+
+  it('hides a banner by setting status HIDDEN', async () => {
+    const prisma = {
+      banner: {
+        findUnique: jest.fn().mockResolvedValue(stored),
+        update: jest.fn().mockResolvedValue({ ...stored, status: 'HIDDEN' }),
+      },
+    };
+    const service = makeService(prisma);
+    await service.setBannerStatus('banner-1', 'HIDDEN');
+    expect(prisma.banner.update).toHaveBeenCalledWith({ where: { id: 'banner-1' }, data: { status: 'HIDDEN' } });
+  });
+});
+
+describe('MarketingService.overview', () => {
+  it('keeps marketing overview spend and attributed value all-time', async () => {
+    const prisma = {
+      coupon: { count: jest.fn().mockResolvedValue(0) },
+      couponRedemption: {
+        count: jest.fn().mockResolvedValue(0),
+        aggregate: jest.fn().mockResolvedValue({ _sum: { discountVnd: 0n } }),
+      },
+      marketingCampaign: {
+        count: jest.fn().mockResolvedValue(1),
+        findMany: jest.fn().mockResolvedValue([]),
+      },
+      marketingEvent: {
+        aggregate: jest.fn().mockResolvedValue({ _sum: { valueVnd: 80n } }),
+        findMany: jest.fn().mockResolvedValue([]),
+      },
+      newsletterSubscriber: { count: jest.fn().mockResolvedValue(2) },
+    };
+    const service = makeService(prisma);
+
+    const overview = await service.overview();
+
+    expect(prisma.marketingEvent.aggregate.mock.calls.map((call) => call[0].where)).toEqual([{ type: 'SPEND' }, { type: 'CONVERTED' }]);
+    expect(overview.campaigns.totalSpendVnd).toBe('80');
+    expect(overview.campaigns.attributedValueVnd).toBe('80');
+  });
 });
 
 describe('MarketingService.previewCoupon', () => {

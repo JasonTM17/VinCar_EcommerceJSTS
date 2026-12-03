@@ -138,6 +138,95 @@ export class TrackCampaignEventDto {
   type!: 'OPENED' | 'CLICKED';
 }
 
+const BANNER_PLACEMENTS = ['HOME_HERO', 'HOME_STRIP', 'VEHICLE_DETAIL', 'CHECKOUT'] as const;
+
+export class CreateBannerDto {
+  @IsString()
+  @MinLength(1)
+  @MaxLength(160)
+  title!: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(240)
+  subtitle?: string;
+
+  @IsString()
+  @MinLength(1)
+  @MaxLength(2000)
+  imageUrl!: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(2000)
+  linkUrl?: string;
+
+  @IsOptional()
+  @IsIn(BANNER_PLACEMENTS)
+  placement?: (typeof BANNER_PLACEMENTS)[number];
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(10_000)
+  priority?: number;
+
+  @IsOptional()
+  @IsDateString()
+  startsAt?: string | null;
+
+  @IsOptional()
+  @IsDateString()
+  endsAt?: string | null;
+}
+
+export class UpdateBannerDto {
+  @IsOptional()
+  @IsString()
+  @MinLength(1)
+  @MaxLength(160)
+  title?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(240)
+  subtitle?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MinLength(1)
+  @MaxLength(2000)
+  imageUrl?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(2000)
+  linkUrl?: string | null;
+
+  @IsOptional()
+  @IsIn(BANNER_PLACEMENTS)
+  placement?: (typeof BANNER_PLACEMENTS)[number];
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(10_000)
+  priority?: number;
+
+  @IsOptional()
+  @IsDateString()
+  startsAt?: string | null;
+
+  @IsOptional()
+  @IsDateString()
+  endsAt?: string | null;
+}
+
+export class UpdateBannerStatusDto {
+  @IsIn(['ACTIVE', 'HIDDEN'])
+  status!: 'ACTIVE' | 'HIDDEN';
+}
+
 export class ValidateCouponDto {
   @IsString()
   code!: string;

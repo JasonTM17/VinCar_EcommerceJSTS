@@ -30,9 +30,15 @@ function makePrisma() {
     refund: { count: jest.fn().mockResolvedValue(1) },
     coupon: { count: jest.fn().mockResolvedValue(2) },
     marketingCampaign: { count: jest.fn().mockResolvedValue(1) },
-    marketingEvent: { aggregate: jest.fn().mockResolvedValue({ _sum: { valueVnd: 500_000_000n } }) },
+    marketingEvent: {
+      aggregate: jest.fn().mockResolvedValue({ _sum: { valueVnd: 500_000_000n } }),
+      findMany: jest.fn().mockResolvedValue([]),
+    },
     testDrive: { count: jest.fn().mockResolvedValue(4) },
-    chatMessage: { count: jest.fn().mockResolvedValue(30) },
+    chatMessage: {
+      count: jest.fn().mockResolvedValue(30),
+      findMany: jest.fn().mockResolvedValue([]),
+    },
     assistantConsult: { findMany: jest.fn().mockResolvedValue([]) },
     $transaction: jest.fn(async (fn: (client: unknown) => Promise<unknown>) => fn(tx)),
   };
@@ -159,6 +165,103 @@ describe('AssistantService', () => {
 
     expect(result.citations).toHaveLength(1);
     expect(String(result.answer).match(/\[\d+\]/g)?.every((label) => label === '[1]')).toBe(true);
+  });
+
+  it('counts in-window SPEND and CONVERTED only and leaves out-of-window rows out of the snapshot', async () => {
+    const { service, prisma } = makeService({ flagEnabled: true, llm: 'ok' });
+    const inside = new Date(Date.now() - 24 * 60 * 60 * 1000);
+    const outside = new Date(Date.now() - 40 * 24 * 60 * 60 * 1000);
+    (prisma as unknown as { marketingEvent: { findMany: jest.Mock } }).marketingEvent.findMany.mockResolvedValue([
+      { type: 'SPEND', valueVnd: 100n, createdAt: inside },
+      { type: 'SPEND', valueVnd: 999n, createdAt: outside },
+      { type: 'CONVERTED', valueVnd: 250n, createdAt: inside },
+      { type: 'CONVERTED', valueVnd: 1n, createdAt: outside },
+      { type: 'SENT', valueVnd: 5_000n, createdAt: inside },
+    ]);
+
+    const snapshot = await service.buildSnapshot();
+
+    expect(snapshot.marketingSpendVnd).toBe('100');
+    expect(snapshot.attributedValueVnd).toBe('250');
+    expect(snapshot.marketingRoas).toBe(2.5);
+    expect(snapshot.chatMessages).toBe(30);
+  });
+
+  it('returns null marketing ROAS when in-window spend is 0', async () => {
+    const { service, prisma } = makeService({ flagEnabled: true, llm: 'ok' });
+    const inside = new Date(Date.now() - 24 * 60 * 60 * 1000);
+    const outside = new Date(Date.now() - 40 * 24 * 60 * 60 * 1000);
+    (prisma as unknown as { marketingEvent: { findMany: jest.Mock } }).marketingEvent.findMany.mockResolvedValue([
+      { type: 'SPEND', valueVnd: 999n, createdAt: outside },
+      { type: 'CONVERTED', valueVnd: 250n, createdAt: inside },
+    ]);
+
+    const snapshot = await service.buildSnapshot();
+
+    expect(snapshot.marketingSpendVnd).toBe('0');
+    expect(snapshot.attributedValueVnd).toBe('250');
+    expect(snapshot.marketingRoas).toBeNull();
+  });
+
+  it('splits chatbot usage into rule-based, grounded llm with a citation, grounded extractive without a citation, a user question, and both consult modes, excluding out-of-window rows', async () => {
+    const { service, prisma } = makeService({ flagEnabled: true, llm: 'ok' });
+    const inside = new Date(Date.now() - 24 * 60 * 60 * 1000);
+    const outside = new Date(Date.now() - 40 * 24 * 60 * 60 * 1000);
+    const db = prisma as unknown as {
+      chatMessage: { findMany: jest.Mock };
+      assistantConsult: { findMany: jest.Mock };
+    };
+    db.chatMessage.findMany.mockResolvedValue([
+      { sessionId: 's1', role: 'USER', metadata: { pageContext: '/xe' }, createdAt: inside },
+      { sessionId: 's1', role: 'ASSISTANT', metadata: { intent: 'price' }, createdAt: inside },
+      {
+        sessionId: 's2',
+        role: 'ASSISTANT',
+        metadata: { mode: 'rag', ragMode: 'llm', citations: [{ sourceKey: 'bao-hanh' }] },
+        createdAt: inside,
+      },
+      {
+        sessionId: 's2',
+        role: 'ASSISTANT',
+        metadata: { mode: 'rag', ragMode: 'extractive', citations: [] },
+        createdAt: inside,
+      },
+      {
+        sessionId: 's3',
+        role: 'ASSISTANT',
+        metadata: { mode: 'rag', ragMode: 'llm', citations: [{ sourceKey: 'cu' }] },
+        createdAt: outside,
+      },
+      { sessionId: 's3', role: 'USER', metadata: null, createdAt: outside },
+    ]);
+    db.assistantConsult.findMany.mockResolvedValue([
+      { mode: 'llm', createdAt: inside },
+      { mode: 'extractive', createdAt: inside },
+      { mode: 'llm', createdAt: outside },
+    ]);
+
+    const snapshot = await service.buildSnapshot();
+
+    expect(db.chatMessage.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ select: { sessionId: true, role: true, metadata: true, createdAt: true } }),
+    );
+    expect(db.assistantConsult.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ select: { mode: true, createdAt: true } }),
+    );
+    expect(snapshot.chatMessages).toBe(30);
+    expect(snapshot.chatbotUsage).toEqual({
+      sessionsTouched: 2,
+      userQuestions: 1,
+      ruleBasedReplies: 1,
+      groundedReplies: 2,
+      groundedLlmReplies: 1,
+      groundedExtractiveReplies: 1,
+      groundedWithCitation: 1,
+      consultsLlm: 1,
+      consultsExtractive: 1,
+      groundedRate: 0.6667,
+      citationRate: 0.5,
+    });
   });
 
   it('omits knowledge citations when the LLM answers solely from metrics without [n]', async () => {

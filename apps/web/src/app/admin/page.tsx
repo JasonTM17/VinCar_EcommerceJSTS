@@ -77,6 +77,9 @@ type Analytics = {
     couponRedemptions30d: number;
     couponDiscountVnd30d: string;
     newsletterSubscribers: number;
+    spendVnd30d?: string;
+    attributedValueVnd30d?: string;
+    roas30d?: number | null;
   };
   finance?: {
     commissionAccruedVnd: string;
@@ -690,6 +693,26 @@ export default function Admin() {
                         <div className="rounded-lg bg-slate-50 p-2.5">
                           <span className="text-slate-500 block">Xe sẵn kho (IN_STOCK)</span>
                           <strong className="text-sm text-emerald-700">{inventorySummary.IN_STOCK ?? 0} xe</strong>
+                        </div>
+                        <div className="rounded-lg bg-slate-50 p-2.5">
+                          <span className="text-slate-500 block">Chi marketing (30N)</span>
+                          <strong className="text-sm text-slate-900">
+                            {analytics.marketing.spendVnd30d == null ? "—" : vnd(analytics.marketing.spendVnd30d)}
+                          </strong>
+                        </div>
+                        <div className="rounded-lg bg-slate-50 p-2.5">
+                          <span className="text-slate-500 block">Giá trị quy đổi (30N)</span>
+                          <strong className="text-sm text-slate-900">
+                            {analytics.marketing.attributedValueVnd30d == null ? "—" : vnd(analytics.marketing.attributedValueVnd30d)}
+                          </strong>
+                        </div>
+                        <div className="rounded-lg bg-slate-50 p-2.5">
+                          <span className="text-slate-500 block">ROAS (30N)</span>
+                          <strong className="text-sm text-slate-900">
+                            {analytics.marketing.roas30d == null
+                              ? "—"
+                              : `${analytics.marketing.roas30d.toLocaleString("vi-VN", { maximumFractionDigits: 2 })}×`}
+                          </strong>
                         </div>
                       </div>
                     )}

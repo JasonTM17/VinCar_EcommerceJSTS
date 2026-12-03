@@ -20,6 +20,7 @@ type CampaignStats = {
   sent?: number;
   opened?: number;
   clicked?: number;
+  subscribed?: number;
   converted?: number;
   spendVnd?: string | number;
   convertedValueVnd?: string | number;
@@ -57,6 +58,41 @@ type Coupon = {
 };
 
 type Subscriber = { id: string; email: string; status: string; createdAt: string };
+
+type BannerRow = {
+  id: string;
+  title: string;
+  subtitle: string | null;
+  imageUrl: string;
+  linkUrl: string | null;
+  placement: string;
+  status: string;
+  priority: number;
+  startsAt: string | null;
+  endsAt: string | null;
+};
+
+const BANNER_PLACEMENTS = [
+  { value: "HOME_HERO", label: "Trang chủ" },
+  { value: "HOME_STRIP", label: "Dải trang chủ" },
+  { value: "VEHICLE_DETAIL", label: "Chi tiết xe" },
+  { value: "CHECKOUT", label: "Thanh toán" },
+];
+
+const FUNNEL_TYPES = [
+  { value: "SENT", label: "Đã gửi" },
+  { value: "OPENED", label: "Đã mở" },
+  { value: "CLICKED", label: "Đã bấm" },
+  { value: "SUBSCRIBED", label: "Đăng ký" },
+];
+
+function toDateTimeLocal(iso: string | null): string {
+  if (!iso) return "";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
+  const pad = (part: number) => String(part).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
 
 type CreateCouponBody = {
   code: string;
@@ -96,6 +132,7 @@ export default function AdminMarketing() {
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
   const [coupons, setCoupons] = useState<Coupon[]>([]);
   const [subscribers, setSubscribers] = useState<Subscriber[]>([]);
+  const [banners, setBanners] = useState<BannerRow[]>([]);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
@@ -124,21 +161,35 @@ export default function AdminMarketing() {
   const [pPerUserLimit, setPPerUserLimit] = useState("1");
 
   const [spendDrafts, setSpendDrafts] = useState<Record<string, string>>({});
+  const [funnelType, setFunnelType] = useState<Record<string, string>>({});
+  const [funnelCount, setFunnelCount] = useState<Record<string, string>>({});
+  const [showBannerForm, setShowBannerForm] = useState(false);
+  const [bannerId, setBannerId] = useState<string | null>(null);
+  const [bTitle, setBTitle] = useState("");
+  const [bSubtitle, setBSubtitle] = useState("");
+  const [bImage, setBImage] = useState("");
+  const [bLink, setBLink] = useState("");
+  const [bPlacement, setBPlacement] = useState("HOME_HERO");
+  const [bPriority, setBPriority] = useState("0");
+  const [bStartsAt, setBStartsAt] = useState("");
+  const [bEndsAt, setBEndsAt] = useState("");
 
   const load = useCallback(async () => {
     setError("");
     try {
       const auth = { token: token() };
-      const [o, c, p, s] = await Promise.all([
+      const [o, c, p, s, b] = await Promise.all([
         apiFetch<MarketingOverview>("/admin/marketing/overview", auth),
         apiFetch<Campaign[]>("/admin/campaigns", auth),
         apiFetch<Coupon[]>("/admin/coupons", auth),
         apiFetch<Subscriber[]>("/admin/newsletter/subscribers", auth),
+        apiFetch<BannerRow[]>("/admin/banners", auth),
       ]);
       setOverview(o);
       setCampaigns(Array.isArray(c) ? c : []);
       setCoupons(Array.isArray(p) ? p : []);
       setSubscribers(Array.isArray(s) ? s : []);
+      setBanners(Array.isArray(b) ? b : []);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -236,6 +287,104 @@ export default function AdminMarketing() {
       });
       setSpendDrafts((prev) => ({ ...prev, [id]: "" }));
       setNotice("Đã ghi nhận chi phí cho chiến dịch.");
+      await load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusyId("");
+    }
+  }
+
+  async function recordFunnel(id: string) {
+    const raw = (funnelCount[id] ?? "").trim();
+    const count = raw === "" ? 1 : Number(raw);
+    if (!Number.isInteger(count) || count < 1 || count > 100000) {
+      setError("Số lượt phễu phải là số nguyên từ 1 đến 100000.");
+      return;
+    }
+    setBusyId(id);
+    setError("");
+    setNotice("");
+    try {
+      await apiFetch(`/admin/campaigns/${id}/events`, {
+        method: "POST",
+        token: token(),
+        body: JSON.stringify({ type: funnelType[id] ?? "SENT", count }),
+      });
+      setFunnelCount((prev) => ({ ...prev, [id]: "" }));
+      setNotice("Đã ghi nhận sự kiện phễu.");
+      await load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusyId("");
+    }
+  }
+
+  function openBanner(row?: BannerRow) {
+    setBannerId(row?.id ?? null);
+    setBTitle(row?.title ?? "");
+    setBSubtitle(row?.subtitle ?? "");
+    setBImage(row?.imageUrl ?? "");
+    setBLink(row?.linkUrl ?? "");
+    setBPlacement(row?.placement ?? "HOME_HERO");
+    setBPriority(String(row?.priority ?? 0));
+    setBStartsAt(toDateTimeLocal(row?.startsAt ?? null));
+    setBEndsAt(toDateTimeLocal(row?.endsAt ?? null));
+    setShowBannerForm(true);
+  }
+
+  async function saveBanner() {
+    if (!bTitle.trim() || !bImage.trim()) {
+      setError("Vui lòng nhập tiêu đề và ảnh banner.");
+      return;
+    }
+    const priority = Number(bPriority || "0");
+    if (!Number.isInteger(priority) || priority < 0 || priority > 10000) {
+      setError("Độ ưu tiên phải là số nguyên từ 0 đến 10000.");
+      return;
+    }
+    const body = {
+      title: bTitle.trim(),
+      subtitle: bSubtitle.trim() || null,
+      imageUrl: bImage.trim(),
+      linkUrl: bLink.trim() || null,
+      placement: bPlacement,
+      priority,
+      startsAt: bStartsAt ? new Date(bStartsAt).toISOString() : null,
+      endsAt: bEndsAt ? new Date(bEndsAt).toISOString() : null,
+    };
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      if (bannerId) {
+        await apiFetch(`/admin/banners/${bannerId}`, { method: "PATCH", token: token(), body: JSON.stringify(body) });
+        setNotice("Đã cập nhật banner.");
+      } else {
+        await apiFetch("/admin/banners", { method: "POST", token: token(), body: JSON.stringify(body) });
+        setNotice("Đã tạo banner.");
+      }
+      setShowBannerForm(false);
+      await load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function setBannerVisibility(row: BannerRow, status: "ACTIVE" | "HIDDEN") {
+    setBusyId(row.id);
+    setError("");
+    setNotice("");
+    try {
+      await apiFetch(`/admin/banners/${row.id}/status`, {
+        method: "PATCH",
+        token: token(),
+        body: JSON.stringify({ status }),
+      });
+      setNotice(status === "HIDDEN" ? "Đã ẩn banner." : "Đã hiện banner.");
       await load();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -355,35 +504,65 @@ export default function AdminMarketing() {
     { title: "Ngân sách", dataIndex: "budgetVnd", render: (value: string | number | undefined) => vnd(value) },
     { title: "Chi tiêu", render: (_, c) => vnd(c.stats?.spendVnd ?? "0") },
     { title: "Giá trị", render: (_, c) => vnd(c.stats?.convertedValueVnd ?? "0") },
+    { title: "Đã gửi", render: (_, c) => Number(c.stats?.sent ?? 0).toLocaleString("vi-VN") },
+    { title: "Đã mở", render: (_, c) => Number(c.stats?.opened ?? 0).toLocaleString("vi-VN") },
+    { title: "Đã bấm", render: (_, c) => Number(c.stats?.clicked ?? 0).toLocaleString("vi-VN") },
+    { title: "Đăng ký", render: (_, c) => Number(c.stats?.subscribed ?? 0).toLocaleString("vi-VN") },
     { title: "CTR", render: (_, c) => metric(c.stats?.ctr, "%") },
     { title: "CVR", render: (_, c) => metric(c.stats?.cvr, "%") },
     { title: "ROAS", render: (_, c) => (c.stats?.roas == null ? "—" : metric(c.stats.roas, "x")) },
     {
       title: "Thao tác",
       render: (_, c) => (
-        <Space wrap size={8}>
-          {c.status === "RUNNING" ? (
-            <Button size="small" loading={busyId === c.id} onClick={() => setCampaignStatus(c.id, "PAUSED")}>
-              Tạm dừng
+        <Space orientation="vertical" size={8}>
+          <Space wrap size={8}>
+            {c.status === "RUNNING" ? (
+              <Button size="small" loading={busyId === c.id} onClick={() => setCampaignStatus(c.id, "PAUSED")}>
+                Tạm dừng
+              </Button>
+            ) : (
+              <Button size="small" type="primary" loading={busyId === c.id} onClick={() => setCampaignStatus(c.id, "RUNNING")}>
+                Chạy
+              </Button>
+            )}
+            <Input
+              type="number"
+              min={0}
+              value={spendDrafts[c.id] ?? ""}
+              onChange={(e) => setSpendDrafts((prev) => ({ ...prev, [c.id]: e.target.value }))}
+              placeholder="Số tiền (₫)"
+              aria-label={`Số tiền chi phí cho chiến dịch ${c.code}`}
+              style={{ width: 112 }}
+              disabled={busyId === c.id}
+            />
+            <Button size="small" loading={busyId === c.id} onClick={() => recordSpend(c.id)}>
+              Ghi nhận chi phí
             </Button>
-          ) : (
-            <Button size="small" type="primary" loading={busyId === c.id} onClick={() => setCampaignStatus(c.id, "RUNNING")}>
-              Chạy
+          </Space>
+          <Space wrap size={8}>
+            <Select
+              aria-label={`Loại sự kiện phễu ${c.code}`}
+              value={funnelType[c.id] ?? "SENT"}
+              onChange={(value) => setFunnelType((prev) => ({ ...prev, [c.id]: value }))}
+              options={FUNNEL_TYPES}
+              style={{ width: 130 }}
+              disabled={busyId === c.id}
+            />
+            <Input
+              type="number"
+              min={1}
+              max={100000}
+              value={funnelCount[c.id] ?? ""}
+              onChange={(e) => setFunnelCount((prev) => ({ ...prev, [c.id]: e.target.value }))}
+              placeholder="Số lượt"
+              aria-label={`Số lượt phễu cho chiến dịch ${c.code}`}
+              style={{ width: 96 }}
+              disabled={busyId === c.id}
+            />
+            <Button size="small" loading={busyId === c.id} onClick={() => recordFunnel(c.id)}>
+              Ghi phễu
             </Button>
-          )}
-          <Input
-            type="number"
-            min={0}
-            value={spendDrafts[c.id] ?? ""}
-            onChange={(e) => setSpendDrafts((prev) => ({ ...prev, [c.id]: e.target.value }))}
-            placeholder="Số tiền (₫)"
-            aria-label={`Số tiền chi phí cho chiến dịch ${c.code}`}
-            style={{ width: 112 }}
-            disabled={busyId === c.id}
-          />
-          <Button size="small" loading={busyId === c.id} onClick={() => recordSpend(c.id)}>
-            Ghi nhận chi phí
-          </Button>
+          </Space>
         </Space>
       ),
     },
@@ -677,6 +856,111 @@ export default function AdminMarketing() {
           columns={subscriberColumns}
           dataSource={subscribers.slice(0, 20)}
         />
+      </Card>
+
+      <Card
+        title="Banner storefront"
+        extra={
+          <Space wrap>
+            <Typography.Text type="secondary">{loaded ? `${banners.length} banner` : "Đang tải dữ liệu…"}</Typography.Text>
+            <Button type="primary" icon={<PlusOutlined />} onClick={() => openBanner()}>
+              Tạo banner
+            </Button>
+          </Space>
+        }
+      >
+        <Table<BannerRow>
+          size="middle"
+          rowKey="id"
+          loading={!loaded}
+          pagination={{ pageSize: 10, hideOnSinglePage: true }}
+          scroll={{ x: 880 }}
+          locale={{
+            emptyText: <TableEmpty title="Chưa có banner" hint="Nhấn “Tạo banner” để thêm banner lên storefront." />,
+          }}
+          dataSource={banners}
+          columns={[
+            { title: "Tiêu đề", dataIndex: "title" },
+            {
+              title: "Vị trí",
+              dataIndex: "placement",
+              render: (value: string) => BANNER_PLACEMENTS.find((item) => item.value === value)?.label ?? value,
+            },
+            { title: "Ưu tiên", dataIndex: "priority" },
+            { title: "Trạng thái", dataIndex: "status", render: (value: string) => <StatusTag status={value} /> },
+            {
+              title: "Khung giờ",
+              render: (_, row) =>
+                row.startsAt || row.endsAt
+                  ? `${row.startsAt ? new Date(row.startsAt).toLocaleString("vi-VN") : "—"} → ${row.endsAt ? new Date(row.endsAt).toLocaleString("vi-VN") : "—"}`
+                  : "—",
+            },
+            {
+              title: "Thao tác",
+              render: (_, row) => (
+                <Space wrap size={8}>
+                  <Button size="small" onClick={() => openBanner(row)} disabled={busyId === row.id}>
+                    Sửa
+                  </Button>
+                  {row.status === "HIDDEN" ? (
+                    <Button size="small" type="primary" loading={busyId === row.id} onClick={() => setBannerVisibility(row, "ACTIVE")}>
+                      Hiện
+                    </Button>
+                  ) : (
+                    <Popconfirm title="Ẩn banner này?" okText="Ẩn" cancelText="Hủy" onConfirm={() => setBannerVisibility(row, "HIDDEN")}>
+                      <Button size="small" danger loading={busyId === row.id}>
+                        Ẩn
+                      </Button>
+                    </Popconfirm>
+                  )}
+                </Space>
+              ),
+            },
+          ]}
+        />
+        <Modal
+          open={showBannerForm}
+          title={bannerId ? "Sửa banner" : "Tạo banner"}
+          onCancel={() => setShowBannerForm(false)}
+          onOk={() => void saveBanner()}
+          confirmLoading={busy}
+          okText={bannerId ? "Lưu" : "Tạo"}
+          cancelText="Hủy"
+        >
+          <Form layout="vertical">
+            <Form.Item label="Tiêu đề" required>
+              <Input aria-label="Tiêu đề banner" value={bTitle} onChange={(e) => setBTitle(e.target.value)} />
+            </Form.Item>
+            <Form.Item label="Phụ đề">
+              <Input aria-label="Phụ đề banner" value={bSubtitle} onChange={(e) => setBSubtitle(e.target.value)} />
+            </Form.Item>
+            <Form.Item label="Ảnh" required>
+              <Input aria-label="Ảnh banner" value={bImage} onChange={(e) => setBImage(e.target.value)} />
+            </Form.Item>
+            <Form.Item label="Liên kết">
+              <Input aria-label="Liên kết banner" value={bLink} onChange={(e) => setBLink(e.target.value)} />
+            </Form.Item>
+            <Form.Item label="Vị trí">
+              <Select aria-label="Vị trí banner" value={bPlacement} onChange={setBPlacement} options={BANNER_PLACEMENTS} />
+            </Form.Item>
+            <Form.Item label="Ưu tiên">
+              <Input
+                type="number"
+                min={0}
+                max={10000}
+                aria-label="Độ ưu tiên banner"
+                value={bPriority}
+                onChange={(e) => setBPriority(e.target.value)}
+              />
+            </Form.Item>
+            <Form.Item label="Bắt đầu">
+              <Input type="datetime-local" aria-label="Bắt đầu hiển thị banner" value={bStartsAt} onChange={(e) => setBStartsAt(e.target.value)} />
+            </Form.Item>
+            <Form.Item label="Kết thúc">
+              <Input type="datetime-local" aria-label="Kết thúc hiển thị banner" value={bEndsAt} onChange={(e) => setBEndsAt(e.target.value)} />
+            </Form.Item>
+          </Form>
+        </Modal>
       </Card>
     </div>
   );

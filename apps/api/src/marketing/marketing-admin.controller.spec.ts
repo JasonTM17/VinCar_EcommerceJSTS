@@ -2,9 +2,12 @@ import { ForbiddenException } from '@nestjs/common';
 
 import {
   AddCampaignSpendDto,
+  CreateBannerDto,
   CreateCampaignDto,
   CreateCouponDto,
   RecordCampaignEventDto,
+  UpdateBannerDto,
+  UpdateBannerStatusDto,
   UpdateCampaignStatusDto,
   UpdateCouponStatusDto,
 } from './dto';
@@ -25,6 +28,10 @@ describe('MarketingAdminController', () => {
     recordCampaignEvents: jest.fn(),
     listSubscribers: jest.fn(),
     overview: jest.fn(),
+    listAdminBanners: jest.fn(),
+    createBanner: jest.fn(),
+    updateBanner: jest.fn(),
+    setBannerStatus: jest.fn(),
   };
   const controller = new MarketingAdminController(marketingApi as unknown as MarketingService);
 
@@ -48,6 +55,10 @@ describe('MarketingAdminController', () => {
     ['recordEvents', 'recordCampaignEvents', (user) => controller.recordEvents(user, 'c1', dto as RecordCampaignEventDto)],
     ['listSubscribers', 'listSubscribers', (user) => controller.listSubscribers(user)],
     ['overview', 'overview', (user) => controller.overview(user)],
+    ['listAdminBanners', 'listAdminBanners', (user) => controller.listAdminBanners(user)],
+    ['createBanner', 'createBanner', (user) => controller.createBanner(user, dto as CreateBannerDto)],
+    ['updateBanner', 'updateBanner', (user) => controller.updateBanner(user, 'b1', dto as UpdateBannerDto)],
+    ['setBannerStatus', 'setBannerStatus', (user) => controller.setBannerStatus(user, 'b1', dto as UpdateBannerStatusDto)],
   ];
 
   it.each(routes)('denies non-admin callers on %s and never touches the service', (_name, serviceMethod, call) => {
