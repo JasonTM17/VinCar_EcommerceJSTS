@@ -3,6 +3,7 @@ import { AuditModule } from '../audit/audit.module';
 import { AuthModule } from '../auth/auth.module';
 import { CmsModule } from '../cms/cms.module';
 import { PrismaService } from '../prisma/prisma.service';
+import { SellingModule } from '../selling/selling.module';
 import { AdminAssistantController } from './admin-assistant.controller';
 import { AdminFeatureFlagsController } from './admin-flags.controller';
 import { AdminRagController } from './admin-rag.controller';
@@ -11,11 +12,13 @@ import { FeatureFlagService } from './feature-flag.service';
 import { RagAnswerService } from './rag-answer.service';
 import { RagIndexService } from './rag-index.service';
 import { RagLlmClient } from './rag-llm.client';
+import { RoleConsultController } from './role-consult.controller';
+import { RoleConsultService } from './role-consult.service';
 
 @Module({
-  imports: [AuthModule, AuditModule, CmsModule],
-  controllers: [AdminFeatureFlagsController, AdminRagController, AdminAssistantController],
-  providers: [FeatureFlagService, RagIndexService, RagLlmClient, RagAnswerService, AssistantService, PrismaService],
+  imports: [AuthModule, AuditModule, CmsModule, SellingModule],
+  controllers: [AdminFeatureFlagsController, AdminRagController, AdminAssistantController, RoleConsultController],
+  providers: [FeatureFlagService, RagIndexService, RagLlmClient, RagAnswerService, AssistantService, RoleConsultService, PrismaService],
   exports: [RagAnswerService, FeatureFlagService],
 })
 export class RagModule {}

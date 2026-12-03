@@ -24,6 +24,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { ApiError, apiFetch } from "@/lib/api";
 import { formatVND } from "@/lib/formatters";
 import { getCarImage, getDisplayVehicleName } from "@/lib/car-assets";
+import { RoleConsultPanel } from "@/components/consult/RoleConsultPanel";
 
 interface OrderItem {
   id: string;
@@ -380,6 +381,13 @@ export default function CustomerPortalPage() {
             </button>
           </div>
         )}
+
+        <RoleConsultPanel
+          title="Tư vấn đơn của tôi"
+          detail="Chỉ dùng đơn, cọc, báo giá và lịch lái thử của tài khoản này."
+          endpoint="/consult/buyer"
+          prompts={["Tôi còn phải cọc bao nhiêu?", "Lịch lái thử của tôi", "Bước tiếp theo với đơn đang mở"]}
+        />
 
         {loading && !finance ? (
           <FinanceSummaryCardSkeleton />

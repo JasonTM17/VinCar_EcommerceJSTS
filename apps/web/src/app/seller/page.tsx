@@ -31,6 +31,7 @@ import {
   WalletOutlined,
 } from "@ant-design/icons";
 import { apiFetch } from "@/lib/api";
+import { RoleConsultPanel } from "@/components/consult/RoleConsultPanel";
 import { SellerGuard } from "@/app/seller/SellerGuard";
 import { DeltaPctChip } from "@/components/finance/StatDeltaCard";
 import { TrendChart } from "@/components/finance/TrendChart";
@@ -333,6 +334,13 @@ function SellerOverviewContent() {
 
   return (
     <div className="space-y-6">
+      <RoleConsultPanel
+        title="Tư vấn showroom"
+        detail="Chỉ dùng đơn, kho, lịch lái thử và payout của showroom đang chọn."
+        endpoint="/consult/seller"
+        dealerId={scope.needsManagerScope ? scope.dealerId : null}
+        prompts={["Đơn nào đang chờ xử lý?", "Kho còn bao nhiêu xe?", "Payout đang chờ là bao nhiêu?"]}
+      />
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <Typography.Title level={3} style={{ marginTop: 0, marginBottom: 4 }}>

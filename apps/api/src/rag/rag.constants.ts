@@ -38,6 +38,8 @@ export const RAG_REINDEX_TTL_MS = clampInt(process.env.RAG_REINDEX_TTL_MS, 5_000
  * the seeded initial value and acts as fallback before seeding. */
 export const RAG_CHAT_FLAG = 'RAG_CHAT_ENABLED';
 export const RAG_ASSISTANT_FLAG = 'RAG_ADMIN_ASSISTANT_ENABLED';
+/** Buyer and seller consults. Separate from the admin assistant so a dealer never sees platform-wide figures. */
+export const RAG_ROLE_CONSULT_FLAG = 'RAG_ROLE_CONSULT_ENABLED';
 
 /** Flag reads are hot (one per chat message); a short cache keeps them cheap
  * while admin toggles still take effect within seconds. */

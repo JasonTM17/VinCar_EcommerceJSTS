@@ -970,6 +970,7 @@ async function main() {
   // the first creation; the admin console owns runtime toggles afterwards.
   const ragChatDefault = process.env.RAG_CHAT_ENABLED === 'true';
   const assistantDefault = process.env.RAG_ADMIN_ASSISTANT_ENABLED === 'true';
+  const roleConsultDefault = process.env.RAG_ROLE_CONSULT_ENABLED !== 'false';
   await prisma.featureFlag.upsert({
     where: { key: 'RAG_CHAT_ENABLED' },
     update: {},
@@ -986,6 +987,15 @@ async function main() {
       key: 'RAG_ADMIN_ASSISTANT_ENABLED',
       enabled: assistantDefault,
       description: 'Trợ lý tư vấn AI cho quản trị.',
+    },
+  });
+  await prisma.featureFlag.upsert({
+    where: { key: 'RAG_ROLE_CONSULT_ENABLED' },
+    update: {},
+    create: {
+      key: 'RAG_ROLE_CONSULT_ENABLED',
+      enabled: roleConsultDefault,
+      description: 'Tư vấn RAG cho người mua và người bán, mỗi bên chỉ thấy dữ liệu của mình.',
     },
   });
 
