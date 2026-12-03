@@ -187,9 +187,11 @@ export type ShowcaseCard = {
   priceLabel: string;
   rangeKm: number;
   seats: number;
+  powerHp: number | null;
   popular: boolean;
   fresh: boolean;
   offer: boolean;
+  colors: Array<{ name: string; hex: string }>;
 };
 
 export type OverlayState = {
@@ -266,6 +268,7 @@ export function toShowcaseCard(vehicle: CatalogVehicle): ShowcaseCard | null {
   if (vehicle.status && vehicle.status !== "PUBLISHED") return null;
   const priceVnd = lowestPriceVnd(vehicle.trims);
   if (!priceVnd) return null;
+  const pricedTrim = vehicle.trims.find((trim) => trim.basePriceVnd === priceVnd);
   const rangeKm = vehicle.trims.reduce((max, trim) => Math.max(max, trim.rangeKm || 0), 0);
   return {
     slug: vehicle.slug,
@@ -277,10 +280,72 @@ export function toShowcaseCard(vehicle: CatalogVehicle): ShowcaseCard | null {
     priceLabel: formatVND(priceVnd),
     rangeKm,
     seats: vehicle.seats ?? 0,
+    powerHp: pricedTrim?.powerHp ?? null,
     popular: Boolean(vehicle.listing?.popular),
     fresh: Boolean(vehicle.listing?.fresh),
     offer: Boolean(vehicle.listing?.offer),
+    colors: showcaseColors(vehicle.trims),
   };
+}
+
+function showcaseColors(trims: CatalogTrim[]): Array<{ name: string; hex: string }> {
+  const seen = new Set<string>();
+  const colors: Array<{ name: string; hex: string }> = [];
+  for (const trim of trims) {
+    for (const color of trim.colors ?? []) {
+      const hex = color.hex?.trim();
+      if (!hex || seen.has(hex.toLowerCase())) continue;
+      seen.add(hex.toLowerCase());
+      colors.push({ name: color.name, hex });
+      if (colors.length === 5) return colors;
+    }
+  }
+  return colors;
+}
+
+export const COMPARE_LIMIT = 3;
+
+export function toggleComparePick(current: readonly string[], slug: string, limit = COMPARE_LIMIT): string[] {
+  if (current.includes(slug)) return current.filter((item) => item !== slug);
+  if (current.length >= limit) return [...current];
+  return [...current, slug];
+}
+
+export type CompareFact = {
+  id: string;
+  label: string;
+  values: string[];
+  /** Index of the stronger catalog value. Null when the row is a tie or not comparable. */
+  leadIndex: number | null;
+};
+
+export function compareFacts(cards: readonly ShowcaseCard[]): CompareFact[] {
+  if (cards.length === 0) return [];
+  const priceLead = leadIndex(cards.map((card) => card.priceVnd), "low");
+  const rangeLead = leadIndex(cards.map((card) => String(card.rangeKm)), "high");
+  const seatLead = leadIndex(cards.map((card) => String(card.seats)), "high");
+  const powerValues = cards.map((card) => (card.powerHp != null ? String(card.powerHp) : ""));
+  return [
+    { id: "price", label: "Giá từ", values: cards.map((card) => card.priceLabel), leadIndex: priceLead },
+    { id: "range", label: "Tầm hoạt động", values: cards.map((card) => `${card.rangeKm} km`), leadIndex: rangeLead },
+    { id: "seats", label: "Số chỗ", values: cards.map((card) => `${card.seats} chỗ`), leadIndex: seatLead },
+    {
+      id: "power",
+      label: "Công suất",
+      values: powerValues.map((value) => (value ? `${value} HP` : "—")),
+      leadIndex: leadIndex(powerValues, "high"),
+    },
+    { id: "body", label: "Kiểu dáng", values: cards.map((card) => card.bodyStyle || "—"), leadIndex: null },
+  ];
+}
+
+function leadIndex(values: readonly string[], direction: "low" | "high"): number | null {
+  const numbers = values.map((value) => (/^\d+$/.test(value) ? BigInt(value) : null));
+  const present = numbers.filter((value): value is bigint => value !== null);
+  if (present.length < 2) return null;
+  const best = present.reduce((winner, value) => (direction === "low" ? (value < winner ? value : winner) : value > winner ? value : winner));
+  const winners = numbers.flatMap((value, index) => (value === best ? [index] : []));
+  return winners.length === 1 ? winners[0] : null;
 }
 
 export function showcaseCards(vehicles: CatalogVehicle[]): ShowcaseCard[] {
@@ -292,11 +357,22 @@ export function showcaseCards(vehicles: CatalogVehicle[]): ShowcaseCard[] {
 
 export function filterShowcase(
   cards: ShowcaseCard[],
-  input: { segment?: string | null; tab?: ShowcaseTab; query?: string },
+  input: {
+    segment?: string | null;
+    tab?: ShowcaseTab;
+    query?: string;
+    bodyStyle?: string | null;
+    seats?: number | null;
+    maxPriceVnd?: string | null;
+  },
 ): ShowcaseCard[] {
   const query = input.query?.trim().toLocaleLowerCase("vi") ?? "";
+  const maxPrice = input.maxPriceVnd && /^\d+$/.test(input.maxPriceVnd) ? BigInt(input.maxPriceVnd) : null;
   return cards.filter((card) => {
     if (input.segment && card.segment !== input.segment) return false;
+    if (input.bodyStyle && card.bodyStyle !== input.bodyStyle) return false;
+    if (input.seats != null && card.seats !== input.seats) return false;
+    if (maxPrice !== null && /^\d+$/.test(card.priceVnd) && BigInt(card.priceVnd) > maxPrice) return false;
     if (input.tab === "popular" && !card.popular) return false;
     if (input.tab === "fresh" && !card.fresh) return false;
     if (input.tab === "offer" && !card.offer) return false;

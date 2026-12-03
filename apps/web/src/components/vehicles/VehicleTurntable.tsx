@@ -28,6 +28,7 @@ import {
   getRealGalleryViews,
   getSpinViews,
 } from "@/lib/car-assets";
+import { ColorStage } from "@/components/vehicles/ColorStage";
 import { detailTurntableMode } from "@/lib/storefront-ui";
 import { CAMERA_PRESETS, type CameraPresetId } from "./Vehicle3DCanvas";
 
@@ -99,10 +100,8 @@ export function VehicleTurntable({
   const swipeDoneRef = useRef(false);
 
   useEffect(() => {
-    if (colorChangeSeq > 0) {
-      setViewMode("3d");
-    }
-  }, [colorChangeSeq]);
+    if (colorChangeSeq > 0 && !posterImage?.trim()) setViewMode("3d");
+  }, [colorChangeSeq, posterImage]);
 
   useEffect(() => {
     setRealIdx(0);
@@ -522,7 +521,13 @@ export function VehicleTurntable({
                   />
                 ))
               ) : (
-                <img src={photoSrc} alt={name} className="max-h-full max-w-full object-contain p-4" />
+                <ColorStage
+                  src={photoSrc}
+                  alt={name}
+                  hex={accentHex}
+                  className="h-full w-full"
+                  imageClassName="max-h-full max-w-full object-contain p-4"
+                />
               )}
             </div>
 

@@ -176,26 +176,7 @@ function MegaPanel({
             <X className="h-4 w-4" />
           </button>
         </div>
-        {menuId === "san-pham" && (
-          <div>
-            <div className="mb-4 flex flex-wrap gap-2 text-xs text-slate-500">
-              {SHOWCASE_SEGMENTS.map((segment) => (
-                <span key={segment.id} className="rounded-full bg-slate-100 px-2 py-1">{segment.label}</span>
-              ))}
-            </div>
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              {cards.slice(0, 9).map((card) => (
-                <Link key={card.slug} href={`/vehicles/${card.slug}`} onClick={onClose} className="flex items-center gap-3 rounded-2xl border border-slate-200 p-3 hover:border-[#0066CC]">
-                  {card.image && <img src={card.image} alt="" className="h-12 w-20 object-contain" />}
-                  <span>
-                    <span className="block text-sm font-semibold">{card.name}</span>
-                    <span className="text-xs text-[#0066CC]">{card.priceLabel}</span>
-                  </span>
-                </Link>
-              ))}
-            </div>
-          </div>
-        )}
+        {menuId === "san-pham" && <ProductMenu cards={cards} onClose={onClose} />}
         {menuId === "cong-nghe" && (
           <div className="grid gap-3 sm:grid-cols-2">
             {TECHNOLOGIES.map((tech) => (
@@ -238,6 +219,50 @@ function MegaPanel({
       </div>
     </div>
   );
+}
+
+function ProductMenu({ cards, onClose }: { cards: ReturnType<typeof showcaseCards>; onClose: () => void }) {
+  const [segment, setSegment] = useState<string | null>(null);
+  const visible = cards.filter((card) => !segment || card.segment === segment).slice(0, 9);
+  return (
+    <div>
+      <div className="mb-4 flex flex-wrap gap-2" role="group" aria-label="Phân khúc">
+        <button type="button" aria-pressed={segment === null} onClick={() => setSegment(null)} className={segmentChip(segment === null)}>
+          Tất cả
+        </button>
+        {SHOWCASE_SEGMENTS.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            aria-pressed={segment === item.id}
+            onClick={() => setSegment(item.id)}
+            className={segmentChip(segment === item.id)}
+          >
+            {item.label}
+          </button>
+        ))}
+      </div>
+      {visible.length === 0 ? (
+        <p className="text-sm text-slate-500">Chưa có xe trong phân khúc này.</p>
+      ) : (
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {visible.map((card) => (
+            <Link key={card.slug} href={`/vehicles/${card.slug}`} onClick={onClose} className="flex items-center gap-3 rounded-2xl border border-slate-200 p-3 hover:border-[#0066CC]">
+              {card.image ? <img src={card.image} alt="" className="h-12 w-20 object-contain" /> : null}
+              <span>
+                <span className="block text-sm font-semibold">{card.name}</span>
+                <span className="text-xs text-[#0066CC]">{card.priceLabel}</span>
+              </span>
+            </Link>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function segmentChip(active: boolean) {
+  return active ? "rounded-full bg-slate-950 px-3 py-1 text-xs font-semibold text-white" : "rounded-full bg-slate-100 px-3 py-1 text-xs text-slate-600";
 }
 
 function PanelLink({ href, label, onClick }: { href: string; label: string; onClick: () => void }) {
