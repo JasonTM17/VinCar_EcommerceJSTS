@@ -1,0 +1,243 @@
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+enum Role {
+  CUSTOMER
+  STAFF
+  ADMIN
+}
+
+enum VehicleType {
+  CAR
+  MOTORBIKE
+}
+
+enum VehicleCategory {
+  MOTORBIKE_2P
+  MINI_4P
+  EV_5P
+  MPV_7P
+  CARGO_VAN
+}
+
+enum BookingStatus {
+  PENDING
+  CONFIRMED
+  COMPLETED
+  CANCELLED
+}
+
+enum OrderStatus {
+  AWAITING_PAYMENT
+  PAID
+  CANCELLED
+  REFUNDED
+}
+
+// 1. Quản lý Người dùng & Phân quyền
+model User {
+  id             String         @id @default(uuid())
+  email          String         @unique
+  passwordHash   String
+  fullName       String
+  phoneNumber    String?
+  address        String?
+  role           Role           @default(CUSTOMER)
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+  
+  testDrives     TestDrive[]
+  orders         Order[]
+  serviceBookings ServiceBooking[]
+
+  @@map("users")
+}
+
+// 2. Danh mục Dòng xe (VF 3, VF 7, Evo 200, Lux EV, Limo 7, EC Van...)
+model VehicleModel {
+  id                String          @id @default(uuid())
+  name              String          // Ví dụ: VinFast VF 7
+  slug              String          @unique // vinfast-vf-7
+  type              VehicleType     // CAR hoặc MOTORBIKE
+  category          VehicleCategory @default(EV_5P)
+  passengerCapacity Int             @default(5)     // Số hành khách chở được
+  payloadKg         Int             @default(450)   // Khối lượng thực tải (kg)
+  tagline           String?         // "Mãnh lực tiên phong"
+  description       String?         @db.Text
+  basePrice         Decimal         @db.Decimal(14, 2)
+  thumbnailUrl      String
+  isFeatured        Boolean         @default(false)
+  
+  variants     VehicleVariant[]
+  colors       VehicleColor[]
+  specs        VehicleSpec[]
+  testDrives   TestDrive[]
+  orders       Order[]
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+
+  @@map("vehicle_models")
+}
+
+// 3. Biến thể phiên bản xe (Eco, Plus, Kèm pin, Thuê pin)
+model VehicleVariant {
+  id             String        @id @default(uuid())
+  modelId        String
+  name           String        // Ví dụ: "VF 7 Plus - Không kèm pin"
+  price          Decimal       @db.Decimal(14, 2)
+  batteryOption  String        // "THUE_PIN" | "KEM_PIN"
+  rangePerCharge Int           // Quãng đường đi được (km)
+  powerHp        Int?          // Công suất cực đại (HP)
+  acceleration   String?       // 0-100 km/h (s)
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  model          VehicleModel  @relation(fields: [modelId], references: [id], onDelete: Cascade)
+  orders         Order[]
+
+  @@map("vehicle_variants")
+}
+
+// 4. Bảng màu sắc xe ngoại thất
+model VehicleColor {
+  id           String        @id @default(uuid())
+  modelId      String
+  colorName    String        // "Brahminy White", "VinFast Blue", "Desat Silver"
+  colorHex     String        // #003087
+  imageUrl     String        // Ảnh xe render màu đó
+  extraPrice   Decimal       @default(0) @db.Decimal(12, 2)
+  createdAt    DateTime      @default(now())
+
+  model        VehicleModel  @relation(fields: [modelId], references: [id], onDelete: Cascade)
+  orders       Order[]
+
+  @@map("vehicle_colors")
+}
+
+// 5. Thông số kỹ thuật chi tiết
+model VehicleSpec {
+  id           String        @id @default(uuid())
+  modelId      String
+  category     String        // "Kích thước & Trọng lượng", "Động cơ & Vận hành", "Pin & Sạc", "An toàn & Công nghệ"
+  specKey      String        // "Dài x Rộng x Cao", "Chiều dài cơ sở", "Thời gian sạc nhanh (10-70%)"
+  specValue    String        // "4.545 x 1.890 x 1.635 mm", "24 phút"
+
+  model        VehicleModel  @relation(fields: [modelId], references: [id], onDelete: Cascade)
+
+  @@map("vehicle_specs")
+}
+
+// 6. Showroom / Đại lý ủy quyền
+model Showroom {
+  id           String        @id @default(uuid())
+  name         String        // "VinFast Thảo Điền"
+  address      String
+  city         String        // "TP. Hồ Chí Minh"
+  district     String        // "TP. Thủ Đức"
+  phoneNumber  String
+  latitude     Float
+  longitude    Float
+  openHours    String        @default("08:00 - 21:00")
+  createdAt    DateTime      @default(now())
+  
+  testDrives   TestDrive[]
+  orders       Order[]
+
+  @@map("showrooms")
+}
+
+// 7. Mạng lưới trạm sạc xe điện
+model ChargingStation {
+  id             String        @id @default(uuid())
+  name           String        // "Trạm sạc Vincom Mega Mall Thảo Điền"
+  address        String
+  city           String
+  latitude       Float
+  longitude      Float
+  totalPorts     Int           // Tổng số trụ sạc
+  availablePorts Int           // Số trụ còn trống
+  powerType      String        // "AC 11kW, DC 30kW, DC 60kW, DC 250kW"
+  is247          Boolean       @default(true)
+  createdAt      DateTime      @default(now())
+
+  @@map("charging_stations")
+}
+
+// 8. Đăng ký lái thử (Test Drive)
+model TestDrive {
+  id             String         @id @default(uuid())
+  userId         String?
+  customerName   String
+  customerPhone  String
+  customerEmail  String
+  driverLicense  String?
+  modelId        String
+  showroomId     String
+  preferredDate  DateTime
+  status         BookingStatus  @default(PENDING)
+  notes          String?
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  user           User?          @relation(fields: [userId], references: [id])
+  model          VehicleModel   @relation(fields: [modelId], references: [id])
+  showroom       Showroom       @relation(fields: [showroomId], references: [id])
+
+  @@map("test_drives")
+}
+
+// 9. Đơn đặt cọc mua xe trực tuyến
+model Order {
+  id             String         @id @default(uuid())
+  orderNumber    String         @unique // VF-20261112-XXXX
+  userId         String?
+  customerName   String
+  customerPhone  String
+  customerEmail  String
+  citizenId      String?        // Số CCCD
+  modelId        String
+  variantId      String
+  colorId        String
+  showroomId     String         // Showroom nhận bàn giao xe
+  depositAmount  Decimal        @db.Decimal(14, 2) // Tiền đặt cọc (VD: 15.000.000 VNĐ)
+  totalCarPrice  Decimal        @db.Decimal(14, 2) // Giá trị xe
+  status         OrderStatus    @default(AWAITING_PAYMENT)
+  paymentMethod  String         // "VNPAY", "MOMO", "BANK_TRANSFER"
+  transactionId  String?
+  paidAt         DateTime?
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  user           User?          @relation(fields: [userId], references: [id])
+  model          VehicleModel   @relation(fields: [modelId], references: [id])
+  variant        VehicleVariant @relation(fields: [variantId], references: [id])
+  color          VehicleColor   @relation(fields: [colorId], references: [id])
+  showroom       Showroom       @relation(fields: [showroomId], references: [id])
+
+  @@map("orders")
+}
+
+// 10. Đặt lịch bảo dưỡng định kỳ / Dịch vụ hậu mãi
+model ServiceBooking {
+  id              String         @id @default(uuid())
+  userId          String?
+  fullName        String
+  phone           String
+  vinNumber       String         // Số khung 17 ký tự
+  serviceType     String         // "Bảo dưỡng định kỳ", "Kiểm tra pin", "Sửa chữa"
+  appointmentDate DateTime
+  notes           String?
+  status          BookingStatus  @default(PENDING)
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  user            User?          @relation(fields: [userId], references: [id])
+
+  @@map("service_bookings")
+}
