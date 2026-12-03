@@ -7,6 +7,7 @@ import { apiFetch } from "@/lib/api";
 import { EditorialPanel } from "@/components/storefront/EditorialPanel";
 import { useStorefront } from "@/components/storefront/storefront-context";
 import {
+  compareFacts,
   HEADER_TOOLS,
   TECHNOLOGIES,
   catalogSearchPath,
@@ -170,36 +171,41 @@ function ComparePanel({ vehicles, initialSlugs }: { vehicles: CatalogVehicle[]; 
               <tr>
                 <th className="py-2 pr-3 font-medium text-slate-500">Hạng mục</th>
                 {chosen.map((card) => (
-                  <th key={card.slug} className="py-2 pr-3">{card.name}</th>
+                  <th key={card.slug} className="py-2 pr-3">
+                    <Link href={`/vehicles/${card.slug}`} className="font-semibold text-slate-950">
+                      {card.name}
+                    </Link>
+                  </th>
                 ))}
               </tr>
             </thead>
             <tbody>
-              <tr>
-                <td className="py-2 pr-3 text-slate-500">Giá từ</td>
-                {chosen.map((card) => (
-                  <td key={card.slug} className="py-2 pr-3 font-semibold">{card.priceLabel}</td>
-                ))}
-              </tr>
-              <tr>
-                <td className="py-2 pr-3 text-slate-500">Tầm hoạt động</td>
-                {chosen.map((card) => (
-                  <td key={card.slug} className="py-2 pr-3">{card.rangeKm} km</td>
-                ))}
-              </tr>
-              <tr>
-                <td className="py-2 pr-3 text-slate-500">Số chỗ</td>
-                {chosen.map((card) => (
-                  <td key={card.slug} className="py-2 pr-3">{card.seats}</td>
-                ))}
-              </tr>
+              {compareFacts(chosen).map((row) => (
+                <tr key={row.id}>
+                  <td className="py-2 pr-3 text-slate-500">{row.label}</td>
+                  {row.values.map((value, index) => (
+                    <td key={`${row.id}-${chosen[index]?.slug}`} className={row.leadIndex === index ? "py-2 pr-3 font-semibold text-[#0066CC]" : "py-2 pr-3"}>
+                      {value}
+                    </td>
+                  ))}
+                </tr>
+              ))}
             </tbody>
           </table>
         </div>
       )}
-      <Link href="/compare" className="inline-flex text-sm font-semibold text-[#0066CC]">
-        Mở trang so sánh
-      </Link>
+      {chosen.length >= 2 ? (
+        <p className="text-xs text-slate-500">Ô xanh là mức nhỉnh hơn theo đúng số catalog: giá thấp hơn, tầm xa hơn, nhiều chỗ hơn.</p>
+      ) : (
+        <p className="text-xs text-slate-500">Chọn ít nhất hai xe để thấy mục nào nhỉnh hơn.</p>
+      )}
+      <div className="flex flex-wrap gap-3">
+        {chosen.map((card) => (
+          <Link key={card.slug} href={`/finance?price=${card.priceVnd}`} className="text-sm font-semibold text-[#0066CC]">
+            Trả góp {card.name}
+          </Link>
+        ))}
+      </div>
     </div>
   );
 }

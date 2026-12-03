@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, ArrowRight, Check, ChevronLeft, ChevronRight } from "lucide-react";
 import type { Vehicle } from "@/lib/api";
@@ -14,6 +14,10 @@ import {
   detailTurntableImage,
 } from "@/lib/storefront-ui";
 import { VehicleAiPanel } from "@/components/storefront/VehicleAiPanel";
+import { ColorStage } from "@/components/vehicles/ColorStage";
+import { RelatedVehicles } from "@/components/vehicles/RelatedVehicles";
+import { SaveVehicleButton } from "@/components/vehicles/SaveVehicleButton";
+import { swatchInk } from "@/lib/color-stage";
 
 interface VehicleDetailClientProps {
   vehicle: Vehicle;
@@ -77,6 +81,14 @@ export function VehicleDetailClient({ vehicle }: VehicleDetailClientProps) {
           },
         ];
 
+  useEffect(() => {
+    for (const color of colors) {
+      if (!color.imageUrl) continue;
+      const image = new Image();
+      image.src = color.imageUrl;
+    }
+  }, [activeTrim?.id]);
+
   const cycleColor = (delta: number) => {
     if (colors.length === 0) return;
     const next = (colorIndex + delta + colors.length) % colors.length;
@@ -104,14 +116,13 @@ export function VehicleDetailClient({ vehicle }: VehicleDetailClientProps) {
                 </span>
               </div>
               <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-                <div className="relative w-full max-w-[650px]">
-                  <img
-                    src={cutout}
-                    alt={displayName}
-                    className="relative z-10 h-auto max-h-[370px] w-full object-contain drop-shadow-[0_18px_22px_rgba(0,0,0,0.14)] sm:max-h-[410px]"
-                  />
-                  <div className="-mt-5 mx-auto h-7 w-[82%] rounded-full bg-black/25 blur-xl" aria-hidden="true" />
-                </div>
+                <ColorStage
+                  src={cutout}
+                  alt={displayName}
+                  hex={activeColor?.hex}
+                  className="relative w-full max-w-[650px]"
+                  imageClassName="h-auto max-h-[370px] w-full object-contain drop-shadow-[0_18px_22px_rgba(0,0,0,0.14)] sm:max-h-[410px]"
+                />
               </div>
             </div>
             <div className="relative z-20 lg:col-span-5 lg:pl-4">
@@ -129,6 +140,7 @@ export function VehicleDetailClient({ vehicle }: VehicleDetailClientProps) {
                   Đặt lái thử
                   <ArrowRight className="h-4 w-4" />
                 </Link>
+                <SaveVehicleButton slug={vehicle.slug} />
                 {activeColor ? (
                   <span className="text-xs font-semibold text-[#666666]">
                     Màu đang xem: <strong className="text-[#111111]">{getDisplayColorName(activeColor.name)}</strong>
@@ -205,7 +217,13 @@ export function VehicleDetailClient({ vehicle }: VehicleDetailClientProps) {
           <div className="grid grid-cols-1 items-center gap-10 lg:grid-cols-12 lg:gap-12">
             <div className="lg:col-span-6">
               <div className="flex min-h-[340px] flex-col items-center justify-center rounded-[24px] bg-white p-6 shadow-[0_18px_48px_-22px_rgba(0,0,0,0.08)] sm:min-h-[420px] sm:p-10">
-                <img src={cutout} alt={displayName} className="h-auto w-full max-w-[560px] object-contain drop-shadow-[0_14px_20px_rgba(0,0,0,0.12)]" />
+                <ColorStage
+                  src={cutout}
+                  alt={displayName}
+                  hex={activeColor?.hex}
+                  className="w-full max-w-[560px]"
+                  imageClassName="h-auto w-full object-contain drop-shadow-[0_14px_20px_rgba(0,0,0,0.12)]"
+                />
                 <div className="mt-6 flex w-full items-center justify-between border-t border-black/[0.06] pt-4 text-xs">
                   <span className="font-semibold uppercase tracking-[0.12em] text-[#666666]">Màu đang chọn</span>
                   <span className="font-bold text-[#111111]">{getDisplayColorName(activeColor?.name)}</span>
@@ -260,7 +278,7 @@ export function VehicleDetailClient({ vehicle }: VehicleDetailClientProps) {
                           }`}
                           style={{ backgroundColor: color.hex }}
                         >
-                          {selected ? <Check className="h-4 w-4 text-white" /> : null}
+                          {selected ? <Check className="h-4 w-4" style={{ color: swatchInk(color.hex) }} /> : null}
                         </button>
                       );
                     })}
@@ -328,6 +346,7 @@ export function VehicleDetailClient({ vehicle }: VehicleDetailClientProps) {
           )}
         </div>
       </section>
+      <RelatedVehicles slug={vehicle.slug} />
       <VehicleAiPanel name={displayName} slug={vehicle.slug} />
     </div>
   );

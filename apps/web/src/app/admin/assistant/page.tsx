@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Alert, App, Button, Card, Descriptions, Input, Space, Table, Tag, Typography } from "antd";
+import { Alert, App, Button, Card, Col, Descriptions, Input, Row, Space, Table, Tag, Typography } from "antd";
 import type { TableProps } from "antd";
 import { SendOutlined } from "@ant-design/icons";
 import Link from "next/link";
@@ -23,6 +23,20 @@ type ConsultResult = {
   snapshot: Snapshot;
 };
 
+type ChatbotUsage = {
+  sessionsTouched: number;
+  userQuestions: number;
+  ruleBasedReplies: number;
+  groundedReplies: number;
+  groundedLlmReplies: number;
+  groundedExtractiveReplies: number;
+  groundedWithCitation: number;
+  consultsLlm: number;
+  consultsExtractive: number;
+  groundedRate: number | null;
+  citationRate: number | null;
+};
+
 type Snapshot = {
   windowDays: number;
   orderCount: number;
@@ -34,8 +48,10 @@ type Snapshot = {
   runningCampaigns: number;
   marketingSpendVnd: string;
   attributedValueVnd: string;
+  marketingRoas?: number | null;
   testDriveBookings: number;
   chatMessages: number;
+  chatbotUsage?: ChatbotUsage;
 };
 
 type ConsultRow = {
@@ -64,6 +80,9 @@ const vnd = (value: string) => {
     return `${Number(value).toLocaleString("vi-VN")} ₫`;
   }
 };
+
+const rateText = (rate: number | null | undefined) =>
+  rate == null ? "—" : `${(rate * 100).toLocaleString("vi-VN", { maximumFractionDigits: 2 })}%`;
 
 function CitationList({ citations }: { citations: Citation[] | null | undefined }) {
   if (!citations || citations.length === 0) return null;
@@ -223,22 +242,50 @@ export default function AdminAssistantPage() {
       ) : null}
 
       {snapshot ? (
-        <Card title={`Số liệu ${snapshot.windowDays} ngày gần nhất`} size="small">
-          <Descriptions size="small" column={{ xs: 1, sm: 2, lg: 3 }}>
-            <Descriptions.Item label="Đơn hàng">{snapshot.orderCount.toLocaleString("vi-VN")}</Descriptions.Item>
-            <Descriptions.Item label="Giá trị gross">{vnd(snapshot.grossValueVnd)}</Descriptions.Item>
-            <Descriptions.Item label="Tiền cọc">{vnd(snapshot.depositValueVnd)}</Descriptions.Item>
-            <Descriptions.Item label="Lái thử">{snapshot.testDriveBookings.toLocaleString("vi-VN")}</Descriptions.Item>
-            <Descriptions.Item label="Tin nhắn tư vấn">{snapshot.chatMessages.toLocaleString("vi-VN")}</Descriptions.Item>
-            <Descriptions.Item label="Chi marketing">{vnd(snapshot.marketingSpendVnd)}</Descriptions.Item>
-            <Descriptions.Item label="Giá trị quy đổi">{vnd(snapshot.attributedValueVnd)}</Descriptions.Item>
-            <Descriptions.Item label="Coupon đang chạy">{snapshot.activeCoupons}</Descriptions.Item>
-            <Descriptions.Item label="Chiến dịch RUNNING">{snapshot.runningCampaigns}</Descriptions.Item>
-            <Descriptions.Item label="Dòng chưa có xe tồn" span={3}>
-              {snapshot.outOfStockModels.length > 0 ? snapshot.outOfStockModels.join(", ") : "—"}
-            </Descriptions.Item>
-          </Descriptions>
-        </Card>
+        <Row gutter={[16, 16]}>
+          <Col xs={24} xl={14}>
+            <Card title={`Số liệu ${snapshot.windowDays} ngày gần nhất`} size="small">
+              <Descriptions size="small" column={{ xs: 1, sm: 2, lg: 3 }}>
+                <Descriptions.Item label="Đơn hàng">{snapshot.orderCount.toLocaleString("vi-VN")}</Descriptions.Item>
+                <Descriptions.Item label="Giá trị gross">{vnd(snapshot.grossValueVnd)}</Descriptions.Item>
+                <Descriptions.Item label="Tiền cọc">{vnd(snapshot.depositValueVnd)}</Descriptions.Item>
+                <Descriptions.Item label="Lái thử">{snapshot.testDriveBookings.toLocaleString("vi-VN")}</Descriptions.Item>
+                <Descriptions.Item label="Tin nhắn tư vấn">{snapshot.chatMessages.toLocaleString("vi-VN")}</Descriptions.Item>
+                <Descriptions.Item label="Chi marketing">{vnd(snapshot.marketingSpendVnd)}</Descriptions.Item>
+                <Descriptions.Item label="Giá trị quy đổi">{vnd(snapshot.attributedValueVnd)}</Descriptions.Item>
+                <Descriptions.Item label="ROAS">
+                  {snapshot.marketingRoas == null
+                    ? "—"
+                    : `${snapshot.marketingRoas.toLocaleString("vi-VN", { maximumFractionDigits: 2 })}×`}
+                </Descriptions.Item>
+                <Descriptions.Item label="Coupon đang chạy">{snapshot.activeCoupons}</Descriptions.Item>
+                <Descriptions.Item label="Chiến dịch RUNNING">{snapshot.runningCampaigns}</Descriptions.Item>
+                <Descriptions.Item label="Dòng chưa có xe tồn" span={3}>
+                  {snapshot.outOfStockModels.length > 0 ? snapshot.outOfStockModels.join(", ") : "—"}
+                </Descriptions.Item>
+              </Descriptions>
+            </Card>
+          </Col>
+          <Col xs={24} xl={10}>
+            <Card title={`Chatbot & RAG · ${snapshot.windowDays} ngày`} size="small">
+              {snapshot.chatbotUsage ? (
+                <Descriptions size="small" column={1}>
+                  <Descriptions.Item label="Phiên">{snapshot.chatbotUsage.sessionsTouched.toLocaleString("vi-VN")}</Descriptions.Item>
+                  <Descriptions.Item label="Câu hỏi">{snapshot.chatbotUsage.userQuestions.toLocaleString("vi-VN")}</Descriptions.Item>
+                  <Descriptions.Item label="Trả lời luật">{snapshot.chatbotUsage.ruleBasedReplies.toLocaleString("vi-VN")}</Descriptions.Item>
+                  <Descriptions.Item label="Trả lời RAG">{snapshot.chatbotUsage.groundedReplies.toLocaleString("vi-VN")}</Descriptions.Item>
+                  <Descriptions.Item label="RAG LLM">{snapshot.chatbotUsage.groundedLlmReplies.toLocaleString("vi-VN")}</Descriptions.Item>
+                  <Descriptions.Item label="RAG trích xuất">{snapshot.chatbotUsage.groundedExtractiveReplies.toLocaleString("vi-VN")}</Descriptions.Item>
+                  <Descriptions.Item label="RAG có trích dẫn">{snapshot.chatbotUsage.groundedWithCitation.toLocaleString("vi-VN")}</Descriptions.Item>
+                  <Descriptions.Item label="Tư vấn LLM">{snapshot.chatbotUsage.consultsLlm.toLocaleString("vi-VN")}</Descriptions.Item>
+                  <Descriptions.Item label="Tư vấn trích xuất">{snapshot.chatbotUsage.consultsExtractive.toLocaleString("vi-VN")}</Descriptions.Item>
+                  <Descriptions.Item label="Tỷ lệ RAG">{rateText(snapshot.chatbotUsage.groundedRate)}</Descriptions.Item>
+                  <Descriptions.Item label="Tỷ lệ trích dẫn">{rateText(snapshot.chatbotUsage.citationRate)}</Descriptions.Item>
+                </Descriptions>
+              ) : null}
+            </Card>
+          </Col>
+        </Row>
       ) : null}
 
       {result ? (

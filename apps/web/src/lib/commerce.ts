@@ -14,6 +14,12 @@ export function schemaPrice(priceVnd: string | null | undefined): string | null 
   return priceVnd;
 }
 
+/** Groups a whole-VND digit string. Rejects anything that is not an integer string. */
+export function formatWholeVnd(priceVnd: string): string {
+  if (!/^\d+$/.test(priceVnd)) return "";
+  return `${new Intl.NumberFormat("vi-VN").format(BigInt(priceVnd))} ₫`;
+}
+
 export const PURCHASE_STEPS = [
   { href: "/vehicles", label: "Chọn xe" },
   { href: "/finance", label: "Trả góp" },

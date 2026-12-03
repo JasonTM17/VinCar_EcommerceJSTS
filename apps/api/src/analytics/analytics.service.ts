@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { windowedMarketingTotals } from '../marketing/windowed-marketing';
 import { PrismaService } from '../prisma/prisma.service';
 
 @Injectable()
@@ -11,7 +12,7 @@ export class AnalyticsService {
    */
   async dashboard() {
     const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
-    const [orderGroups, paymentGroups, testDriveGroups, dealerGroups, refundGroups, campaignGroups, redemptionGroups, subscriberGroups, commissionTotals, ledgerDirectionGroups, payoutGroups] = await Promise.all([
+    const [orderGroups, paymentGroups, testDriveGroups, dealerGroups, refundGroups, campaignGroups, redemptionGroups, subscriberGroups, commissionTotals, ledgerDirectionGroups, payoutGroups, marketingEvents] = await Promise.all([
       this.prisma.order.groupBy({ by: ['status'], _count: { _all: true } }),
       this.prisma.payment.groupBy({ by: ['status'], _sum: { amountVnd: true } }),
       this.prisma.testDrive.groupBy({ by: ['status'], _count: { _all: true } }),
@@ -25,6 +26,10 @@ export class AnalyticsService {
       this.prisma.order.aggregate({ where: { status: { not: 'CANCELLED' } }, _sum: { commissionVnd: true } }),
       this.prisma.ledgerEntry.groupBy({ by: ['direction'], _sum: { amountVnd: true } }),
       this.prisma.payout.aggregate({ where: { status: { in: ['PENDING', 'APPROVED'] } }, _sum: { amountVnd: true } }),
+      this.prisma.marketingEvent.findMany({
+        where: { type: { in: ['SPEND', 'CONVERTED'] }, createdAt: { gte: thirtyDaysAgo } },
+        select: { type: true, valueVnd: true, createdAt: true },
+      }),
     ]);
 
     const ordersByStatus = Object.fromEntries(orderGroups.map((row) => [row.status, row._count._all]));
@@ -43,6 +48,7 @@ export class AnalyticsService {
 
     const campaignsByStatus = Object.fromEntries(campaignGroups.map((row) => [row.status, row._count._all]));
     const subscribersByStatus = Object.fromEntries(subscriberGroups.map((row) => [row.status, row._count._all]));
+    const windowedMarketing = windowedMarketingTotals(marketingEvents, thirtyDaysAgo);
 
     return {
       orders: {
@@ -62,6 +68,9 @@ export class AnalyticsService {
         couponRedemptions30d: redemptionGroups._count._all,
         couponDiscountVnd30d: (redemptionGroups._sum.discountVnd ?? 0n).toString(),
         newsletterSubscribers: subscribersByStatus.SUBSCRIBED ?? 0,
+        spendVnd30d: windowedMarketing.spendVnd.toString(),
+        attributedValueVnd30d: windowedMarketing.attributedValueVnd.toString(),
+        roas30d: windowedMarketing.roas,
       },
       finance: {
         // Realized platform commission over non-cancelled orders.

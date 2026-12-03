@@ -25,6 +25,7 @@ import { ApiError, apiFetch } from "@/lib/api";
 import { formatVND } from "@/lib/formatters";
 import { getCarImage, getDisplayVehicleName } from "@/lib/car-assets";
 import { RoleConsultPanel } from "@/components/consult/RoleConsultPanel";
+import { SavedVehicles } from "@/components/customer/SavedVehicles";
 
 interface OrderItem {
   id: string;
@@ -381,6 +382,8 @@ export default function CustomerPortalPage() {
             </button>
           </div>
         )}
+
+        <SavedVehicles token={token} />
 
         <RoleConsultPanel
           title="Tư vấn đơn của tôi"

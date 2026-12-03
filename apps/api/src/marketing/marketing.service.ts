@@ -1,7 +1,8 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import type { Coupon, Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
-import type { CreateCampaignDto, CreateCouponDto } from './dto';
+import type { CreateBannerDto, CreateCampaignDto, CreateCouponDto, UpdateBannerDto } from './dto';
+import { selectPublicBanners } from './public-banners';
 
 export interface CampaignStats {
   sent: number;
@@ -22,9 +23,9 @@ export class MarketingService {
 
   // ---------- Storefront ----------
 
-  listBanners(placement = 'HOME_HERO') {
+  async listBanners(placement = 'HOME_HERO') {
     const now = new Date();
-    return this.prisma.banner.findMany({
+    const rows = await this.prisma.banner.findMany({
       where: {
         status: 'ACTIVE',
         placement,
@@ -36,6 +37,7 @@ export class MarketingService {
       orderBy: { priority: 'desc' },
       take: 20,
     });
+    return selectPublicBanners(rows, placement, now);
   }
 
   async subscribeNewsletter(input: { email: string; campaignCode?: string }) {
@@ -367,6 +369,63 @@ export class MarketingService {
       orderBy: { createdAt: 'desc' },
       take: 200,
     });
+  }
+
+  // ---------- Admin: storefront banners ----------
+
+  listAdminBanners() {
+    return this.prisma.banner.findMany({
+      orderBy: [{ priority: 'desc' }, { createdAt: 'desc' }],
+      take: 200,
+    });
+  }
+
+  async createBanner(dto: CreateBannerDto) {
+    const startsAt = dto.startsAt ? new Date(dto.startsAt) : null;
+    const endsAt = dto.endsAt ? new Date(dto.endsAt) : null;
+    this.assertBannerWindow(startsAt, endsAt);
+    return this.prisma.banner.create({
+      data: {
+        title: dto.title.trim(),
+        subtitle: dto.subtitle?.trim() || null,
+        imageUrl: dto.imageUrl.trim(),
+        linkUrl: dto.linkUrl?.trim() || null,
+        placement: dto.placement ?? 'HOME_HERO',
+        priority: dto.priority ?? 0,
+        startsAt,
+        endsAt,
+      },
+    });
+  }
+
+  async updateBanner(id: string, dto: UpdateBannerDto) {
+    const banner = await this.ensureBanner(id);
+    const startsAt = dto.startsAt === undefined ? banner.startsAt : dto.startsAt ? new Date(dto.startsAt) : null;
+    const endsAt = dto.endsAt === undefined ? banner.endsAt : dto.endsAt ? new Date(dto.endsAt) : null;
+    this.assertBannerWindow(startsAt, endsAt);
+    const data: Prisma.BannerUpdateInput = { startsAt, endsAt };
+    if (dto.title !== undefined) data.title = dto.title.trim();
+    if (dto.subtitle !== undefined) data.subtitle = dto.subtitle?.trim() || null;
+    if (dto.imageUrl !== undefined) data.imageUrl = dto.imageUrl.trim();
+    if (dto.linkUrl !== undefined) data.linkUrl = dto.linkUrl?.trim() || null;
+    if (dto.placement !== undefined) data.placement = dto.placement;
+    if (dto.priority !== undefined) data.priority = dto.priority;
+    return this.prisma.banner.update({ where: { id }, data });
+  }
+
+  async setBannerStatus(id: string, status: 'ACTIVE' | 'HIDDEN') {
+    await this.ensureBanner(id);
+    return this.prisma.banner.update({ where: { id }, data: { status } });
+  }
+
+  private assertBannerWindow(startsAt: Date | null, endsAt: Date | null) {
+    if (startsAt && endsAt && endsAt <= startsAt) throw new BadRequestException('endsAt must be after startsAt');
+  }
+
+  private async ensureBanner(id: string) {
+    const banner = await this.prisma.banner.findUnique({ where: { id } });
+    if (!banner) throw new NotFoundException('Banner not found');
+    return banner;
   }
 
   /**

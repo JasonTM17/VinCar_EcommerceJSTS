@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useRef } from "react";
 import Link from "next/link";
 import { ArrowRight, BatteryCharging, Calendar, MapPin, ShieldCheck, Zap } from "lucide-react";
 import { CAMPAIGN_ASSETS } from "@/lib/car-assets";
@@ -32,6 +33,19 @@ const HIGHLIGHTS = [
 ];
 
 export function HomeCampaignSection() {
+  const filmRef = useRef<HTMLVideoElement>(null);
+
+  useEffect(() => {
+    const film = filmRef.current;
+    if (!film) return;
+    film.muted = true;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      film.pause();
+      return;
+    }
+    void film.play().catch(() => {});
+  }, []);
+
   return (
     <section className="bg-white text-slate-900 py-20 px-6 lg:px-16 border-b border-slate-200/80">
       <div className="max-w-[1440px] mx-auto">
@@ -135,10 +149,14 @@ export function HomeCampaignSection() {
           </div>
           <div className="lg:col-span-7 bg-black">
             <video
-              controls
+              ref={filmRef}
+              autoPlay
+              muted
+              loop
               playsInline
-              preload="metadata"
+              preload="auto"
               poster={CAMPAIGN_ASSETS.video.poster}
+              aria-label="Phim giới thiệu Lạc Việt EV"
               className="w-full h-[260px] sm:h-[340px] object-cover"
             >
               <source src={CAMPAIGN_ASSETS.video.src} type="video/mp4" />

@@ -1,5 +1,6 @@
 import { Controller, Get, NotFoundException, Param, Query } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { selectRelatedVehicles } from './related-vehicles';
 import { serializeVehicle } from './serialize-vehicle';
 @Controller('vehicles')
 export class CatalogController {
@@ -24,6 +25,35 @@ export class CatalogController {
     ]);
     return { data: items.map(serializeVehicle), meta: { page: p, limit: l, total, pages: Math.ceil(total / l) } };
   }
+  @Get(':slug/related')
+  async related(@Param('slug') slug: string) {
+    const models = await this.prisma.vehicleModel.findMany({
+      where: { status: 'PUBLISHED' },
+      select: {
+        slug: true,
+        name: true,
+        status: true,
+        category: true,
+        segment: true,
+        trims: { select: { basePriceVnd: true } },
+      },
+    });
+    if (!models.some((model) => model.slug === slug)) throw new NotFoundException('Vehicle not found');
+    return {
+      data: selectRelatedVehicles(
+        slug,
+        models.map((model) => ({
+          slug: model.slug,
+          name: model.name,
+          status: model.status,
+          category: model.category,
+          segment: model.segment,
+          lowestPriceVnd: lowestTrimPrice(model.trims.map((trim) => trim.basePriceVnd)),
+        })),
+      ),
+    };
+  }
+
   @Get(':slug')
   async detail(@Param('slug') slug: string) {
     const v = await this.prisma.vehicleModel.findUnique({ where: { slug }, include: { brand: true, trims: { include: { colors: true, options: true }, orderBy: { basePriceVnd: 'asc' } } } });
@@ -31,6 +61,11 @@ export class CatalogController {
     return serializeVehicle(v as never);
   }
 }
+function lowestTrimPrice(prices: bigint[]): bigint | null {
+  if (prices.length === 0) return null;
+  return prices.reduce((lowest, price) => (price < lowest ? price : lowest));
+}
+
 function escapeLikePattern(query: string) {
   return query.replace(/[\\%_]/g, '\\$&');
 }

@@ -4,11 +4,13 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useStorefront } from "@/components/storefront/storefront-context";
 import {
+  COMPARE_LIMIT,
   SHOWCASE_SEGMENTS,
   countUpValue,
   filterShowcase,
   showcaseCards,
   sortShowcase,
+  toggleComparePick,
   type ShowcaseSort,
   type ShowcaseTab,
 } from "@/lib/storefront-ui";
@@ -25,13 +27,31 @@ export function CatalogShowcase() {
   const [segment, setSegment] = useState<string | null>(null);
   const [tab, setTab] = useState<ShowcaseTab>("all");
   const [sort, setSort] = useState<ShowcaseSort>("featured");
+  const [query, setQuery] = useState("");
+  const [bodyStyle, setBodyStyle] = useState("");
+  const [seats, setSeats] = useState<number | null>(null);
+  const [priceCap, setPriceCap] = useState<number | null>(null);
   const [picked, setPicked] = useState<string[]>([]);
   const [reduced, setReduced] = useState(false);
   const [counted, setCounted] = useState(0);
 
+  const catalog = useMemo(() => showcaseCards(vehicles), [vehicles]);
+  const bodyOptions = useMemo(
+    () => [...new Set(catalog.map((card) => card.bodyStyle).filter(Boolean))].sort((a, b) => a.localeCompare(b, "vi")),
+    [catalog],
+  );
+  const seatOptions = useMemo(
+    () => [...new Set(catalog.map((card) => card.seats).filter((value) => value > 0))].sort((a, b) => a - b),
+    [catalog],
+  );
+  const priceMax = catalog.reduce((max, card) => Math.max(max, priceMillions(card.priceVnd)), 0);
+  const priceMin = catalog.reduce((min, card) => Math.min(min, priceMillions(card.priceVnd)), priceMax);
+  const cap = priceCap == null ? priceMax : Math.min(priceMax, Math.max(priceMin, priceCap));
+  const maxPriceVnd = priceMax > 0 && cap < priceMax ? String(cap * 1_000_000) : null;
+
   const cards = useMemo(
-    () => sortShowcase(filterShowcase(showcaseCards(vehicles), { segment, tab }), sort),
-    [vehicles, segment, tab, sort],
+    () => sortShowcase(filterShowcase(catalog, { segment, tab, query, bodyStyle, seats, maxPriceVnd }), sort),
+    [catalog, segment, tab, sort, query, bodyStyle, seats, maxPriceVnd],
   );
 
   useEffect(() => {
@@ -58,12 +78,12 @@ export function CatalogShowcase() {
   }, [cards.length, reduced]);
 
   function togglePick(slug: string) {
-    setPicked((current) => {
-      if (current.includes(slug)) return current.filter((item) => item !== slug);
-      if (current.length >= 3) return current;
-      return [...current, slug];
-    });
+    setPicked((current) => toggleComparePick(current, slug));
   }
+
+  const pickedCards = picked
+    .map((slug) => showcaseCards(vehicles).find((card) => card.slug === slug))
+    .filter((card): card is NonNullable<typeof card> => Boolean(card));
 
   return (
     <section id="showcase" className="bg-[#F6F4EF] px-6 py-16 text-slate-900 lg:px-16">
@@ -112,6 +132,82 @@ export function CatalogShowcase() {
           </label>
         </div>
 
+        <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <input
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            aria-label="Tìm mẫu xe"
+            placeholder="Tìm mẫu xe"
+            className="rounded-full border border-slate-300 bg-white px-4 py-2 text-sm outline-none focus:border-[#0066CC]"
+          />
+          {bodyOptions.length > 1 && (
+            <select
+              aria-label="Kiểu dáng"
+              value={bodyStyle}
+              onChange={(event) => setBodyStyle(event.target.value)}
+              className="rounded-full border border-slate-300 bg-white px-4 py-2 text-sm"
+            >
+              <option value="">Mọi kiểu dáng</option>
+              {bodyOptions.map((item) => (
+                <option key={item} value={item}>
+                  {item}
+                </option>
+              ))}
+            </select>
+          )}
+          {seatOptions.length > 1 && (
+            <select
+              aria-label="Số chỗ"
+              value={seats ?? ""}
+              onChange={(event) => setSeats(event.target.value ? Number(event.target.value) : null)}
+              className="rounded-full border border-slate-300 bg-white px-4 py-2 text-sm"
+            >
+              <option value="">Mọi số chỗ</option>
+              {seatOptions.map((item) => (
+                <option key={item} value={item}>
+                  {item} chỗ
+                </option>
+              ))}
+            </select>
+          )}
+          {priceMax > priceMin && (
+            <label className="flex items-center gap-3 rounded-full border border-slate-300 bg-white px-4 py-2 text-xs text-slate-600">
+              <span className="shrink-0">Giá tối đa</span>
+              <input
+                type="range"
+                min={priceMin}
+                max={priceMax}
+                step={1}
+                value={cap}
+                aria-label="Giá tối đa"
+                onChange={(event) => setPriceCap(Number(event.target.value))}
+                className="min-w-0 flex-1"
+              />
+              <span className="shrink-0 tabular-nums">{cap.toLocaleString("vi-VN")} triệu</span>
+            </label>
+          )}
+        </div>
+
+        {catalog.length > 0 && cards.length === 0 ? (
+          <div className="mt-8 rounded-3xl border border-dashed border-slate-300 bg-white px-6 py-10 text-center">
+            <p className="font-semibold text-slate-950">Không có xe khớp</p>
+            <button
+              type="button"
+              onClick={() => {
+                setQuery("");
+                setBodyStyle("");
+                setSeats(null);
+                setPriceCap(null);
+                setSegment(null);
+                setTab("all");
+              }}
+              className="mt-4 rounded-full bg-slate-950 px-4 py-2 text-xs font-semibold text-white"
+            >
+              Xóa bộ lọc
+            </button>
+          </div>
+        ) : null}
+
         <div className="mt-8 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
           {cards.map((card) => (
             <article key={card.slug} className="flex flex-col rounded-3xl border border-slate-200 bg-white p-4">
@@ -125,6 +221,18 @@ export function CatalogShowcase() {
                 <h3 className="font-display text-2xl text-slate-950">{card.name}</h3>
                 <p className="mt-1 text-sm font-semibold">{card.priceLabel}</p>
               </Link>
+              {card.colors.length > 0 && (
+                <div className="mt-3 flex gap-1.5" aria-label={`Màu ${card.name}`}>
+                  {card.colors.map((color) => (
+                    <span
+                      key={color.hex}
+                      title={color.name}
+                      className="h-4 w-4 rounded-full ring-1 ring-black/15"
+                      style={{ backgroundColor: color.hex }}
+                    />
+                  ))}
+                </div>
+              )}
               <p className="mt-1 text-xs text-slate-500">
                 {card.rangeKm} km · {card.seats} chỗ
               </p>
@@ -132,8 +240,13 @@ export function CatalogShowcase() {
                 <button type="button" onClick={() => openTool("product-detail", { modelSlug: card.slug })} className="rounded-full bg-slate-950 px-3 py-1.5 text-xs font-semibold text-white">
                   Chi tiết
                 </button>
-                <button type="button" onClick={() => togglePick(card.slug)} className="rounded-full border border-slate-200 px-3 py-1.5 text-xs">
-                  {picked.includes(card.slug) ? "Bỏ so sánh" : "So sánh"}
+                <button
+                  type="button"
+                  aria-pressed={picked.includes(card.slug)}
+                  onClick={() => togglePick(card.slug)}
+                  className={picked.includes(card.slug) ? "rounded-full bg-[#0066CC] px-3 py-1.5 text-xs font-semibold text-white" : "rounded-full border border-slate-200 px-3 py-1.5 text-xs"}
+                >
+                  {picked.includes(card.slug) ? "Đang so sánh" : "So sánh"}
                 </button>
                 <button type="button" onClick={() => openTool("test-drive", { modelSlug: card.slug })} className="rounded-full border border-slate-200 px-3 py-1.5 text-xs">
                   Lái thử
@@ -146,20 +259,38 @@ export function CatalogShowcase() {
           ))}
         </div>
 
-        {picked.length > 0 && (
-          <div className="mt-6">
+        {pickedCards.length > 0 && (
+          <div className="sticky bottom-4 z-20 mt-6 flex flex-wrap items-center gap-2 rounded-3xl border border-slate-200 bg-white p-3 shadow-xl">
+            <p className="px-1 text-xs font-semibold text-slate-500">
+              {pickedCards.length}/{COMPARE_LIMIT}
+            </p>
+            {pickedCards.map((card) => (
+              <span key={card.slug} className="inline-flex items-center gap-2 rounded-full border border-slate-200 px-3 py-1 text-xs">
+                <span className="font-semibold">{card.name}</span>
+                <span className="text-slate-500">{card.priceLabel}</span>
+                <button type="button" aria-label={`Bỏ ${card.name} khỏi so sánh`} onClick={() => togglePick(card.slug)} className="font-bold text-slate-500">
+                  ×
+                </button>
+              </span>
+            ))}
             <button
               type="button"
-              onClick={() => openTool("compare", { compareSlugs: picked })}
-              className="rounded-full bg-[#0066CC] px-5 py-2.5 text-sm font-semibold text-white"
+              disabled={pickedCards.length < 2}
+              onClick={() => openTool("compare", { compareSlugs: pickedCards.map((card) => card.slug) })}
+              className="rounded-full bg-[#0066CC] px-4 py-2 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-40"
             >
-              So sánh {picked.length} xe
+              {pickedCards.length < 2 ? "Chọn thêm một xe" : "Xem bảng so sánh"}
             </button>
           </div>
         )}
       </div>
     </section>
   );
+}
+
+function priceMillions(priceVnd: string): number {
+  if (!/^\d+$/.test(priceVnd)) return 0;
+  return Number(BigInt(priceVnd) / 1_000_000n);
 }
 
 function chip(active: boolean) {

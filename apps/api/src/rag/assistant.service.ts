@@ -16,6 +16,8 @@ import { alignLlmCitations, buildKnowledgeContext, sourceId, type RagCitation } 
 import { RagIndexService } from './rag-index.service';
 import { RagLlmClient } from './rag-llm.client';
 import type { RankedChunk } from './rag-rank';
+import { chatbotUsageAggregate } from './chatbot-usage';
+import { windowedMarketingTotals } from '../marketing/windowed-marketing';
 
 const MAX_CONSULT_ANSWER_CHARS = 3_000;
 /** Shared with the controller so the flag-off 503s carry one consistent message. */
@@ -123,7 +125,7 @@ export class AssistantService {
    */
   async buildSnapshot() {
     const since = new Date(Date.now() - ASSISTANT_SNAPSHOT_DAYS * 24 * 60 * 60 * 1000);
-    const [ordersByStatus, orderTotals, inventoryByStatus, outOfStockModels, refundsRequested, activeCoupons, runningCampaigns, spendTotals, convertedTotals, testDriveBookings, chatMessages] =
+    const [ordersByStatus, orderTotals, inventoryByStatus, outOfStockModels, refundsRequested, activeCoupons, runningCampaigns, marketingEvents, testDriveBookings, chatMessages, chatRows, consultRows] =
       await Promise.all([
         this.prisma.order.groupBy({ by: ['status'], where: { createdAt: { gte: since } }, _count: { _all: true } }),
         this.prisma.order.aggregate({ where: { createdAt: { gte: since } }, _sum: { amountVnd: true, depositVnd: true } }),
@@ -137,11 +139,24 @@ export class AssistantService {
         this.prisma.refund.count({ where: { status: 'REQUESTED' } }),
         this.prisma.coupon.count({ where: { status: 'ACTIVE', startsAt: { lte: new Date() }, endsAt: { gte: new Date() } } }),
         this.prisma.marketingCampaign.count({ where: { status: 'RUNNING' } }),
-        this.prisma.marketingEvent.aggregate({ where: { type: 'SPEND' }, _sum: { valueVnd: true } }),
-        this.prisma.marketingEvent.aggregate({ where: { type: 'CONVERTED' }, _sum: { valueVnd: true } }),
+        this.prisma.marketingEvent.findMany({
+          where: { type: { in: ['SPEND', 'CONVERTED'] }, createdAt: { gte: since } },
+          select: { type: true, valueVnd: true, createdAt: true },
+        }),
         this.prisma.testDrive.count({ where: { createdAt: { gte: since } } }),
         this.prisma.chatMessage.count({ where: { createdAt: { gte: since } } }),
+        this.prisma.chatMessage.findMany({
+          where: { createdAt: { gte: since } },
+          select: { sessionId: true, role: true, metadata: true, createdAt: true },
+        }),
+        this.prisma.assistantConsult.findMany({
+          where: { createdAt: { gte: since } },
+          select: { mode: true, createdAt: true },
+        }),
       ]);
+
+    const marketing = windowedMarketingTotals(marketingEvents, since);
+    const chatbotUsage = chatbotUsageAggregate(chatRows, consultRows, since);
 
     return {
       windowDays: ASSISTANT_SNAPSHOT_DAYS,
@@ -154,10 +169,12 @@ export class AssistantService {
       refundsRequested,
       activeCoupons,
       runningCampaigns,
-      marketingSpendVnd: (spendTotals._sum.valueVnd ?? 0n).toString(),
-      attributedValueVnd: (convertedTotals._sum.valueVnd ?? 0n).toString(),
+      marketingSpendVnd: marketing.spendVnd.toString(),
+      attributedValueVnd: marketing.attributedValueVnd.toString(),
+      marketingRoas: marketing.roas,
       testDriveBookings,
       chatMessages,
+      chatbotUsage,
     };
   }
 

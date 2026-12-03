@@ -3,9 +3,12 @@ import { AuthGuard } from '../auth/auth.guard';
 import { CurrentUser } from '../auth/current-user.decorator';
 import {
   AddCampaignSpendDto,
+  CreateBannerDto,
   CreateCampaignDto,
   CreateCouponDto,
   RecordCampaignEventDto,
+  UpdateBannerDto,
+  UpdateBannerStatusDto,
   UpdateCampaignStatusDto,
   UpdateCouponStatusDto,
 } from './dto';
@@ -78,5 +81,29 @@ export class MarketingAdminController {
   overview(@CurrentUser() user: { role: string }) {
     this.requireAdmin(user);
     return this.marketing.overview();
+  }
+
+  @Get('admin/banners')
+  listAdminBanners(@CurrentUser() user: { role: string }) {
+    this.requireAdmin(user);
+    return this.marketing.listAdminBanners();
+  }
+
+  @Post('admin/banners')
+  createBanner(@CurrentUser() user: { role: string }, @Body() dto: CreateBannerDto) {
+    this.requireAdmin(user);
+    return this.marketing.createBanner(dto);
+  }
+
+  @Patch('admin/banners/:id')
+  updateBanner(@CurrentUser() user: { role: string }, @Param('id') id: string, @Body() dto: UpdateBannerDto) {
+    this.requireAdmin(user);
+    return this.marketing.updateBanner(id, dto);
+  }
+
+  @Patch('admin/banners/:id/status')
+  setBannerStatus(@CurrentUser() user: { role: string }, @Param('id') id: string, @Body() dto: UpdateBannerStatusDto) {
+    this.requireAdmin(user);
+    return this.marketing.setBannerStatus(id, dto.status);
   }
 }

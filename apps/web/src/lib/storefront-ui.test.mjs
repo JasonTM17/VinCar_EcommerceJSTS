@@ -105,6 +105,62 @@ test("a mapped card price equals the serializer output for the same published mo
   assert.equal(ui.toShowcaseCard({ ...serialized, status: "DRAFT" }), null);
 });
 
+test("showcase filters keep search, body, seats, and a max price, and drop anything outside", () => {
+  const sedan = {
+    slug: "lv-sedan-s3",
+    name: "LV-Sedan S3",
+    segment: "pho-thong",
+    bodyStyle: "Sedan",
+    image: "",
+    priceVnd: "479000000",
+    priceLabel: "479",
+    rangeKm: 430,
+    seats: 5,
+    powerHp: 170,
+    popular: true,
+    fresh: false,
+    offer: false,
+    colors: [],
+  };
+  const suv = { ...sedan, slug: "lv-5-suv", name: "LV-5 SUV", bodyStyle: "SUV", priceVnd: "800000000", seats: 7, popular: false };
+  const kept = ui.filterShowcase([sedan, suv], { query: "sedan", bodyStyle: "Sedan", seats: 5, maxPriceVnd: "500000000" });
+  assert.deepEqual(kept.map((card) => card.slug), ["lv-sedan-s3"]);
+  assert.deepEqual(ui.filterShowcase([sedan, suv], { maxPriceVnd: "900000000" }).map((card) => card.slug), ["lv-sedan-s3", "lv-5-suv"]);
+  assert.deepEqual(ui.filterShowcase([suv], { query: "không có" }), []);
+});
+
+test("compare keeps three cars and marks the lower price and longer range", () => {
+  const cheap = {
+    slug: "a",
+    name: "A",
+    segment: "pho-thong",
+    bodyStyle: "Sedan",
+    image: "",
+    priceVnd: "400000000",
+    priceLabel: formatVND("400000000"),
+    rangeKm: 300,
+    seats: 5,
+    powerHp: 100,
+    popular: false,
+    fresh: false,
+    offer: false,
+    colors: [],
+  };
+  const dear = { ...cheap, slug: "b", name: "B", priceVnd: "700000000", priceLabel: formatVND("700000000"), rangeKm: 500, powerHp: null };
+  assert.deepEqual(ui.toggleComparePick(["a"], "b"), ["a", "b"]);
+  assert.deepEqual(ui.toggleComparePick(["a", "b", "c"], "d"), ["a", "b", "c"]);
+  assert.deepEqual(ui.toggleComparePick(["a", "b"], "a"), ["b"]);
+  const facts = ui.compareFacts([cheap, dear]);
+  const price = facts.find((row) => row.id === "price");
+  const range = facts.find((row) => row.id === "range");
+  const power = facts.find((row) => row.id === "power");
+  assert.equal(price.leadIndex, 0);
+  assert.equal(price.values[0], cheap.priceLabel);
+  assert.equal(range.leadIndex, 1);
+  assert.equal(power.values[1], "—");
+  assert.equal(power.leadIndex, null);
+});
+
 test("the installment label is the simulate payment, and insurance without a premium stays blank", () => {
   const simulation = {
     principalVnd: "479000000",
