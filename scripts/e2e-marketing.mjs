@@ -92,7 +92,7 @@ const campaignsList = await call("/admin/campaigns", { token: admin });
 check("campaign list includes the new campaign", campaignsList.status === 200 && campaignsList.json.some((c) => c.code === campaignCode), String(campaignsList.status));
 
 // 4. quote + coupon preview
-const catalog = await call("/vehicles");
+const catalog = await call("/vehicles?limit=100");
 const vehicle = catalog.json.data.find((v) => v.slug === "nova-v8");
 const trim = vehicle.trims[0];
 const quote = await call("/quotes", { method: "POST", token, body: { trimId: trim.id, province: "Ho Chi Minh" } });

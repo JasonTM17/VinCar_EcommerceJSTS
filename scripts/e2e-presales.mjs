@@ -35,7 +35,7 @@ const login = await call("/auth/login", { method: "POST", body: { email: "custom
 const token = login.json.token;
 check("login", [200, 201].includes(login.status) && !!token);
 
-const catalog = await call("/vehicles");
+const catalog = await call("/vehicles?limit=100");
 const vehicle = catalog.json.data.find((v) => v.slug === "nova-v8");
 const trim = vehicle.trims[0];
 const color = trim.colors[0];

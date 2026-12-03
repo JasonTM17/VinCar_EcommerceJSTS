@@ -57,7 +57,7 @@ const loginProbe = await fetch(`${API}/auth/login`, { signal: AbortSignal.timeou
 const rateLimitHeader = loginProbe.headers.get('x-ratelimit-limit');
 check('auth exposes a rate-limit policy', rateLimitHeader !== null && /^[0-9]+$/.test(rateLimitHeader), String(rateLimitHeader));
 
-const catalog = await call("/vehicles");
+const catalog = await call("/vehicles?limit=100");
 check("catalog list returns data", catalog.status === 200 && Array.isArray(catalog.json.data) && catalog.json.data.length > 0, JSON.stringify(catalog.json).slice(0, 200));
 const vehicle = catalog.json.data.find((v) => v.slug === "nova-v8");
 check("seeded Nova V8 present", !!vehicle);
