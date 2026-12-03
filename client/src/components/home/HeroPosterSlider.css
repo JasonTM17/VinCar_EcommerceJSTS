@@ -1,0 +1,970 @@
+/* ==========================================================================
+   LẠC VIỆT EV — 5-Slide Widescreen Hero Campaign Carousel
+   6s Auto-Play • Hover Pause • Pure 700ms Crossfade • Slow Zoom 1.00 → 1.05
+   ========================================================================== */
+
+.ps-hero {
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --slide-duration: 6000ms;
+
+  position: relative;
+  width: 100%;
+  height: 100vh;
+  height: 100dvh;
+  min-height: 640px;
+  overflow: hidden;
+  isolation: isolate;
+  container-type: size;
+  container-name: hero;
+  background: #070B12;
+  color: #FFFFFF;
+  font-family: 'Be Vietnam Pro', system-ui, sans-serif;
+  cursor: grab;
+  user-select: none;
+  touch-action: pan-y;
+}
+
+.ps-hero.is-dragging {
+  cursor: grabbing;
+}
+
+/* ==========================================================================
+   Slide Layers — Pure 700ms Crossfade + Slow Zoom (1.00 -> 1.05)
+   ========================================================================== */
+.ps-slide {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  overflow: hidden;
+  pointer-events: none;
+  visibility: hidden;
+  opacity: 0;
+  transition:
+    opacity 0s linear 700ms,
+    visibility 0s linear 700ms;
+}
+
+.ps-slide.is-prev {
+  z-index: 1;
+  visibility: visible;
+  opacity: 1;
+  transition: none;
+}
+
+.ps-slide.is-active {
+  z-index: 2;
+  pointer-events: auto;
+  visibility: visible;
+  opacity: 1;
+  transition:
+    opacity 700ms var(--ease) 0s,
+    visibility 0s linear 0s;
+}
+
+.ps-bg-wrap {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+}
+
+@keyframes ps-slow-zoom {
+  from {
+    transform: scale(1);
+  }
+  to {
+    transform: scale(1.05);
+  }
+}
+
+.ps-bg-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center center;
+  image-rendering: auto;
+  opacity: 1;
+  filter: brightness(1.04) contrast(1.04) saturate(1.06);
+  display: block;
+  transform: scale(1);
+  transform-origin: center center;
+  transition: object-position 400ms var(--ease);
+}
+
+.ps-slide.is-active .ps-bg-img {
+  animation: ps-slow-zoom var(--slide-duration) ease-out forwards;
+}
+
+.ps-slide.is-prev .ps-bg-img {
+  animation: ps-slow-zoom var(--slide-duration) ease-out forwards;
+  animation-play-state: paused;
+}
+
+.ps-hero.is-paused .ps-slide.is-active .ps-bg-img {
+  animation-play-state: paused;
+}
+
+/* Per-slide focal point & brightness calibration */
+.ps-slide--offer .ps-bg-img {
+  object-position: center 60%;
+  filter: brightness(1.06) contrast(1.06) saturate(1.1);
+}
+
+.ps-slide--sedan-s3 .ps-bg-img {
+  object-position: center center;
+  filter: brightness(1.02) contrast(1.02) saturate(1.04);
+}
+
+.ps-slide--prestige .ps-bg-img {
+  object-position: center 52%;
+  filter: brightness(1.03) contrast(1.04) saturate(1.06);
+}
+
+.ps-slide--trail-x7 .ps-bg-img {
+  object-position: center 55%;
+  filter: brightness(1.04) contrast(1.05) saturate(1.08);
+}
+
+.ps-slide--warranty .ps-bg-img {
+  object-position: center 55%;
+  filter: brightness(1.04) contrast(1.05) saturate(1.08);
+}
+
+/* ==========================================================================
+   Local Edge / Text Scrims Only (Never full-image dark overlay, max 0.35)
+   ========================================================================== */
+.ps-scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+}
+
+.ps-slide--offer .ps-scrim {
+  background: linear-gradient(
+    to bottom,
+    rgba(0, 0, 0, 0.35) 0%,
+    rgba(0, 0, 0, 0) 22%,
+    rgba(0, 0, 0, 0) 72%,
+    rgba(0, 0, 0, 0.35) 100%
+  );
+}
+
+.ps-slide--sedan-s3 .ps-scrim {
+  background: radial-gradient(
+    ellipse 48% 55% at 74% 38%,
+    rgba(255, 255, 255, 0.24) 0%,
+    rgba(255, 255, 255, 0) 76%
+  );
+}
+
+.ps-slide--prestige .ps-scrim {
+  background: linear-gradient(
+    to bottom,
+    rgba(42, 33, 24, 0.35) 0%,
+    rgba(42, 33, 24, 0.22) 26%,
+    rgba(42, 33, 24, 0) 48%
+  );
+}
+
+.ps-slide--trail-x7 .ps-scrim {
+  background:
+    linear-gradient(to bottom, rgba(0, 0, 0, 0.22) 0%, rgba(0, 0, 0, 0) 16%),
+    linear-gradient(to top, rgba(0, 0, 0, 0.35) 0%, rgba(0, 0, 0, 0.18) 30%, rgba(0, 0, 0, 0) 52%);
+}
+
+.ps-slide--warranty .ps-scrim {
+  background:
+    linear-gradient(to bottom, rgba(0, 0, 0, 0.24) 0%, rgba(0, 0, 0, 0) 18%),
+    radial-gradient(ellipse 52% 48% at 78% 30%, rgba(0, 0, 0, 0.32) 0%, rgba(0, 0, 0, 0) 78%),
+    linear-gradient(to top, rgba(0, 0, 0, 0.32) 0%, rgba(0, 0, 0, 0) 24%);
+}
+
+/* ==========================================================================
+   Shared Staggered Fade-Up Typography & Elements
+   ========================================================================== */
+.ps-anim {
+  opacity: 0;
+  transform: translate3d(0, 18px, 0);
+  transition:
+    opacity 240ms ease 0s,
+    transform 240ms var(--ease) 0s;
+}
+
+.is-active .ps-anim {
+  opacity: 1;
+  transform: none;
+  transition:
+    opacity 620ms var(--ease) calc(90ms + var(--stagger, 0) * 80ms),
+    transform 660ms var(--ease) calc(90ms + var(--stagger, 0) * 80ms);
+}
+
+.ps-eyebrow {
+  display: inline-block;
+  font-size: clamp(0.68rem, 0.9vw, 0.85rem);
+  font-weight: 700;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.92);
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.38);
+}
+
+.ps-headline {
+  margin: 0;
+  font-size: clamp(36px, 4.4vw, 72px);
+  font-weight: 800;
+  line-height: 1.08;
+  letter-spacing: -0.025em;
+  color: #FFFFFF;
+  text-wrap: balance;
+  text-shadow: 0 2px 12px rgba(0, 0, 0, 0.45);
+}
+
+.ps-headline--italic {
+  font-style: italic;
+  letter-spacing: -0.02em;
+}
+
+.ps-subtitle {
+  margin: 0;
+  font-size: clamp(0.9rem, 1.25vw, 1.12rem);
+  font-weight: 500;
+  line-height: 1.5;
+  color: rgba(255, 255, 255, 0.96);
+  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.55);
+}
+
+.ps-price-line {
+  margin: 0;
+  font-size: clamp(0.82rem, 1.05vw, 0.98rem);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: rgba(255, 255, 255, 0.96);
+  font-variant-numeric: lining-nums tabular-nums;
+  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.5);
+}
+
+/* ==========================================================================
+   SLIDE 1: "ƯU ĐÃI NĂM MỚI" (Preserved Promo Composition)
+   ========================================================================== */
+.ps-offer-layout {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+  padding:
+    calc(var(--header-h, 64px) + clamp(1.1rem, 3vh, 2.5rem))
+    clamp(1rem, 4cqw, 4rem)
+    calc(max(16px, 2.2vh) + 4.35rem + env(safe-area-inset-bottom, 0px));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  text-align: center;
+}
+
+.ps-offer-top {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.ps-offer-headline {
+  margin: 0;
+  font-size: clamp(1rem, min(1.85cqw, 2.8cqh), 1.65rem);
+  font-weight: 800;
+  letter-spacing: 0.26em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.98);
+  text-shadow: 0 2px 12px rgba(0, 0, 0, 0.45);
+}
+
+.ps-offer-percent-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: flex-start;
+  justify-content: center;
+  margin-top: clamp(-0.2rem, -0.4cqh, 0rem);
+}
+
+.ps-offer-flat,
+.ps-offer-off {
+  position: relative;
+  top: clamp(0.45rem, 2cqh, 1.5rem);
+  font-size: clamp(0.8rem, min(1.35cqw, 2cqh), 1.25rem);
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.9);
+}
+
+.ps-offer-flat {
+  margin-right: clamp(0.3rem, 0.8cqw, 0.75rem);
+}
+
+.ps-offer-off {
+  margin-left: clamp(0.25rem, 0.7cqw, 0.65rem);
+}
+
+.ps-offer-num {
+  font-size: clamp(4.2rem, min(13.5cqw, 22cqh), 12rem);
+  font-weight: 800;
+  line-height: 0.88;
+  letter-spacing: -0.04em;
+  font-variant-numeric: lining-nums tabular-nums;
+  background: linear-gradient(
+    to bottom,
+    rgba(255, 255, 255, 0.96) 10%,
+    rgba(255, 255, 255, 0.66) 60%,
+    rgba(255, 255, 255, 0.16) 100%
+  );
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 8px 32px rgba(4, 24, 58, 0.32));
+}
+
+.ps-offer-bottom {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: clamp(0.45rem, 1vh, 0.75rem);
+  width: 100%;
+}
+
+.ps-offer-sub {
+  margin: 0;
+  font-size: clamp(0.9rem, min(1.4cqw, 2.2cqh), 1.2rem);
+  font-weight: 600;
+  color: #FFFFFF;
+  text-shadow: 0 2px 12px rgba(0, 0, 0, 0.55);
+}
+
+.ps-offer-contact {
+  margin: 0;
+  font-size: clamp(10.5px, 0.88cqw, 12px);
+  font-weight: 500;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.84);
+}
+
+/* ==========================================================================
+   SLIDE 2: LV-SEDAN S3 · "CABIN THÔNG MINH" (Center-Right on Pastel Gradient)
+   ========================================================================== */
+.ps-sedan-layout {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+  padding:
+    calc(var(--header-h, 64px) + clamp(1.5rem, 5vh, 4rem))
+    clamp(1.5rem, 5.5vw, 5.5rem)
+    calc(max(16px, 2.2vh) + 4.5rem);
+  display: flex;
+  align-items: flex-start;
+  justify-content: flex-end;
+}
+
+.ps-sedan-panel {
+  width: min(35rem, 48vw);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  text-align: left;
+  gap: clamp(0.55rem, 1.2vh, 0.9rem);
+  margin-top: clamp(0.5rem, 3vh, 2.25rem);
+}
+
+.ps-slide--sedan-s3 .ps-eyebrow {
+  color: #0066CC;
+  text-shadow: none;
+}
+
+.ps-slide--sedan-s3 .ps-headline {
+  color: #0F172A;
+  text-shadow: 0 2px 18px rgba(255, 255, 255, 0.55);
+}
+
+.ps-slide--sedan-s3 .ps-subtitle {
+  color: #1E293B;
+  text-shadow: 0 1px 10px rgba(255, 255, 255, 0.65);
+}
+
+.ps-slide--sedan-s3 .ps-price-line {
+  color: #0052A3;
+  text-shadow: none;
+}
+
+.ps-sedan-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.36rem 0.9rem;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.82);
+  border: 1px solid rgba(0, 102, 204, 0.25);
+  color: #0066CC;
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  box-shadow: 0 6px 20px rgba(15, 23, 42, 0.08);
+}
+
+/* ==========================================================================
+   SLIDE 3: LV-7 PRESTIGE · Top Taupe Band with Pale Gold (#F3D9A4) Copy
+   ========================================================================== */
+.ps-prestige-layout {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+  padding:
+    calc(var(--header-h, 64px) + clamp(0.6rem, 1.8vh, 1.4rem))
+    clamp(1.25rem, 4vw, 4rem)
+    calc(max(16px, 2.2vh) + 4.35rem);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  text-align: center;
+}
+
+.ps-prestige-top {
+  max-width: min(58rem, 92vw);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: clamp(0.35rem, 0.8vh, 0.6rem);
+}
+
+.ps-eyebrow--gold {
+  color: #F3D9A4;
+  text-shadow: 0 1px 8px rgba(24, 16, 10, 0.55);
+}
+
+.ps-headline--gold {
+  color: #F3D9A4;
+  font-size: clamp(36px, 3.6vw, 60px);
+  text-shadow: 0 2px 14px rgba(24, 16, 10, 0.55);
+}
+
+.ps-subtitle--gold {
+  color: rgba(243, 217, 164, 0.92);
+  font-size: clamp(0.84rem, 1.05vw, 1rem);
+  text-shadow: 0 1px 10px rgba(24, 16, 10, 0.55);
+}
+
+.ps-prestige-features {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.65rem 1.5rem;
+  margin-top: 0.15rem;
+}
+
+.ps-prestige-feature {
+  position: relative;
+  padding-left: 0.75rem;
+  border-left: 2px solid #F3D9A4;
+  font-size: clamp(0.78rem, 0.98vw, 0.94rem);
+  font-weight: 600;
+  color: #F3D9A4;
+  text-shadow: 0 1px 8px rgba(24, 16, 10, 0.6);
+}
+
+.ps-prestige-cta-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.55rem 1.25rem;
+  margin-top: 0.25rem;
+}
+
+.ps-prestige-cta-row .ps-actions {
+  margin-top: 0;
+}
+
+.ps-price-line--gold {
+  color: #F3D9A4;
+  text-shadow: 0 1px 8px rgba(24, 16, 10, 0.6);
+}
+
+/* ==========================================================================
+   SLIDE 4: LV-TRAIL X7 · Bottom-Center Off-Road Spec & Copy
+   ========================================================================== */
+.ps-trail-layout {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+  padding:
+    calc(var(--header-h, 64px) + 1.5rem)
+    clamp(1.25rem, 4vw, 4rem)
+    calc(max(16px, 2.2vh) + 4.4rem + env(safe-area-inset-bottom, 0px));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  text-align: center;
+}
+
+.ps-trail-bottom {
+  max-width: min(50rem, 92vw);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: clamp(0.38rem, 0.85vh, 0.62rem);
+}
+
+.ps-trail-accent {
+  display: inline-block;
+  padding: 0.28rem 0.8rem;
+  border-radius: 999px;
+  background: rgba(245, 158, 11, 0.22);
+  border: 1px solid rgba(251, 191, 36, 0.68);
+  color: #FBBF24;
+  font-size: 0.7rem;
+  font-weight: 800;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.5);
+}
+
+/* ==========================================================================
+   SLIDE 5: "BẢO VỆ MỌI HÀNH TRÌNH" · Upper-Right Italic Headline + Bottom Bar
+   ========================================================================== */
+.ps-warranty-layout {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+  padding:
+    calc(var(--header-h, 64px) + clamp(1.5rem, 5vh, 3.75rem))
+    clamp(1.5rem, 5.5vw, 5.5rem)
+    calc(max(16px, 2.2vh) + 4.5rem);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: space-between;
+}
+
+.ps-warranty-panel {
+  width: min(36rem, 48vw);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  text-align: right;
+  gap: clamp(0.5rem, 1.1vh, 0.85rem);
+  margin-top: clamp(0.25rem, 2vh, 1.5rem);
+}
+
+.ps-warranty-bottom-bar {
+  position: absolute;
+  left: clamp(1.25rem, 3vw, 2.75rem);
+  right: clamp(1.25rem, 3vw, 2.75rem);
+  bottom: calc(max(16px, 2.2vh) + 3.45rem);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  pointer-events: auto;
+}
+
+.ps-warranty-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.82rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: rgba(255, 255, 255, 0.94);
+  text-decoration: none;
+  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.6);
+}
+
+.ps-warranty-meta:hover {
+  color: #FFFFFF;
+}
+
+/* ==========================================================================
+   Shared Pill CTA Buttons
+   ========================================================================== */
+.ps-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(0.6rem, 1.2cqw, 0.9rem);
+  margin-top: 0.25rem;
+}
+
+.ps-sedan-panel .ps-actions {
+  justify-content: flex-start;
+}
+
+.ps-warranty-panel .ps-actions {
+  justify-content: flex-end;
+}
+
+.ps-btn-primary {
+  background: #FFFFFF;
+  color: #0B0F17;
+  border: 0;
+  border-radius: 999px;
+  padding: clamp(0.62rem, 1.08cqh, 0.84rem) clamp(1.25rem, 1.9cqw, 1.7rem);
+  font: 700 clamp(0.8rem, min(1cqw, 1.55cqh), 0.9rem) 'Be Vietnam Pro', sans-serif;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.26);
+  transition: transform 220ms var(--ease), background-color 200ms ease, box-shadow 220ms ease;
+}
+
+.ps-btn-primary:hover {
+  background: #F1F5F9;
+  transform: translateY(-1px);
+  box-shadow: 0 14px 30px rgba(0, 0, 0, 0.34);
+}
+
+.ps-btn-ghost {
+  background: rgba(10, 16, 28, 0.36);
+  color: #FFFFFF;
+  border: 1px solid rgba(255, 255, 255, 0.56);
+  border-radius: 999px;
+  padding: clamp(0.6rem, 1.05cqh, 0.82rem) clamp(1.15rem, 1.8cqw, 1.6rem);
+  font: 600 clamp(0.8rem, min(1cqw, 1.55cqh), 0.9rem) 'Be Vietnam Pro', sans-serif;
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  cursor: pointer;
+  transition: transform 220ms var(--ease), background-color 200ms ease, border-color 200ms ease;
+}
+
+.ps-btn-ghost:hover {
+  background: rgba(255, 255, 255, 0.2);
+  border-color: #FFFFFF;
+  transform: translateY(-1px);
+}
+
+.ps-btn-ghost--light-bg {
+  background: rgba(255, 255, 255, 0.58);
+  color: #0F172A;
+  border-color: rgba(15, 23, 42, 0.42);
+}
+
+.ps-btn-ghost--light-bg:hover {
+  background: rgba(255, 255, 255, 0.9);
+  border-color: #0F172A;
+}
+
+.ps-btn-primary:focus-visible,
+.ps-btn-ghost:focus-visible,
+.ps-dot-btn:focus-visible,
+.ps-edge-arrow:focus-visible {
+  outline: 2px solid #0066CC;
+  outline-offset: 3px;
+}
+
+/* ==========================================================================
+   Footnote, Edge Arrows & Gliding Pill Dock
+   ========================================================================== */
+.ps-footnote {
+  position: absolute;
+  left: clamp(1rem, 2.4vw, 2.25rem);
+  bottom: calc(max(12px, 1.5vh) + env(safe-area-inset-bottom, 0px));
+  z-index: 5;
+  margin: 0;
+  font-size: 11px;
+  font-weight: 400;
+  color: rgba(255, 255, 255, 0.82);
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.65);
+  pointer-events: none;
+  transition: color 350ms var(--ease);
+}
+
+.ps-hero.is-light-tone .ps-footnote {
+  color: rgba(15, 23, 42, 0.72);
+  text-shadow: 0 1px 4px rgba(255, 255, 255, 0.5);
+}
+
+.ps-edge-arrow {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 6;
+  width: 2.75rem;
+  height: 2.75rem;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.34);
+  background: rgba(8, 14, 24, 0.42);
+  color: #FFFFFF;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  opacity: 0;
+  transition: opacity 260ms var(--ease), transform 260ms var(--ease), background-color 200ms ease;
+}
+
+.ps-edge-arrow.is-left {
+  left: clamp(0.9rem, 2cqw, 2rem);
+}
+
+.ps-edge-arrow.is-right {
+  right: clamp(0.9rem, 2cqw, 2rem);
+}
+
+.ps-hero:hover .ps-edge-arrow,
+.ps-edge-arrow:focus-visible {
+  opacity: 0.9;
+}
+
+.ps-edge-arrow:hover {
+  opacity: 1 !important;
+  background: rgba(0, 102, 204, 0.8);
+  border-color: rgba(255, 255, 255, 0.7);
+  transform: translateY(-50%) scale(1.07);
+}
+
+.ps-glide-wrap {
+  position: absolute;
+  left: 50%;
+  bottom: calc(max(18px, 2.4vh) + env(safe-area-inset-bottom, 0px));
+  transform: translateX(-50%);
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ps-glide-dock {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  padding: 11px 18px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.96);
+  border: 1px solid rgba(15, 23, 42, 0.06);
+  box-shadow: 0 8px 26px rgba(15, 23, 42, 0.14);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+.ps-dot-btn {
+  width: 10px;
+  height: 10px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: #E5E7EB;
+  cursor: pointer;
+  transition:
+    width 320ms var(--ease),
+    background-color 240ms ease,
+    transform 200ms ease;
+}
+
+.ps-dot-btn:hover {
+  background: #CBD5E1;
+}
+
+.ps-dot-btn[aria-current='true'] {
+  width: 34px;
+  background: #0044AA;
+}
+
+/* ==========================================================================
+   RESPONSIVE — Tablet (<= 1180px) & Mobile (<= 767px: 85vh, Bottom-Centered)
+   ========================================================================== */
+@media (max-width: 1180px) {
+  .ps-footnote {
+    bottom: 4.25rem;
+  }
+
+  .ps-warranty-bottom-bar {
+    bottom: 5.5rem;
+  }
+}
+
+@media (max-width: 1023px) {
+  .ps-sedan-panel,
+  .ps-warranty-panel {
+    width: min(30rem, 58vw);
+  }
+}
+
+@media (max-width: 767px) {
+  .ps-hero {
+    height: 85vh;
+    height: 85svh;
+    min-height: 540px;
+  }
+
+  .ps-edge-arrow {
+    display: none;
+  }
+
+  /* Soft bottom gradient behind centered mobile text on all slides (max 0.35) */
+  .ps-slide .ps-scrim {
+    background:
+      linear-gradient(to bottom, rgba(0, 0, 0, 0.22) 0%, rgba(0, 0, 0, 0) 18%),
+      linear-gradient(to top, rgba(0, 0, 0, 0.35) 0%, rgba(0, 0, 0, 0.22) 44%, rgba(0, 0, 0, 0) 74%);
+  }
+
+  .ps-slide--sedan-s3 .ps-scrim {
+    background: linear-gradient(
+      to top,
+      rgba(0, 0, 0, 0.35) 0%,
+      rgba(0, 0, 0, 0.22) 44%,
+      rgba(0, 0, 0, 0) 74%
+    );
+  }
+
+  .ps-slide--sedan-s3 .ps-bg-img {
+    object-position: 28% center;
+  }
+
+  .ps-slide--prestige .ps-bg-img {
+    object-position: center 46%;
+  }
+
+  /* Center text at the bottom over the soft gradient on mobile */
+  .ps-offer-layout,
+  .ps-sedan-layout,
+  .ps-prestige-layout,
+  .ps-trail-layout,
+  .ps-warranty-layout {
+    padding: calc(var(--header-h, 64px) + 1rem) 1.15rem 5.15rem;
+    align-items: center;
+    justify-content: flex-end;
+    text-align: center;
+  }
+
+  .ps-offer-top {
+    margin-bottom: auto;
+    margin-top: 0.75rem;
+  }
+
+  .ps-offer-num {
+    font-size: clamp(4.2rem, 22vw, 6.2rem);
+  }
+
+  .ps-sedan-panel,
+  .ps-prestige-top,
+  .ps-trail-bottom,
+  .ps-warranty-panel {
+    width: 100%;
+    max-width: 100%;
+    margin-top: 0;
+    align-items: center;
+    text-align: center;
+  }
+
+  /* Keep Slide 2 & Slide 3 readable in white over mobile bottom gradient */
+  .ps-slide--sedan-s3 .ps-eyebrow,
+  .ps-slide--sedan-s3 .ps-headline,
+  .ps-slide--sedan-s3 .ps-subtitle,
+  .ps-slide--sedan-s3 .ps-price-line {
+    color: #FFFFFF;
+    text-shadow: 0 2px 12px rgba(0, 0, 0, 0.55);
+  }
+
+  .ps-slide--sedan-s3 .ps-btn-ghost--light-bg {
+    background: rgba(10, 16, 28, 0.42);
+    color: #FFFFFF;
+    border-color: rgba(255, 255, 255, 0.62);
+  }
+
+  .ps-prestige-features {
+    flex-direction: column;
+    gap: 0.3rem;
+  }
+
+  .ps-prestige-cta-row {
+    width: 100%;
+    flex-direction: column;
+    gap: 0.55rem;
+  }
+
+  .ps-warranty-bottom-bar {
+    display: none;
+  }
+
+  /* Stack buttons vertically on mobile */
+  .ps-actions,
+  .ps-offer-bottom .ps-actions,
+  .ps-sedan-panel .ps-actions,
+  .ps-prestige-cta-row .ps-actions,
+  .ps-trail-bottom .ps-actions,
+  .ps-warranty-panel .ps-actions {
+    flex-direction: column;
+    flex-wrap: nowrap;
+    justify-content: center;
+    width: 100%;
+    max-width: 340px;
+    margin-inline: auto;
+  }
+
+  .ps-btn-primary,
+  .ps-btn-ghost {
+    width: 100%;
+    text-align: center;
+  }
+
+  .ps-hero.is-light-tone .ps-footnote {
+    color: rgba(255, 255, 255, 0.82);
+    text-shadow: 0 1px 6px rgba(0, 0, 0, 0.65);
+  }
+
+  .ps-glide-wrap {
+    left: 50%;
+    right: auto;
+    bottom: 0.85rem;
+    transform: translateX(-50%);
+    max-width: calc(100vw - 1.5rem);
+  }
+
+  .ps-glide-dock {
+    padding: 9px 14px;
+    gap: 10px;
+  }
+
+  .ps-dot-btn {
+    width: 8px;
+    height: 8px;
+  }
+
+  .ps-dot-btn[aria-current='true'] {
+    width: 28px;
+  }
+
+  .ps-footnote {
+    left: 1rem;
+    bottom: 3.7rem;
+    font-size: 10px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ps-slide {
+    transform: none !important;
+    transition:
+      opacity 0s linear 250ms,
+      visibility 0s linear 250ms !important;
+  }
+
+  .ps-slide.is-active {
+    transition:
+      opacity 250ms linear 0s,
+      visibility 0s linear 0s !important;
+  }
+
+  .ps-bg-img,
+  .ps-anim,
+  .ps-dot-btn {
+    animation: none !important;
+    transform: none !important;
+    transition: opacity 250ms linear !important;
+  }
+}
