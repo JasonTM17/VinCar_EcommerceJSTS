@@ -102,7 +102,11 @@ describe('FeatureFlagService', () => {
     expect(featureFlag.findUnique).toHaveBeenCalledTimes(3);
   });
 
-  it('only allows the two RAG flag keys', () => {
-    expect([...FEATURE_FLAG_KEYS].sort()).toEqual(['RAG_ADMIN_ASSISTANT_ENABLED', 'RAG_CHAT_ENABLED']);
+  it('only allows the known RAG flag keys', () => {
+    expect([...FEATURE_FLAG_KEYS].sort()).toEqual([
+      'RAG_ADMIN_ASSISTANT_ENABLED',
+      'RAG_CHAT_ENABLED',
+      'RAG_ROLE_CONSULT_ENABLED',
+    ]);
   });
 });

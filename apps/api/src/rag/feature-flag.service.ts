@@ -1,10 +1,10 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { AuditService } from '../audit/audit.service';
 import { PrismaService } from '../prisma/prisma.service';
-import { FLAG_CACHE_TTL_MS, RAG_ASSISTANT_FLAG, RAG_CHAT_FLAG } from './rag.constants';
+import { FLAG_CACHE_TTL_MS, RAG_ASSISTANT_FLAG, RAG_CHAT_FLAG, RAG_ROLE_CONSULT_FLAG } from './rag.constants';
 
 /** Only these keys may exist or be toggled; arbitrary key writes are rejected. */
-export const FEATURE_FLAG_KEYS: ReadonlySet<string> = new Set([RAG_CHAT_FLAG, RAG_ASSISTANT_FLAG]);
+export const FEATURE_FLAG_KEYS: ReadonlySet<string> = new Set([RAG_CHAT_FLAG, RAG_ASSISTANT_FLAG, RAG_ROLE_CONSULT_FLAG]);
 
 export interface FeatureFlagView {
   key: string;

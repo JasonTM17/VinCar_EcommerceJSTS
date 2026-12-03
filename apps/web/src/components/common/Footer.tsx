@@ -34,6 +34,9 @@ export function Footer() {
               <li><Link href="/vehicles/vf-9" className="hover:text-white transition">Lạc Việt LV-7 MPV</Link></li>
               <li><Link href="/vehicles/vf-3" className="hover:text-white transition">Lạc Việt LV-Mini M4</Link></li>
               <li><Link href="/vehicles/vf-cargo" className="hover:text-white transition">Lạc Việt LV-Cargo V9</Link></li>
+              <li><Link href="/vehicles/lv-sedan-s3" className="hover:text-white transition">LV-Sedan S3</Link></li>
+              <li><Link href="/vehicles/lv-7-prestige" className="hover:text-white transition">LV-7 Prestige</Link></li>
+              <li><Link href="/vehicles/lv-trail-x7" className="hover:text-white transition">LV-Trail X7</Link></li>
             </ul>
           </div>
 
@@ -43,6 +46,7 @@ export function Footer() {
               <li><Link href="/configurator" className="hover:text-white transition">Cấu hình xe &amp; Đặt cọc</Link></li>
               <li><Link href="/on-road" className="hover:text-white transition">Dự toán giá lăn bánh</Link></li>
               <li><Link href="/finance" className="hover:text-white transition">Bảng tính trả góp</Link></li>
+              <li><Link href="/recommend" className="hover:text-white transition">Gợi ý xe theo nhu cầu</Link></li>
               <li><Link href="/compare" className="hover:text-white transition">So sánh các dòng xe</Link></li>
               <li><Link href="/me" className="hover:text-white transition">Quản lý đơn hàng &amp; Hoàn cọc</Link></li>
             </ul>

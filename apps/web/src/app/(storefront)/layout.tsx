@@ -4,6 +4,7 @@ import { Footer } from "@/components/common/Footer";
 import { ChatWidget } from "@/components/chat/ChatWidget";
 import { JsonLd } from "@/components/seo/JsonLd";
 import { StorefrontShell } from "@/components/storefront/StorefrontShell";
+import { LACVIET_INFO } from "@/lib/constants";
 
 const SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000").replace(/\/+$/, "");
 
@@ -31,9 +32,18 @@ export const metadata: Metadata = {
 
 const organizationJsonLd = {
   "@context": "https://schema.org",
-  "@type": "Organization",
+  "@type": "AutoDealer",
   name: "Lạc Việt EV",
   url: SITE_URL,
+  email: LACVIET_INFO.email,
+  telephone: LACVIET_INFO.hotline.replace(/\s+/g, ""),
+  contactPoint: {
+    "@type": "ContactPoint",
+    telephone: LACVIET_INFO.hotline.replace(/\s+/g, ""),
+    contactType: "customer support",
+    availableLanguage: "Vietnamese",
+    areaServed: "VN",
+  },
 };
 
 const websiteJsonLd = {

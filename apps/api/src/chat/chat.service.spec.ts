@@ -126,6 +126,68 @@ describe('ChatService RAG hybrid (feature-flagged)', () => {
     expect(result.message.content).toContain('Hiện chưa có mẫu xe đang mở bán');
   });
 
+  it('grounds retrieval on the published vehicle opened in the page, without lowering the score bar', async () => {
+    const { service, mock, rag } = makeService({ flag: true, rag: 'answer' });
+    mock.vehicleModel.findMany.mockResolvedValue([
+      {
+        id: 'm1',
+        name: 'LV-Sedan S3',
+        slug: 'lv-sedan-s3',
+        category: 'Sedan',
+        seats: 5,
+        powertrain: 'Electric',
+        brand: { name: 'Lạc Việt EV' },
+        trims: [{ name: 'Standard', basePriceVnd: 479000000n, rangeKm: 430 }],
+      },
+    ]);
+
+    await service.postMessage({ message: 'thời tiết hôm nay thế nào', pageContext: '/vehicles/lv-sedan-s3' });
+
+    expect(rag.answer).toHaveBeenCalledWith('thời tiết hôm nay thế nào', RAG_CHAT_OVERRIDE_SCORE, {
+      focusVehicle: { name: 'LV-Sedan S3', slug: 'lv-sedan-s3' },
+    });
+  });
+
+  it('keeps the legacy reply when the flag is off even if the page names a vehicle', async () => {
+    const { service, mock, rag } = makeService({ flag: false, rag: 'answer' });
+    mock.vehicleModel.findMany.mockResolvedValue([
+      {
+        id: 'm1',
+        name: 'LV-Sedan S3',
+        slug: 'lv-sedan-s3',
+        category: 'Sedan',
+        seats: 5,
+        powertrain: 'Electric',
+        brand: { name: 'Lạc Việt EV' },
+        trims: [{ name: 'Standard', basePriceVnd: 479000000n, rangeKm: 430 }],
+      },
+    ]);
+
+    const result = await service.postMessage({ message: 'thời tiết hôm nay thế nào', pageContext: '/vehicles/lv-sedan-s3' });
+
+    expect(rag.answer).not.toHaveBeenCalled();
+    expect(result.message.content.length).toBeGreaterThan(0);
+    expect('citations' in result).toBe(false);
+  });
+
+  it('passes the previous customer turn into RAG for a short follow-up', async () => {
+    const { service, mock, rag } = makeService({ flag: true, rag: 'answer' });
+    mock.chatSession.findUnique.mockResolvedValue({ id: 'session-1', userId: null });
+    mock.chatMessage.findMany.mockResolvedValue([
+      { role: 'ASSISTANT', content: 'Pin được bảo hành 10 năm.' },
+      { role: 'USER', content: 'Bảo hành pin của LV-Sedan S3' },
+    ]);
+
+    await service.postMessage({ sessionId: 'session-1', message: 'còn cái đó?' });
+
+    expect(rag.answer).toHaveBeenCalledWith('còn cái đó?', RAG_CHAT_OVERRIDE_SCORE, {
+      prior: [
+        { role: 'USER', content: 'Bảo hành pin của LV-Sedan S3' },
+        { role: 'ASSISTANT', content: 'Pin được bảo hành 10 năm.' },
+      ],
+    });
+  });
+
   it('returns a reply object when the feature-flag lookup fails', async () => {
     const { prisma } = makePrisma();
     const flags = {
