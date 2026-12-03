@@ -270,7 +270,7 @@ export function getRealGalleryViews(slug: string): RealPhotoView[] | null {
 }
 
 export function getCarImage(slug: string): string {
-  return getEditorialVehicle(slug)?.cardImage ?? EDITORIAL_VEHICLES["vf-7"].cardImage;
+  return getEditorialVehicle(slug)?.cardImage ?? BRAND_MARK_IMAGE;
 }
 
 export function getHeroBannerImage(slug: string): string {

@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { CheckCircle2, CreditCard, Loader2, Lock, Mail, QrCode, Wallet } from "lucide-react";
+import { CheckCircle2, Loader2, Lock, Mail, QrCode } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { idempotencyKeyForAttempt } from "@/lib/idempotency";
 import { getCarImage, getDisplayVehicleName } from "@/lib/car-assets";
@@ -32,10 +32,10 @@ export default function Checkout() {
   const router = useRouter();
   const [dealers, setDealers] = useState<Dealer[]>([]);
   const [selectedDealerId, setSelectedDealerId] = useState("dealer-hcm");
-  const [paymentMethod, setPaymentMethod] = useState<"VNPAY" | "ATM" | "CARD">("VNPAY");
 
   const [quoteId, setQuoteId] = useState("");
   const [configuredCar, setConfiguredCar] = useState<any>(null);
+  const [checkoutState, setCheckoutState] = useState<"loading" | "ready" | "missing">("loading");
 
   const [couponInput, setCouponInput] = useState("");
   const [couponResult, setCouponResult] = useState<CouponPreview | null>(null);
@@ -55,13 +55,16 @@ export default function Checkout() {
     if (savedQuote) setQuoteId(savedQuote);
 
     const savedCar = localStorage.getItem("autonova_configured_car");
+    let hasCheckoutContext = Boolean(savedQuote && savedCar);
     if (savedCar) {
       try {
         setConfiguredCar(JSON.parse(savedCar));
       } catch {
         setConfiguredCar(null);
+        hasCheckoutContext = false;
       }
     }
+    setCheckoutState(hasCheckoutContext ? "ready" : "missing");
 
     const params = new URLSearchParams(window.location.search);
     const urlCampaign = params.get("campaign") || params.get("utm_campaign");
@@ -77,32 +80,9 @@ export default function Checkout() {
       .catch(() => {});
   }, []);
 
-  async function ensureQuoteId(token: string): Promise<string> {
+  async function ensureQuoteId(): Promise<string> {
     if (quoteId) return quoteId;
-    const vehicles = await apiFetch<{ data: any[] }>("/vehicles?limit=12");
-    const firstCar = vehicles.data.find((v) => v.slug === "vf-7") || vehicles.data[0];
-    const defaultTrim = firstCar?.trims?.[0];
-    if (!defaultTrim?.id) throw new Error("Không tìm thấy cấu hình xe mặc định để tạo báo giá.");
-    const q = await apiFetch<{ id: string; totalVnd: string }>("/quotes", {
-      method: "POST",
-      token,
-      body: JSON.stringify({ trimId: defaultTrim.id, province: "Ho Chi Minh" }),
-    });
-    setQuoteId(q.id);
-    localStorage.setItem("autonova_quote", q.id);
-    if (!configuredCar && firstCar) {
-      const carInfo = {
-        vehicleName: getDisplayVehicleName(firstCar.slug, firstCar.name),
-        trimName: defaultTrim.name,
-        colorName: defaultTrim.colors?.[0]?.name || "Mặc định",
-        totalVnd: q.totalVnd,
-        depositVnd: String((BigInt(q.totalVnd) * 10n) / 100n),
-        slug: firstCar.slug,
-      };
-      setConfiguredCar(carInfo);
-      localStorage.setItem("autonova_configured_car", JSON.stringify(carInfo));
-    }
-    return q.id;
+    throw new Error("Chưa có báo giá hợp lệ. Vui lòng cấu hình xe trước khi thanh toán.");
   }
 
   async function handleValidateCoupon() {
@@ -119,7 +99,7 @@ export default function Checkout() {
     setValidatingCoupon(true);
     setCouponError("");
     try {
-      const currentQuoteId = await ensureQuoteId(token);
+      const currentQuoteId = await ensureQuoteId();
       const preview = await apiFetch<CouponPreview>("/marketing/coupons/validate", {
         method: "POST",
         token,
@@ -152,7 +132,7 @@ export default function Checkout() {
         return;
       }
 
-      const currentQuoteId = await ensureQuoteId(token);
+      const currentQuoteId = await ensureQuoteId();
 
       const orderRes = await apiFetch<any>("/orders", {
         method: "POST",
@@ -213,7 +193,22 @@ export default function Checkout() {
         </p>
       </div>
 
-      {orderSuccess ? (
+      {checkoutState === "loading" ? (
+        <div className="max-w-3xl mx-auto rounded-3xl border border-slate-200 bg-white p-10 text-center shadow-sm">
+          <Loader2 className="w-8 h-8 animate-spin text-[#0066CC] mx-auto mb-4" />
+          <p className="text-sm font-medium text-slate-600">Đang tải báo giá của bạn...</p>
+        </div>
+      ) : checkoutState === "missing" && !orderSuccess ? (
+        <div className="max-w-3xl mx-auto rounded-3xl border border-slate-200 bg-white p-10 text-center shadow-sm space-y-5">
+          <h2 className="font-display text-2xl font-medium text-slate-950">Chưa có báo giá để thanh toán</h2>
+          <p className="text-sm text-slate-600">
+            Vui lòng chọn mẫu xe, phiên bản và màu ngoại thất trước. Hệ thống sẽ không tự tạo đơn cho một chiếc xe bạn chưa chọn.
+          </p>
+          <Link href="/configurator" className="inline-flex bg-[#0066CC] hover:bg-slate-950 text-white text-xs font-semibold px-7 py-3.5 rounded-full transition-all shadow">
+            Cấu hình xe của bạn →
+          </Link>
+        </div>
+      ) : orderSuccess ? (
         <div className="max-w-3xl mx-auto bg-white rounded-3xl border-2 border-emerald-500 p-8 sm:p-12 shadow-2xl text-center space-y-6">
           <div className="w-20 h-20 bg-emerald-100 text-emerald-600 rounded-full flex items-center justify-center mx-auto shadow-inner">
             <CheckCircle2 className="w-11 h-11" />
@@ -340,51 +335,17 @@ export default function Checkout() {
                 <span className="w-6 h-6 rounded-full bg-slate-950 text-white text-xs flex items-center justify-center">
                   2
                 </span>
-                Phương thức thanh toán tiền cọc
+                Xác nhận thanh toán đặt cọc
               </h3>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <button
-                  type="button"
-                  onClick={() => setPaymentMethod("VNPAY")}
-                  className={`p-4 rounded-2xl border text-left transition-all cursor-pointer ${
-                    paymentMethod === "VNPAY"
-                      ? "border-[#0066CC] bg-blue-50/50 shadow-sm font-bold"
-                      : "border-slate-200 hover:border-slate-300"
-                  }`}
-                >
-                  <QrCode className="w-6 h-6 text-[#0066CC] mb-2" />
-                  <span className="text-xs font-bold text-slate-900 block">VNPAY / VietQR</span>
-                  <span className="text-[10px] text-slate-500 block">Quét mã QR từ 40+ app ngân hàng</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setPaymentMethod("ATM")}
-                  className={`p-4 rounded-2xl border text-left transition-all cursor-pointer ${
-                    paymentMethod === "ATM"
-                      ? "border-[#0066CC] bg-blue-50/50 shadow-sm font-bold"
-                      : "border-slate-200 hover:border-slate-300"
-                  }`}
-                >
-                  <CreditCard className="w-6 h-6 text-[#0066CC] mb-2" />
-                  <span className="text-xs font-bold text-slate-900 block">Thẻ ATM nội địa</span>
-                  <span className="text-[10px] text-slate-500 block">Internet Banking Napas</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setPaymentMethod("CARD")}
-                  className={`p-4 rounded-2xl border text-left transition-all cursor-pointer ${
-                    paymentMethod === "CARD"
-                      ? "border-[#0066CC] bg-blue-50/50 shadow-sm font-bold"
-                      : "border-slate-200 hover:border-slate-300"
-                  }`}
-                >
-                  <Wallet className="w-6 h-6 text-[#0066CC] mb-2" />
-                  <span className="text-xs font-bold text-slate-900 block">Visa / Mastercard</span>
-                  <span className="text-[10px] text-slate-500 block">Thẻ tín dụng / ghi nợ quốc tế</span>
-                </button>
+              <div className="flex items-start gap-3 p-4 rounded-2xl border border-slate-200 bg-slate-50">
+                <QrCode className="w-6 h-6 text-[#0066CC] shrink-0 mt-0.5" />
+                <div>
+                  <span className="text-xs font-bold text-slate-900 block">Thanh toán mô phỏng</span>
+                  <span className="text-[11px] text-slate-500 block mt-1">
+                    Môi trường demo ghi nhận đặt cọc trực tiếp; chưa kết nối VNPAY, Napas hoặc thẻ quốc tế.
+                  </span>
+                </div>
               </div>
             </div>
           </div>

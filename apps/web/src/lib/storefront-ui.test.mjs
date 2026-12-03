@@ -4,7 +4,7 @@ import test from "node:test";
 const ui = await import("./storefront-ui.ts");
 const { serializeVehicle } = await import("../../../api/src/catalog/serialize-vehicle.ts");
 const { formatVND } = await import("./formatters.ts");
-const { getCarImage, getHeroBannerImage } = await import("./car-assets.ts");
+const { getCarImage, getHeroBannerImage, BRAND_MARK_IMAGE } = await import("./car-assets.ts");
 
 test("hero campaigns stay in branch order and point at the cover srcset", () => {
   assert.deepEqual(ui.HERO_CAMPAIGN_IDS, ["offer", "sedan-s3", "prestige", "trail-x7", "warranty"]);
@@ -180,6 +180,10 @@ test("a chat failure still resolves to the deterministic consult reply", () => {
   assert.equal(ui.consultReply(null, true), ui.AI_FALLBACK_REPLY);
   assert.equal(ui.consultReply({ message: { content: "" } }, false), ui.AI_FALLBACK_REPLY);
   assert.equal(ui.consultReply({ message: { content: "Pin được bảo hành 10 năm." } }, false), "Pin được bảo hành 10 năm.");
+});
+
+test("unknown vehicle imagery falls back to the neutral brand mark, never another model", () => {
+  assert.equal(getCarImage("not-a-catalog-model"), BRAND_MARK_IMAGE);
 });
 
 test("detail hero and turntable use catalog image urls instead of the VF7 fallback", () => {
