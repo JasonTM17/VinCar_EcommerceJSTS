@@ -1,8 +1,25 @@
 import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
+import { Be_Vietnam_Pro, Plus_Jakarta_Sans } from "next/font/google";
 import "./globals.css";
 
 const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000";
+
+// Self-hosted Google Fonts (no render-blocking @import): exposed as the
+// --lv-font-body / --lv-font-display CSS variables consumed by globals.css.
+const bodyFont = Be_Vietnam_Pro({
+  weight: ["400", "500", "600", "700", "800"],
+  subsets: ["vietnamese", "latin"],
+  display: "swap",
+  variable: "--lv-font-body",
+});
+
+const displayFont = Plus_Jakarta_Sans({
+  weight: ["600", "700", "800"],
+  subsets: ["vietnamese", "latin"],
+  display: "swap",
+  variable: "--lv-font-display",
+});
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
@@ -35,7 +52,7 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html lang="vi" className="scroll-smooth">
+    <html lang="vi" className={`${bodyFont.variable} ${displayFont.variable} scroll-smooth`}>
       <body className="min-h-screen bg-white text-slate-900 antialiased selection:bg-[#0066CC] selection:text-white">
         {children}
       </body>

@@ -1,26 +1,28 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Button, Card, Space, Spin, Typography } from "antd";
-import { LockOutlined, StopOutlined } from "@ant-design/icons";
+import { LockOutlined, StopOutlined, WarningOutlined } from "@ant-design/icons";
 import { apiFetch, ApiError } from "@/lib/api";
 import { sellerToken } from "@/app/seller/_shared";
 
-type GuardStatus = "checking" | "anonymous" | "forbidden" | "allowed";
+type GuardStatus = "checking" | "anonymous" | "forbidden" | "error" | "allowed";
 
 export function SellerGuard({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const [status, setStatus] = useState<GuardStatus>("checking");
+  const [probeError, setProbeError] = useState("");
 
-  useEffect(() => {
-    let cancelled = false;
+  const verify = useCallback(async () => {
     const token = sellerToken();
     if (!token) {
       setStatus("anonymous");
       return;
     }
+    setStatus("checking");
+    setProbeError("");
 
     let role = "";
     try {
@@ -30,34 +32,33 @@ export function SellerGuard({ children }: { children: ReactNode }) {
       role = "";
     }
 
-    const verifyAccess = async () => {
+    // Fail-closed: only a 2xx from the guarded /selling endpoint allows the
+    // page through. 401/403 prove the server rejected the token/role; any
+    // other failure (5xx, timeout, network) is an unknown state and must NOT
+    // be treated as access.
+    try {
       if (role === "ADMIN" || role === "DEALER_MANAGER") {
-        const dealers = await apiFetch<Array<{ id: string }>>("/dealers").catch(() => []);
-        const firstId = Array.isArray(dealers) && dealers.length > 0 ? dealers[0].id : "dealer-hcm";
+        const dealers = await apiFetch<Array<{ id: string }>>("/dealers", { token });
+        const firstId = Array.isArray(dealers) && dealers.length > 0 ? dealers[0].id : "";
+        if (!firstId) throw new Error("Không tải được danh sách đại lý để kiểm tra quyền.");
         await apiFetch<unknown>(`/selling/overview?dealerId=${encodeURIComponent(firstId)}`, { token });
       } else {
         await apiFetch<unknown>("/selling/overview", { token });
       }
-    };
-
-    verifyAccess()
-      .then(() => {
-        if (!cancelled) setStatus("allowed");
-      })
-      .catch((err: unknown) => {
-        if (cancelled) return;
-        if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
-          setStatus("forbidden");
-          return;
-        }
-        // Transport/server errors are not permission problems: allow the page
-        // through so its own data fetch can surface the error banner.
-        setStatus("allowed");
-      });
-    return () => {
-      cancelled = true;
-    };
+      setStatus("allowed");
+    } catch (err: unknown) {
+      if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
+        setStatus("forbidden");
+        return;
+      }
+      setProbeError(err instanceof Error ? err.message : String(err));
+      setStatus("error");
+    }
   }, []);
+
+  useEffect(() => {
+    void verify();
+  }, [verify]);
 
   if (status === "checking") {
     return (
@@ -105,6 +106,33 @@ export function SellerGuard({ children }: { children: ReactNode }) {
           </Link>
           <Link href={`/login?next=${encodeURIComponent(pathname || "/seller")}`}>
             <Button type="primary">Đổi tài khoản</Button>
+          </Link>
+        </Space>
+      </Card>
+    );
+  }
+
+  if (status === "error") {
+    return (
+      <Card className="mx-auto max-w-md text-center" styles={{ body: { padding: 32 } }}>
+        <WarningOutlined style={{ fontSize: 40, color: "#d97706" }} aria-hidden="true" />
+        <Typography.Title level={4} style={{ marginTop: 16, marginBottom: 4 }}>
+          Không thể kiểm tra quyền truy cập
+        </Typography.Title>
+        <Typography.Text type="secondary">
+          Máy chủ chưa xác nhận được quyền người bán của bạn. Vì lý do an toàn, cổng này chưa được mở.
+        </Typography.Text>
+        {probeError && (
+          <Typography.Paragraph type="secondary" style={{ fontSize: 12, marginTop: 8, marginBottom: 0 }}>
+            {probeError}
+          </Typography.Paragraph>
+        )}
+        <Space className="mt-6" size={12}>
+          <Button type="primary" onClick={() => void verify()}>
+            Thử lại
+          </Button>
+          <Link href={`/login?next=${encodeURIComponent(pathname || "/seller")}`}>
+            <Button>Đăng nhập lại</Button>
           </Link>
         </Space>
       </Card>

@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowUpRight, BatteryCharging, Calendar, Gauge, Users, Weight } from "lucide-react";
-import { apiFetch, type Vehicle } from "@/lib/api";
+import { apiFetch, type Vehicle, type VehicleTrim } from "@/lib/api";
 import {
   EDITORIAL_VEHICLES,
   FLAGSHIP_SLUGS,
@@ -11,6 +11,7 @@ import {
   getEditorialVehicle,
   isShowroomVehicle,
 } from "@/lib/car-assets";
+import { formatVND } from "@/lib/formatters";
 
 type CategoryFilter = "ALL" | "SPORT" | "URBAN_SUV" | "MPV" | "MINI_VAN";
 
@@ -31,18 +32,32 @@ function matchCategory(slug: string, filter: CategoryFilter): boolean {
   return true;
 }
 
-const formatVnd = (val: string | number) => `${Number(val).toLocaleString("vi-VN")} ₫`;
+/** Lowest trim base price as bigint, or null when the model has no usable trim price. */
+function lowestTrimPriceVnd(trims: VehicleTrim[]): bigint | null {
+  let lowest: bigint | null = null;
+  for (const trim of trims) {
+    try {
+      const price = BigInt(trim.basePriceVnd);
+      if (lowest === null || price < lowest) lowest = price;
+    } catch {
+      // skip trims with a non-integer price payload
+    }
+  }
+  return lowest;
+}
 
 export function HomeLineup() {
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
+  const [priceError, setPriceError] = useState(false);
   const [filter, setFilter] = useState<CategoryFilter>("ALL");
 
   useEffect(() => {
     apiFetch<{ data: Vehicle[] }>("/vehicles?limit=50")
       .then((res) => {
         if (Array.isArray(res?.data)) setVehicles(res.data);
+        else setPriceError(true);
       })
-      .catch(() => {});
+      .catch(() => setPriceError(true));
   }, []);
 
   const bySlug = new Map(vehicles.filter((v) => isShowroomVehicle(v.slug)).map((v) => [v.slug, v]));
@@ -56,14 +71,7 @@ export function HomeLineup() {
       categoryLabel: ed.posterCategoryLabel,
       tagline: ed.posterSummary,
       image: getCarImage(slug),
-      basePrice: live?.trims[0]?.basePriceVnd ?? (
-        slug === "vf-7" ? "850000000"
-          : slug === "vf-5-plus" ? "468000000"
-            : slug === "vf-3" ? "240000000"
-              : slug === "vf-6" ? "675000000"
-                : slug === "vf-9" ? "1566000000"
-                  : "245000000"
-      ),
+      priceVnd: live ? lowestTrimPriceVnd(live.trims) : null,
       seats: live?.seats ?? ed.passengerCapacity,
       payloadKg: ed.payloadKg,
       rangeKm: Math.max(ed.rangeKm, ...(live?.trims.map((t) => t.rangeKm || 0) ?? [0])),
@@ -149,7 +157,13 @@ export function HomeLineup() {
                     <span className="text-[11px] uppercase tracking-wider text-slate-400 font-medium">
                       Giá định mức từ
                     </span>
-                    <span className="text-xl font-bold text-[#0066CC]">{formatVnd(car.basePrice)}</span>
+                    <span className="text-xl font-bold text-[#0066CC]">
+                      {priceError
+                        ? "Đang cập nhật giá"
+                        : car.priceVnd !== null
+                          ? formatVND(car.priceVnd)
+                          : "Liên hệ"}
+                    </span>
                   </div>
 
                   <div className="grid grid-cols-2 gap-2.5 mt-4 pt-4 border-t border-slate-100 text-xs text-slate-600">

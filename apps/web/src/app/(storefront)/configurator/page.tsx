@@ -6,9 +6,8 @@ import { ArrowRight, Loader2 } from "lucide-react";
 import { apiFetch, type Vehicle } from "@/lib/api";
 import { getDisplayColorName, getDisplayVehicleName, isShowroomVehicle } from "@/lib/car-assets";
 import { detailTurntableImage } from "@/lib/storefront-ui";
+import { formatVND } from "@/lib/formatters";
 import { VehicleTurntable } from "@/components/vehicles/VehicleTurntable";
-
-const toVnd = (val: string | number | bigint) => `${Number(val).toLocaleString("vi-VN")} ₫`;
 
 export default function Configurator({
   searchParams,
@@ -252,7 +251,7 @@ export default function Configurator({
                 >
                   <div className="flex justify-between items-center mb-1 gap-2">
                     <span className="text-sm font-bold text-slate-900">{t.name}</span>
-                    <span className="text-xs font-extrabold text-[#0066CC]">{toVnd(t.basePriceVnd)}</span>
+                    <span className="text-xs font-extrabold text-[#0066CC]">{formatVND(t.basePriceVnd)}</span>
                   </div>
                   <span className="text-[11px] text-slate-500 block">
                     Tầm di chuyển: {t.rangeKm} km / 1 lần sạc
@@ -293,7 +292,7 @@ export default function Configurator({
                     <div className="text-left text-xs">
                       <span className="text-slate-900 block font-semibold">{getDisplayColorName(c.name)}</span>
                       <span className="text-[11px] text-slate-500">
-                        {c.surchargeVnd !== "0" ? `+${toVnd(c.surchargeVnd)}` : "Đã bao gồm"}
+                        {c.surchargeVnd !== "0" ? `+${formatVND(c.surchargeVnd)}` : "Đã bao gồm"}
                       </span>
                     </div>
                   </button>
@@ -330,7 +329,7 @@ export default function Configurator({
                         />
                         <span className="text-xs font-semibold text-slate-800">{opt.name}</span>
                       </div>
-                      <span className="text-xs font-bold text-[#0066CC]">+{toVnd(opt.priceVnd)}</span>
+                      <span className="text-xs font-bold text-[#0066CC]">+{formatVND(opt.priceVnd)}</span>
                     </label>
                   );
                 })}
@@ -375,20 +374,20 @@ export default function Configurator({
             <div className="border-y border-slate-100 py-4 space-y-2 text-xs">
               <div className="flex justify-between">
                 <span className="text-slate-600">Giá niêm yết phiên bản:</span>
-                <strong className="text-slate-800">{toVnd(basePrice)}</strong>
+                <strong className="text-slate-800">{formatVND(basePrice)}</strong>
               </div>
 
               {colorSurcharge > 0n && (
                 <div className="flex justify-between">
                   <span className="text-slate-600">Phụ phí màu sơn ({getDisplayColorName(currentColor?.name)}):</span>
-                  <strong className="text-slate-800">+{toVnd(colorSurcharge)}</strong>
+                  <strong className="text-slate-800">+{formatVND(colorSurcharge)}</strong>
                 </div>
               )}
 
               {optionsSurcharge > 0n && (
                 <div className="flex justify-between">
                   <span className="text-slate-600">Tùy chọn phụ kiện ({selectedOptionIds.length}):</span>
-                  <strong className="text-slate-800">+{toVnd(optionsSurcharge)}</strong>
+                  <strong className="text-slate-800">+{formatVND(optionsSurcharge)}</strong>
                 </div>
               )}
 
@@ -400,7 +399,7 @@ export default function Configurator({
 
             <div>
               <span className="text-xs text-slate-500 block mb-1">Tổng giá trị cấu hình ước tính:</span>
-              <div className="font-display text-3xl font-semibold text-[#0066CC]">{toVnd(estimatedTotal)}</div>
+              <div className="font-display text-3xl font-semibold text-[#0066CC]">{formatVND(estimatedTotal)}</div>
               <span className="text-[11px] text-slate-400 mt-1 block">
                 Phí đăng ký biển số sẽ được tính tự động theo tỉnh khi tạo báo giá
               </span>
@@ -410,7 +409,7 @@ export default function Configurator({
               <span className="text-[11px] font-bold text-[#0066CC] uppercase tracking-wider block">
                 Số tiền đặt cọc giữ chỗ dự kiến (10%):
               </span>
-              <div className="text-2xl font-extrabold text-slate-950 mt-1">{toVnd(requiredDeposit)}</div>
+              <div className="text-2xl font-extrabold text-slate-950 mt-1">{formatVND(requiredDeposit)}</div>
               <p className="text-[11px] text-slate-500 mt-1">
                 Ưu tiên bàn giao đợt xe đầu tiên tại Showroom khu vực {province}.
               </p>

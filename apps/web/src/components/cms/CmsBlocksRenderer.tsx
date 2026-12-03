@@ -1,7 +1,22 @@
 import Link from "next/link";
 import type { CmsBlock, CmsCtaLink } from "@/lib/cms";
-import type { Vehicle } from "@/lib/api";
+import type { Vehicle, VehicleTrim } from "@/lib/api";
 import { getCarImage, getDisplayVehicleName } from "@/lib/car-assets";
+import { formatVND } from "@/lib/formatters";
+
+/** Lowest trim base price as bigint, or null when the model has no usable trim price. */
+function lowestTrimPriceVnd(trims: VehicleTrim[]): bigint | null {
+  let lowest: bigint | null = null;
+  for (const trim of trims) {
+    try {
+      const price = BigInt(trim.basePriceVnd);
+      if (lowest === null || price < lowest) lowest = price;
+    } catch {
+      // skip trims with a non-integer price payload
+    }
+  }
+  return lowest;
+}
 
 function CmsLink({ cta, primary = false }: { cta: CmsCtaLink; primary?: boolean }) {
   const className = primary
@@ -45,7 +60,7 @@ function VehicleGridBlock({ block, vehiclesBySlug }: { block: Extract<CmsBlock, 
         {block.vehicles.map((item) => {
           const vehicle = vehiclesBySlug.get(item.slug);
           const title = item.label || getDisplayVehicleName(item.slug, vehicle?.name ?? item.slug);
-          const price = vehicle?.trims[0]?.basePriceVnd;
+          const price = vehicle ? lowestTrimPriceVnd(vehicle.trims) : null;
           return (
             <Link key={`${item.slug}-${title}`} href={`/vehicles/${item.slug}`} className="group overflow-hidden rounded-3xl border border-black/10 bg-white shadow-sm transition hover:border-[#0066CC] hover:shadow-lg">
               <div className="flex h-44 items-center justify-center bg-white border-b border-black/5 p-6">
@@ -55,7 +70,11 @@ function VehicleGridBlock({ block, vehiclesBySlug }: { block: Extract<CmsBlock, 
               <div className="p-5">
                 <h3 className="font-display text-xl font-bold text-[#0B0B0C]">{title}</h3>
                 {vehicle && <p className="mt-1 text-xs font-semibold text-slate-500">{vehicle.category} • {vehicle.seats} chỗ</p>}
-                {price && <p className="mt-3 text-sm font-extrabold text-[#0066CC] tabular-nums">Từ {Number(price).toLocaleString("vi-VN")} ₫</p>}
+                {vehicle && (
+                  <p className="mt-3 text-sm font-extrabold text-[#0066CC] tabular-nums">
+                    {price !== null ? `Từ ${formatVND(price)}` : "Liên hệ"}
+                  </p>
+                )}
               </div>
             </Link>
           );

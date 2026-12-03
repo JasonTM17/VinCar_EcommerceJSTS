@@ -8,23 +8,9 @@ import { LACVIET_INFO } from "@/lib/constants";
 
 const SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000").replace(/\/+$/, "");
 
+// Only the storefront-specific canonical lives here; title/description/
+// openGraph/twitter/metadataBase are inherited from the root layout.
 export const metadata: Metadata = {
-  metadataBase: new URL(SITE_URL),
-  title: {
-    template: "%s | Lạc Việt EV",
-    default: "LẠC VIỆT EV — Showroom Ô Tô Điện Thuần Việt",
-  },
-  description:
-    "Showroom ô tô điện thuần Việt Lạc Việt EV: bảng giá niêm yết, cấu hình từng phiên bản, xoay 3D, dự toán phí lăn bánh, trả góp và đặt cọc trực tuyến.",
-  openGraph: {
-    type: "website",
-    locale: "vi_VN",
-    siteName: "Lạc Việt EV",
-    url: SITE_URL,
-  },
-  twitter: {
-    card: "summary_large_image",
-  },
   alternates: {
     canonical: "./",
   },

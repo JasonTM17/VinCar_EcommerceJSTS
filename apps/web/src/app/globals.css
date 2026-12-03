@@ -1,6 +1,7 @@
-@import url('https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@300;400;500;600;700;800&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap');
 @import "tailwindcss";
 
+/* Font families arrive via next/font CSS variables (--lv-font-body /
+   --lv-font-display) applied on <html> in app/layout.tsx. */
 :root {
   color-scheme: light;
   --lv-bg: #0B0B0C;
@@ -11,18 +12,16 @@
   --lv-border: rgba(201, 197, 189, 0.22);
   --lv-primary: #0066CC;
   --lv-primary-hover: #0052A3;
-  --lv-font-display: 'Plus Jakarta Sans', 'Be Vietnam Pro', -apple-system, BlinkMacSystemFont, sans-serif;
-  --lv-font-body: 'Be Vietnam Pro', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
 }
 
 html {
   scroll-behavior: smooth;
-  font-family: var(--lv-font-body);
+  font-family: var(--lv-font-body, 'Be Vietnam Pro', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif);
   overflow-x: clip;
 }
 
 body {
-  font-family: var(--lv-font-body);
+  font-family: var(--lv-font-body, 'Be Vietnam Pro', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif);
   background-color: #FFFFFF;
   color: #0F172A;
   overflow-x: clip;
@@ -30,7 +29,7 @@ body {
 
 .font-display,
 .font-editorial {
-  font-family: var(--lv-font-display);
+  font-family: var(--lv-font-display, 'Plus Jakarta Sans', 'Be Vietnam Pro', -apple-system, BlinkMacSystemFont, sans-serif);
   letter-spacing: -0.025em;
   text-wrap: balance;
   font-variant-numeric: lining-nums tabular-nums;
@@ -40,7 +39,7 @@ body {
 .campaign-theme {
   background-color: var(--lv-bg);
   color: var(--lv-text);
-  font-family: var(--lv-font-body);
+  font-family: var(--lv-font-body, 'Be Vietnam Pro', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif);
   font-weight: 300;
   line-height: 1.7;
 }
@@ -49,7 +48,7 @@ body {
 .campaign-theme h2,
 .campaign-theme h3,
 .campaign-theme .font-display {
-  font-family: var(--lv-font-display);
+  font-family: var(--lv-font-display, 'Plus Jakarta Sans', 'Be Vietnam Pro', -apple-system, BlinkMacSystemFont, sans-serif);
   font-weight: 600;
   letter-spacing: -0.025em;
 }

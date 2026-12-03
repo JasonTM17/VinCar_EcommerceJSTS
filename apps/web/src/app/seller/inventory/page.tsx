@@ -1,12 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Alert, Button, Card, Col, Empty, Row, Skeleton, Statistic, Table, Tag, Typography } from "antd";
+import { Alert, Button, Card, Col, Row, Skeleton, Statistic, Table, Tag, Typography } from "antd";
 import type { TableColumnsType } from "antd";
 import { DownloadOutlined } from "@ant-design/icons";
 import { apiFetch, type Vehicle } from "@/lib/api";
 import { getDisplayVehicleName } from "@/lib/car-assets";
 import { SellerGuard } from "@/app/seller/SellerGuard";
+import { TableEmpty } from "@/components/admin/antd/TableEmpty";
 import {
   DealerScopeBar,
   buildSellingPath,
@@ -208,12 +209,7 @@ function SellerInventoryContent() {
               pagination={{ pageSize: 10, hideOnSinglePage: true }}
               scroll={{ x: 720 }}
               locale={{
-                emptyText: (
-                  <Empty
-                    image={Empty.PRESENTED_IMAGE_SIMPLE}
-                    description="Đại lý này chưa có xe nào trong hệ thống tồn kho."
-                  />
-                ),
+                emptyText: <TableEmpty title="Đại lý này chưa có xe nào trong hệ thống tồn kho." />,
               }}
             />
           </Card>

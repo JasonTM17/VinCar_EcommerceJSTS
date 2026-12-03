@@ -30,7 +30,7 @@ import {
 } from "@/lib/car-assets";
 import { ColorStage } from "@/components/vehicles/ColorStage";
 import { detailTurntableMode } from "@/lib/storefront-ui";
-import { CAMERA_PRESETS, type CameraPresetId } from "./Vehicle3DCanvas";
+import { CAMERA_PRESETS, type CameraPresetId } from "./camera-presets";
 
 const Vehicle3DCanvas = dynamic(
   () => import("./Vehicle3DCanvas").then((mod) => mod.Vehicle3DCanvas),

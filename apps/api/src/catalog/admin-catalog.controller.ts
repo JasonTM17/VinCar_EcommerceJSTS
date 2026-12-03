@@ -1,8 +1,11 @@
 import { Body, Controller, ForbiddenException, Param, Patch, Post, UseGuards } from '@nestjs/common';
-import { IsInt, IsOptional, IsString, Min } from 'class-validator';
+import { IsInt, IsOptional, IsString, Matches, Min } from 'class-validator';
 import { AuthGuard } from '../auth/auth.guard';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { PrismaService } from '../prisma/prisma.service';
+
+/** Money always travels as a decimal string; the controller parses it with BigInt, so anything else must be a 400, never a 500. */
+const MONEY_PATTERN = /^\d+$/;
 
 class CreateModelDto {
   @IsString()
@@ -39,12 +42,13 @@ class UpdateModelDto {
   category?: string;
 }
 
-class CreateTrimDto {
+export class CreateTrimDto {
   @IsString()
   name!: string;
 
   /** VND as a decimal string so no precision is lost. */
   @IsString()
+  @Matches(MONEY_PATTERN, { message: 'basePriceVnd must be a non-negative integer string' })
   basePriceVnd!: string;
 
   @IsInt()
@@ -55,7 +59,7 @@ class CreateTrimDto {
   batteryKwh?: string;
 }
 
-class CreateColorDto {
+export class CreateColorDto {
   @IsString()
   name!: string;
 
@@ -63,14 +67,16 @@ class CreateColorDto {
   hex!: string;
 
   @IsString()
+  @Matches(MONEY_PATTERN, { message: 'surchargeVnd must be a non-negative integer string' })
   surchargeVnd!: string;
 }
 
-class CreateOptionDto {
+export class CreateOptionDto {
   @IsString()
   name!: string;
 
   @IsString()
+  @Matches(MONEY_PATTERN, { message: 'priceVnd must be a non-negative integer string' })
   priceVnd!: string;
 }
 

@@ -18,6 +18,11 @@ apps/web/Dockerfile
 plans
 docs
 scripts
+client
+server
+.reference
+.playwright-mcp
+*.md
 test
 *.test.ts
 *.test.mjs

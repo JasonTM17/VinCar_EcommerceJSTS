@@ -1,11 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Alert, Button, Card, Col, Empty, Input, Row, Segmented, Skeleton, Space, Statistic, Table, Typography } from "antd";
+import { Alert, Button, Card, Col, Input, Row, Segmented, Skeleton, Space, Statistic, Table, Typography } from "antd";
 import type { TableColumnsType } from "antd";
 import { DownloadOutlined } from "@ant-design/icons";
 import { apiFetch } from "@/lib/api";
 import { SellerGuard } from "@/app/seller/SellerGuard";
+import { TableEmpty } from "@/components/admin/antd/TableEmpty";
 import {
   DealerScopeBar,
   type SellerOrder,
@@ -27,6 +28,15 @@ const STATUS_FILTERS: Array<{ value: string; label: string }> = [
   { value: "DELIVERED", label: "DELIVERED" },
   { value: "CANCELLED", label: "CANCELLED" },
 ];
+
+/** Parses a money string into BigInt; malformed values fall back to 0n instead of throwing. */
+function safeBigInt(value: string | number | null | undefined): bigint {
+  try {
+    return BigInt(String(value ?? "0").trim() || "0");
+  } catch {
+    return 0n;
+  }
+}
 
 const ORDER_COLUMNS: TableColumnsType<SellerOrder> = [
   {
@@ -104,7 +114,7 @@ function SellerOrdersContent() {
         buildSellingPath("/selling/orders", scopeDealerId, status ? { status } : undefined),
         { token: sellerToken() },
       );
-      setOrders(list);
+      setOrders(Array.isArray(list) ? list : []);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -132,9 +142,9 @@ function SellerOrdersContent() {
     let totalDeposit = 0n;
     let totalDiscount = 0n;
     for (const o of filteredOrders) {
-      totalAmount += BigInt(o.amountVnd || 0);
-      totalDeposit += BigInt(o.depositVnd || 0);
-      totalDiscount += BigInt(o.discountVnd || 0);
+      totalAmount += safeBigInt(o.amountVnd);
+      totalDeposit += safeBigInt(o.depositVnd);
+      totalDiscount += safeBigInt(o.discountVnd);
     }
     return {
       count: filteredOrders.length,
@@ -241,16 +251,9 @@ function SellerOrdersContent() {
                 <Skeleton active title={false} paragraph={{ rows: 6 }} />
               </div>
             ) : (
-              <Empty
-                image={Empty.PRESENTED_IMAGE_SIMPLE}
-                description={
-                  <>
-                    <div style={{ fontWeight: 600 }}>Chưa có đơn hàng nào khớp bộ lọc.</div>
-                    <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                      Hãy thử đổi trạng thái hoặc từ khóa tìm kiếm.
-                    </Typography.Text>
-                  </>
-                }
+              <TableEmpty
+                title="Chưa có đơn hàng nào khớp bộ lọc."
+                hint="Hãy thử đổi trạng thái hoặc từ khóa tìm kiếm."
               />
             ),
           }}

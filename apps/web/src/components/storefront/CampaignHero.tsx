@@ -27,6 +27,11 @@ export function CampaignHero() {
               srcSet={campaign.srcSet}
               sizes="100vw"
               alt={campaign.alt}
+              width={1920}
+              height={1072}
+              loading={visible ? "eager" : "lazy"}
+              fetchPriority={visible ? "high" : "auto"}
+              decoding="async"
               className="absolute inset-0 h-full w-full object-cover"
             />
             <div className={campaign.tone === "light" ? "absolute inset-0 bg-gradient-to-r from-white/80 via-white/35 to-transparent" : "absolute inset-0 bg-gradient-to-r from-black/70 via-black/25 to-transparent"} />

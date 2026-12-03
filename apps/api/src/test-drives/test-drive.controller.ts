@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Post, Query, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, Param, Post, Query, UseGuards } from '@nestjs/common';
 import { IsString } from 'class-validator';
 import { AuthGuard } from '../auth/auth.guard';
 import { CurrentUser } from '../auth/current-user.decorator';
@@ -20,7 +20,9 @@ export class TestDriveController {
   constructor(private readonly testDrives: TestDriveService) {}
 
   @Get('test-drive-slots')
-  slots(@Query('dealerId') dealerId: string, @Query('date') date?: string) {
+  slots(@Query('dealerId') dealerId: string | undefined, @Query('date') date?: string) {
+    // Without a dealerId Prisma would list every dealer's slots, so fail closed instead.
+    if (!dealerId) throw new BadRequestException('dealerId is required');
     return this.testDrives.listSlots(dealerId, date);
   }
 

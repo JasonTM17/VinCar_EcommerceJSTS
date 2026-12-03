@@ -13,12 +13,17 @@ export default async function Dealers({
 }) {
   const sp = searchParams ? await searchParams : {};
   let dealers: Dealer[] = [];
+  // A failed API call must not render as "no dealers found" — track it separately.
+  let loadError = false;
 
   try {
     dealers = await apiFetch<Dealer[]>("/dealers");
   } catch {
-    dealers = [];
+    loadError = true;
   }
+
+  const retryParams = new URLSearchParams({ ...(sp.q ? { q: sp.q } : {}), ...(sp.province ? { province: sp.province } : {}) });
+  const retryHref = `/dealers${retryParams.toString() ? `?${retryParams.toString()}` : ""}`;
 
   const filteredDealers = dealers.filter((d) => {
     if (sp.province && d.province !== sp.province) return false;
@@ -115,11 +120,24 @@ export default async function Dealers({
         ))}
       </div>
 
-      {filteredDealers.length === 0 && (
-        <div className="py-16 text-center text-slate-400">
-          <Store className="w-12 h-12 mx-auto text-slate-300" />
-          <p className="mt-2 text-sm">Không tìm thấy showroom nào phù hợp với bộ lọc.</p>
+      {loadError ? (
+        <div className="py-16 text-center bg-white rounded-3xl border border-red-200">
+          <Store className="w-12 h-12 mx-auto text-red-300" />
+          <p className="mt-2 text-sm font-semibold text-slate-700">Không tải được dữ liệu, vui lòng thử lại.</p>
+          <Link
+            href={retryHref}
+            className="mt-4 inline-block rounded-full bg-slate-950 hover:bg-[#0066CC] px-6 py-2.5 text-xs font-semibold text-white shadow-sm transition-colors"
+          >
+            Thử lại
+          </Link>
         </div>
+      ) : (
+        filteredDealers.length === 0 && (
+          <div className="py-16 text-center text-slate-400">
+            <Store className="w-12 h-12 mx-auto text-slate-300" />
+            <p className="mt-2 text-sm">Không tìm thấy showroom nào phù hợp với bộ lọc.</p>
+          </div>
+        )
       )}
     </main>
   );

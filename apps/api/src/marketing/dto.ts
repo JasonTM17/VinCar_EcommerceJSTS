@@ -4,6 +4,14 @@ import { Transform } from 'class-transformer';
 const CODE_PATTERN = /^[A-Z0-9_-]+$/;
 /** Money always travels as a decimal string so no precision is lost in JSON; parsed to BigInt in the service. */
 const MONEY_PATTERN = /^\d+$/;
+/**
+ * Banner image/link URLs are rendered straight into src/href attributes, so only a
+ * relative path ("/..." but never "//...") or an absolute http(s):// URL may pass.
+ * javascript:, data:, vbscript: and protocol-relative URLs are rejected — the same
+ * policy as the CMS sanitizeUrl.
+ */
+const SAFE_URL_PATTERN = /^(?:\/(?!\/)\S*|https?:\/\/\S+)$/i;
+const SAFE_URL_MESSAGE = 'must be a relative path starting with "/" or an absolute http(s):// URL';
 
 const upper = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim().toUpperCase() : value);
 
@@ -154,11 +162,13 @@ export class CreateBannerDto {
   @IsString()
   @MinLength(1)
   @MaxLength(2000)
+  @Matches(SAFE_URL_PATTERN, { message: `imageUrl ${SAFE_URL_MESSAGE}` })
   imageUrl!: string;
 
   @IsOptional()
   @IsString()
   @MaxLength(2000)
+  @Matches(SAFE_URL_PATTERN, { message: `linkUrl ${SAFE_URL_MESSAGE}` })
   linkUrl?: string;
 
   @IsOptional()
@@ -196,11 +206,13 @@ export class UpdateBannerDto {
   @IsString()
   @MinLength(1)
   @MaxLength(2000)
+  @Matches(SAFE_URL_PATTERN, { message: `imageUrl ${SAFE_URL_MESSAGE}` })
   imageUrl?: string;
 
   @IsOptional()
   @IsString()
   @MaxLength(2000)
+  @Matches(SAFE_URL_PATTERN, { message: `linkUrl ${SAFE_URL_MESSAGE}` })
   linkUrl?: string | null;
 
   @IsOptional()

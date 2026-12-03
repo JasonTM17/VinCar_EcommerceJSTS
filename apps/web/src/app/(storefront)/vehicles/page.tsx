@@ -18,13 +18,18 @@ export default async function Vehicles({
   qs.set("limit", "50");
 
   let vehicles: Vehicle[] = [];
+  // A failed API call must not render as "no cars found" — track it separately.
+  let loadError = false;
 
   try {
     const data = await apiFetch<{ data: Vehicle[]; meta: { total: number } }>(`/vehicles?${qs}`);
     vehicles = data.data.filter((v) => isShowroomVehicle(v.slug));
   } catch {
-    vehicles = [];
+    loadError = true;
   }
+
+  const retryParams = new URLSearchParams({ ...(sp.q ? { q: sp.q } : {}), ...(sp.category ? { category: sp.category } : {}) });
+  const retryHref = `/vehicles${retryParams.toString() ? `?${retryParams.toString()}` : ""}`;
 
   return (
     <main className="max-w-[1440px] mx-auto px-6 lg:px-16 py-12">
@@ -82,7 +87,18 @@ export default async function Vehicles({
         </form>
       </div>
 
-      {vehicles.length === 0 ? (
+      {loadError ? (
+        <div className="text-center py-20 bg-white rounded-3xl border border-red-200 mt-8">
+          <Car className="w-10 h-10 text-red-300 mx-auto" />
+          <p className="mt-2 text-sm font-semibold text-slate-700">Không tải được dữ liệu, vui lòng thử lại.</p>
+          <Link
+            href={retryHref}
+            className="mt-4 inline-block rounded-full bg-slate-950 hover:bg-[#0066CC] px-6 py-2.5 text-xs font-semibold text-white shadow-sm transition-colors"
+          >
+            Thử lại
+          </Link>
+        </div>
+      ) : vehicles.length === 0 ? (
         <div className="text-center py-20 bg-white rounded-3xl border border-slate-200 mt-8">
           <Car className="w-10 h-10 text-slate-400 mx-auto" />
           <p className="mt-2 text-sm font-semibold text-slate-700">Không tìm thấy dòng xe phù hợp.</p>
@@ -99,7 +115,7 @@ export default async function Vehicles({
       )}
 
       <div className="mt-8 pt-4 border-t border-slate-200 flex justify-between text-xs text-slate-500">
-        <span>Tổng cộng {vehicles.length} dòng xe đang niêm yết</span>
+        <span>{loadError ? "Dữ liệu đang được cập nhật" : `Tổng cộng ${vehicles.length} dòng xe đang niêm yết`}</span>
         <span>Hưởng trọn ưu đãi lệ phí trước bạ 0% cho xe thuần điện</span>
       </div>
     </main>

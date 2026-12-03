@@ -11,7 +11,9 @@ import type { AdminCmsPageSummary } from "@/lib/cms";
 import { StatusTag } from "@/components/admin/antd/StatusTag";
 import { TableEmpty } from "@/components/admin/antd/TableEmpty";
 
-type ListResponse = { data: AdminCmsPageSummary[]; meta: { total: number; page: number; pages: number } };
+type ListResponse = { data: AdminCmsPageSummary[]; meta: { total: number; page: number; limit?: number; pages: number } };
+
+const PAGE_SIZE = 10;
 
 function token() {
   return localStorage.getItem("autonova_token");
@@ -21,6 +23,8 @@ export default function AdminCmsPages() {
   const router = useRouter();
   const { message } = App.useApp();
   const [pages, setPages] = useState<AdminCmsPageSummary[]>([]);
+  const [page, setPage] = useState(1);
+  const [meta, setMeta] = useState({ total: 0, page: 1, pages: 1 });
   const [slug, setSlug] = useState("");
   const [title, setTitle] = useState("");
   const [loading, setLoading] = useState(true);
@@ -32,14 +36,23 @@ export default function AdminCmsPages() {
     setLoading(true);
     setError("");
     try {
-      const response = await apiFetch<ListResponse>("/admin/cms/pages?limit=50", { token: token() });
+      // Server-side pagination: the API returns one page plus meta { total, page, pages }.
+      const response = await apiFetch<ListResponse>(
+        `/admin/cms/pages?page=${page}&limit=${PAGE_SIZE}`,
+        { token: token() },
+      );
       setPages(Array.isArray(response.data) ? response.data : []);
+      setMeta({
+        total: Number(response.meta?.total ?? 0),
+        page: Number(response.meta?.page ?? page),
+        pages: Number(response.meta?.pages ?? 1),
+      });
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [page]);
 
   useEffect(() => {
     void load();
@@ -85,7 +98,7 @@ export default function AdminCmsPages() {
       render: (value: string) => <StatusTag status={value} />,
     },
     {
-      title: "Bản published",
+      title: "Bản đã xuất bản",
       dataIndex: "publishedVersion",
       render: (value: number | null) => (value ? `v${value}` : "—"),
     },
@@ -138,7 +151,7 @@ export default function AdminCmsPages() {
         title="Danh sách trang CMS"
         extra={
           <Typography.Text type="secondary">
-            {loading ? "Đang tải dữ liệu…" : `${pages.length} trang`}
+            {loading ? "Đang tải dữ liệu…" : `${meta.total} trang`}
           </Typography.Text>
         }
       >
@@ -146,7 +159,13 @@ export default function AdminCmsPages() {
           size="middle"
           rowKey="id"
           loading={loading}
-          pagination={{ pageSize: 10, hideOnSinglePage: true }}
+          pagination={{
+            current: meta.page,
+            pageSize: PAGE_SIZE,
+            total: meta.total,
+            hideOnSinglePage: true,
+            onChange: (nextPage) => setPage(nextPage),
+          }}
           scroll={{ x: 760 }}
           locale={{
             emptyText: (

@@ -1,15 +1,17 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
-import { getCarImage } from "@/lib/car-assets";
+import { getCarImage, isShowroomVehicle } from "@/lib/car-assets";
+import { apiFetch, type Vehicle, type VehicleTrim } from "@/lib/api";
+import { formatVND } from "@/lib/formatters";
 
 interface CarSpec {
   name: string;
   slug: string;
   segment: string;
   seats: number;
-  priceRental: string;
+  /** Editorial "battery included" figure — reference copy only, never a server price. */
   priceIncluded: string;
   dimensions: string;
   wheelbase: string;
@@ -31,7 +33,6 @@ const CAR_SPECS_DATA: Record<string, CarSpec> = {
     slug: "vf-7",
     segment: "Sport Coupe",
     seats: 2,
-    priceRental: "850.000.000 ₫",
     priceIncluded: "999.000.000 ₫",
     dimensions: "4.620 x 1.910 x 1.380 mm",
     wheelbase: "2.840 mm",
@@ -51,7 +52,6 @@ const CAR_SPECS_DATA: Record<string, CarSpec> = {
     slug: "vf-6",
     segment: "SUV điện 5 chỗ",
     seats: 5,
-    priceRental: "675.000.000 ₫",
     priceIncluded: "765.000.000 ₫",
     dimensions: "4.545 x 1.890 x 1.635 mm",
     wheelbase: "2.790 mm",
@@ -71,7 +71,6 @@ const CAR_SPECS_DATA: Record<string, CarSpec> = {
     slug: "vf-9",
     segment: "MPV điện 7 chỗ",
     seats: 7,
-    priceRental: "1.566.000.000 ₫",
     priceIncluded: "2.114.000.000 ₫",
     dimensions: "5.118 x 2.004 x 1.720 mm",
     wheelbase: "3.150 mm",
@@ -91,7 +90,6 @@ const CAR_SPECS_DATA: Record<string, CarSpec> = {
     slug: "vf-5-plus",
     segment: "Sedan đô thị",
     seats: 5,
-    priceRental: "468.000.000 ₫",
     priceIncluded: "548.000.000 ₫",
     dimensions: "4.450 x 1.810 x 1.490 mm",
     wheelbase: "2.710 mm",
@@ -111,7 +109,6 @@ const CAR_SPECS_DATA: Record<string, CarSpec> = {
     slug: "vf-3",
     segment: "Xe điện đô thị mini",
     seats: 4,
-    priceRental: "240.000.000 ₫",
     priceIncluded: "322.000.000 ₫",
     dimensions: "3.190 x 1.679 x 1.622 mm",
     wheelbase: "2.075 mm",
@@ -131,7 +128,6 @@ const CAR_SPECS_DATA: Record<string, CarSpec> = {
     slug: "vf-cargo",
     segment: "Xe tải điện nhẹ 900 kg",
     seats: 2,
-    priceRental: "245.000.000 ₫",
     priceIncluded: "295.000.000 ₫",
     dimensions: "4.490 x 1.680 x 1.920 mm",
     wheelbase: "2.890 mm",
@@ -148,9 +144,44 @@ const CAR_SPECS_DATA: Record<string, CarSpec> = {
   },
 };
 
+/** Lowest trim base price as bigint, or null when the model has no usable trim price. */
+function lowestTrimPriceVnd(trims: VehicleTrim[]): bigint | null {
+  let lowest: bigint | null = null;
+  for (const trim of trims) {
+    try {
+      const price = BigInt(trim.basePriceVnd);
+      if (lowest === null || price < lowest) lowest = price;
+    } catch {
+      // skip trims with a non-integer price payload
+    }
+  }
+  return lowest;
+}
+
 export default function ComparePage() {
   const [slug1, setSlug1] = useState("vf-6");
   const [slug2, setSlug2] = useState("vf-7");
+  const [liveBySlug, setLiveBySlug] = useState<Map<string, Vehicle>>(new Map());
+  const [priceError, setPriceError] = useState(false);
+
+  useEffect(() => {
+    apiFetch<{ data: Vehicle[] }>("/vehicles?limit=50")
+      .then((res) => {
+        if (!Array.isArray(res?.data)) {
+          setPriceError(true);
+          return;
+        }
+        setLiveBySlug(new Map(res.data.filter((v) => isShowroomVehicle(v.slug)).map((v) => [v.slug, v])));
+      })
+      .catch(() => setPriceError(true));
+  }, []);
+
+  /** Live "giá từ" from the server; never a hardcoded number. */
+  const livePriceLabel = (slug: string): string => {
+    if (priceError) return "Đang cập nhật giá";
+    const lowest = lowestTrimPriceVnd(liveBySlug.get(slug)?.trims ?? []);
+    return lowest !== null ? formatVND(lowest) : "Liên hệ";
+  };
 
   const car1 = CAR_SPECS_DATA[slug1] || CAR_SPECS_DATA["vf-6"];
   const car2 = CAR_SPECS_DATA[slug2] || CAR_SPECS_DATA["vf-7"];
@@ -283,13 +314,13 @@ export default function ComparePage() {
 
           <div className="divide-y divide-slate-100 text-xs">
             <div className="grid grid-cols-1 md:grid-cols-12 py-3 px-6 hover:bg-slate-50">
-              <div className="md:col-span-4 font-semibold text-slate-600">Giá xe (Thuê pin)</div>
-              <div className="md:col-span-4 font-extrabold text-[#0066CC] text-center md:text-left tabular-nums">{car1.priceRental}</div>
-              <div className="md:col-span-4 font-extrabold text-[#0066CC] text-center md:text-left tabular-nums">{car2.priceRental}</div>
+              <div className="md:col-span-4 font-semibold text-slate-600">Giá niêm yết từ hệ thống (phiên bản thấp nhất)</div>
+              <div className="md:col-span-4 font-extrabold text-[#0066CC] text-center md:text-left tabular-nums">{livePriceLabel(car1.slug)}</div>
+              <div className="md:col-span-4 font-extrabold text-[#0066CC] text-center md:text-left tabular-nums">{livePriceLabel(car2.slug)}</div>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-12 py-3 px-6 hover:bg-slate-50">
-              <div className="md:col-span-4 font-semibold text-slate-600">Giá xe (Kèm pin)</div>
+              <div className="md:col-span-4 font-semibold text-slate-600">Giá xe (Kèm pin) — tham khảo</div>
               <div className="md:col-span-4 font-extrabold text-[#0B0B0C] text-center md:text-left tabular-nums">{car1.priceIncluded}</div>
               <div className="md:col-span-4 font-extrabold text-[#0B0B0C] text-center md:text-left tabular-nums">{car2.priceIncluded}</div>
             </div>
@@ -443,6 +474,12 @@ export default function ComparePage() {
             </div>
           </div>
         </div>
+
+        <p className="mt-4 text-center text-[11px] text-slate-400 max-w-3xl mx-auto">
+          {priceError
+            ? "Giá niêm yết đang được cập nhật từ hệ thống, vui lòng thử lại sau."
+            : "Giá niêm yết được đồng bộ trực tiếp từ hệ thống (giá từ phiên bản thấp nhất). Các thông số kỹ thuật và giá \"kèm pin\" là nội dung tham khảo do ban biên tập cung cấp."}
+        </p>
       </section>
     </div>
   );

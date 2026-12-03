@@ -3,7 +3,9 @@ dist/
 .next/
 .next*/
 *.tsbuildinfo
-.env
-.env.local
+.env*
+!.env.example
+!.env.prod.example
+plans/
 coverage/
 *.log

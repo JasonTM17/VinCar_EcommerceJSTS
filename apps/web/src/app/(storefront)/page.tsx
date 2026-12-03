@@ -8,8 +8,8 @@ import { HomeChargingNetwork } from "@/components/home/HomeChargingNetwork";
 import { HomePillars } from "@/components/home/HomePillars";
 import { HomeCostCalculator } from "@/components/home/HomeCostCalculator";
 
-export const dynamic = "force-dynamic";
-
+// No server-side fetch here: every section is a client component that loads
+// its data in the browser, so the page can be prerendered statically.
 export default function Home() {
   return (
     <main className="flex min-h-screen flex-col bg-transparent">

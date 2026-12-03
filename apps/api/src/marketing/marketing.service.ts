@@ -3,6 +3,14 @@ import type { Coupon, Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import type { CreateBannerDto, CreateCampaignDto, CreateCouponDto, UpdateBannerDto } from './dto';
 import { selectPublicBanners } from './public-banners';
+import { eventBatchCount } from './windowed-marketing';
+
+const MS_PER_DAY = 24 * 60 * 60 * 1000;
+
+/** UTC calendar day key ('YYYY-MM-DD') so daily buckets never drift with the server timezone. */
+function dayKey(date: Date): string {
+  return date.toISOString().slice(0, 10);
+}
 
 export interface CampaignStats {
   sent: number;
@@ -210,9 +218,7 @@ export class MarketingService {
 
   /** Reads the batch size a funnel row represents; anything malformed counts as one event. */
   private batchCountOf(metadata: unknown): number {
-    if (typeof metadata !== 'object' || metadata === null || Array.isArray(metadata)) return 1;
-    const batchCount = (metadata as { batchCount?: unknown }).batchCount;
-    return typeof batchCount === 'number' && Number.isInteger(batchCount) && batchCount > 0 ? batchCount : 1;
+    return eventBatchCount(metadata);
   }
 
   // ---------- Admin: coupons ----------
@@ -359,6 +365,93 @@ export class MarketingService {
     const campaign = await this.prisma.marketingCampaign.findUnique({ where: { id } });
     if (!campaign) throw new NotFoundException('Campaign not found');
     return campaign;
+  }
+
+  /**
+   * Per-campaign deep dive for the admin marketing page: full funnel counts,
+   * spend vs attributed conversion value (ROAS), coupon redemptions attributed
+   * through Order.campaignCode, and a zero-filled 30-day daily series.
+   * All queries are bounded (event log capped like the list view, series window 30d).
+   */
+  async campaignStats(id: string) {
+    const campaign = await this.ensureCampaign(id);
+    const now = new Date();
+    const thirtyDaysAgo = new Date(now.getTime() - 30 * MS_PER_DAY);
+    const [events, dailyEvents, redemptions] = await Promise.all([
+      this.prisma.marketingEvent.findMany({
+        where: { campaignId: campaign.id },
+        select: { type: true, valueVnd: true, metadata: true },
+        orderBy: { createdAt: 'desc' },
+        take: 10_000,
+      }),
+      this.prisma.marketingEvent.findMany({
+        where: { campaignId: campaign.id, createdAt: { gte: thirtyDaysAgo, lte: now } },
+        select: { type: true, valueVnd: true, metadata: true, createdAt: true },
+        orderBy: { createdAt: 'asc' },
+        take: 10_000,
+      }),
+      // A campaign has no coupon FK: redemptions attribute through the order's campaignCode.
+      this.prisma.couponRedemption.aggregate({
+        where: { order: { campaignCode: campaign.code } },
+        _count: { _all: true },
+        _sum: { discountVnd: true },
+      }),
+    ]);
+    const stats = this.buildCampaignStats(events);
+
+    const buckets = new Map<
+      string,
+      { date: string; sent: number; opened: number; clicked: number; subscribed: number; converted: number; spendVnd: bigint; attributedValueVnd: bigint }
+    >();
+    for (
+      let cursor = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()) - 29 * MS_PER_DAY);
+      dayKey(cursor) <= dayKey(now);
+      cursor = new Date(cursor.getTime() + MS_PER_DAY)
+    ) {
+      const key = dayKey(cursor);
+      buckets.set(key, { date: key, sent: 0, opened: 0, clicked: 0, subscribed: 0, converted: 0, spendVnd: 0n, attributedValueVnd: 0n });
+    }
+    for (const event of dailyEvents) {
+      const bucket = buckets.get(dayKey(event.createdAt));
+      if (!bucket) continue;
+      if (event.type === 'SPEND') bucket.spendVnd += event.valueVnd;
+      else if (event.type === 'CONVERTED') {
+        bucket.converted += 1;
+        bucket.attributedValueVnd += event.valueVnd;
+      } else {
+        const count = eventBatchCount(event.metadata);
+        if (event.type === 'SENT') bucket.sent += count;
+        else if (event.type === 'OPENED') bucket.opened += count;
+        else if (event.type === 'CLICKED') bucket.clicked += count;
+        else if (event.type === 'SUBSCRIBED') bucket.subscribed += count;
+      }
+    }
+
+    return {
+      campaignId: campaign.id,
+      code: campaign.code,
+      name: campaign.name,
+      status: campaign.status,
+      funnel: {
+        sent: stats.sent,
+        opened: stats.opened,
+        clicked: stats.clicked,
+        subscribed: stats.subscribed,
+        converted: stats.converted,
+      },
+      spendVnd: stats.spendVnd,
+      attributedValueVnd: stats.convertedValueVnd,
+      roas: stats.roas,
+      ctr: stats.ctr,
+      cvr: stats.cvr,
+      couponRedemptions: redemptions._count._all,
+      couponDiscountVnd: (redemptions._sum.discountVnd ?? 0n).toString(),
+      series30d: [...buckets.values()].map((bucket) => ({
+        ...bucket,
+        spendVnd: bucket.spendVnd.toString(),
+        attributedValueVnd: bucket.attributedValueVnd.toString(),
+      })),
+    };
   }
 
   // ---------- Admin: newsletter + overview ----------

@@ -73,7 +73,8 @@ export default function AdminFeatureFlagsPage() {
         token: token(),
         body: JSON.stringify({ enabled }),
       });
-      setFlags((current) => current.map((row) => (row.key === flag.key ? { ...row, enabled } : row)));
+      // Refetch so enabled/updatedAt always match what the server actually stored.
+      await load();
       void message.success(`${flag.key} → ${enabled ? "BẬT" : "TẮT"}`);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -151,7 +152,7 @@ export default function AdminFeatureFlagsPage() {
         )}
       </Card>
 
-      <Card title="Feature flags" size="small">
+      <Card title="Cờ tính năng (Feature flags)" size="small">
         <Table<FeatureFlag>
           rowKey="key"
           size="small"
@@ -160,7 +161,7 @@ export default function AdminFeatureFlagsPage() {
           dataSource={flags}
           pagination={false}
           locale={{
-            emptyText: loaded ? <TableEmpty title="Chưa có feature flag nào" hint="Chạy pnpm db:seed để tạo các flag mặc định." /> : undefined,
+            emptyText: loaded ? <TableEmpty title="Chưa có cờ tính năng nào" hint="Chạy pnpm db:seed để tạo các cờ mặc định." /> : undefined,
           }}
         />
       </Card>

@@ -1,11 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Alert, Button, Card, Col, Empty, Row, Skeleton, Statistic, Table, Typography } from "antd";
+import { Alert, Button, Card, Col, Row, Skeleton, Statistic, Table, Typography } from "antd";
 import type { TableColumnsType } from "antd";
 import { DownloadOutlined } from "@ant-design/icons";
 import { apiFetch } from "@/lib/api";
 import { SellerGuard } from "@/app/seller/SellerGuard";
+import { TableEmpty } from "@/components/admin/antd/TableEmpty";
 import {
   DealerScopeBar,
   type SellerPayout,
@@ -86,7 +87,7 @@ function SellerPayoutsContent() {
         buildSellingPath("/selling/payouts", scopeDealerId),
         { token: sellerToken() },
       );
-      setPayouts(list);
+      setPayouts(Array.isArray(list) ? list : []);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -100,11 +101,15 @@ function SellerPayoutsContent() {
 
   const paidPayouts = payouts.filter((p) => p.status === "PAID");
   const pendingPayouts = payouts.filter((p) => p.status === "PENDING" || p.status === "APPROVED");
-  const sumAmount = (rows: SellerPayout[]) =>
+  // Money is BigInt VND end-to-end; malformed values fall back to 0n instead of throwing.
+  const sumAmount = (rows: SellerPayout[]): bigint =>
     rows.reduce((sum, p) => {
-      const a = Number(p.amountVnd ?? 0);
-      return sum + (Number.isFinite(a) ? a : 0);
-    }, 0);
+      try {
+        return sum + BigInt(String(p.amountVnd ?? "0").trim() || "0");
+      } catch {
+        return sum;
+      }
+    }, 0n);
 
   const totalPaidVnd = sumAmount(paidPayouts);
   const totalPendingVnd = sumAmount(pendingPayouts);
@@ -147,12 +152,12 @@ function SellerPayoutsContent() {
         <Row gutter={[16, 16]}>
           <Col xs={24} sm={8}>
             <Card size="small">
-              <Statistic title="Tổng đã thanh toán (PAID)" value={vnd(String(totalPaidVnd))} />
+              <Statistic title="Tổng đã thanh toán (PAID)" value={vnd(totalPaidVnd)} />
             </Card>
           </Col>
           <Col xs={24} sm={8}>
             <Card size="small">
-              <Statistic title="Đang chờ duyệt / chi" value={vnd(String(totalPendingVnd))} />
+              <Statistic title="Đang chờ duyệt / chi" value={vnd(totalPendingVnd)} />
             </Card>
           </Col>
           <Col xs={24} sm={8}>
@@ -179,16 +184,9 @@ function SellerPayoutsContent() {
                 <Skeleton active title={false} paragraph={{ rows: 5 }} />
               </div>
             ) : (
-              <Empty
-                image={Empty.PRESENTED_IMAGE_SIMPLE}
-                description={
-                  <>
-                    <div style={{ fontWeight: 600 }}>Chưa có đợt thanh toán nào.</div>
-                    <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                      Các đợt thanh toán từ nền tảng sẽ xuất hiện tại đây khi được tạo.
-                    </Typography.Text>
-                  </>
-                }
+              <TableEmpty
+                title="Chưa có đợt thanh toán nào."
+                hint="Các đợt thanh toán từ nền tảng sẽ xuất hiện tại đây khi được tạo."
               />
             ),
           }}

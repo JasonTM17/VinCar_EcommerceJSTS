@@ -548,3 +548,104 @@ describe('MarketingService.subscribeNewsletter', () => {
     });
   });
 });
+
+describe('MarketingService.campaignStats', () => {
+  const MS_PER_DAY = 24 * 60 * 60 * 1000;
+  const daysAgo = (days: number) => new Date(Date.now() - days * MS_PER_DAY);
+
+  function statsPrisma(overrides: Record<string, unknown> = {}) {
+    return {
+      marketingCampaign: { findUnique: jest.fn().mockResolvedValue(campaign()) },
+      marketingEvent: {
+        // First call: full funnel (newest first). Second call: 30d daily series (ascending).
+        findMany: jest
+          .fn()
+          .mockResolvedValueOnce([
+            { type: 'SENT', valueVnd: 0n, metadata: { batchCount: 100 } },
+            { type: 'SENT', valueVnd: 0n, metadata: null },
+            { type: 'OPENED', valueVnd: 0n, metadata: { batchCount: 40 } },
+            { type: 'CLICKED', valueVnd: 0n, metadata: null },
+            { type: 'SUBSCRIBED', valueVnd: 0n, metadata: null },
+            { type: 'CONVERTED', valueVnd: 2_500_000n, metadata: null },
+            { type: 'SPEND', valueVnd: 1_000_000n, metadata: null },
+          ])
+          .mockResolvedValueOnce([
+            { type: 'SENT', valueVnd: 0n, metadata: { batchCount: 10 }, createdAt: daysAgo(0) },
+            { type: 'CONVERTED', valueVnd: 500_000n, metadata: null, createdAt: daysAgo(0) },
+            { type: 'SPEND', valueVnd: 200_000n, metadata: null, createdAt: daysAgo(1) },
+            { type: 'CLICKED', valueVnd: 0n, metadata: null, createdAt: daysAgo(40) }, // out of the 30d window
+          ]),
+      },
+      couponRedemption: {
+        aggregate: jest.fn().mockResolvedValue({ _count: { _all: 3 }, _sum: { discountVnd: 150_000n } }),
+      },
+      ...overrides,
+    };
+  }
+
+  it('returns the funnel, money as strings, ROAS and coupon redemptions for the campaign', async () => {
+    const prisma = statsPrisma();
+    const service = makeService(prisma);
+
+    const stats = await service.campaignStats('camp-1');
+
+    expect(stats.campaignId).toBe('camp-1');
+    expect(stats.code).toBe('LAUNCH');
+    expect(stats.funnel).toEqual({ sent: 101, opened: 40, clicked: 1, subscribed: 1, converted: 1 });
+    expect(stats.spendVnd).toBe('1000000');
+    expect(stats.attributedValueVnd).toBe('2500000');
+    expect(stats.roas).toBe(2.5);
+    expect(stats.couponRedemptions).toBe(3);
+    expect(stats.couponDiscountVnd).toBe('150000');
+    // Redemptions attribute through the order's campaignCode, not a coupon FK.
+    expect(prisma.couponRedemption.aggregate).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { order: { campaignCode: 'LAUNCH' } } }),
+    );
+  });
+
+  it('zero-fills a 30-day daily series and buckets batched funnel rows per day', async () => {
+    const prisma = statsPrisma();
+    const service = makeService(prisma);
+
+    const stats = await service.campaignStats('camp-1');
+
+    expect(stats.series30d).toHaveLength(30);
+    const today = stats.series30d[29];
+    expect(today.sent).toBe(10);
+    expect(today.converted).toBe(1);
+    expect(today.spendVnd).toBe('0');
+    expect(today.attributedValueVnd).toBe('500000');
+    const yesterday = stats.series30d[28];
+    expect(yesterday.spendVnd).toBe('200000');
+    // The CLICKED row 40 days ago is outside the 30d window and never bucketed.
+    expect(stats.series30d.reduce((sum, day) => sum + day.clicked, 0)).toBe(0);
+    expect(stats.series30d[0].date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  });
+
+  it('returns a null ROAS and zeroed coupon totals when the campaign has no money events', async () => {
+    const prisma = statsPrisma({
+      marketingEvent: {
+        findMany: jest.fn().mockResolvedValueOnce([{ type: 'SENT', valueVnd: 0n, metadata: null }]).mockResolvedValueOnce([]),
+      },
+      couponRedemption: { aggregate: jest.fn().mockResolvedValue({ _count: { _all: 0 }, _sum: { discountVnd: null } }) },
+    });
+    const service = makeService(prisma);
+
+    const stats = await service.campaignStats('camp-1');
+
+    expect(stats.funnel).toEqual({ sent: 1, opened: 0, clicked: 0, subscribed: 0, converted: 0 });
+    expect(stats.spendVnd).toBe('0');
+    expect(stats.attributedValueVnd).toBe('0');
+    expect(stats.roas).toBeNull();
+    expect(stats.couponRedemptions).toBe(0);
+    expect(stats.couponDiscountVnd).toBe('0');
+  });
+
+  it('rejects an unknown campaign before reading events', async () => {
+    const prisma = statsPrisma({ marketingCampaign: { findUnique: jest.fn().mockResolvedValue(null) } });
+    const service = makeService(prisma);
+
+    await expect(service.campaignStats('camp-404')).rejects.toThrow(NotFoundException);
+    expect(prisma.marketingEvent.findMany).not.toHaveBeenCalled();
+  });
+});

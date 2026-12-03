@@ -8,7 +8,6 @@ import {
   Button,
   Card,
   Col,
-  Empty,
   List,
   Progress,
   Row,
@@ -33,6 +32,7 @@ import {
 import { apiFetch } from "@/lib/api";
 import { RoleConsultPanel } from "@/components/consult/RoleConsultPanel";
 import { SellerGuard } from "@/app/seller/SellerGuard";
+import { TableEmpty } from "@/components/admin/antd/TableEmpty";
 import { DeltaPctChip } from "@/components/finance/StatDeltaCard";
 import { TrendChart } from "@/components/finance/TrendChart";
 import {
@@ -166,24 +166,6 @@ const MONTHS_OPTIONS = [
   { label: "12 tháng", value: 12 },
   { label: "24 tháng", value: 24 },
 ];
-
-function EmptyHint({ title, hint }: { title: string; hint?: string }) {
-  return (
-    <Empty
-      image={Empty.PRESENTED_IMAGE_SIMPLE}
-      description={
-        <>
-          <div style={{ fontWeight: 600 }}>{title}</div>
-          {hint ? (
-            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-              {hint}
-            </Typography.Text>
-          ) : null}
-        </>
-      }
-    />
-  );
-}
 
 export default function SellerOverviewPage() {
   return (
@@ -544,7 +526,7 @@ function SellerOverviewContent() {
                       Top mẫu xe đóng góp doanh số
                     </Typography.Text>
                     {topModels.length === 0 ? (
-                      <EmptyHint
+                      <TableEmpty
                         title="Chưa có dữ liệu mẫu xe."
                         hint="Mẫu xe bán chạy sẽ xuất hiện khi phát sinh đơn hàng trong kỳ."
                       />
@@ -596,20 +578,21 @@ function SellerOverviewContent() {
                 title="Đơn hàng gần đây"
                 extra={<Typography.Text type="secondary">Mới nhất của Showroom</Typography.Text>}
               >
-                {overview.recentOrders.length === 0 ? (
-                  <EmptyHint
-                    title="Chưa có đơn hàng nào."
-                    hint="Đơn hàng mới từ khách hàng sẽ xuất hiện tại đây."
-                  />
-                ) : (
-                  <Table<SellerOverviewOrder>
-                    rowKey="id"
-                    columns={RECENT_ORDER_COLUMNS}
-                    dataSource={overview.recentOrders}
-                    pagination={{ pageSize: 8, hideOnSinglePage: true }}
-                    scroll={{ x: 600 }}
-                  />
-                )}
+                <Table<SellerOverviewOrder>
+                  rowKey="id"
+                  columns={RECENT_ORDER_COLUMNS}
+                  dataSource={overview.recentOrders}
+                  pagination={{ pageSize: 8, hideOnSinglePage: true }}
+                  scroll={{ x: 600 }}
+                  locale={{
+                    emptyText: (
+                      <TableEmpty
+                        title="Chưa có đơn hàng nào."
+                        hint="Đơn hàng mới từ khách hàng sẽ xuất hiện tại đây."
+                      />
+                    ),
+                  }}
+                />
               </Card>
             </Col>
             <Col xs={24} lg={9}>
@@ -621,7 +604,7 @@ function SellerOverviewContent() {
                   dataSource={testDrives}
                   locale={{
                     emptyText: (
-                      <EmptyHint
+                      <TableEmpty
                         title="Chưa có lịch lái thử nào sắp tới."
                         hint="Lịch hẹn lái thử mới của khách hàng sẽ xuất hiện tại đây."
                       />
@@ -649,20 +632,21 @@ function SellerOverviewContent() {
             title="Bảng kê doanh thu theo tháng"
             extra={<Typography.Text type="secondary">{months} tháng gần nhất</Typography.Text>}
           >
-            {revenue.length === 0 ? (
-              <EmptyHint
-                title="Chưa có dữ liệu doanh thu."
-                hint="Doanh thu sẽ được ghi nhận sau khi bạn có đơn hàng đầu tiên."
-              />
-            ) : (
-              <Table<MonthlyRevenue>
-                rowKey="month"
-                columns={REVENUE_COLUMNS}
-                dataSource={revenue}
-                pagination={false}
-                scroll={{ x: 640 }}
-              />
-            )}
+            <Table<MonthlyRevenue>
+              rowKey="month"
+              columns={REVENUE_COLUMNS}
+              dataSource={revenue}
+              pagination={false}
+              scroll={{ x: 640 }}
+              locale={{
+                emptyText: (
+                  <TableEmpty
+                    title="Chưa có dữ liệu doanh thu."
+                    hint="Doanh thu sẽ được ghi nhận sau khi bạn có đơn hàng đầu tiên."
+                  />
+                ),
+              }}
+            />
           </Card>
         </>
       )}

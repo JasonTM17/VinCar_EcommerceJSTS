@@ -5,7 +5,13 @@ const DEFAULT_API =
 
 const DEFAULT_TIMEOUT_MS = 15000;
 
-export type ApiFetchOptions = RequestInit & { token?: string | null; timeoutMs?: number };
+export type ApiFetchOptions = RequestInit & {
+  token?: string | null;
+  timeoutMs?: number;
+  /** Next.js fetch extension, passed straight through to fetch: ISR
+   * revalidation in seconds (or false to opt out) and cache tags. */
+  next?: { revalidate?: number | false; tags?: string[] };
+};
 
 export type ApiFetch = <T>(path: string, init?: ApiFetchOptions) => Promise<T>;
 
@@ -99,7 +105,7 @@ function createRequestSignal(
 export function createApiFetch(baseUrl: string = DEFAULT_API, options: CreateApiFetchOptions = {}): ApiFetch {
   const defaultTimeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   return async <T>(path: string, init: ApiFetchOptions = {}): Promise<T> => {
-    const { token, timeoutMs, ...requestInit } = init;
+    const { token, timeoutMs, next, ...requestInit } = init;
     const headers: Record<string, string> = {
       "Content-Type": "application/json",
       ...((requestInit.headers as Record<string, string>) ?? {}),
@@ -112,6 +118,7 @@ export function createApiFetch(baseUrl: string = DEFAULT_API, options: CreateApi
     try {
       const res = await fetch(`${baseUrl}${path}`, {
         ...requestInit,
+        next,
         headers,
         signal,
       });

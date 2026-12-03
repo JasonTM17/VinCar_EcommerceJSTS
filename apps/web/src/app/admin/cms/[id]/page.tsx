@@ -103,10 +103,10 @@ export default function AdminCmsEditor({ params }: { params: Promise<{ id: strin
                 <Input value={title} onChange={(e) => setTitle(e.target.value)} />
               </Form.Item>
               <div className="grid gap-x-4 md:grid-cols-2">
-                <Form.Item label="SEO title">
+                <Form.Item label="Tiêu đề SEO">
                   <Input value={seoTitle} onChange={(e) => setSeoTitle(e.target.value)} placeholder="Tiêu đề hiển thị trên Google" />
                 </Form.Item>
-                <Form.Item label="SEO description">
+                <Form.Item label="Mô tả SEO">
                   <Input value={seoDescription} onChange={(e) => setSeoDescription(e.target.value)} placeholder="Mô tả ngắn cho công cụ tìm kiếm" />
                 </Form.Item>
               </div>
@@ -151,14 +151,14 @@ export default function AdminCmsEditor({ params }: { params: Promise<{ id: strin
                 disabled={!!busy}
                 onClick={() => void action("publish", `/admin/cms/pages/${id}/publish`, "POST", undefined, "Đã xuất bản trang.")}
               >
-                Publish
+                Xuất bản
               </Button>
               <Button
                 loading={busy === "unpublish"}
                 disabled={!!busy || page.status !== "PUBLISHED"}
                 onClick={() => void action("unpublish", `/admin/cms/pages/${id}/unpublish`, "POST", undefined, "Đã gỡ xuất bản về bản nháp.")}
               >
-                Unpublish
+                Gỡ xuất bản
               </Button>
               <Popconfirm
                 title="Lưu trữ trang này?"
@@ -170,14 +170,14 @@ export default function AdminCmsEditor({ params }: { params: Promise<{ id: strin
                 onConfirm={() => void action("archive", `/admin/cms/pages/${id}/archive`, "POST", undefined, "Đã lưu trữ trang.")}
               >
                 <Button danger loading={busy === "archive"} disabled={!!busy || page.status === "ARCHIVED"}>
-                  Archive
+                  Lưu trữ
                 </Button>
               </Popconfirm>
             </div>
 
             <Descriptions size="small" column={1} className="mt-4">
-              <Descriptions.Item label="Bản published">{page.publishedVersion ? `v${page.publishedVersion}` : "—"}</Descriptions.Item>
-              <Descriptions.Item label="Publish lúc">
+              <Descriptions.Item label="Bản đã xuất bản">{page.publishedVersion ? `v${page.publishedVersion}` : "—"}</Descriptions.Item>
+              <Descriptions.Item label="Xuất bản lúc">
                 {page.publishedAt ? new Date(page.publishedAt).toLocaleString("vi-VN") : "—"}
               </Descriptions.Item>
             </Descriptions>

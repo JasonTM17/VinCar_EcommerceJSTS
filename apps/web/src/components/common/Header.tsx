@@ -46,7 +46,7 @@ export function Header() {
     <header className={`sticky top-0 z-50 border-b backdrop-blur-xl ${bar}`}>
       <div className="mx-auto flex h-14 max-w-[1440px] items-center gap-3 px-4 lg:px-10">
         <Link href="/" className="flex shrink-0 items-center gap-2" aria-label="Lạc Việt EV">
-          <img src={BRAND_MARK_IMAGE} alt="" width={32} height={32} className="h-8 w-8 rounded-full object-cover" />
+          <img src={BRAND_MARK_IMAGE} alt="" width={32} height={32} loading="lazy" decoding="async" className="h-8 w-8 rounded-full object-cover" />
           <span className="text-sm font-bold tracking-[0.16em]">LẠC VIỆT</span>
         </Link>
         <div className="ml-auto hidden items-center gap-1 lg:flex">
@@ -248,7 +248,7 @@ function ProductMenu({ cards, onClose }: { cards: ReturnType<typeof showcaseCard
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {visible.map((card) => (
             <Link key={card.slug} href={`/vehicles/${card.slug}`} onClick={onClose} className="flex items-center gap-3 rounded-2xl border border-slate-200 p-3 hover:border-[#0066CC]">
-              {card.image ? <img src={card.image} alt="" className="h-12 w-20 object-contain" /> : null}
+              {card.image ? <img src={card.image} alt="" width={80} height={48} loading="lazy" decoding="async" className="h-12 w-20 object-contain" /> : null}
               <span>
                 <span className="block text-sm font-semibold">{card.name}</span>
                 <span className="text-xs text-[#0066CC]">{card.priceLabel}</span>

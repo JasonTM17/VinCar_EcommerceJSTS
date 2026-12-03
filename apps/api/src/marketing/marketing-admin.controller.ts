@@ -47,6 +47,13 @@ export class MarketingAdminController {
     return this.marketing.listCampaigns();
   }
 
+  /** Per-campaign funnel/ROAS deep dive with a 30-day daily series. */
+  @Get('admin/campaigns/:id/stats')
+  campaignStats(@CurrentUser() user: { role: string }, @Param('id') id: string) {
+    this.requireAdmin(user);
+    return this.marketing.campaignStats(id);
+  }
+
   @Post('admin/campaigns')
   createCampaign(@CurrentUser() user: { role: string }, @Body() dto: CreateCampaignDto) {
     this.requireAdmin(user);

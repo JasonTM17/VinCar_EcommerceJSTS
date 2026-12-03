@@ -12,6 +12,39 @@ const SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000").r
 
 type PageParams = { params: Promise<{ slug: string }> };
 
+type FaqItem = { question: string; answer: string };
+
+/**
+ * FAQ blocks are read defensively: the base CmsBlock union does not list "faq"
+ * yet, so any published page that carries one (items/faqs of question/answer
+ * or q/a pairs) still gets its FAQPage JSON-LD instead of being ignored.
+ */
+function extractFaqItems(blocks: CmsPage["blocks"]): FaqItem[] {
+  const items: FaqItem[] = [];
+  for (const block of blocks as unknown[]) {
+    if (typeof block !== "object" || block === null) continue;
+    const raw = block as { type?: unknown; items?: unknown; faqs?: unknown };
+    if (raw.type !== "faq") continue;
+    const list = Array.isArray(raw.items) ? raw.items : Array.isArray(raw.faqs) ? raw.faqs : [];
+    for (const entry of list) {
+      if (typeof entry !== "object" || entry === null) continue;
+      const record = entry as { question?: unknown; q?: unknown; answer?: unknown; a?: unknown };
+      const question = record.question ?? record.q;
+      const answer = record.answer ?? record.a;
+      if (typeof question === "string" && question.trim() !== "" && typeof answer === "string" && answer.trim() !== "") {
+        items.push({ question, answer });
+      }
+    }
+  }
+  return items;
+}
+
+/** The public page payload may grow an updatedAt; read it defensively for og:article:modified_time. */
+function pageModifiedAt(page: CmsPage): string | null {
+  const value = (page as { updatedAt?: unknown }).updatedAt;
+  return typeof value === "string" && value !== "" ? value : null;
+}
+
 async function getCmsPage(slug: string): Promise<CmsPage | null> {
   try {
     return await apiFetch<CmsPage>(`/cms/pages/${slug}`);
@@ -38,6 +71,8 @@ export async function generateMetadata({ params }: PageParams): Promise<Metadata
       description,
       type: "article",
       url: `/cms/${slug}`,
+      ...(page.publishedAt ? { publishedTime: page.publishedAt } : {}),
+      ...(pageModifiedAt(page) ? { modifiedTime: pageModifiedAt(page) } : {}),
     },
   };
 }
@@ -56,19 +91,37 @@ export default async function CmsPublicPage({ params }: PageParams) {
     }
   }
 
+  const modifiedAt = pageModifiedAt(page);
   const articleJsonLd = {
     "@context": "https://schema.org",
     "@type": "Article",
     headline: page.seoTitle || page.title,
     ...(page.seoDescription ? { description: page.seoDescription } : {}),
     ...(page.publishedAt ? { datePublished: page.publishedAt } : {}),
+    ...(modifiedAt ? { dateModified: modifiedAt } : {}),
     mainEntityOfPage: `${SITE_URL}/cms/${page.slug}`,
     publisher: { "@type": "Organization", name: "Lạc Việt EV", url: SITE_URL },
   };
 
+  // FAQPage structured data only when the published page actually carries FAQ blocks.
+  const faqItems = extractFaqItems(page.blocks);
+  const faqJsonLd =
+    faqItems.length > 0
+      ? {
+          "@context": "https://schema.org",
+          "@type": "FAQPage",
+          mainEntity: faqItems.map((item) => ({
+            "@type": "Question",
+            name: item.question,
+            acceptedAnswer: { "@type": "Answer", text: item.answer },
+          })),
+        }
+      : null;
+
   return (
     <main className="min-h-screen bg-white">
       <JsonLd data={articleJsonLd} />
+      {faqJsonLd ? <JsonLd data={faqJsonLd} /> : null}
       <CmsBlocksRenderer blocks={page.blocks} vehicles={vehicles} />
       <CmsLiveRefresher slug={page.slug} />
     </main>

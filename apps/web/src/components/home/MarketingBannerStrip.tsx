@@ -33,7 +33,19 @@ function trackBannerClick(linkUrl: string) {
   }).catch(() => {});
 }
 
-function BannerCard({ banner }: { banner: Banner }) {
+/**
+ * Defense-in-depth mirror of the API-side scheme allowlist: only a relative path
+ * ("/..." but never "//...") or an absolute http(s):// URL may become a link;
+ * anything else (javascript:, data:, protocol-relative, …) renders as plain content.
+ */
+function isSafeLinkUrl(linkUrl: string): boolean {
+  if (linkUrl.startsWith("//")) return false;
+  if (linkUrl.startsWith("/")) return true;
+  const lower = linkUrl.toLowerCase();
+  return lower.startsWith("http://") || lower.startsWith("https://");
+}
+
+function BannerCard({ banner, linkUrl }: { banner: Banner; linkUrl: string | null }) {
   return (
     <article className="group h-full rounded-3xl border border-slate-200 bg-white shadow-sm overflow-hidden transition-shadow duration-300 hover:shadow-lg">
       {banner.imageUrl && (
@@ -55,7 +67,7 @@ function BannerCard({ banner }: { banner: Banner }) {
         {banner.subtitle && (
           <p className="mt-1.5 text-xs sm:text-sm leading-relaxed text-slate-600">{banner.subtitle}</p>
         )}
-        {banner.linkUrl && (
+        {linkUrl && (
           <span className="mt-4 inline-flex items-center gap-1.5 text-xs font-semibold text-[#0066CC] group-hover:underline">
             <span>Xem chi tiết</span>
             <ArrowRight className="w-3.5 h-3.5" />
@@ -116,20 +128,21 @@ export function MarketingBannerStrip() {
         <BannerStripSkeleton />
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
-          {banners.map((banner) =>
-            banner.linkUrl ? (
+          {banners.map((banner) => {
+            const linkUrl = banner.linkUrl && isSafeLinkUrl(banner.linkUrl) ? banner.linkUrl : null;
+            return linkUrl ? (
               <Link
                 key={banner.id}
-                href={banner.linkUrl}
+                href={linkUrl}
                 className="block h-full"
-                onClick={() => trackBannerClick(banner.linkUrl!)}
+                onClick={() => trackBannerClick(linkUrl)}
               >
-                <BannerCard banner={banner} />
+                <BannerCard banner={banner} linkUrl={linkUrl} />
               </Link>
             ) : (
-              <BannerCard key={banner.id} banner={banner} />
-            ),
-          )}
+              <BannerCard key={banner.id} banner={banner} linkUrl={null} />
+            );
+          })}
         </div>
       )}
     </section>

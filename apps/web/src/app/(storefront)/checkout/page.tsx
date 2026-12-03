@@ -6,7 +6,9 @@ import { useRouter } from "next/navigation";
 import { CheckCircle2, Loader2, Lock, Mail, QrCode } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { idempotencyKeyForAttempt } from "@/lib/idempotency";
-import { getCarImage, getDisplayVehicleName } from "@/lib/car-assets";
+
+import { formatVND } from "@/lib/formatters";
+import { getCarImage, getDisplayColorName, getDisplayVehicleName } from "@/lib/car-assets";
 
 interface Dealer {
   id: string;
@@ -26,12 +28,30 @@ interface CouponPreview {
   netAmountVnd: string;
 }
 
-const toVnd = (val: string | number | bigint) => `${Number(val).toLocaleString("vi-VN")} ₫`;
+/** Parses a server VND amount without ever going through a float. */
+const toBigIntOrNull = (val: unknown): bigint | null => {
+  if (typeof val !== "string" && typeof val !== "number" && typeof val !== "bigint") return null;
+  try {
+    return BigInt(val);
+  } catch {
+    return null;
+  }
+};
+
+const ORDER_STATUS_LABEL: Record<string, string> = {
+  PENDING_DEPOSIT: "Chờ thanh toán cọc",
+  DEPOSIT_PAID: "Đã đặt cọc thành công",
+  ALLOCATED: "Đã gán xe & số khung VIN",
+  DELIVERED: "Đã bàn giao xe",
+  CANCELLED: "Đã hủy đơn",
+};
 
 export default function Checkout() {
   const router = useRouter();
   const [dealers, setDealers] = useState<Dealer[]>([]);
-  const [selectedDealerId, setSelectedDealerId] = useState("dealer-hcm");
+  // Empty until the user picks a real showroom from GET /dealers — never a hardcoded id.
+  const [selectedDealerId, setSelectedDealerId] = useState("");
+  const [dealersError, setDealersError] = useState(false);
 
   const [quoteId, setQuoteId] = useState("");
   const [configuredCar, setConfiguredCar] = useState<any>(null);
@@ -49,6 +69,13 @@ export default function Checkout() {
   const idempotencyKeyRef = useRef<string | null>(null);
   const [orderSuccess, setOrderSuccess] = useState<any>(null);
   const [error, setError] = useState("");
+
+  function loadDealers() {
+    setDealersError(false);
+    apiFetch<Dealer[]>("/dealers")
+      .then((data) => setDealers(Array.isArray(data) ? data : []))
+      .catch(() => setDealersError(true));
+  }
 
   useEffect(() => {
     const savedQuote = localStorage.getItem("autonova_quote");
@@ -72,12 +99,7 @@ export default function Checkout() {
     const initialCampaign = urlCampaign?.trim() || savedCampaign?.trim() || "";
     if (initialCampaign) setCampaignCode(initialCampaign);
 
-    apiFetch<Dealer[]>("/dealers")
-      .then((data) => {
-        setDealers(data);
-        if (data.length > 0) setSelectedDealerId(data[0].id);
-      })
-      .catch(() => {});
+    loadDealers();
   }, []);
 
   async function ensureQuoteId(): Promise<string> {
@@ -132,27 +154,62 @@ export default function Checkout() {
         return;
       }
 
+      // A showroom must be picked from the real GET /dealers list — never a hardcoded id.
+      if (!selectedDealerId) {
+        setError("Vui lòng chọn Showroom Lạc Việt EV nhận bàn giao xe trước khi xác nhận đặt cọc.");
+        return;
+      }
+
+      // The money figure must come from the server-side quote/coupon preview; if it
+      // is missing we cannot compute anything locally and must block checkout.
+      const serverTotal = toBigIntOrNull(couponResult?.grossAmountVnd ?? configuredCar?.totalVnd);
+      if (serverTotal == null) {
+        setError(
+          "Không xác định được giá trị đơn hàng từ báo giá hiện tại. Vui lòng quay lại trang cấu hình xe để tạo báo giá mới rồi thanh toán.",
+        );
+        return;
+      }
+
       const currentQuoteId = await ensureQuoteId();
 
-      const orderRes = await apiFetch<any>("/orders", {
-        method: "POST",
-        token,
-        body: JSON.stringify({
-          quoteId: currentQuoteId,
-          dealerId: selectedDealerId || "dealer-hcm",
-          idempotencyKey: idempotencyKeyForAttempt(idempotencyKeyRef),
-          ...(couponResult?.code ? { couponCode: couponResult.code } : {}),
-          ...(campaignCode.trim() ? { campaignCode: campaignCode.trim() } : {}),
-        }),
-      });
+      let orderRes: any;
+      try {
+        orderRes = await apiFetch<any>("/orders", {
+          method: "POST",
+          token,
+          body: JSON.stringify({
+            quoteId: currentQuoteId,
+            dealerId: selectedDealerId,
+            idempotencyKey: idempotencyKeyForAttempt(idempotencyKeyRef),
+            ...(couponResult?.code ? { couponCode: couponResult.code } : {}),
+            ...(campaignCode.trim() ? { campaignCode: campaignCode.trim() } : {}),
+          }),
+        });
+      } catch (err) {
+        // The order was NOT created — report it as an order-creation failure.
+        setError("Tạo đơn hàng thất bại: " + (err instanceof Error ? err.message : String(err)));
+        return;
+      }
 
       const payment = orderRes.payments?.[0];
       let paymentResult: { orderStatus?: string } | null = null;
+      let paymentErrorMsg = "";
       if (payment) {
-        paymentResult = await apiFetch<{ orderStatus?: string }>(`/payments/${payment.id}/mock-pay`, {
-          method: "POST",
-          token,
-        });
+        try {
+          paymentResult = await apiFetch<{ orderStatus?: string }>(`/payments/${payment.id}/mock-pay`, {
+            method: "POST",
+            token,
+          });
+        } catch (err) {
+          // The order WAS created; only the (mock) payment failed. Keep the quote and
+          // idempotency key so a retry reuses the same order instead of duplicating it.
+          paymentErrorMsg = err instanceof Error ? err.message : String(err);
+        }
+      }
+
+      if (paymentErrorMsg) {
+        setOrderSuccess({ ...orderRes, status: orderRes.status, paymentError: paymentErrorMsg });
+        return;
       }
 
       localStorage.removeItem("autonova_quote");
@@ -165,19 +222,18 @@ export default function Checkout() {
     }
   }
 
-  const grossTotal = couponResult?.grossAmountVnd
-    ? BigInt(couponResult.grossAmountVnd)
-    : configuredCar?.totalVnd
-      ? BigInt(configuredCar.totalVnd)
-      : 850_000_000n;
-  const discountVnd = couponResult?.discountVnd ? BigInt(couponResult.discountVnd) : 0n;
-  const netTotal = couponResult?.netAmountVnd ? BigInt(couponResult.netAmountVnd) : grossTotal - discountVnd;
+  // Money only ever comes from the server (coupon preview or the stored quote total);
+  // null means "unknown" and renders as an updating state, never a hardcoded price.
+  const grossTotal = toBigIntOrNull(couponResult?.grossAmountVnd ?? configuredCar?.totalVnd);
+  const discountVnd = toBigIntOrNull(couponResult?.discountVnd) ?? 0n;
+  const netTotal = toBigIntOrNull(couponResult?.netAmountVnd) ?? (grossTotal != null ? grossTotal - discountVnd : null);
   const depositAmount =
-    orderSuccess?.depositVnd != null ? BigInt(orderSuccess.depositVnd) : (netTotal * 10n) / 100n;
-  const carSlug = configuredCar?.slug || "vf-7";
-  const carName = getDisplayVehicleName(carSlug, configuredCar?.vehicleName || "Lạc Việt LV-Sport GT");
+    toBigIntOrNull(orderSuccess?.depositVnd) ?? (netTotal != null ? (netTotal * 10n) / 100n : null);
+  const carSlug: string = configuredCar?.slug ?? "";
+  const fallbackName = configuredCar?.vehicleName || "Xe điện Lạc Việt";
+  const carName = carSlug ? getDisplayVehicleName(carSlug, fallbackName) : fallbackName;
   const trimName = configuredCar?.trimName || "Tiêu chuẩn";
-  const colorName = configuredCar?.colorName || "Đỏ Đua Rosso";
+  const colorName = getDisplayColorName(configuredCar?.colorName);
 
   return (
     <main className="max-w-[1440px] mx-auto px-6 lg:px-16 py-10">
@@ -216,15 +272,23 @@ export default function Checkout() {
 
           <div>
             <span className="text-xs font-bold text-emerald-600 uppercase tracking-widest block mb-1">
-              GIAO DỊCH ĐẶT CỌC THÀNH CÔNG
+              {orderSuccess.paymentError ? "ĐƠN HÀNG ĐÃ ĐƯỢC TẠO — CHƯA HOÀN TẤT THANH TOÁN CỌC" : "GIAO DỊCH ĐẶT CỌC THÀNH CÔNG"}
             </span>
             <h2 className="font-display text-3xl font-medium text-slate-950">
-              Chúc mừng bạn đã đặt cọc {carName}!
+              {orderSuccess.paymentError ? `Đơn hàng ${carName} đã được tạo` : `Chúc mừng bạn đã đặt cọc ${carName}!`}
             </h2>
             <p className="text-sm text-slate-600 mt-2">
               Hệ thống Lạc Việt EV đã ghi nhận đơn hàng và kích hoạt gói ưu đãi chuyển đổi xanh cho quý khách.
             </p>
           </div>
+
+          {orderSuccess.paymentError && (
+            <div className="p-4 rounded-2xl bg-amber-50 border border-amber-200 text-xs text-amber-800 text-left">
+              Đơn hàng đã được tạo thành công (mã <strong className="font-mono">{orderSuccess.id}</strong>, trạng thái:{" "}
+              <strong>{ORDER_STATUS_LABEL[orderSuccess.status] ?? orderSuccess.status}</strong>) nhưng thanh toán cọc
+              chưa hoàn tất: {orderSuccess.paymentError}. Vui lòng thử thanh toán lại trong mục đơn hàng tại Lạc Việt ID.
+            </div>
+          )}
 
           <div className="bg-slate-50 rounded-2xl border border-slate-200 p-6 text-left space-y-3 text-xs sm:text-sm">
             <div className="flex justify-between border-b border-slate-200 pb-2">
@@ -242,13 +306,13 @@ export default function Checkout() {
             {BigInt(orderSuccess.discountVnd ?? discountVnd) > 0n && (
               <div className="flex justify-between border-b border-slate-200 pb-2 text-emerald-700">
                 <span>Ưu đãi mã giảm giá ({couponResult?.code}):</span>
-                <strong>-{toVnd(orderSuccess.discountVnd ?? discountVnd)}</strong>
+                <strong>-{formatVND(orderSuccess.discountVnd ?? discountVnd)}</strong>
               </div>
             )}
 
             <div className="flex justify-between border-b border-slate-200 pb-2">
-              <span className="text-slate-500">Số tiền đặt cọc đã thanh toán:</span>
-              <strong className="text-emerald-600 font-extrabold text-base">{toVnd(depositAmount)}</strong>
+              <span className="text-slate-500">{orderSuccess.paymentError ? "Số tiền cọc cần thanh toán:" : "Số tiền đặt cọc đã thanh toán:"}</span>
+              <strong className="text-emerald-600 font-extrabold text-base">{depositAmount != null ? formatVND(depositAmount) : "Đang cập nhật..."}</strong>
             </div>
 
             <div className="flex justify-between border-b border-slate-200 pb-2">
@@ -261,7 +325,7 @@ export default function Checkout() {
             <div className="flex justify-between pt-1">
               <span className="text-slate-500">Trạng thái đơn hàng:</span>
               <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold text-xs uppercase">
-                {orderSuccess.status} (Ưu tiên bàn giao)
+                {ORDER_STATUS_LABEL[orderSuccess.status] ?? orderSuccess.status}
               </span>
             </div>
           </div>
@@ -306,7 +370,21 @@ export default function Checkout() {
               </h3>
 
               <div className="space-y-3">
-                {dealers.map((d) => (
+                {dealersError ? (
+                  <div className="p-4 rounded-2xl border border-red-200 bg-red-50 text-xs text-red-700 space-y-2">
+                    <p className="font-semibold">Không tải được danh sách showroom, vui lòng thử lại.</p>
+                    <button
+                      type="button"
+                      onClick={loadDealers}
+                      className="px-4 py-2 rounded-full bg-slate-950 hover:bg-[#0066CC] text-white text-xs font-semibold transition-colors cursor-pointer"
+                    >
+                      Thử lại
+                    </button>
+                  </div>
+                ) : dealers.length === 0 ? (
+                  <p className="text-xs text-slate-500 py-2">Hiện chưa có showroom nào khả dụng. Vui lòng thử lại sau.</p>
+                ) : (
+                dealers.map((d) => (
                   <label
                     key={d.id}
                     className={`flex items-start gap-3 p-3.5 rounded-2xl border cursor-pointer transition-all ${
@@ -326,7 +404,8 @@ export default function Checkout() {
                       <span className="text-slate-400 mt-1 block">Hotline: {d.phone}</span>
                     </div>
                   </label>
-                ))}
+                ))
+                )}
               </div>
             </div>
 
@@ -412,7 +491,7 @@ export default function Checkout() {
                 {couponError && <p className="text-[11px] text-red-600">{couponError}</p>}
                 {couponResult && (
                   <p className="text-[11px] text-emerald-700 font-semibold">
-                    ✓ Đã áp dụng {couponResult.code} ({couponResult.name}): giảm {toVnd(couponResult.discountVnd)}
+                    ✓ Đã áp dụng {couponResult.code} ({couponResult.name}): giảm {formatVND(couponResult.discountVnd)}
                   </p>
                 )}
                 {campaignCode && (
@@ -437,13 +516,13 @@ export default function Checkout() {
               <div className="space-y-2 text-xs text-slate-600">
                 <div className="flex justify-between">
                   <span>Giá trị cấu hình &amp; lăn bánh dự kiến:</span>
-                  <strong className="text-slate-800">{toVnd(grossTotal)}</strong>
+                  <strong className="text-slate-800">{grossTotal != null ? formatVND(grossTotal) : "Đang cập nhật..."}</strong>
                 </div>
 
                 {discountVnd > 0n && (
                   <div className="flex justify-between text-emerald-700">
                     <span>Giảm giá mã ưu đãi:</span>
-                    <strong>-{toVnd(discountVnd)}</strong>
+                    <strong>-{formatVND(discountVnd)}</strong>
                   </div>
                 )}
 
@@ -467,7 +546,7 @@ export default function Checkout() {
                 <span className="text-[10px] text-[#C9C5BD] font-semibold uppercase tracking-[0.18em] block">
                   SỐ TIỀN ĐẶT CỌC (10% GIÁ TRỊ ĐƠN):
                 </span>
-                <div className="font-display text-3xl font-medium mt-1 text-white">{toVnd(depositAmount)}</div>
+                <div className="font-display text-3xl font-medium mt-1 text-white">{depositAmount != null ? formatVND(depositAmount) : "Đang cập nhật..."}</div>
                 <span className="text-[11px] text-[#C9C5BD]/80 mt-1 block">
                   Khoản tiền cọc sẽ được cấn trừ trực tiếp khi nhận xe
                 </span>

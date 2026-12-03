@@ -5,6 +5,7 @@ import Link from "next/link";
 import { BadgeCheck, Calculator, Loader2 } from "lucide-react";
 import { apiFetch, type Vehicle } from "@/lib/api";
 import { getCarImage, getDisplayVehicleName, isShowroomVehicle } from "@/lib/car-assets";
+import { formatVND } from "@/lib/formatters";
 
 type OnRoadResult = {
   configuration: { trimName: string; modelName: string; colorName: string | null; optionIds: string[] };
@@ -21,7 +22,6 @@ type OnRoadResult = {
   disclaimer: string;
 };
 
-const toVnd = (value: string | number | bigint) => `${Number(value).toLocaleString("vi-VN")} ₫`;
 const PROVINCE_LABELS: Record<string, string> = {
   "Ho Chi Minh": "TP. Hồ Chí Minh",
   "Ha Noi": "Hà Nội",
@@ -32,9 +32,11 @@ const PROVINCE_LABELS: Record<string, string> = {
 export default function OnRoad({
   searchParams,
 }: {
-  searchParams?: Promise<{ model?: string }>;
+  searchParams?: Promise<{ model?: string; price?: string }>;
 }) {
   const sp = searchParams ? use(searchParams) : {};
+  // Linked from the finance page as /on-road?price=<integer VND string>.
+  const priceParam = typeof sp?.price === "string" && /^\d+$/.test(sp.price) && sp.price !== "" ? sp.price : null;
 
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
   const [vehicle, setVehicle] = useState<Vehicle | null>(null);
@@ -52,20 +54,43 @@ export default function OnRoad({
         const list = data.data.filter((v) => isShowroomVehicle(v.slug));
         setVehicles(list);
         const match = sp?.model ? list.find((v) => v.slug === sp.model) : null;
-        const initial = match || list.find((v) => v.slug === "vf-7") || list[0];
+        let initial = match || list.find((v) => v.slug === "vf-7") || list[0];
+        let initTrimId = initial?.trims[0]?.id ?? "";
+        // ?price= preselects the showroom vehicle/trim whose base price is closest to the given amount.
+        if (!match && priceParam !== null) {
+          const target = BigInt(priceParam);
+          let best: { v: Vehicle; trimId: string; diff: bigint } | null = null;
+          for (const v of list) {
+            for (const t of v.trims) {
+              let price: bigint;
+              try {
+                price = BigInt(t.basePriceVnd);
+              } catch {
+                continue;
+              }
+              const diff = price >= target ? price - target : target - price;
+              if (best === null || diff < best.diff) best = { v, trimId: t.id, diff };
+            }
+          }
+          if (best) {
+            initial = best.v;
+            initTrimId = best.trimId;
+          }
+        }
         if (initial) {
           setVehicle(initial);
-          const initTrimId = initial.trims[0]?.id ?? "";
-          const initColorId = initial.trims[0]?.colors[0]?.id ?? "";
-          setTrimId(initTrimId);
+          const initTrim = initial.trims.find((t) => t.id === initTrimId) ?? initial.trims[0];
+          const initColorId = initTrim?.colors[0]?.id ?? "";
+          const finalTrimId = initTrim?.id ?? "";
+          setTrimId(finalTrimId);
           setColorId(initColorId);
           setOptionIds([]);
-          if (initTrimId) {
+          if (finalTrimId) {
             try {
               const sim = await apiFetch<OnRoadResult>("/on-road/simulate", {
                 method: "POST",
                 body: JSON.stringify({
-                  trimId: initTrimId,
+                  trimId: finalTrimId,
                   colorId: initColorId || undefined,
                   optionIds: [],
                   province: "Ho Chi Minh",
@@ -79,7 +104,7 @@ export default function OnRoad({
         }
       })
       .catch((e) => setError(e instanceof Error ? e.message : String(e)));
-  }, [sp?.model]);
+  }, [sp?.model, priceParam]);
 
   const trim = vehicle?.trims.find((t) => t.id === trimId) ?? null;
 
@@ -127,6 +152,11 @@ export default function OnRoad({
         <p className="mt-1 text-sm text-slate-500">
           Chính sách miễn 100% lệ phí trước bạ dành cho ô tô thuần điện giúp tiết kiệm tới hàng trăm triệu đồng.
         </p>
+        {priceParam !== null && (
+          <p className="mt-1 text-xs font-semibold text-[#0066CC]">
+            Mức giá tham chiếu từ trang trả góp: {formatVND(priceParam)} — đã chọn mẫu xe &amp; phiên bản gần nhất.
+          </p>
+        )}
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-10">
@@ -178,7 +208,7 @@ export default function OnRoad({
                       />
                       <span className="text-xs font-bold text-slate-900">{t.name}</span>
                     </div>
-                    <span className="text-xs font-extrabold text-[#0066CC]">{toVnd(t.basePriceVnd)}</span>
+                    <span className="text-xs font-extrabold text-[#0066CC]">{formatVND(t.basePriceVnd)}</span>
                   </label>
                 ))}
               </div>
@@ -203,7 +233,7 @@ export default function OnRoad({
                     >
                       <span className="h-3.5 w-3.5 rounded-full border border-slate-300" style={{ backgroundColor: c.hex }} />
                       <span>{c.name}</span>
-                      {c.surchargeVnd !== "0" && <span className="text-slate-400 font-normal">+{toVnd(c.surchargeVnd)}</span>}
+                      {c.surchargeVnd !== "0" && <span className="text-slate-400 font-normal">+{formatVND(c.surchargeVnd)}</span>}
                     </button>
                   ))}
                 </div>
@@ -230,7 +260,7 @@ export default function OnRoad({
                         />
                         <span className="font-medium text-slate-800">{o.name}</span>
                       </span>
-                      <span className="text-slate-500 font-semibold">+{toVnd(o.priceVnd)}</span>
+                      <span className="text-slate-500 font-semibold">+{formatVND(o.priceVnd)}</span>
                     </label>
                   ))}
                 </div>
@@ -308,7 +338,7 @@ export default function OnRoad({
                     TỔNG CHI PHÍ LĂN BÁNH DỰ KIẾN:
                   </span>
                   <div className="font-display text-4xl font-medium mt-1 text-white">
-                    {toVnd(result.breakdown.onRoadTotalVnd)}
+                    {formatVND(result.breakdown.onRoadTotalVnd)}
                   </div>
                   <span className="text-xs text-[#C9C5BD]/80 mt-1 block">
                     Đã bao gồm toàn bộ lệ phí bắt buộc theo quy định hiện hành
@@ -318,13 +348,13 @@ export default function OnRoad({
                 <div className="border border-slate-200 rounded-2xl p-4 divide-y divide-slate-100 text-xs">
                   <div className="flex justify-between py-2.5">
                     <span className="text-slate-600">Giá xe niêm yết:</span>
-                    <strong className="text-slate-800">{toVnd(result.breakdown.vehicleBeforeDiscountVnd)}</strong>
+                    <strong className="text-slate-800">{formatVND(result.breakdown.vehicleBeforeDiscountVnd)}</strong>
                   </div>
 
                   {result.breakdown.discountVnd !== "0" && (
                     <div className="flex justify-between py-2.5 text-emerald-600 font-semibold">
                       <span>Ưu đãi áp dụng:</span>
-                      <span>-{toVnd(result.breakdown.discountVnd)}</span>
+                      <span>-{formatVND(result.breakdown.discountVnd)}</span>
                     </div>
                   )}
 
@@ -338,12 +368,12 @@ export default function OnRoad({
 
                   <div className="flex justify-between py-2.5">
                     <span className="text-slate-600">Lệ phí cấp biển số:</span>
-                    <strong className="text-slate-800">{toVnd(result.breakdown.plateFeeVnd)}</strong>
+                    <strong className="text-slate-800">{formatVND(result.breakdown.plateFeeVnd)}</strong>
                   </div>
 
                   <div className="flex justify-between py-2.5">
                     <span className="text-slate-600">Phí bảo trì đường bộ, đăng kiểm &amp; TNDS:</span>
-                    <strong className="text-slate-800">{toVnd(result.breakdown.otherFeesVnd)}</strong>
+                    <strong className="text-slate-800">{formatVND(result.breakdown.otherFeesVnd)}</strong>
                   </div>
                 </div>
 

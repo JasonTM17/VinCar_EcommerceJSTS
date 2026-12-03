@@ -3,6 +3,16 @@ import { AuthGuard } from '../auth/auth.guard';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { AnalyticsService } from './analytics.service';
 
+export const SERIES_DEFAULT_DAYS = 30;
+export const SERIES_MAX_DAYS = 90;
+
+/** Clamp semantics: absent -> 30, out-of-range integers are clamped, junk is a 400. */
+export function parseSeriesDays(raw: string | undefined): number {
+  if (raw === undefined || raw.trim() === '') return SERIES_DEFAULT_DAYS;
+  if (!/^\d+$/.test(raw.trim())) throw new BadRequestException(`days must be an integer between 1 and ${SERIES_MAX_DAYS}`);
+  return Math.min(SERIES_MAX_DAYS, Math.max(1, Number(raw.trim())));
+}
+
 @Controller('admin')
 @UseGuards(AuthGuard)
 export class AnalyticsController {
@@ -16,6 +26,16 @@ export class AnalyticsController {
   dashboard(@CurrentUser() user: { role: string }) {
     this.requireAdmin(user);
     return this.analytics.dashboard();
+  }
+
+  /**
+   * Per-day time series + segmentation for the stats page. `days` is clamped
+   * into 1..90 (default 30); a non-numeric value is rejected before any query.
+   */
+  @Get('analytics/series')
+  series(@CurrentUser() user: { role: string }, @Query('days') days?: string) {
+    this.requireAdmin(user);
+    return this.analytics.series(parseSeriesDays(days));
   }
 
   /**

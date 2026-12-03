@@ -57,6 +57,34 @@ type Coupon = {
   status: string;
 };
 
+type CampaignSeriesDay = {
+  date: string;
+  sent: number;
+  opened: number;
+  clicked: number;
+  subscribed: number;
+  converted: number;
+  spendVnd: string | number;
+  attributedValueVnd: string | number;
+};
+
+/** GET /admin/campaigns/:id/stats — per-campaign deep dive (funnel, ROAS, coupons, 30d series). */
+type CampaignDetail = {
+  campaignId: string;
+  code: string;
+  name: string;
+  status: string;
+  funnel: { sent: number; opened: number; clicked: number; subscribed: number; converted: number };
+  spendVnd: string | number;
+  attributedValueVnd: string | number;
+  roas: number | null;
+  ctr?: number;
+  cvr?: number;
+  couponRedemptions: number;
+  couponDiscountVnd: string | number;
+  series30d: CampaignSeriesDay[];
+};
+
 type Subscriber = { id: string; email: string; status: string; createdAt: string };
 
 type BannerRow = {
@@ -115,9 +143,71 @@ const COUPON_TYPES = ["PERCENTAGE", "FIXED"];
 type PickerValue = NonNullable<Parameters<NonNullable<DatePickerProps["disabledDate"]>>[0]>;
 
 const vnd = (value: string | number | null | undefined) => `${Number(value ?? 0).toLocaleString("vi-VN")} ₫`;
+
+const num = (value: number | string | null | undefined) => Number(value ?? 0);
 const metric = (value: number | null | undefined, suffix: string) =>
   `${Number(value ?? 0).toLocaleString("vi-VN", { maximumFractionDigits: 2 })}${suffix}`;
 const token = () => localStorage.getItem("autonova_token");
+
+/** Mini hand-rolled CSS bar chart for the 30-day per-campaign series (no chart dependency). */
+function MiniBars({ data, color, format }: { data: Array<{ label: string; value: number }>; color: string; format: (v: number) => string }) {
+  const max = Math.max(1, ...data.map((point) => point.value));
+  return (
+    <div className="flex h-24 items-end gap-[2px]">
+      {data.map((point) => (
+        <div
+          key={point.label}
+          className="min-w-[4px] flex-1 rounded-t-[2px]"
+          style={{ height: `${Math.max(point.value > 0 ? 2 : 0, (point.value / max) * 100)}%`, backgroundColor: color }}
+          title={`${point.label}: ${format(point.value)}`}
+        />
+      ))}
+    </div>
+  );
+}
+
+/** Expandable row: 30-day spend vs attributed value for one campaign. */
+function CampaignSeriesDetail({ detail, loading }: { detail?: CampaignDetail; loading?: boolean }) {
+  if (loading) return <Typography.Text type="secondary">Đang tải thống kê chi tiết…</Typography.Text>;
+  if (!detail) return <Typography.Text type="secondary">Chưa có dữ liệu thống kê cho chiến dịch này.</Typography.Text>;
+  const series = Array.isArray(detail.series30d) ? detail.series30d : [];
+  const funnel = detail.funnel;
+  return (
+    <div className="space-y-4 bg-slate-50 p-4">
+      <div className="flex flex-wrap gap-2">
+        {(
+          [
+            ["Đã gửi", funnel.sent],
+            ["Đã mở", funnel.opened],
+            ["Đã bấm", funnel.clicked],
+            ["Đăng ký", funnel.subscribed],
+            ["Quy đổi", funnel.converted],
+            ["Lượt dùng coupon", detail.couponRedemptions],
+          ] as Array<[string, number]>
+        ).map(([label, value]) => (
+          <span key={label} className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 py-1 text-xs">
+            <span className="text-slate-500">{label}</span>
+            <strong className="tabular-nums">{Number(value ?? 0).toLocaleString("vi-VN")}</strong>
+          </span>
+        ))}
+        <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 py-1 text-xs">
+          <span className="text-slate-500">Giảm giá coupon</span>
+          <strong>{vnd(detail.couponDiscountVnd)}</strong>
+        </span>
+      </div>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <div>
+          <div className="mb-1 text-xs font-semibold text-slate-500">Chi tiêu 30 ngày (₫/ngày)</div>
+          <MiniBars data={series.map((d) => ({ label: d.date, value: Number(d.spendVnd ?? 0) }))} color="#F59E0B" format={(v) => vnd(v)} />
+        </div>
+        <div>
+          <div className="mb-1 text-xs font-semibold text-slate-500">Giá trị quy về 30 ngày (₫/ngày)</div>
+          <MiniBars data={series.map((d) => ({ label: d.date, value: Number(d.attributedValueVnd ?? 0) }))} color="#003F87" format={(v) => vnd(v)} />
+        </div>
+      </div>
+    </div>
+  );
+}
 
 function couponValueText(coupon: Coupon) {
   if (coupon.discountType === "PERCENTAGE") {
@@ -133,6 +223,9 @@ export default function AdminMarketing() {
   const [coupons, setCoupons] = useState<Coupon[]>([]);
   const [subscribers, setSubscribers] = useState<Subscriber[]>([]);
   const [banners, setBanners] = useState<BannerRow[]>([]);
+  const [campaignDetails, setCampaignDetails] = useState<Record<string, CampaignDetail>>({});
+  const [statsBusy, setStatsBusy] = useState(false);
+  const [expandedCampaignId, setExpandedCampaignId] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
@@ -174,6 +267,22 @@ export default function AdminMarketing() {
   const [bStartsAt, setBStartsAt] = useState("");
   const [bEndsAt, setBEndsAt] = useState("");
 
+  /** Per-campaign deep stats from GET /admin/campaigns/:id/stats (bounded to the first 50 campaigns). */
+  const loadCampaignStats = useCallback(async (list: Campaign[]) => {
+    setStatsBusy(true);
+    try {
+      const auth = { token: token() };
+      const entries = await Promise.all(
+        list.slice(0, 50).map(async (c) => [c.id, await apiFetch<CampaignDetail>(`/admin/campaigns/${c.id}/stats`, auth)] as const),
+      );
+      setCampaignDetails(Object.fromEntries(entries));
+    } catch {
+      // Chi tiết từng chiến dịch là best-effort: bảng vẫn hiển thị từ stats của endpoint list.
+    } finally {
+      setStatsBusy(false);
+    }
+  }, []);
+
   const load = useCallback(async () => {
     setError("");
     try {
@@ -186,16 +295,18 @@ export default function AdminMarketing() {
         apiFetch<BannerRow[]>("/admin/banners", auth),
       ]);
       setOverview(o);
-      setCampaigns(Array.isArray(c) ? c : []);
+      const campaignList = Array.isArray(c) ? c : [];
+      setCampaigns(campaignList);
       setCoupons(Array.isArray(p) ? p : []);
       setSubscribers(Array.isArray(s) ? s : []);
       setBanners(Array.isArray(b) ? b : []);
+      void loadCampaignStats(campaignList);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
       setLoaded(true);
     }
-  }, []);
+  }, [loadCampaignStats]);
 
   useEffect(() => {
     void load();
@@ -568,6 +679,36 @@ export default function AdminMarketing() {
     },
   ];
 
+  // Bảng thống kê chi tiết theo chiến dịch — số liệu lấy từ /admin/campaigns/:id/stats,
+  // fallback về stats của endpoint list khi chi tiết chưa tải xong.
+  const campaignStatsColumns: TableProps<Campaign>["columns"] = [
+    {
+      title: "Chiến dịch",
+      render: (_, c) => (
+        <span>
+          <span className="font-semibold">{c.name}</span> <span className="font-mono text-xs text-slate-500">({c.code})</span>
+        </span>
+      ),
+    },
+    { title: "Trạng thái", dataIndex: "status", render: (value: string) => <StatusTag status={value} /> },
+    { title: "Đã gửi", render: (_, c) => num(campaignDetails[c.id]?.funnel.sent ?? c.stats?.sent).toLocaleString("vi-VN") },
+    { title: "Đã mở", render: (_, c) => num(campaignDetails[c.id]?.funnel.opened ?? c.stats?.opened).toLocaleString("vi-VN") },
+    { title: "Đã bấm", render: (_, c) => num(campaignDetails[c.id]?.funnel.clicked ?? c.stats?.clicked).toLocaleString("vi-VN") },
+    { title: "Đăng ký", render: (_, c) => num(campaignDetails[c.id]?.funnel.subscribed ?? c.stats?.subscribed).toLocaleString("vi-VN") },
+    { title: "Quy đổi", render: (_, c) => num(campaignDetails[c.id]?.funnel.converted ?? c.stats?.converted).toLocaleString("vi-VN") },
+    { title: "Chi tiêu", render: (_, c) => vnd(campaignDetails[c.id]?.spendVnd ?? c.stats?.spendVnd ?? "0") },
+    { title: "Giá trị quy về", render: (_, c) => vnd(campaignDetails[c.id]?.attributedValueVnd ?? c.stats?.convertedValueVnd ?? "0") },
+    {
+      title: "ROAS",
+      render: (_, c) => {
+        const roas = campaignDetails[c.id]?.roas ?? c.stats?.roas;
+        return roas == null ? "—" : metric(roas, "x");
+      },
+    },
+    { title: "Lượt dùng coupon", render: (_, c) => num(campaignDetails[c.id]?.couponRedemptions).toLocaleString("vi-VN") },
+    { title: "Giảm giá coupon", render: (_, c) => vnd(campaignDetails[c.id]?.couponDiscountVnd ?? 0) },
+  ];
+
   const couponColumns: TableProps<Coupon>["columns"] = [
     {
       title: "Mã",
@@ -724,6 +865,39 @@ export default function AdminMarketing() {
             </Form.Item>
           </Form>
         </Modal>
+      </Card>
+
+      <Card
+        title="Thống kê hiệu quả chiến dịch"
+        extra={
+          <Typography.Text type="secondary">
+            {statsBusy ? "Đang tải chi tiết…" : `${Object.keys(campaignDetails).length}/${campaigns.length} chiến dịch có số liệu chi tiết`}
+          </Typography.Text>
+        }
+      >
+        <Table<Campaign>
+          size="middle"
+          rowKey="id"
+          loading={!loaded}
+          pagination={{ pageSize: 10, hideOnSinglePage: true }}
+          scroll={{ x: 1280 }}
+          expandable={{
+            expandedRowKeys: expandedCampaignId ? [expandedCampaignId] : [],
+            onExpand: (expanded, row) => setExpandedCampaignId(expanded ? row.id : null),
+            expandedRowRender: (row) => <CampaignSeriesDetail detail={campaignDetails[row.id]} loading={statsBusy && !campaignDetails[row.id]} />,
+            rowExpandable: () => true,
+          }}
+          locale={{
+            emptyText: (
+              <TableEmpty
+                title="Chưa có chiến dịch"
+                hint="Tạo chiến dịch ở bảng bên trên để xem phễu, ROAS và lượt dùng coupon chi tiết."
+              />
+            ),
+          }}
+          columns={campaignStatsColumns}
+          dataSource={campaigns}
+        />
       </Card>
 
       <Card

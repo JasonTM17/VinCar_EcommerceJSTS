@@ -31,7 +31,11 @@ export function VehicleCard({ vehicle }: VehicleCardProps) {
         <img
           src={getCarImage(vehicle.slug)}
           alt={displayName}
-          className="max-h-40 object-contain group-hover:scale-105 transition-transform duration-300"
+          width={960}
+          height={535}
+          loading="lazy"
+          decoding="async"
+          className="h-40 w-auto object-contain group-hover:scale-105 transition-transform duration-300"
         />
       </Link>
 

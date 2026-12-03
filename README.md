@@ -189,6 +189,36 @@ Quản trị: `/admin/assistant` (Trợ lý AI) và `/admin/feature-flags` (Feat
 - `RAG_TOP_K` — số chunk truy hồi mỗi câu trả lời, chặn 1–8 (mặc định 4).
 - `RAG_REINDEX_TTL_MS` — chu kỳ reconcile toàn bộ chỉ mục, chặn 5s–10 phút (mặc định 60s); publish CMS luôn re-index tức thì bất kể giá trị này.
 
+## 🚀 Deploy Production
+
+Credential deploy nằm trong root `.env` (đã gitignore, không bao giờ commit): `VERCEL_TOKEN` cho web, `RENDER_API_KEY` cho API/worker.
+
+**1. Self-host bằng Docker Compose** — copy `.env.prod.example` thành `.env.prod` (không commit), điền đủ biến, rồi chạy với project riêng để không đụng volume dev:
+
+```bash
+docker compose -p autonova-prod -f docker-compose.prod.yml --env-file .env.prod up -d --build
+# kiểm tra:
+curl http://127.0.0.1:4000/api/v1/health && curl http://127.0.0.1:3000/
+```
+
+`docker-compose.prod.yml` bắt buộc (`:?`) các biến `DB_PASSWORD`, `JWT_SECRET`, `PAYMENT_WEBHOOK_SECRET`, `WEB_ORIGIN`, `NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_SITE_URL` — thiếu là fail-fast ngay lúc `config`. `NEXT_PUBLIC_*` phải truyền bằng build arg vì bị inline vào client bundle lúc build. Volume `pgdata` được đặt tên riêng (`autonova_prod_pgdata`) để không reuse volume dev.
+
+**2. Web lên Vercel** — project trỏ Root Directory về `apps/web` (hoặc dùng `vercel.json` ở root với `buildCommand: pnpm --filter @autonova/web build`), set env project: `NEXT_PUBLIC_API_URL` = URL public của API trên Render, `NEXT_PUBLIC_SITE_URL` = URL Vercel của web. Deploy:
+
+```bash
+set -a; . ./.env; set +a   # nạp VERCEL_TOKEN
+cd apps/web && vercel --prod --yes
+```
+
+**3. API + worker lên Render** — dùng `render.yaml` (Blueprint) hoặc tạo tay: Web Service `autonova-api` (Dockerfile `apps/api/Dockerfile`, context = root, `healthCheckPath: /api/v1/health`, pre-deploy `pnpm --filter @autonova/api exec prisma migrate deploy`) và Background Worker `autonova-worker` (`apps/worker/Dockerfile`), kèm Render Postgres + Redis. Env bắt buộc: `DATABASE_URL`, `REDIS_URL`, `JWT_SECRET`, `PAYMENT_WEBHOOK_SECRET`, `WEB_ORIGIN` (đúng origin Vercel), `MAINTENANCE_ENABLED=false` cho API vì đã chạy worker riêng. Trigger deploy bằng API key:
+
+```bash
+curl -X POST "https://api.render.com/v1/services/<service-id>/deploys" \
+  -H "Authorization: Bearer $RENDER_API_KEY" -H "Content-Type: application/json" -d '{}'
+```
+
+Ràng buộc chéo: `WEB_ORIGIN` (Render) phải khớp origin Vercel và `NEXT_PUBLIC_API_URL` (Vercel, build-time) phải là URL public của Render — một trong hai là `localhost` thì toàn bộ storefront prod lỗi CORS/404.
+
 ## 🔒 Bảo Mật
 
 - Mọi response của API đều đi qua middleware `securityHeaders` (`X-Content-Type-Options`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Permissions-Policy`, CSP); tự bật thêm HSTS (`Strict-Transport-Security`) khi `NODE_ENV=production`.

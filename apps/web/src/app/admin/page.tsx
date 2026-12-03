@@ -157,7 +157,19 @@ type ManagerDealerStats = {
 };
 
 const tokenStorageKey = "autonova_token";
-const vnd = (value: string | number | null | undefined) => `${Number(value || 0).toLocaleString("vi-VN")} ₫`;
+/** BigInt-safe VND display: integer digit strings are parsed via BigInt, never through float. */
+const vnd = (value: string | number | bigint | null | undefined) => {
+  if (value === null || value === undefined || value === "") return "0 ₫";
+  let amount: bigint;
+  if (typeof value === "bigint") amount = value;
+  else if (typeof value === "number") amount = BigInt(Math.trunc(value));
+  else if (/^-?\d+$/.test(value.trim())) amount = BigInt(value.trim());
+  else {
+    const parsed = Number(value);
+    amount = Number.isFinite(parsed) ? BigInt(Math.trunc(parsed)) : 0n;
+  }
+  return `${new Intl.NumberFormat("vi-VN").format(amount)} ₫`;
+};
 
 type PeriodKey = "30d" | "3m" | "12m";
 const PERIOD_OPTIONS: Array<{ label: string; value: PeriodKey }> = [
@@ -190,13 +202,13 @@ export default function Admin() {
   const [settlementStats, setSettlementStats] = useState<SettlementStats | null>(null);
   const [periodKey, setPeriodKey] = useState<PeriodKey>("12m");
 
-  const [managerDealerId, setManagerDealerId] = useState("dealer-hcm");
+  const [managerDealerId, setManagerDealerId] = useState("");
   const [managerOverview, setManagerOverview] = useState<ManagerDealerOverview | null>(null);
   const [managerStats, setManagerStats] = useState<ManagerDealerStats | null>(null);
 
   const [role, setRole] = useState<string | null>(null);
   const [error, setError] = useState("");
-  const [dealerId, setDealerId] = useState("dealer-hcm");
+  const [dealerId, setDealerId] = useState("");
   const [slotDate, setSlotDate] = useState("");
   const [slotTime, setSlotTime] = useState("10:00");
   const [capacity, setCapacity] = useState(3);
@@ -240,10 +252,11 @@ export default function Admin() {
       if (dList.length > 0 && !dList.some((d) => d.id === dealerId)) {
         setDealerId(dList[0].id);
       }
+      // Pick a real dealer from GET /dealers — never a hardcoded fallback id.
       const activeMgrDealer =
         (managerDealerId && dList.some((d) => d.id === managerDealerId) && managerDealerId) ||
         dList[0]?.id ||
-        "dealer-hcm";
+        "";
       if (activeMgrDealer !== managerDealerId) setManagerDealerId(activeMgrDealer);
 
       if (userRole === "ADMIN") {
@@ -286,6 +299,10 @@ export default function Admin() {
   async function createSlot() {
     if (!slotDate) {
       void message.warning("Vui lòng chọn ngày mở khung giờ lái thử.");
+      return;
+    }
+    if (!dealerId) {
+      void message.warning("Vui lòng chọn đại lý (showroom) trước khi tạo khung giờ.");
       return;
     }
     const token = localStorage.getItem(tokenStorageKey);
@@ -754,22 +771,30 @@ export default function Admin() {
       {role === "DEALER_MANAGER" && (
         <section className="space-y-4">
           <Card size="small">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <Space wrap>
-                <Tag color="cyan">Chọn Showroom giám sát</Tag>
-                <Select
-                  value={managerDealerId}
-                  onChange={(v) => setManagerDealerId(v)}
-                  options={dealers.map((d) => ({ label: d.name, value: d.id }))}
-                  style={{ minWidth: 260 }}
-                />
-              </Space>
-              <Link href={`/seller?dealerId=${encodeURIComponent(managerDealerId)}`}>
-                <Button type="primary" icon={<BarChartOutlined />}>
-                  Mở chi tiết Showroom này
-                </Button>
-              </Link>
-            </div>
+            {dealers.length === 0 ? (
+              <Typography.Text type="secondary">
+                Không tải được danh sách showroom từ máy chủ — vui lòng thử tải lại trang.
+              </Typography.Text>
+            ) : (
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <Space wrap>
+                  <Tag color="cyan">Chọn Showroom giám sát</Tag>
+                  <Select
+                    value={managerDealerId}
+                    onChange={(v) => setManagerDealerId(v)}
+                    options={dealers.map((d) => ({ label: d.name, value: d.id }))}
+                    style={{ minWidth: 260 }}
+                  />
+                </Space>
+                {managerDealerId && (
+                  <Link href={`/seller?dealerId=${encodeURIComponent(managerDealerId)}`}>
+                    <Button type="primary" icon={<BarChartOutlined />}>
+                      Mở chi tiết Showroom này
+                    </Button>
+                  </Link>
+                )}
+              </div>
+            )}
           </Card>
 
           {managerOverview && (
@@ -803,6 +828,14 @@ export default function Admin() {
         <Typography.Paragraph type="secondary" style={{ margin: 0, fontSize: 12 }}>
           Chọn showroom đại lý và khung giờ để khách hàng đặt lịch lái thử trực tuyến
         </Typography.Paragraph>
+        {dealers.length === 0 && (
+          <Alert
+            className="mt-3"
+            type="warning"
+            showIcon
+            message="Chưa có đại lý/showroom nào trong hệ thống — không thể tạo khung giờ lái thử."
+          />
+        )}
         <Form layout="vertical" className="mt-4 flex flex-wrap items-end gap-3">
           <Form.Item label="Đại lý" style={{ marginBottom: 0 }}>
             <Select

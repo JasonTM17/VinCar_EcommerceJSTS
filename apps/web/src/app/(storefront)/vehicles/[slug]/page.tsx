@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { apiFetch, type Vehicle } from "@/lib/api";
+import { ApiError, apiFetch, type Vehicle } from "@/lib/api";
 import { VehicleDetailClient } from "@/components/vehicles/VehicleDetailClient";
 import { JsonLd } from "@/components/seo/JsonLd";
 import { getDisplayVehicleName, getHeroImage, getRealGalleryViews } from "@/lib/car-assets";
@@ -59,8 +59,9 @@ export default async function Detail({ params }: { params: Promise<{ slug: strin
 
   try {
     vehicle = await apiFetch<Vehicle>(`/vehicles/${slug}`);
-  } catch {
-    vehicle = null;
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 404) notFound();
+    throw err;
   }
 
   if (!vehicle) {
@@ -86,7 +87,8 @@ export default async function Detail({ params }: { params: Promise<{ slug: strin
             "@type": "Offer",
             price: offerPrice,
             priceCurrency: "VND",
-            availability: "https://schema.org/InStock",
+            // No availability: the public catalog API does not expose per-dealer
+            // stock, so we must not claim InStock for every published model.
           },
         }
       : {}),

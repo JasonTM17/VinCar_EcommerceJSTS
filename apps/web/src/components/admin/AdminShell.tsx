@@ -1,16 +1,15 @@
 "use client";
 
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { Avatar, Button, Card, Grid, Layout, Menu, Spin, Tag, Typography } from "antd";
-import { LockOutlined, LogoutOutlined, MenuFoldOutlined, MenuUnfoldOutlined, ShopOutlined } from "@ant-design/icons";
+import { LockOutlined, LogoutOutlined, MenuFoldOutlined, MenuUnfoldOutlined, ShopOutlined, WarningOutlined } from "@ant-design/icons";
 import { useAuth } from "@/hooks/useAuth";
+import { apiFetch, ApiError } from "@/lib/api";
 import { ADMIN_NAV_ITEMS } from "./admin-nav";
 
 const { Header, Sider, Content } = Layout;
-
-const ADMIN_ROLES = new Set(["ADMIN", "DEALER_MANAGER"]);
 
 function pageTitle(pathname: string): string {
   const item = [...ADMIN_NAV_ITEMS]
@@ -30,13 +29,44 @@ export function AdminShell({ children }: { children: ReactNode }) {
   const [collapsed, setCollapsed] = useState(false);
   const screens = Grid.useBreakpoint();
   const isMobile = screens.lg === false;
-  const authorized = !!token && !!user && ADMIN_ROLES.has(user.role);
+  // Fail-closed: the shell renders only after the server confirms the token
+  // belongs to an admin role. localStorage alone is never trusted.
+  const [verifyState, setVerifyState] = useState<"checking" | "ok" | "forbidden" | "error">("checking");
+  const [probeError, setProbeError] = useState("");
+
+  const verifyAdmin = useCallback(async () => {
+    if (!token) return;
+    setVerifyState("checking");
+    setProbeError("");
+    try {
+      // GET /admin/orders is guarded server-side (ADMIN | DEALER_MANAGER only),
+      // so a 2xx here is the authoritative role confirmation.
+      await apiFetch("/admin/orders", { token });
+      setVerifyState("ok");
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        router.replace(`/login?next=${encodeURIComponent(pathname)}`);
+        return;
+      }
+      if (err instanceof ApiError && err.status === 403) {
+        setVerifyState("forbidden");
+        return;
+      }
+      // 5xx / timeout / network: unknown state — fail closed, never render the shell.
+      setProbeError(err instanceof Error ? err.message : String(err));
+      setVerifyState("error");
+    }
+  }, [token, router, pathname]);
 
   useEffect(() => {
     if (!loading && !token) {
       router.replace(`/login?next=${encodeURIComponent(pathname)}`);
     }
   }, [loading, token, router, pathname]);
+
+  useEffect(() => {
+    if (!loading && token) void verifyAdmin();
+  }, [loading, token, verifyAdmin]);
 
   const visibleNavItems = useMemo(
     () => ADMIN_NAV_ITEMS.filter((item) => !item.roles || (user?.role ? item.roles.includes(user.role) : false)),
@@ -85,7 +115,52 @@ export function AdminShell({ children }: { children: ReactNode }) {
     );
   }
 
-  if (!authorized) {
+  if (verifyState === "checking") {
+    return (
+      <main className="flex min-h-screen flex-col items-center justify-center gap-3 bg-slate-100 px-4">
+        <Spin size="large" aria-label="Đang xác minh quyền quản trị" />
+        <Typography.Text type="secondary" strong>
+          Đang xác minh quyền quản trị với máy chủ…
+        </Typography.Text>
+      </main>
+    );
+  }
+
+  if (verifyState === "error") {
+    return (
+      <main className="flex min-h-screen items-center justify-center bg-slate-100 px-4">
+        <Card className="w-full max-w-md text-center" styles={{ body: { padding: 32 } }}>
+          <WarningOutlined style={{ fontSize: 48, color: "#d97706" }} aria-hidden="true" />
+          <Typography.Title level={4} style={{ marginTop: 16, marginBottom: 4 }}>
+            Không thể xác minh quyền quản trị
+          </Typography.Title>
+          <Typography.Text type="secondary">
+            Máy chủ chưa trả lời thành công. Vì lý do an toàn, bảng quản trị chưa được mở.
+          </Typography.Text>
+          {probeError && (
+            <Typography.Paragraph type="secondary" style={{ fontSize: 12, marginTop: 8, marginBottom: 0 }}>
+              {probeError}
+            </Typography.Paragraph>
+          )}
+          <div className="mt-6 flex justify-center gap-3">
+            <Button type="primary" onClick={() => void verifyAdmin()}>
+              Thử lại
+            </Button>
+            <Button
+              onClick={() => {
+                logout();
+                router.push(`/login?next=${encodeURIComponent(pathname)}`);
+              }}
+            >
+              Đăng nhập lại
+            </Button>
+          </div>
+        </Card>
+      </main>
+    );
+  }
+
+  if (verifyState === "forbidden") {
     return (
       <main className="flex min-h-screen items-center justify-center bg-slate-100 px-4">
         <Card className="w-full max-w-md text-center" styles={{ body: { padding: 32 } }}>

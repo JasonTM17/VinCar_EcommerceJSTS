@@ -13,8 +13,22 @@ import { useAuth } from "@/hooks/useAuth";
 /* Formatting helpers (vi-VN)                                          */
 /* ------------------------------------------------------------------ */
 
-/** Formats a VND money string (BigInt is serialized to string by the API). */
-export const vnd = (value: string) => `${Number(value).toLocaleString("vi-VN")} ₫`;
+/**
+ * BigInt-safe VND display. The API serializes money BigInt as string; integer
+ * digit strings are parsed via BigInt so no precision is lost through float.
+ */
+export const vnd = (value: string | number | bigint | null | undefined) => {
+  if (value === null || value === undefined || value === "") return "0 ₫";
+  let amount: bigint;
+  if (typeof value === "bigint") amount = value;
+  else if (typeof value === "number") amount = BigInt(Math.trunc(value));
+  else if (/^-?\d+$/.test(value.trim())) amount = BigInt(value.trim());
+  else {
+    const parsed = Number(value);
+    amount = Number.isFinite(parsed) ? BigInt(Math.trunc(parsed)) : 0n;
+  }
+  return `${new Intl.NumberFormat("vi-VN").format(amount)} ₫`;
+};
 
 /** Auth token stored by the login page. */
 export const sellerToken = () => localStorage.getItem("autonova_token");
@@ -44,7 +58,10 @@ export function downloadCsvFile(
   rows: Array<Array<string | number | null | undefined>>,
 ): void {
   const escapeCell = (v: string | number | null | undefined) => {
-    const s = String(v ?? "");
+    let s = String(v ?? "");
+    // Neutralize CSV formula injection: cells starting with = + - @ or tab
+    // would be evaluated as formulas by spreadsheet apps — prefix with '.
+    if (/^[=+\-@\t]/.test(s)) s = `'${s}`;
     return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
   const csv = [headers.map(escapeCell).join(","), ...rows.map((r) => r.map(escapeCell).join(","))].join("\r\n");

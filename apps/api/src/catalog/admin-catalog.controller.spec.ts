@@ -1,8 +1,10 @@
-import { ForbiddenException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, ValidationPipe } from '@nestjs/common';
+
+import { validate } from 'class-validator';
 
 import { PrismaService } from '../prisma/prisma.service';
 
-import { AdminCatalogController } from './admin-catalog.controller';
+import { AdminCatalogController, CreateColorDto, CreateOptionDto, CreateTrimDto } from './admin-catalog.controller';
 
 describe('AdminCatalogController', () => {
   const create = jest.fn();
@@ -55,5 +57,41 @@ describe('AdminCatalogController', () => {
     });
     expect(colorCreate).toHaveBeenCalledWith({ data: { trimId: 't1', name: 'Đỏ', hex: '#f00', surchargeVnd: 5_000_000n } });
     expect(optionCreate).toHaveBeenCalledWith({ data: { trimId: 't1', name: 'Sunroof', priceVnd: 20_000_000n } });
+  });
+});
+
+describe('AdminCatalogController money-string DTO validation', () => {
+  /** The exact pipe main.ts installs globally: DTO failures surface as a 400 Bad Request. */
+  const pipe = new ValidationPipe({ whitelist: true, transform: true, forbidNonWhitelisted: true });
+
+  async function expectBadRequest(payload: unknown, metatype: new () => object) {
+    const error: unknown = await pipe
+      .transform(payload, { type: 'body', metatype: metatype as never })
+      .then(
+        () => null,
+        (thrown: unknown) => thrown,
+      );
+    expect(error).toBeInstanceOf(BadRequestException);
+    expect((error as BadRequestException).getStatus()).toBe(400);
+    return error as BadRequestException;
+  }
+
+  it('rejects a non-numeric basePriceVnd with a 400 instead of a BigInt 500', async () => {
+    const error = await expectBadRequest({ name: 'Plus', basePriceVnd: 'abc', rangeKm: 420 }, CreateTrimDto);
+    expect(JSON.stringify(error.getResponse())).toContain('basePriceVnd');
+  });
+
+  it('rejects a non-numeric surchargeVnd and priceVnd with a 400', async () => {
+    const surcharge = await expectBadRequest({ name: 'Đỏ', hex: '#f00', surchargeVnd: '10.5' }, CreateColorDto);
+    expect(JSON.stringify(surcharge.getResponse())).toContain('surchargeVnd');
+    const price = await expectBadRequest({ name: 'Sunroof', priceVnd: '-5' }, CreateOptionDto);
+    expect(JSON.stringify(price.getResponse())).toContain('priceVnd');
+  });
+
+  it('accepts decimal-string money amounts', async () => {
+    const trim = await pipe.transform({ name: 'Plus', basePriceVnd: '900000000', rangeKm: 420 }, { type: 'body', metatype: CreateTrimDto as never });
+    expect(trim).toBeInstanceOf(CreateTrimDto);
+    expect(await validate(Object.assign(new CreateColorDto(), { name: 'Đỏ', hex: '#f00', surchargeVnd: '0' }))).toHaveLength(0);
+    expect(await validate(Object.assign(new CreateOptionDto(), { name: 'Sunroof', priceVnd: '20000000' }))).toHaveLength(0);
   });
 });

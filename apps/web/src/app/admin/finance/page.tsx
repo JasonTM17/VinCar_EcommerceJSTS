@@ -46,7 +46,7 @@ type RevenueMonth = {
   month?: string;
   orders?: number;
   gmvVnd?: string | number;
-  netVnd?: string | number;
+  netRevenueVnd?: string | number;
   commissionVnd?: string | number;
 };
 
@@ -170,7 +170,19 @@ type SettlementStats = {
 const PAYOUT_STATUSES = ["PENDING", "APPROVED", "PAID", "REJECTED"];
 const REFUND_STATUSES = ["REQUESTED", "PROCESSED", "REJECTED"];
 
-const vnd = (value: string | number | null | undefined) => `${Number(value ?? 0).toLocaleString("vi-VN")} ₫`;
+/** BigInt-safe VND display: integer digit strings are parsed via BigInt, never through float. */
+const vnd = (value: string | number | bigint | null | undefined) => {
+  if (value === null || value === undefined || value === "") return "0 ₫";
+  let amount: bigint;
+  if (typeof value === "bigint") amount = value;
+  else if (typeof value === "number") amount = BigInt(Math.trunc(value));
+  else if (/^-?\d+$/.test(value.trim())) amount = BigInt(value.trim());
+  else {
+    const parsed = Number(value);
+    amount = Number.isFinite(parsed) ? BigInt(Math.trunc(parsed)) : 0n;
+  }
+  return `${new Intl.NumberFormat("vi-VN").format(amount)} ₫`;
+};
 const token = () => localStorage.getItem("autonova_token");
 
 const todayIso = () => new Date().toISOString().slice(0, 10);
@@ -598,7 +610,7 @@ export default function AdminFinance() {
     },
     { title: "Đơn hàng", dataIndex: "orders", render: (value: number | undefined) => Number(value ?? 0) },
     { title: "GMV", dataIndex: "gmvVnd", render: (value: string | number | undefined) => vnd(value) },
-    { title: "Thuần", dataIndex: "netVnd", render: (value: string | number | undefined) => vnd(value) },
+    { title: "Thuần", dataIndex: "netRevenueVnd", render: (value: string | number | undefined) => vnd(value) },
     { title: "Hoa hồng", dataIndex: "commissionVnd", render: (value: string | number | undefined) => vnd(value) },
   ];
 

@@ -11,6 +11,20 @@ export type WindowedMarketingTotals = {
   roas: number | null;
 };
 
+export const MARKETING_EVENT_TYPES = ['SENT', 'OPENED', 'CLICKED', 'SUBSCRIBED', 'CONVERTED', 'SPEND'] as const;
+
+/**
+ * Batch size a funnel event row represents. Blasts larger than 50 collapse
+ * into ONE row carrying the count in `metadata.batchCount` (see
+ * MarketingService.recordCampaignEvents); anything malformed counts as one.
+ * Shared by the campaign stats and the analytics series so both count alike.
+ */
+export function eventBatchCount(metadata: unknown): number {
+  if (typeof metadata !== 'object' || metadata === null || Array.isArray(metadata)) return 1;
+  const batchCount = (metadata as { batchCount?: unknown }).batchCount;
+  return typeof batchCount === 'number' && Number.isInteger(batchCount) && batchCount > 0 ? batchCount : 1;
+}
+
 /**
  * Spend and attributed conversion value for a labeled day window.
  * Only SPEND and CONVERTED rows with createdAt >= since count. ROAS matches

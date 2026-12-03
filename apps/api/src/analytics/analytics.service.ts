@@ -1,6 +1,28 @@
 import { Injectable } from '@nestjs/common';
-import { windowedMarketingTotals } from '../marketing/windowed-marketing';
+import { eventBatchCount, MARKETING_EVENT_TYPES, windowedMarketingTotals } from '../marketing/windowed-marketing';
 import { PrismaService } from '../prisma/prisma.service';
+
+const MS_PER_DAY = 24 * 60 * 60 * 1000;
+
+/** The series endpoint never scans an unbounded result set. */
+const SERIES_ROW_LIMIT = 100_000;
+
+/** UTC calendar day key ('YYYY-MM-DD') so buckets never drift with the server timezone. */
+function dayKey(date: Date): string {
+  return date.toISOString().slice(0, 10);
+}
+
+type QuoteSnapshotLike = {
+  configuration?: { modelName?: unknown; modelSlug?: unknown };
+};
+
+/** Reads the model label captured in the quote snapshot at order time. */
+function snapshotModel(snapshot: unknown): { modelName: string; modelSlug: string | null } {
+  const config = (snapshot as QuoteSnapshotLike | null)?.configuration ?? {};
+  const modelName = typeof config.modelName === 'string' && config.modelName.trim() !== '' ? config.modelName : 'Không xác định';
+  const modelSlug = typeof config.modelSlug === 'string' && config.modelSlug.trim() !== '' ? config.modelSlug : null;
+  return { modelName, modelSlug };
+}
 
 @Injectable()
 export class AnalyticsService {
@@ -91,6 +113,174 @@ export class AnalyticsService {
         orders: row._count._all,
         orderValueVnd: (row._sum.amountVnd ?? 0n).toString(),
       })),
+    };
+  }
+
+  /**
+   * Zero-filled per-day series for the last `days` UTC days (1..90, the
+   * controller clamps): orders, succeeded deposits, booked test drives,
+   * newsletter subscribes and marketing events by type — plus the windowed
+   * segmentation: top vehicles, dealer leaderboard and the test-drive funnel.
+   * Every query is bounded by the createdAt window and a row cap.
+   */
+  async series(days: number) {
+    const to = new Date();
+    const from = new Date(Date.UTC(to.getUTCFullYear(), to.getUTCMonth(), to.getUTCDate()) - (days - 1) * MS_PER_DAY);
+    const window = { createdAt: { gte: from, lte: to } };
+
+    const [orders, payments, testDrives, subscribers, marketingEvents] = await Promise.all([
+      this.prisma.order.findMany({
+        where: window,
+        select: { createdAt: true, status: true, amountVnd: true, dealerId: true, quote: { select: { snapshot: true } } },
+        orderBy: { createdAt: 'asc' },
+        take: SERIES_ROW_LIMIT,
+      }),
+      this.prisma.payment.findMany({
+        where: { status: 'SUCCEEDED', createdAt: { gte: from, lte: to } },
+        select: { amountVnd: true, createdAt: true },
+        take: SERIES_ROW_LIMIT,
+      }),
+      this.prisma.testDrive.findMany({
+        where: window,
+        select: { createdAt: true, status: true, userId: true },
+        take: SERIES_ROW_LIMIT,
+      }),
+      this.prisma.newsletterSubscriber.findMany({
+        where: { ...window, status: 'SUBSCRIBED' },
+        select: { createdAt: true },
+        take: SERIES_ROW_LIMIT,
+      }),
+      this.prisma.marketingEvent.findMany({
+        where: window,
+        select: { type: true, valueVnd: true, metadata: true, createdAt: true },
+        take: SERIES_ROW_LIMIT,
+      }),
+    ]);
+
+    const buckets = new Map<
+      string,
+      {
+        date: string;
+        orders: number;
+        depositsVnd: bigint;
+        testDrives: number;
+        newsletterSubscribes: number;
+        marketingEvents: Record<string, number>;
+      }
+    >();
+    for (let cursor = new Date(from); dayKey(cursor) <= dayKey(to); cursor = new Date(cursor.getTime() + MS_PER_DAY)) {
+      const key = dayKey(cursor);
+      buckets.set(key, {
+        date: key,
+        orders: 0,
+        depositsVnd: 0n,
+        testDrives: 0,
+        newsletterSubscribes: 0,
+        marketingEvents: Object.fromEntries(MARKETING_EVENT_TYPES.map((type) => [type, 0])),
+      });
+    }
+
+    for (const order of orders) {
+      const bucket = buckets.get(dayKey(order.createdAt));
+      if (bucket) bucket.orders += 1;
+    }
+    for (const payment of payments) {
+      const bucket = buckets.get(dayKey(payment.createdAt));
+      if (bucket) bucket.depositsVnd += payment.amountVnd;
+    }
+    for (const testDrive of testDrives) {
+      // "Booked" per day counts confirmed bookings, the state a slot reservation reaches.
+      if (testDrive.status === 'CONFIRMED' || testDrive.status === 'BOOKED') {
+        const bucket = buckets.get(dayKey(testDrive.createdAt));
+        if (bucket) bucket.testDrives += 1;
+      }
+    }
+    for (const subscriber of subscribers) {
+      const bucket = buckets.get(dayKey(subscriber.createdAt));
+      if (bucket) bucket.newsletterSubscribes += 1;
+    }
+    for (const event of marketingEvents) {
+      const bucket = buckets.get(dayKey(event.createdAt));
+      if (!bucket) continue;
+      // Funnel rows may represent a batch (metadata.batchCount); money rows count once.
+      const count = event.type === 'SPEND' || event.type === 'CONVERTED' ? 1 : eventBatchCount(event.metadata);
+      bucket.marketingEvents[event.type] = (bucket.marketingEvents[event.type] ?? 0) + count;
+    }
+
+    // Segmentation over the same window. Cancelled orders never count as revenue.
+    const activeOrders = orders.filter((order) => order.status !== 'CANCELLED');
+
+    const vehicleTotals = new Map<string, { modelName: string; modelSlug: string | null; orders: number; revenueVnd: bigint }>();
+    for (const order of activeOrders) {
+      const { modelName, modelSlug } = snapshotModel(order.quote?.snapshot);
+      const key = modelSlug ?? modelName;
+      const entry = vehicleTotals.get(key) ?? { modelName, modelSlug, orders: 0, revenueVnd: 0n };
+      entry.orders += 1;
+      entry.revenueVnd += order.amountVnd;
+      vehicleTotals.set(key, entry);
+    }
+    const topVehiclesList = [...vehicleTotals.values()];
+    const topVehicles = {
+      byOrders: [...topVehiclesList]
+        .sort((a, b) => b.orders - a.orders || (b.revenueVnd > a.revenueVnd ? 1 : b.revenueVnd < a.revenueVnd ? -1 : 0))
+        .slice(0, 5)
+        .map((entry) => ({ ...entry, revenueVnd: entry.revenueVnd.toString() })),
+      byRevenue: [...topVehiclesList]
+        .sort((a, b) => (b.revenueVnd > a.revenueVnd ? 1 : b.revenueVnd < a.revenueVnd ? -1 : b.orders - a.orders))
+        .slice(0, 5)
+        .map((entry) => ({ ...entry, revenueVnd: entry.revenueVnd.toString() })),
+    };
+
+    const dealerTotals = new Map<string, { dealerId: string; orders: number; revenueVnd: bigint }>();
+    for (const order of activeOrders) {
+      const entry = dealerTotals.get(order.dealerId) ?? { dealerId: order.dealerId, orders: 0, revenueVnd: 0n };
+      entry.orders += 1;
+      entry.revenueVnd += order.amountVnd;
+      dealerTotals.set(order.dealerId, entry);
+    }
+    const dealerLeaderboard = [...dealerTotals.values()]
+      .sort((a, b) => (b.revenueVnd > a.revenueVnd ? 1 : b.revenueVnd < a.revenueVnd ? -1 : b.orders - a.orders))
+      .slice(0, 20)
+      .map((entry) => ({ ...entry, revenueVnd: entry.revenueVnd.toString() }));
+
+    // Test-drive funnel across the window. The booking states in the schema are
+    // CONFIRMED (booked) and CANCELLED; REQUESTED/COMPLETED are counted too so a
+    // future status change shows up instead of vanishing.
+    let requested = 0;
+    let booked = 0;
+    let completed = 0;
+    let cancelled = 0;
+    const bookedUserIds = new Set<string>();
+    for (const testDrive of testDrives) {
+      if (testDrive.status === 'REQUESTED') requested += 1;
+      else if (testDrive.status === 'CONFIRMED' || testDrive.status === 'BOOKED') {
+        booked += 1;
+        bookedUserIds.add(testDrive.userId);
+      } else if (testDrive.status === 'COMPLETED') completed += 1;
+      else if (testDrive.status === 'CANCELLED') cancelled += 1;
+    }
+    // booked -> order conversion: windowed orders placed by users who booked a test drive in the window.
+    const bookedToOrder =
+      bookedUserIds.size === 0
+        ? 0
+        : await this.prisma.order.count({ where: { ...window, userId: { in: [...bookedUserIds] } } });
+    const testDriveFunnel = {
+      requested,
+      booked,
+      completed,
+      cancelled,
+      bookedToOrder,
+      conversionRate: booked === 0 ? 0 : Number(((bookedToOrder / booked) * 100).toFixed(2)),
+    };
+
+    return {
+      days,
+      from: from.toISOString(),
+      to: to.toISOString(),
+      series: [...buckets.values()].map((bucket) => ({ ...bucket, depositsVnd: bucket.depositsVnd.toString() })),
+      topVehicles,
+      dealerLeaderboard,
+      testDriveFunnel,
     };
   }
 

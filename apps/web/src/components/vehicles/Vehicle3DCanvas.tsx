@@ -7,8 +7,7 @@ import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment
 import { DRACOLoader } from "three/examples/jsm/loaders/DRACOLoader.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
-
-export type CameraPresetId = "hero34" | "side" | "front" | "rear" | "top";
+import { CAMERA_PRESETS, type CameraPresetId } from "./camera-presets";
 
 type GlbModelConfig = {
   url: string;
@@ -80,19 +79,6 @@ const GLB_MODEL_CONFIG: Record<string, GlbModelConfig> = {
     tailLightMatchers: [],
   },
 };
-
-export const CAMERA_PRESETS: ReadonlyArray<{
-  id: CameraPresetId;
-  label: string;
-  position: [number, number, number];
-  target: [number, number, number];
-}> = [
-  { id: "hero34", label: "Góc 3/4", position: [4.35, 1.85, 4.15], target: [0, 0.55, 0] },
-  { id: "side", label: "Ngang xe", position: [0.05, 1.15, 5.95], target: [0, 0.55, 0] },
-  { id: "front", label: "Đầu xe", position: [5.55, 1.35, 0.05], target: [0, 0.55, 0] },
-  { id: "rear", label: "Đuôi xe", position: [-5.55, 1.45, 0.05], target: [0, 0.55, 0] },
-  { id: "top", label: "Từ trên", position: [1.65, 5.2, 2.55], target: [0, 0.35, 0] },
-];
 
 type CarProfile = {
   halfLen: number;

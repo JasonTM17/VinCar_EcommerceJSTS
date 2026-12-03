@@ -21,9 +21,9 @@ import {
   type FinanceSummary,
 } from "@/components/customer/FinanceSummaryCard";
 import { useAuth } from "@/hooks/useAuth";
-import { ApiError, apiFetch } from "@/lib/api";
+import { ApiError, apiFetch, type Vehicle } from "@/lib/api";
 import { formatVND } from "@/lib/formatters";
-import { getCarImage, getDisplayVehicleName } from "@/lib/car-assets";
+import { getCarImage, getDisplayColorName, getDisplayVehicleName } from "@/lib/car-assets";
 import { RoleConsultPanel } from "@/components/consult/RoleConsultPanel";
 import { SavedVehicles } from "@/components/customer/SavedVehicles";
 
@@ -37,17 +37,23 @@ interface OrderItem {
   createdAt: string;
   quote: {
     totalVnd: string;
-    config: {
-      trimName?: string;
-      modelName?: string;
-      colorName?: string;
-    };
+    config?: {
+      trimId?: string;
+      colorId?: string | null;
+      optionIds?: string[];
+      province?: string;
+      promotionCode?: string | null;
+    } | null;
     snapshot?: {
-      trimName?: string;
-      modelName?: string;
-      colorName?: string;
-      modelSlug?: string;
-    };
+      configuration?: {
+        trimId?: string;
+        trimName?: string | null;
+        modelName?: string | null;
+        colorId?: string | null;
+        colorName?: string | null;
+        optionIds?: string[];
+      } | null;
+    } | null;
   };
   dealer?: {
     name: string;
@@ -110,6 +116,16 @@ const ORDER_STATUS_STYLE: Record<string, { label: string; badgeClass: string; do
   },
 };
 
+const REFUND_STATUS_LABEL: Record<string, string> = {
+  REQUESTED: "Đang yêu cầu hoàn tiền",
+  PROCESSED: "Đã hoàn tiền",
+};
+
+const TEST_DRIVE_STATUS_LABEL: Record<string, string> = {
+  CONFIRMED: "Đã xác nhận",
+  CANCELLED: "Đã hủy",
+};
+
 function stepLevel(status: string): number {
   switch (status) {
     case "PENDING_DEPOSIT":
@@ -138,6 +154,14 @@ export default function CustomerPortalPage() {
   const [cancelBusy, setCancelBusy] = useState(false);
   const [banner, setBanner] = useState<{ type: "success" | "error"; text: string } | null>(null);
   const [finance, setFinance] = useState<FinanceSummary | null>(null);
+  // "API failed" must not look like "no data": each section tracks its own error
+  // so a failed fetch renders a retry state instead of the empty state.
+  const [ordersError, setOrdersError] = useState(false);
+  const [testDrivesError, setTestDrivesError] = useState(false);
+  const [notificationsError, setNotificationsError] = useState(false);
+  // Maps quote.snapshot.configuration.trimId -> vehicle slug via GET /vehicles,
+  // so the ordered car is identified from server data, never a hardcoded slug.
+  const [trimSlugMap, setTrimSlugMap] = useState<Record<string, string>>({});
 
   useEffect(() => {
     const tab = new URLSearchParams(window.location.search).get("tab");
@@ -146,28 +170,60 @@ export default function CustomerPortalPage() {
     }
   }, []);
 
-  useEffect(() => {
+  function loadAll() {
     if (!token) return;
     // A rejected 401 means the stored token is dead: drop it so the page shows
     // the sign-in prompt instead of an empty dashboard that looks like no data.
-    function onAuthFailure<T>(err: unknown, fallback: T): T {
+    function onAuthFailure(err: unknown): void {
       if (err instanceof ApiError && err.status === 401) logout();
-      return fallback;
     }
     setLoading(true);
+    setOrdersError(false);
+    setTestDrivesError(false);
+    setNotificationsError(false);
     Promise.all([
-      apiFetch<OrderItem[]>("/orders", { token }).catch((err) => onAuthFailure<OrderItem[]>(err, [])),
-      apiFetch<TestDriveBooking[]>("/me/test-drives", { token }).catch((err) => onAuthFailure<TestDriveBooking[]>(err, [])),
-      apiFetch<FinanceSummary>("/me/finance", { token }).catch((err) => onAuthFailure<FinanceSummary | null>(err, null)),
-      apiFetch<NotificationItem[]>("/me/notifications", { token }).catch((err) => onAuthFailure<NotificationItem[]>(err, [])),
-    ])
-      .then(([ordersRes, testDrivesRes, financeRes, notifRes]) => {
-        setOrders(Array.isArray(ordersRes) ? ordersRes : []);
-        setTestDrives(Array.isArray(testDrivesRes) ? testDrivesRes : []);
-        setFinance(financeRes && typeof financeRes === "object" ? financeRes : null);
-        setNotifications(Array.isArray(notifRes) ? notifRes : []);
-      })
-      .finally(() => setLoading(false));
+      apiFetch<OrderItem[]>("/orders", { token })
+        .then((res) => setOrders(Array.isArray(res) ? res : []))
+        .catch((err) => {
+          onAuthFailure(err);
+          setOrdersError(true);
+        }),
+      apiFetch<TestDriveBooking[]>("/me/test-drives", { token })
+        .then((res) => setTestDrives(Array.isArray(res) ? res : []))
+        .catch((err) => {
+          onAuthFailure(err);
+          setTestDrivesError(true);
+        }),
+      apiFetch<FinanceSummary>("/me/finance", { token })
+        .then((res) => setFinance(res && typeof res === "object" ? res : null))
+        .catch((err) => {
+          onAuthFailure(err);
+          setFinance(null);
+        }),
+      apiFetch<NotificationItem[]>("/me/notifications", { token })
+        .then((res) => setNotifications(Array.isArray(res) ? res : []))
+        .catch((err) => {
+          onAuthFailure(err);
+          setNotificationsError(true);
+        }),
+      // Catalog lookup for trimId -> slug; failure only degrades labels to neutral text.
+      apiFetch<{ data: Vehicle[] }>("/vehicles?limit=50")
+        .then((res) => {
+          const map: Record<string, string> = {};
+          for (const v of res.data ?? []) {
+            for (const trim of v.trims ?? []) {
+              if (trim.id) map[trim.id] = v.slug;
+            }
+          }
+          setTrimSlugMap(map);
+        })
+        .catch(() => setTrimSlugMap({})),
+    ]).finally(() => setLoading(false));
+  }
+
+  useEffect(() => {
+    loadAll();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token, logout]);
 
   async function cancelTestDrive(id: string) {
@@ -405,7 +461,22 @@ export default function CustomerPortalPage() {
           </div>
         ) : activeTab === "orders" ? (
           <div className="space-y-6">
-            {orders.length === 0 ? (
+            {ordersError ? (
+              <div className="bg-white rounded-3xl p-12 text-center border border-red-200">
+                <XCircle className="w-12 h-12 text-red-300 mx-auto mb-3" />
+                <h3 className="text-base font-bold text-slate-900 mb-1">Không tải được dữ liệu, vui lòng thử lại</h3>
+                <p className="text-xs text-slate-500 mb-6">
+                  Không kết nối được tới máy chủ để lấy danh sách đơn hàng của bạn.
+                </p>
+                <button
+                  type="button"
+                  onClick={loadAll}
+                  className="bg-slate-950 text-white text-xs font-semibold px-6 py-3 rounded-full hover:bg-[#0066CC] transition-colors cursor-pointer"
+                >
+                  Thử lại
+                </button>
+              </div>
+            ) : orders.length === 0 ? (
               <div className="bg-white rounded-3xl p-12 text-center border border-slate-200">
                 <Car className="w-12 h-12 text-slate-300 mx-auto mb-3" />
                 <h3 className="text-base font-bold text-slate-900 mb-1">Chưa có đơn hàng đặt cọc nào</h3>
@@ -421,11 +492,14 @@ export default function CustomerPortalPage() {
               </div>
             ) : (
               orders.map((order) => {
-                const slug = order.quote?.snapshot?.modelSlug || "vf-7";
-                const rawName = order.quote?.snapshot?.modelName || order.quote?.config?.modelName || "Lạc Việt EV";
-                const carName = getDisplayVehicleName(slug, rawName);
-                const trimName = order.quote?.snapshot?.trimName || order.quote?.config?.trimName || "Tiêu chuẩn";
-                const colorName = order.quote?.snapshot?.colorName || order.quote?.config?.colorName || "Tiêu chuẩn";
+                // The API stores the priced configuration in quote.snapshot.configuration;
+                // the vehicle slug is derived from trimId via the catalog, never hardcoded.
+                const configuration = order.quote?.snapshot?.configuration;
+                const slug = configuration?.trimId ? trimSlugMap[configuration.trimId] : undefined;
+                const rawName = configuration?.modelName || "Xe điện Lạc Việt";
+                const carName = slug ? getDisplayVehicleName(slug, rawName) : rawName;
+                const trimName = configuration?.trimName || "Tiêu chuẩn";
+                const colorName = getDisplayColorName(configuration?.colorName);
                 const badge = ORDER_STATUS_STYLE[order.status] ?? {
                   label: order.status,
                   badgeClass: "bg-slate-100 text-slate-700 border-slate-200",
@@ -459,7 +533,7 @@ export default function CustomerPortalPage() {
 
                     <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
                       <div className="lg:col-span-3 aspect-[16/9] w-full rounded-2xl bg-white border border-slate-100 p-2 flex items-center justify-center">
-                        <img src={getCarImage(slug)} alt={carName} className="max-h-full max-w-full object-contain" />
+                        <img src={getCarImage(slug ?? "")} alt={carName} className="max-h-full max-w-full object-contain" />
                       </div>
 
                       <div className="lg:col-span-5 space-y-2">
@@ -478,7 +552,7 @@ export default function CustomerPortalPage() {
                         )}
                         {order.refunds && order.refunds.length > 0 && (
                           <div className="mt-2 p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-[11px] text-amber-800">
-                            Hoàn cọc {formatVND(order.refunds[0].amountVnd)}: <strong>{order.refunds[0].status}</strong>
+                            Hoàn cọc {formatVND(order.refunds[0].amountVnd)}: <strong>{REFUND_STATUS_LABEL[order.refunds[0].status] ?? order.refunds[0].status}</strong>
                           </div>
                         )}
                       </div>
@@ -530,7 +604,7 @@ export default function CustomerPortalPage() {
                         <span>
                           Đơn hàng đã được hủy.{" "}
                           {order.refunds && order.refunds.length > 0
-                            ? `Yêu cầu hoàn cọc (${order.refunds[0].status}) đang được xử lý.`
+                            ? `Yêu cầu hoàn cọc (${REFUND_STATUS_LABEL[order.refunds[0].status] ?? order.refunds[0].status}) đang được xử lý.`
                             : "Không có khoản tiền cọc cần hoàn."}
                         </span>
                       </div>
@@ -567,7 +641,22 @@ export default function CustomerPortalPage() {
           </div>
         ) : activeTab === "testdrives" ? (
           <div>
-            {testDrives.length === 0 ? (
+            {testDrivesError ? (
+              <div className="bg-white rounded-3xl p-12 text-center border border-red-200">
+                <XCircle className="w-12 h-12 text-red-300 mx-auto mb-3" />
+                <h3 className="text-base font-bold text-slate-900 mb-1">Không tải được dữ liệu, vui lòng thử lại</h3>
+                <p className="text-xs text-slate-500 mb-6">
+                  Không kết nối được tới máy chủ để lấy lịch hẹn lái thử của bạn.
+                </p>
+                <button
+                  type="button"
+                  onClick={loadAll}
+                  className="bg-slate-950 text-white text-xs font-semibold px-6 py-3 rounded-full hover:bg-[#0066CC] transition-colors cursor-pointer"
+                >
+                  Thử lại
+                </button>
+              </div>
+            ) : testDrives.length === 0 ? (
               <div className="bg-white rounded-3xl p-12 text-center border border-slate-200">
                 <Car className="w-12 h-12 text-slate-300 mx-auto mb-3" />
                 <h3 className="text-base font-bold text-slate-900 mb-1">Chưa có lịch hẹn lái thử nào</h3>
@@ -593,15 +682,15 @@ export default function CustomerPortalPage() {
                         <span className="text-xs font-bold text-[#0066CC] uppercase tracking-wider">
                           Mẫu xe: {getDisplayVehicleName(booking.modelSlug, booking.modelSlug.toUpperCase())}
                         </span>
-                        {booking.status === "CONFIRMED" ? (
-                          <span className="bg-emerald-50 text-emerald-700 text-[10px] font-bold px-2.5 py-0.5 rounded-full border border-emerald-200">
-                            Đã xác nhận
-                          </span>
-                        ) : (
-                          <span className="bg-slate-100 text-slate-500 text-[10px] font-bold px-2.5 py-0.5 rounded-full">
-                            {booking.status === "CANCELLED" ? "Đã hủy" : booking.status}
-                          </span>
-                        )}
+                        <span
+                          className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full border ${
+                            booking.status === "CONFIRMED"
+                              ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                              : "bg-slate-100 text-slate-500 border-slate-200"
+                          }`}
+                        >
+                          {TEST_DRIVE_STATUS_LABEL[booking.status] ?? booking.status}
+                        </span>
                       </div>
 
                       <h4 className="text-sm font-bold text-slate-900 mb-1">{booking.dealer?.name}</h4>
@@ -633,7 +722,22 @@ export default function CustomerPortalPage() {
           </div>
         ) : activeTab === "notifications" ? (
           <div className="space-y-4">
-            {notifications.length === 0 ? (
+            {notificationsError ? (
+              <div className="bg-white rounded-3xl p-12 text-center border border-red-200">
+                <XCircle className="w-12 h-12 text-red-300 mx-auto mb-3" />
+                <h3 className="text-base font-bold text-slate-900 mb-1">Không tải được dữ liệu, vui lòng thử lại</h3>
+                <p className="text-xs text-slate-500 mb-6">
+                  Không kết nối được tới máy chủ để lấy thông báo của bạn.
+                </p>
+                <button
+                  type="button"
+                  onClick={loadAll}
+                  className="bg-slate-950 text-white text-xs font-semibold px-6 py-3 rounded-full hover:bg-[#0066CC] transition-colors cursor-pointer"
+                >
+                  Thử lại
+                </button>
+              </div>
+            ) : notifications.length === 0 ? (
               <div className="bg-white rounded-3xl p-12 text-center border border-slate-200">
                 <BellOff className="w-12 h-12 text-slate-300 mx-auto mb-3" />
                 <h3 className="text-base font-bold text-slate-900 mb-1">Chưa có thông báo mới</h3>
@@ -790,13 +894,15 @@ export default function CustomerPortalPage() {
                 <div className="p-4 rounded-2xl border border-slate-200">
                   <span className="text-slate-400 text-[11px]">Mẫu xe đặt cọc:</span>
                   <p className="text-sm font-bold text-[#0066CC] mt-0.5">
-                    {getDisplayVehicleName(
-                      selectedOrderForCert.quote.snapshot?.modelSlug || "vf-7",
-                      selectedOrderForCert.quote.snapshot?.modelName || "Lạc Việt EV",
-                    )}
+                    {(() => {
+                      const configuration = selectedOrderForCert.quote.snapshot?.configuration;
+                      const slug = configuration?.trimId ? trimSlugMap[configuration.trimId] : undefined;
+                      const rawName = configuration?.modelName || "Xe điện Lạc Việt";
+                      return slug ? getDisplayVehicleName(slug, rawName) : rawName;
+                    })()}
                   </p>
                   <p className="text-[11px] text-slate-600 mt-1">
-                    Phiên bản: {selectedOrderForCert.quote.snapshot?.trimName || "Tiêu chuẩn"}
+                    Phiên bản: {selectedOrderForCert.quote.snapshot?.configuration?.trimName || "Tiêu chuẩn"}
                   </p>
                 </div>
 

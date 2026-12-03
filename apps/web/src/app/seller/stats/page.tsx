@@ -1,11 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Alert, Button, Card, Col, Empty, Row, Segmented, Skeleton, Statistic, Table, Tag, Typography } from "antd";
+import { Alert, Button, Card, Col, Row, Segmented, Skeleton, Statistic, Table, Tag, Typography } from "antd";
 import type { TableColumnsType } from "antd";
 import { DownloadOutlined } from "@ant-design/icons";
 import { apiFetch } from "@/lib/api";
 import { SellerGuard } from "@/app/seller/SellerGuard";
+import { TableEmpty } from "@/components/admin/antd/TableEmpty";
 import {
   DealerScopeBar,
   buildSellingPath,
@@ -281,9 +282,7 @@ function SellerStatsContent() {
               pagination={false}
               scroll={{ x: 760 }}
               locale={{
-                emptyText: (
-                  <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Chưa có doanh thu trong khoảng thời gian này." />
-                ),
+                emptyText: <TableEmpty title="Chưa có doanh thu trong khoảng thời gian này." />,
               }}
             />
           </Card>
@@ -297,7 +296,7 @@ function SellerStatsContent() {
               pagination={false}
               scroll={{ x: 520 }}
               locale={{
-                emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Chưa có đơn nào trong khoảng thời gian này." />,
+                emptyText: <TableEmpty title="Chưa có đơn nào trong khoảng thời gian này." />,
               }}
             />
           </Card>
@@ -305,7 +304,7 @@ function SellerStatsContent() {
       ) : (
         !error && (
           <Card>
-            <Empty description="Chưa có dữ liệu hiệu suất cho đại lý này." />
+            <TableEmpty title="Chưa có dữ liệu hiệu suất cho đại lý này." />
           </Card>
         )
       )}

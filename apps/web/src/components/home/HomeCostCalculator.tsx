@@ -3,19 +3,10 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
-import { EDITORIAL_VEHICLES, FLAGSHIP_SLUGS } from "@/lib/car-assets";
-import { apiFetch } from "@/lib/api";
+import { EDITORIAL_VEHICLES, FLAGSHIP_SLUGS, isShowroomVehicle } from "@/lib/car-assets";
+import { apiFetch, type Vehicle, type VehicleTrim } from "@/lib/api";
 import { installmentLabel } from "@/lib/storefront-ui";
 import { formatVND } from "@/lib/formatters";
-
-const BASE_PRICES: Record<string, number> = {
-  "vf-7": 850_000_000,
-  "vf-5-plus": 468_000_000,
-  "vf-3": 240_000_000,
-  "vf-6": 675_000_000,
-  "vf-9": 1_566_000_000,
-  "vf-cargo": 245_000_000,
-};
 
 const CITY_FEES = [
   { id: "HCM", name: "TP. Hồ Chí Minh", plateFee: 11_500_000 },
@@ -24,26 +15,62 @@ const CITY_FEES = [
   { id: "CT", name: "Cần Thơ", plateFee: 1_000_000 },
 ];
 
-const formatVnd = (n: number) => `${Math.round(n).toLocaleString("vi-VN")} ₫`;
+/** Lowest trim base price as bigint, or null when the model has no usable trim price. */
+function lowestTrimPriceVnd(trims: VehicleTrim[]): bigint | null {
+  let lowest: bigint | null = null;
+  for (const trim of trims) {
+    try {
+      const price = BigInt(trim.basePriceVnd);
+      if (lowest === null || price < lowest) lowest = price;
+    } catch {
+      // skip trims with a non-integer price payload
+    }
+  }
+  return lowest;
+}
 
 export function HomeCostCalculator() {
   const [selectedSlug, setSelectedSlug] = useState("vf-7");
   const [cityId, setCityId] = useState("HCM");
   const [prepaidPercent, setPrepaidPercent] = useState(30);
   const [years, setYears] = useState(5);
+  const [livePrices, setLivePrices] = useState<Map<string, bigint> | null>(null);
+  const [priceError, setPriceError] = useState(false);
+
+  useEffect(() => {
+    apiFetch<{ data: Vehicle[] }>("/vehicles?limit=50")
+      .then((res) => {
+        if (!Array.isArray(res?.data)) {
+          setPriceError(true);
+          return;
+        }
+        const prices = new Map<string, bigint>();
+        for (const v of res.data) {
+          if (!isShowroomVehicle(v.slug)) continue;
+          const lowest = lowestTrimPriceVnd(v.trims);
+          if (lowest !== null) prices.set(v.slug, lowest);
+        }
+        setLivePrices(prices);
+      })
+      .catch(() => setPriceError(true));
+  }, []);
 
   const selectedModel = EDITORIAL_VEHICLES[selectedSlug as keyof typeof EDITORIAL_VEHICLES] ?? EDITORIAL_VEHICLES["vf-7"];
-  const effectivePrice = BASE_PRICES[selectedSlug] ?? 850_000_000;
+  const effectivePrice = livePrices?.get(selectedSlug) ?? null;
   const selectedCity = CITY_FEES.find((c) => c.id === cityId) ?? CITY_FEES[0];
 
-  const registrationTax = 0; // Miễn 100% lệ phí trước bạ cho xe điện
-  const onRoadTotal = effectivePrice + selectedCity.plateFee + registrationTax;
+  const registrationTax = 0n; // Miễn 100% lệ phí trước bạ cho xe điện
+  const onRoadTotal = effectivePrice !== null ? effectivePrice + BigInt(selectedCity.plateFee) + registrationTax : null;
 
-  const prepaidAmount = Math.round((effectivePrice * prepaidPercent) / 100);
-  const loanVnd = (BigInt(effectivePrice) * BigInt(100 - prepaidPercent)) / 100n;
+  const prepaidAmount = effectivePrice !== null ? (effectivePrice * BigInt(prepaidPercent)) / 100n : null;
+  const loanVnd = effectivePrice !== null ? (effectivePrice * BigInt(100 - prepaidPercent)) / 100n : 0n;
   const [paymentLabel, setPaymentLabel] = useState<string | null>(null);
 
   useEffect(() => {
+    if (effectivePrice === null) {
+      setPaymentLabel(priceError ? "Đang cập nhật giá" : "Liên hệ");
+      return;
+    }
     if (loanVnd <= 0n) {
       setPaymentLabel(formatVND(0));
       return;
@@ -67,7 +94,10 @@ export function HomeCostCalculator() {
     return () => {
       cancelled = true;
     };
-  }, [loanVnd, years]);
+  }, [loanVnd, years, effectivePrice, priceError]);
+
+  const priceLabel = priceError ? "Đang cập nhật giá" : effectivePrice !== null ? formatVND(effectivePrice) : "Liên hệ";
+  const onRoadLabel = priceError ? "Đang cập nhật giá" : onRoadTotal !== null ? formatVND(onRoadTotal) : "Liên hệ";
 
   return (
     <section id="calculator" className="bg-white text-slate-900 py-20 px-6 lg:px-16 border-t border-slate-200 scroll-mt-16">
@@ -90,7 +120,7 @@ export function HomeCostCalculator() {
             </div>
             <div className="flex justify-between">
               <span className="text-slate-500">Giá xe niêm yết (VAT):</span>
-              <span className="font-semibold text-slate-950">{formatVnd(effectivePrice)}</span>
+              <span className="font-semibold text-slate-950">{priceLabel}</span>
             </div>
             <div className="flex justify-between">
               <span className="text-slate-500">Lệ phí trước bạ (Xe điện):</span>
@@ -98,11 +128,11 @@ export function HomeCostCalculator() {
             </div>
             <div className="flex justify-between">
               <span className="text-slate-500">Phí đăng ký &amp; lưu hành ({selectedCity.name}):</span>
-              <span className="font-semibold text-slate-950">{formatVnd(selectedCity.plateFee)}</span>
+              <span className="font-semibold text-slate-950">{formatVND(selectedCity.plateFee)}</span>
             </div>
             <div className="flex justify-between pt-3 border-t border-slate-200 text-sm">
               <span className="font-semibold text-slate-950">Tổng giá lăn bánh dự kiến:</span>
-              <span className="font-bold text-[#0066CC]">{formatVnd(onRoadTotal)}</span>
+              <span className="font-bold text-[#0066CC]">{onRoadLabel}</span>
             </div>
           </div>
         </div>
@@ -176,7 +206,7 @@ export function HomeCostCalculator() {
             <div className="flex justify-between text-xs uppercase tracking-wider text-slate-500 font-semibold mb-2">
               <span>Tỷ lệ trả trước</span>
               <span className="text-[#0066CC] font-bold">
-                {prepaidPercent}% ({formatVnd(prepaidAmount)})
+                {prepaidPercent}% ({prepaidAmount !== null ? formatVND(prepaidAmount) : "—"})
               </span>
             </div>
             <input

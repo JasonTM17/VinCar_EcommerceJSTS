@@ -213,7 +213,15 @@ export function CatalogShowcase() {
             <article key={card.slug} className="flex flex-col rounded-3xl border border-slate-200 bg-white p-4">
               <Link href={`/vehicles/${card.slug}`} className="block">
                 {card.image ? (
-                  <img src={card.image} alt={card.name} className="aspect-[16/9] w-full object-contain" />
+                  <img
+                    src={card.image}
+                    alt={card.name}
+                    width={960}
+                    height={535}
+                    loading="lazy"
+                    decoding="async"
+                    className="aspect-[16/9] w-full object-contain"
+                  />
                 ) : (
                   <div className="aspect-[16/9] w-full rounded-2xl bg-slate-100" />
                 )}

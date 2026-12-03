@@ -24,14 +24,20 @@ export default function TestDrive({
   });
   const [slots, setSlots] = useState<Slot[]>([]);
   const [slotId, setSlotId] = useState("");
-  const [modelSlug, setModelSlug] = useState(sp?.model || "vf-7");
+  const [modelSlug, setModelSlug] = useState(sp?.model || "");
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
+  // A failed fetch must not look like "nothing available" — each loader tracks
+  // its own error so the UI can offer a retry instead of an empty state.
+  const [dealersError, setDealersError] = useState(false);
+  const [vehiclesError, setVehiclesError] = useState(false);
+  const [slotsError, setSlotsError] = useState(false);
 
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
-  useEffect(() => {
+  function loadDealers() {
+    setDealersError(false);
     apiFetch<Dealer[]>("/dealers")
       .then((data) => {
         setDealers(data);
@@ -39,8 +45,14 @@ export default function TestDrive({
         if (preferred) setDealerId(preferred.id);
         else if (data[0]) setDealerId(data[0].id);
       })
-      .catch((e) => setError(e instanceof Error ? e.message : String(e)));
+      .catch((e) => {
+        setDealersError(true);
+        setError(e instanceof Error ? e.message : String(e));
+      });
+  }
 
+  function loadVehicles() {
+    setVehiclesError(false);
     apiFetch<{ data: Vehicle[] }>("/vehicles?limit=50")
       .then((res) => {
         const list = res.data.filter((v) => isShowroomVehicle(v.slug));
@@ -49,11 +61,12 @@ export default function TestDrive({
         if (preferredCar) setModelSlug(preferredCar.slug);
         else if (list[0]) setModelSlug(list[0].slug);
       })
-      .catch(() => {});
-  }, [sp?.dealerId, sp?.model]);
+      .catch(() => setVehiclesError(true));
+  }
 
-  useEffect(() => {
+  function loadSlots() {
     if (!dealerId) return;
+    setSlotsError(false);
     const query = date ? `&date=${date}` : "";
     apiFetch<Slot[]>(`/test-drive-slots?dealerId=${dealerId}${query}`)
       .then((data) => {
@@ -63,7 +76,19 @@ export default function TestDrive({
       .catch(() => {
         setSlots([]);
         setSlotId("");
+        setSlotsError(true);
       });
+  }
+
+  useEffect(() => {
+    loadDealers();
+    loadVehicles();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sp?.dealerId, sp?.model]);
+
+  useEffect(() => {
+    loadSlots();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dealerId, date]);
 
   async function submit() {
@@ -75,6 +100,15 @@ export default function TestDrive({
       const token = localStorage.getItem("autonova_token");
       if (!token) {
         router.push("/login?next=/test-drive");
+        return;
+      }
+
+      if (!modelSlug) {
+        setError("Vui lòng chọn mẫu xe muốn lái thử.");
+        return;
+      }
+      if (!dealerId) {
+        setError("Vui lòng chọn Showroom Lạc Việt EV tiếp nhận.");
         return;
       }
 
@@ -95,7 +129,7 @@ export default function TestDrive({
 
   const selectedDealer = dealers.find((d) => d.id === dealerId);
   const selectedVehicle = vehicles.find((v) => v.slug === modelSlug);
-  const selectedName = getDisplayVehicleName(modelSlug, selectedVehicle?.name || "Lạc Việt LV-Sport GT");
+  const selectedName = getDisplayVehicleName(modelSlug, selectedVehicle?.name || "Xe điện Lạc Việt");
 
   return (
     <main className="max-w-[1440px] mx-auto px-6 lg:px-16 py-10">
@@ -136,6 +170,23 @@ export default function TestDrive({
             </h3>
 
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+              {vehiclesError ? (
+                <div className="col-span-full p-4 rounded-2xl border border-red-200 bg-red-50 text-xs text-red-700 space-y-2">
+                  <p className="font-semibold">Không tải được danh sách xe, vui lòng thử lại.</p>
+                  <button
+                    type="button"
+                    onClick={loadVehicles}
+                    className="px-4 py-2 rounded-full bg-slate-950 hover:bg-[#0066CC] text-white text-xs font-semibold transition-colors cursor-pointer"
+                  >
+                    Thử lại
+                  </button>
+                </div>
+              ) : null}
+              {!vehiclesError && vehicles.length === 0 ? (
+                <p className="col-span-full text-xs text-slate-400 py-2 text-center">
+                  Hiện chưa có mẫu xe nào khả dụng.
+                </p>
+              ) : null}
               {vehicles.map((v) => (
                 <button
                   key={v.id}
@@ -166,17 +217,30 @@ export default function TestDrive({
               Chọn Showroom Lạc Việt EV tiếp nhận
             </h3>
 
-            <select
-              value={dealerId}
-              onChange={(e) => setDealerId(e.target.value)}
-              className="w-full bg-slate-50 border border-slate-300 rounded-xl px-4 py-2.5 text-xs text-slate-950 font-semibold focus:border-[#0066CC] outline-none"
-            >
-              {dealers.map((d) => (
-                <option key={d.id} value={d.id}>
-                  {d.name} — {d.city}
-                </option>
-              ))}
-            </select>
+            {dealersError ? (
+              <div className="p-4 rounded-2xl border border-red-200 bg-red-50 text-xs text-red-700 space-y-2">
+                <p className="font-semibold">Không tải được danh sách showroom, vui lòng thử lại.</p>
+                <button
+                  type="button"
+                  onClick={loadDealers}
+                  className="px-4 py-2 rounded-full bg-slate-950 hover:bg-[#0066CC] text-white text-xs font-semibold transition-colors cursor-pointer"
+                >
+                  Thử lại
+                </button>
+              </div>
+            ) : (
+              <select
+                value={dealerId}
+                onChange={(e) => setDealerId(e.target.value)}
+                className="w-full bg-slate-50 border border-slate-300 rounded-xl px-4 py-2.5 text-xs text-slate-950 font-semibold focus:border-[#0066CC] outline-none"
+              >
+                {dealers.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.name} — {d.city}
+                  </option>
+                ))}
+              </select>
+            )}
 
             {selectedDealer && (
               <p className="text-[11px] text-slate-500">
@@ -205,7 +269,18 @@ export default function TestDrive({
 
             <div>
               <label className="block text-[11px] text-slate-600 mb-2 font-semibold">Khung giờ có sẵn:</label>
-              {slots.length === 0 ? (
+              {slotsError ? (
+                <div className="py-3 text-center border border-dashed border-red-200 rounded-xl space-y-2">
+                  <p className="text-xs text-red-600 font-semibold">Không tải được khung giờ, vui lòng thử lại.</p>
+                  <button
+                    type="button"
+                    onClick={loadSlots}
+                    className="px-4 py-1.5 rounded-full bg-slate-950 hover:bg-[#0066CC] text-white text-[11px] font-semibold transition-colors cursor-pointer"
+                  >
+                    Thử lại
+                  </button>
+                </div>
+              ) : slots.length === 0 ? (
                 <p className="text-xs text-slate-400 py-3 text-center border border-dashed rounded-xl">
                   Không còn khung giờ trống trong ngày này. Vui lòng chọn ngày khác.
                 </p>
