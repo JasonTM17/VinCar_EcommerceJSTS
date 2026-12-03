@@ -18,6 +18,13 @@ test("schema price keeps the integer string and drops anything else", () => {
   assert.equal(commerce.schemaPrice(null), null);
 });
 
+test("whole VND labels group the server digit string", () => {
+  const label = commerce.formatWholeVnd("479000000");
+  assert.match(label, /479/);
+  assert.match(label, /₫/);
+  assert.equal(commerce.formatWholeVnd("479000000.5"), "");
+});
+
 test("the purchase path names the commercial steps in order", () => {
   assert.deepEqual(
     commerce.PURCHASE_STEPS.map((step) => step.label),

@@ -14,6 +14,8 @@ import {
   detailTurntableImage,
 } from "@/lib/storefront-ui";
 import { VehicleAiPanel } from "@/components/storefront/VehicleAiPanel";
+import { RelatedVehicles } from "@/components/vehicles/RelatedVehicles";
+import { SaveVehicleButton } from "@/components/vehicles/SaveVehicleButton";
 
 interface VehicleDetailClientProps {
   vehicle: Vehicle;
@@ -129,6 +131,7 @@ export function VehicleDetailClient({ vehicle }: VehicleDetailClientProps) {
                   Đặt lái thử
                   <ArrowRight className="h-4 w-4" />
                 </Link>
+                <SaveVehicleButton slug={vehicle.slug} />
                 {activeColor ? (
                   <span className="text-xs font-semibold text-[#666666]">
                     Màu đang xem: <strong className="text-[#111111]">{getDisplayColorName(activeColor.name)}</strong>
@@ -328,6 +331,7 @@ export function VehicleDetailClient({ vehicle }: VehicleDetailClientProps) {
           )}
         </div>
       </section>
+      <RelatedVehicles slug={vehicle.slug} />
       <VehicleAiPanel name={displayName} slug={vehicle.slug} />
     </div>
   );

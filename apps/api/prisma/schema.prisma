@@ -27,6 +27,7 @@ model User {
   cmsRevisions     CmsRevision[]
   flagsUpdated     FeatureFlag[] @relation("FeatureFlagUpdatedBy")
   consults         AssistantConsult[]
+  savedVehicles    SavedVehicle[]
 }
 
 model Brand {
@@ -58,8 +59,21 @@ model VehicleModel {
   createdAt DateTime     @default(now())
   promotions PromotionModel[]
   units      VehicleUnit[]
+  savedBy    SavedVehicle[]
 
   @@index([status, category])
+}
+
+model SavedVehicle {
+  id        String       @id @default(cuid())
+  userId    String
+  user      User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  modelId   String
+  model     VehicleModel @relation(fields: [modelId], references: [id], onDelete: Cascade)
+  createdAt DateTime     @default(now())
+
+  @@unique([userId, modelId])
+  @@index([userId, createdAt])
 }
 
 model VehicleTrim {
