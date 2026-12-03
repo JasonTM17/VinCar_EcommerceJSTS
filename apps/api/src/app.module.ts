@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
-import { ThrottlerModule } from '@nestjs/throttler';
+import { APP_GUARD } from '@nestjs/core';
+import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { PrismaService } from './prisma/prisma.service';
 import { HealthController } from './health/health.controller';
 import { AuthModule } from './auth/auth.module';
@@ -26,6 +27,7 @@ import { MarketingModule } from './marketing/marketing.module';
 import { SettlementModule } from './settlement/settlement.module';
 import { SellingModule } from './selling/selling.module';
 import { MyFinanceModule } from './my-finance/my-finance.module';
+import { MaintenanceService } from './maintenance.service';
 
 @Module({
   imports: [
@@ -57,6 +59,6 @@ import { MyFinanceModule } from './my-finance/my-finance.module';
     AdminModule,
   ],
   controllers: [HealthController],
-  providers: [PrismaService],
+  providers: [PrismaService, MaintenanceService, { provide: APP_GUARD, useClass: ThrottlerGuard }],
 })
 export class AppModule {}

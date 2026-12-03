@@ -1,6 +1,4 @@
-import { GUARDS_METADATA } from '@nestjs/common/constants';
 import { validate } from 'class-validator';
-import { ThrottlerGuard } from '@nestjs/throttler';
 import { RecommendationRequestDto, RecommendationsController } from './recommendations.controller';
 
 describe('RecommendationsController contract', () => {
@@ -16,9 +14,7 @@ describe('RecommendationsController contract', () => {
     expect(errors.map((error) => error.property)).toContain('system');
   });
 
-  it('applies the route guard and a six request per minute limit', () => {
-    const guards = Reflect.getMetadata(GUARDS_METADATA, RecommendationsController) as unknown[];
-    expect(guards).toContain(ThrottlerGuard);
+  it('keeps a six request per minute limit for the global throttler', () => {
     expect(Reflect.getMetadata('THROTTLER:LIMITdefault', RecommendationsController.prototype.recommend)).toBe(6);
     expect(Reflect.getMetadata('THROTTLER:TTLdefault', RecommendationsController.prototype.recommend)).toBe(60_000);
   });

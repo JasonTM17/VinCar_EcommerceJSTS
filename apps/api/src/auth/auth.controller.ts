@@ -1,6 +1,6 @@
-import { Body, Controller, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Post } from '@nestjs/common';
 import { IsEmail, IsString, MinLength } from 'class-validator';
-import { Throttle, ThrottlerGuard } from '@nestjs/throttler';
+import { Throttle } from '@nestjs/throttler';
 import { AuthService } from './auth.service';
 
 class RegisterDto {
@@ -16,7 +16,6 @@ class LoginDto {
 const AUTH_RATE_LIMIT = Number(process.env.AUTH_RATE_LIMIT ?? 60);
 
 @Controller('auth')
-@UseGuards(ThrottlerGuard)
 @Throttle({ default: { limit: AUTH_RATE_LIMIT, ttl: 60_000 } })
 export class AuthController {
   constructor(private readonly auth: AuthService) {}

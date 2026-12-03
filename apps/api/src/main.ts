@@ -1,5 +1,6 @@
 import { ValidationPipe } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
+import { NestExpressApplication } from '@nestjs/platform-express';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { AppModule } from './app.module';
 import { BigIntInterceptor } from './common/bigint.interceptor';
@@ -10,14 +11,24 @@ import { securityHeaders } from './common/security-headers';
 
 async function bootstrap() {
   assertRequiredEnv(process.env);
-  const app = await NestFactory.create(AppModule);
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, { rawBody: true });
+  const trustProxy = process.env.TRUST_PROXY ?? (process.env.NODE_ENV === 'production' ? '1' : 'false');
+  if (!['0', 'false', 'off'].includes(trustProxy.toLowerCase())) {
+    app.set('trust proxy', trustProxy.toLowerCase() === 'true' ? 1 : trustProxy);
+  }
   app.use(securityHeaders);
   app.setGlobalPrefix('api/v1');
-  app.enableCors({ origin: process.env.WEB_ORIGIN ?? 'http://localhost:3000', credentials: true });
+  const webOrigins = (process.env.WEB_ORIGIN ?? 'http://localhost:3000')
+    .split(',')
+    .map((origin) => origin.trim())
+    .filter(Boolean);
+  app.enableCors({ origin: webOrigins.length === 1 ? webOrigins[0] : webOrigins, credentials: true });
   app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true, forbidNonWhitelisted: true }));
   app.useGlobalInterceptors(new BigIntInterceptor());
-  const config = new DocumentBuilder().setTitle('Lạc Việt EV API').setVersion('1.0').addBearerAuth().build();
-  SwaggerModule.setup('docs', app, SwaggerModule.createDocument(app, config));
+  if (process.env.NODE_ENV !== 'production' || process.env.SWAGGER_ENABLED === 'true') {
+    const config = new DocumentBuilder().setTitle('Lạc Việt EV API').setVersion('1.0').addBearerAuth().build();
+    SwaggerModule.setup('docs', app, SwaggerModule.createDocument(app, config));
+  }
   const port = Number(process.env.PORT ?? 4000);
   await app.listen(port);
   // eslint-disable-next-line no-console

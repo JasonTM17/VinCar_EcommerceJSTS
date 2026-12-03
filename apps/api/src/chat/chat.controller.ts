@@ -1,12 +1,11 @@
-import { Body, Controller, Delete, Get, Header, Headers, Param, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Header, Headers, Param, Post } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
-import { Throttle, ThrottlerGuard } from '@nestjs/throttler';
+import { Throttle } from '@nestjs/throttler';
 import { CHAT_MESSAGE_RATE_LIMIT } from './chat.constants';
 import { CreateChatMessageDto } from './chat.dto';
 import { ChatService } from './chat.service';
 
 @Controller('chat')
-@UseGuards(ThrottlerGuard)
 export class ChatController {
   constructor(
     private readonly chat: ChatService,

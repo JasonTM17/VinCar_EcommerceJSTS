@@ -15,8 +15,17 @@ describe('assertRequiredEnv', () => {
     ).not.toThrow();
   });
 
-  it('does not require the secrets when nodeEnv is omitted', () => {
-    expect(() => assertRequiredEnv({ DATABASE_URL: 'postgres://localhost/autonova' })).not.toThrow();
+  it('does not require the secrets when NODE_ENV is neither production nor passed explicitly', () => {
+    expect(() => assertRequiredEnv({ DATABASE_URL: 'postgres://localhost/autonova', NODE_ENV: 'test' })).not.toThrow();
+  });
+
+  it('reads NODE_ENV from the environment when the second argument is omitted', () => {
+    expect(() =>
+      assertRequiredEnv({
+        DATABASE_URL: 'postgres://localhost/autonova',
+        NODE_ENV: 'production',
+      }),
+    ).toThrow(/JWT_SECRET/);
   });
 
   it('throws when DATABASE_URL is missing, even in development', () => {

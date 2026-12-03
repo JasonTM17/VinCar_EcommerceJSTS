@@ -13,7 +13,7 @@ const INSECURE_DEFAULTS: Record<string, string> = {
   PAYMENT_WEBHOOK_SECRET: 'mock-secret',
 };
 
-export function assertRequiredEnv(env: NodeJS.ProcessEnv, nodeEnv?: string): void {
+export function assertRequiredEnv(env: NodeJS.ProcessEnv, nodeEnv: string | undefined = env.NODE_ENV): void {
   const problems: string[] = [];
 
   if (!env.DATABASE_URL) {
