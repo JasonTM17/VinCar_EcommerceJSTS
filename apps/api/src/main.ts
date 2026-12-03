@@ -14,7 +14,7 @@ async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule, { rawBody: true });
   const trustProxy = process.env.TRUST_PROXY ?? (process.env.NODE_ENV === 'production' ? '1' : 'false');
   if (!['0', 'false', 'off'].includes(trustProxy.toLowerCase())) {
-    app.set('trust proxy', trustProxy.toLowerCase() === 'true' ? 1 : trustProxy);
+    app.set('trust proxy', trustProxy.toLowerCase() === 'true' ? 1 : /^\d+$/.test(trustProxy) ? Number(trustProxy) : trustProxy);
   }
   app.use(securityHeaders);
   app.setGlobalPrefix('api/v1');
