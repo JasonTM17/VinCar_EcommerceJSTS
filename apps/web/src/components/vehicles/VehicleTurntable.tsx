@@ -98,10 +98,14 @@ export function VehicleTurntable({
   const isDraggingRef = useRef(false);
   const dragStartRef = useRef({ x: 0, y: 0, ox: 0, oy: 0 });
   const startAngleRef = useRef(2);
+  const lastSeqRef = useRef(0);
   const swipeDoneRef = useRef(false);
 
   useEffect(() => {
-    if (colorChangeSeq > 0 && hasGlbModel(slug)) setViewMode("3d");
+    // Only auto-switch when the swatch itself changed for THIS vehicle —
+    // arriving with seq>0 from another slug must not yank photo browsers.
+    if (colorChangeSeq > 0 && colorChangeSeq !== lastSeqRef.current && hasGlbModel(slug)) setViewMode("3d");
+    lastSeqRef.current = colorChangeSeq;
   }, [colorChangeSeq, slug]);
 
   useEffect(() => {
@@ -260,6 +264,7 @@ export function VehicleTurntable({
       {/* Top Mode Selector Bar */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#C9C5BD]/15 bg-[#0E0E10] px-4 py-2.5">
         <div className="inline-flex rounded-full bg-white/5 p-0.5 border border-[#C9C5BD]/15">
+          {hasGlbModel(slug) ? (
           <button
             type="button"
             onClick={() => setViewMode("3d")}
@@ -272,6 +277,7 @@ export function VehicleTurntable({
             <Box className="w-3.5 h-3.5" />
             <span>Mô hình 3D</span>
           </button>
+          ) : null}
           {realViews && (
             <button
               type="button"

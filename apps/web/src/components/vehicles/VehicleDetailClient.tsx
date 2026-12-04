@@ -19,6 +19,7 @@ import { PaintStage3D } from "@/components/vehicles/PaintStage3D";
 import { RelatedVehicles } from "@/components/vehicles/RelatedVehicles";
 import { SaveVehicleButton } from "@/components/vehicles/SaveVehicleButton";
 import { swatchInk } from "@/lib/color-stage";
+import { hasGlbModel } from "@/lib/vehicle-3d";
 
 interface VehicleDetailClientProps {
   vehicle: Vehicle;
@@ -153,12 +154,14 @@ export function VehicleDetailClient({ vehicle }: VehicleDetailClientProps) {
                     Màu đang xem: <strong className="text-[#111111]">{getDisplayColorName(activeColor.name)}</strong>
                   </span>
                 ) : null}
-                <a
-                  href="#configurator"
-                  className="text-xs font-bold uppercase tracking-[0.1em] text-[#FF1B2D] underline-offset-4 transition hover:underline"
-                >
-                  Xem mô hình 3D theo màu
-                </a>
+                {hasGlbModel(vehicle.slug) ? (
+                  <a
+                    href="#configurator"
+                    className="text-xs font-bold uppercase tracking-[0.1em] text-[#FF1B2D] underline-offset-4 transition hover:underline"
+                  >
+                    Xem mô hình 3D theo màu
+                  </a>
+                ) : null}
               </div>
             </div>
           </div>

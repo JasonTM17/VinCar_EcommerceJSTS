@@ -354,6 +354,13 @@ export interface Vehicle3DCanvasProps {
   rotateTrigger?: { deltaRad: number; seq: number };
   resetSeq: number;
   onWebglFallback?: () => void;
+  // Fired when the GLB (or shell fallback) is fully in the scene — the
+  // PaintStage3D underlay hides its poster only then, so users never stare
+  // at an empty stage during the multi-MB download.
+  onModelReady?: () => void;
+  // Fired when the GLB fetch/decode fails — parents that prefer the static
+  // poster over the parametric shell (PaintStage3D) key on this.
+  onModelError?: () => void;
   // "low" caps pixel ratio and disables shadow mapping for constrained
   // devices (the PaintStage3D wrapper decides; the turntable stays "high").
   quality?: "high" | "low";
@@ -371,6 +378,8 @@ export function Vehicle3DCanvas({
   rotateTrigger,
   resetSeq,
   onWebglFallback,
+  onModelReady,
+  onModelError,
   quality = "high",
 }: Vehicle3DCanvasProps) {
   const hostRef = useRef<HTMLDivElement>(null);
@@ -380,6 +389,10 @@ export function Vehicle3DCanvas({
 
   const onWebglFallbackRef = useRef(onWebglFallback);
   onWebglFallbackRef.current = onWebglFallback;
+  const onModelReadyRef = useRef(onModelReady);
+  onModelReadyRef.current = onModelReady;
+  const onModelErrorRef = useRef(onModelError);
+  onModelErrorRef.current = onModelError;
 
   const stateRef = useRef({
     lightsOn,
@@ -980,6 +993,7 @@ export function Vehicle3DCanvas({
         carGroup.add(gltfScene);
         setModelLoading(false);
         setLoadProgress(null);
+        onModelReadyRef.current?.();
       },
       (progress) => {
         if (!cancelled && progress.lengthComputable && progress.total > 0) {
@@ -993,6 +1007,8 @@ export function Vehicle3DCanvas({
           carGroup.add(shellGroup);
           setModelLoading(false);
           setLoadProgress(null);
+          onModelErrorRef.current?.();
+          onModelReadyRef.current?.();
         }
       },
     );

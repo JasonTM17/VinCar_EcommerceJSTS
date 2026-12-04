@@ -3,7 +3,7 @@
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ColorStage } from "@/components/vehicles/ColorStage";
-import { hasGlbModel, resolvePaintHex } from "@/lib/vehicle-3d";
+import { GLB_MODEL_CONFIG, hasGlbModel, resolvePaintHex } from "@/lib/vehicle-3d";
 
 const Vehicle3DCanvas = dynamic(
   () => import("./Vehicle3DCanvas").then((mod) => mod.Vehicle3DCanvas),
@@ -26,6 +26,10 @@ function detectCanvasQuality(): "high" | "low" {
   return lowMemory || saveData || coarsePointer ? "low" : "high";
 }
 
+function detectSaveData(): boolean {
+  return Boolean((navigator as NavigatorWithMemory).connection?.saveData);
+}
+
 export type PaintStage3DProps = {
   slug: string;
   accentHex?: string | null;
@@ -46,6 +50,8 @@ export function PaintStage3D({
   const hostRef = useRef<HTMLDivElement>(null);
   const [shouldMountCanvas, setShouldMountCanvas] = useState(false);
   const [webglFallback, setWebglFallback] = useState(false);
+  const [modelReady, setModelReady] = useState(false);
+  const [saveData, setSaveData] = useState(false);
   const [quality, setQuality] = useState<"high" | "low" | null>(null);
 
   const modelAvailable = hasGlbModel(slug);
@@ -56,10 +62,32 @@ export function PaintStage3D({
 
   useEffect(() => {
     setQuality(detectCanvasQuality());
+    setSaveData(detectSaveData());
   }, []);
 
+  // Idle-time preload: the GLB bytes land in the HTTP cache before the stage
+  // scrolls into view, so the multi-MB download rarely starts cold.
   useEffect(() => {
-    if (!modelAvailable || webglFallback || quality === null) return;
+    if (!modelAvailable || saveData) return;
+    const url = GLB_MODEL_CONFIG[slug]?.url;
+    if (!url) return;
+    const warm = () => {
+      fetch(url, { priority: "low" } as RequestInit).catch(() => {});
+    };
+    const idleWindow = window as Window & {
+      requestIdleCallback?: (cb: () => void) => number;
+      cancelIdleCallback?: (handle: number) => void;
+    };
+    if (typeof idleWindow.requestIdleCallback === "function") {
+      const handle = idleWindow.requestIdleCallback(warm);
+      return () => idleWindow.cancelIdleCallback?.(handle);
+    }
+    const timeout = setTimeout(warm, 2000);
+    return () => clearTimeout(timeout);
+  }, [modelAvailable, saveData, slug]);
+
+  useEffect(() => {
+    if (!modelAvailable || webglFallback || quality === null || saveData) return;
     const host = hostRef.current;
     if (!host) return;
 
@@ -79,15 +107,21 @@ export function PaintStage3D({
 
     observer.observe(host);
     return () => observer.disconnect();
-  }, [modelAvailable, quality, webglFallback]);
+  }, [modelAvailable, quality, webglFallback, saveData]);
 
   const handleWebglFallback = useCallback(() => {
     setWebglFallback(true);
   }, []);
 
+  const handleModelReady = useCallback(() => {
+    setModelReady(true);
+  }, []);
+
   return (
     <div
       ref={hostRef}
+      role="img"
+      aria-label={displayColorName ? `Mô hình 3D xe, màu ${displayColorName}` : "Mô hình 3D xe"}
       className={`relative min-h-[320px] w-full overflow-hidden rounded-[20px] bg-gradient-to-b from-[#171920] via-[#111216] to-[#09090B] sm:min-h-[420px] ${className}`}
     >
       {showCanvas ? (
@@ -97,16 +131,19 @@ export function PaintStage3D({
             accentHex={paintHex}
             lightsOn={true}
             xrayMode={false}
-            autoSpin={true}
+            autoSpin={quality === "high"}
             studioTheme="dark"
             preset="hero34"
             zoomTrigger={ZERO_ZOOM_TRIGGER}
             resetSeq={0}
             quality={quality ?? "high"}
             onWebglFallback={handleWebglFallback}
+            onModelError={handleWebglFallback}
+            onModelReady={handleModelReady}
           />
         </div>
-      ) : (
+      ) : null}
+      {!showCanvas || !modelReady ? (
         <div className="absolute inset-0 flex items-center justify-center p-4 sm:p-6">
           <ColorStage
             src={posterImage}
@@ -116,7 +153,7 @@ export function PaintStage3D({
             imageClassName={imageClassName || "h-auto max-h-full w-full object-contain"}
           />
         </div>
-      )}
+      ) : null}
       {displayColorName ? (
         <div
           aria-live="polite"

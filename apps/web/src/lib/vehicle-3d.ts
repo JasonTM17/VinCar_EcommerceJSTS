@@ -15,7 +15,7 @@ export type GlbModelConfig = {
 };
 
 // Material names verified against the binary GLB chunks (see
-// plans/vibe-teamlead/PLAN-COLOR.md B.1). Two corrections vs the original
+// the round-3 matcher audit (verified against the binary GLB JSON chunks)). Two corrections vs the original
 // in-canvas table: vf-9 must repaint both paint tones (the roof/mirror/grill
 // meshes use "Paint 2 Carmine"), and vf-6 must NOT repaint the cabin/door
 // interior materials that share the AO_CarPaint prefix.

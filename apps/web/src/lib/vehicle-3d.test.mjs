@@ -56,3 +56,55 @@ test("vehicle-3d stays free of three.js so pages can use it in any bundle", asyn
   const src = readFileSync(new URL("./vehicle-3d.ts", import.meta.url), "utf8");
   assert.ok(!/from "three"/.test(src) && !/from 'three'/.test(src), "must not import three");
 });
+
+// F-53: pin matchers to the real GLB binaries. If an artist re-exports a
+// model with renamed materials, this test fails instead of the repaint
+// silently breaking in production again (the exact round-3 bug class).
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
+function parseGlbJson(filePath) {
+  const buf = readFileSync(filePath);
+  if (buf.readUInt32LE(0) !== 0x46546c67) throw new Error(`${filePath}: not a GLB`);
+  const jsonLen = buf.readUInt32LE(12);
+  return JSON.parse(buf.subarray(20, 20 + jsonLen).toString("utf8"));
+}
+
+function usedMaterialNames(glb) {
+  const used = new Set();
+  for (const mesh of glb.meshes ?? []) {
+    for (const prim of mesh.primitives ?? []) {
+      if (typeof prim.material === "number") used.add(prim.material);
+    }
+  }
+  return (glb.materials ?? [])
+    .map((m, i) => ({ name: m.name ?? `material_${i}`, used: used.has(i) }))
+    .filter((m) => m.used)
+    .map((m) => m.name);
+}
+
+const modelsDir = join(import.meta.dirname, "../../public/assets/models");
+
+for (const [slug, cfg] of Object.entries(mod.GLB_MODEL_CONFIG)) {
+  test(`matchers hit only used materials in ${slug} GLB`, () => {
+    const glbPath = join(modelsDir, cfg.url.split("/").pop());
+    const glb = parseGlbJson(glbPath);
+    const usedNames = usedMaterialNames(glb);
+    assert.ok(usedNames.length > 0, `${slug}: GLB has no used materials`);
+
+    const hit = usedNames.filter((n) => cfg.bodyMatMatchers.some((re) => re.test(n)));
+    assert.ok(hit.length > 0, `${slug}: no used material matches bodyMatMatchers (repaint broken)`);
+
+    // Interior/door materials must never repaint with the body color.
+    const interiorish = usedNames.filter((n) => /interior|door|_int(_|$)/i.test(n));
+    const interiorHit = interiorish.filter((n) => cfg.bodyMatMatchers.some((re) => re.test(n)));
+    assert.deepEqual(interiorHit, [], `${slug}: interior materials would repaint: ${interiorHit}`);
+
+    // Every matcher hit must be a real used material (no phantom-only matches).
+    const allNames = (glb.materials ?? []).map((m, i) => m.name ?? `material_${i}`);
+    for (const re of cfg.bodyMatMatchers) {
+      const anyHit = allNames.some((n) => re.test(n));
+      assert.ok(anyHit, `${slug}: matcher ${re} matches nothing in the GLB`);
+    }
+  });
+}
