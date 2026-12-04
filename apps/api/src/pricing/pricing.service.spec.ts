@@ -1,5 +1,9 @@
 // The workspace package ships ESM; existing specs never load it under jest CJS.
-jest.mock('@autonova/pricing', () => ({ calculateQuote: jest.fn(), calculateFinance: jest.fn() }));
+jest.mock('@autonova/pricing', () => ({
+  calculateQuote: jest.fn(),
+  calculateFinance: jest.fn(),
+  ESTIMATION_DISCLAIMER_VI: 'Kết quả ước tính chỉ mang tính tham khảo, không cấu thành cam kết tín dụng.',
+}));
 
 import { calculateQuote } from '@autonova/pricing';
 

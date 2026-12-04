@@ -20,7 +20,9 @@ export interface ResolvedConfiguration {
  * the storefront renders it verbatim and only falls back to a client copy when the field
  * is absent from a response.
  */
-export const ESTIMATION_DISCLAIMER_VI = 'Kết quả ước tính chỉ mang tính tham khảo, không cấu thành cam kết tín dụng.';
+import { ESTIMATION_DISCLAIMER_VI } from '@autonova/pricing';
+
+export { ESTIMATION_DISCLAIMER_VI };
 
 @Injectable()
 export class PricingService {

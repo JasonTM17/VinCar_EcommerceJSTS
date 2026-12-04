@@ -1,6 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
-import { calculateFinance, type FinanceMethod } from '@autonova/pricing';
-import { ESTIMATION_DISCLAIMER_VI } from '../pricing/pricing.service';
+import { calculateFinance, ESTIMATION_DISCLAIMER_VI, type FinanceMethod } from '@autonova/pricing';
 
 export type FinanceSimulationInput = {
   principalVnd: string;
