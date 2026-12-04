@@ -220,6 +220,14 @@ describe('SettlementService.dealerBalance', () => {
 describe('SettlementService.createPayout', () => {
   function makePrisma(creditVnd: bigint, debitVnd: bigint, reserved: bigint[]) {
     const payoutCreate = jest.fn().mockResolvedValue({ id: 'po1', status: 'PENDING', dealerId: 'd1', amountVnd: 500_000n });
+    // Server-side SUM over every PENDING/APPROVED payout. Postgres returns
+    // NULL for an empty set, mirrored here when nothing is reserved. The
+    // findMany page is what the pre-aggregation implementation read: rows
+    // beyond its take:200 cap are invisible to it, so the page can
+    // undercount the reservation — the aggregate never can.
+    const payoutAggregate = jest.fn().mockResolvedValue({
+      _sum: { amountVnd: reserved.length ? reserved.reduce((sum, amount) => sum + amount, 0n) : null },
+    });
     const tx = {
       $queryRaw: jest.fn().mockResolvedValue([]),
       dealer: { findUnique: jest.fn().mockResolvedValue({ id: 'd1', name: 'Ha Noi EV' }) },
@@ -230,14 +238,15 @@ describe('SettlementService.createPayout', () => {
         ]),
       },
       payout: {
-        findMany: jest.fn().mockResolvedValue(reserved.map((amountVnd) => ({ amountVnd }))),
+        aggregate: payoutAggregate,
+        findMany: jest.fn().mockResolvedValue([]),
         create: payoutCreate,
       },
     };
     const prisma = {
       $transaction: jest.fn().mockImplementation(async (fn: (tx: unknown) => unknown) => fn(tx)),
     } as unknown as PrismaService;
-    return { service: new SettlementService(prisma, { record: jest.fn().mockResolvedValue(undefined) } as never), payoutCreate };
+    return { service: new SettlementService(prisma, { record: jest.fn().mockResolvedValue(undefined) } as never), payoutCreate, payoutAggregate };
   }
 
   it('pays out the ledger balance minus payouts already PENDING or APPROVED', async () => {
@@ -259,6 +268,42 @@ describe('SettlementService.createPayout', () => {
     ).rejects.toThrow('No balance available for payout');
     expect(payoutCreate).not.toHaveBeenCalled();
   });
+
+  it('caps the payout at the aggregated reserved sum and rejects once the balance is fully reserved', async () => {
+    // The ledger balance is exactly 1_000_000n and payout.aggregate reports
+    // 900_000n already reserved by PENDING/APPROVED payouts, so only 100_000n
+    // can still be paid out. Once it is, the same aggregate reserves the full
+    // balance and the next create hits the ceiling. Against the pre-aggregate
+    // implementation the mocked findMany page sums to 0n (rows past the
+    // take:200 cap are invisible to it), so the first payout is created for
+    // the whole 1_000_000n and the second one never rejects.
+    const { service, payoutCreate, payoutAggregate } = makePrisma(1_000_000n, 0n, [900_000n]);
+
+    await service.createPayout({ dealerId: 'd1', periodStart: '2025-01-01', periodEnd: '2025-01-31' });
+
+    expect(payoutAggregate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ dealerId: 'd1', status: { in: ['PENDING', 'APPROVED'] } }),
+        _sum: { amountVnd: true },
+      }),
+    );
+    expect(payoutCreate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ dealerId: 'd1', amountVnd: 100_000n, status: 'PENDING' }),
+      }),
+    );
+
+    // The 100_000n payout is now PENDING too: 900_000n + 100_000n reserves the
+    // entire 1_000_000n balance and nothing is left for a second payout.
+    payoutAggregate.mockResolvedValue({ _sum: { amountVnd: 1_000_000n } });
+    await expect(
+      service.createPayout({ dealerId: 'd1', periodStart: '2025-02-01', periodEnd: '2025-02-28' }),
+    ).rejects.toThrow(BadRequestException);
+    await expect(
+      service.createPayout({ dealerId: 'd1', periodStart: '2025-02-01', periodEnd: '2025-02-28' }),
+    ).rejects.toThrow('No balance available for payout');
+    expect(payoutCreate).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('SettlementService payout transition claims', () => {
@@ -266,11 +311,14 @@ describe('SettlementService payout transition claims', () => {
 
   function makeTx(opts: { updateManyCount?: number; credit?: bigint; debit?: bigint; reserved?: bigint[] } = {}) {
     const ledgerCreate = jest.fn().mockResolvedValue({});
+    const reserved = opts.reserved ?? [];
     const tx = {
       $queryRaw: jest.fn().mockResolvedValue([]),
       payout: {
         findUnique: jest.fn().mockResolvedValue(payout),
-        findMany: jest.fn().mockResolvedValue((opts.reserved ?? []).map((amountVnd) => ({ amountVnd }))),
+        aggregate: jest.fn().mockResolvedValue({
+          _sum: { amountVnd: reserved.length ? reserved.reduce((sum, amount) => sum + amount, 0n) : null },
+        }),
         updateMany: jest.fn().mockResolvedValue({ count: opts.updateManyCount ?? 1 }),
       },
       ledgerEntry: {
@@ -374,37 +422,52 @@ describe('SettlementService payout transition claims', () => {
 });
 
 describe('SettlementService.revenue', () => {
-  it('aggregates the bounded window with every money field as a string', async () => {
-    const order = (id: string, dealerId: string, dealerName: string, amountVnd: bigint, discountVnd: bigint, commissionVnd: bigint, createdAt: Date) => ({
-      id,
-      dealerId,
-      dealer: { id: dealerId, name: dealerName },
-      amountVnd,
-      discountVnd,
-      commissionVnd,
-      createdAt,
-    });
+  // Same scenario as the pre-aggregation suite — three orders: o1 (d1, 1M
+  // amount, 100k discount, 90k commission, 2025-01), o2 (d1, 500k, 0, 45k,
+  // 2025-02) and o3 (d2, 2M, 0, 0, 2025-01) — but expressed as the
+  // server-side aggregates Postgres would compute over those rows.
+  function makeAggregatedPrisma() {
     const prisma = {
       order: {
-        findMany: jest.fn().mockResolvedValue([
-          order('o1', 'd1', 'Dealer One', 1_000_000n, 100_000n, 90_000n, new Date('2025-01-15T10:00:00Z')),
-          order('o2', 'd1', 'Dealer One', 500_000n, 0n, 45_000n, new Date('2025-02-20T10:00:00Z')),
-          order('o3', 'd2', 'Dealer Two', 2_000_000n, 0n, 0n, new Date('2025-01-05T10:00:00Z')),
-        ]),
-      },
-      payment: { findMany: jest.fn().mockResolvedValue([{ amountVnd: 900_000n }]) },
-      refund: { findMany: jest.fn().mockResolvedValue([{ amountVnd: 50_000n }]) },
-      ledgerEntry: {
-        findMany: jest.fn().mockResolvedValue([
-          { type: 'COMMISSION_ACCRUAL', direction: 'CREDIT', amountVnd: 900_000n },
-          { type: 'PAYOUT', direction: 'DEBIT', amountVnd: 400_000n },
-        ]),
+        aggregate: jest.fn().mockResolvedValue({
+          _sum: { amountVnd: 3_500_000n, discountVnd: 100_000n, commissionVnd: 135_000n },
+        }),
         groupBy: jest.fn().mockResolvedValue([
-          { dealerId: 'd1', direction: 'CREDIT', _sum: { amountVnd: 900_000n } },
-          { dealerId: 'd1', direction: 'DEBIT', _sum: { amountVnd: 400_000n } },
+          { dealerId: 'd2', _sum: { amountVnd: 2_000_000n, commissionVnd: 0n }, _count: { _all: 1 } },
+          { dealerId: 'd1', _sum: { amountVnd: 1_500_000n, commissionVnd: 135_000n }, _count: { _all: 2 } },
         ]),
       },
+      dealer: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: 'd1', name: 'Dealer One' },
+          { id: 'd2', name: 'Dealer Two' },
+        ]),
+      },
+      payment: { aggregate: jest.fn().mockResolvedValue({ _sum: { amountVnd: 900_000n } }) },
+      refund: { aggregate: jest.fn().mockResolvedValue({ _sum: { amountVnd: 50_000n } }) },
+      ledgerEntry: {
+        groupBy: jest.fn().mockImplementation(async (args: { by: string[] }) =>
+          args.by.includes('type')
+            ? [
+                { type: 'COMMISSION_ACCRUAL', direction: 'CREDIT', _sum: { amountVnd: 900_000n } },
+                { type: 'PAYOUT', direction: 'DEBIT', _sum: { amountVnd: 400_000n } },
+              ]
+            : [
+                { dealerId: 'd1', direction: 'CREDIT', _sum: { amountVnd: 900_000n } },
+                { dealerId: 'd1', direction: 'DEBIT', _sum: { amountVnd: 400_000n } },
+              ],
+        ),
+      },
+      $queryRaw: jest.fn().mockResolvedValue([
+        { month: '2025-01', orders: 2, gmvVnd: 3_000_000n, netRevenueVnd: 2_900_000n, commissionVnd: 90_000n },
+        { month: '2025-02', orders: 1, gmvVnd: 500_000n, netRevenueVnd: 500_000n, commissionVnd: 45_000n },
+      ]),
     } as unknown as PrismaService;
+    return prisma;
+  }
+
+  it('aggregates the bounded window with every money field as a string', async () => {
+    const prisma = makeAggregatedPrisma();
     const service = new SettlementService(prisma, { record: jest.fn().mockResolvedValue(undefined) } as never);
 
     const report = await service.revenue({ from: '2025-01-01T00:00:00.000Z', to: '2025-03-01T00:00:00.000Z' });
@@ -429,15 +492,65 @@ describe('SettlementService.revenue', () => {
       { dealerId: 'd2', dealerName: 'Dealer Two', orders: 1, gmvVnd: '2000000', commissionVnd: '0', balanceVnd: '0' },
       { dealerId: 'd1', dealerName: 'Dealer One', orders: 2, gmvVnd: '1500000', commissionVnd: '135000', balanceVnd: '500000' },
     ]);
-    expect(prisma.order.findMany).toHaveBeenCalledWith(expect.objectContaining({ take: 10_000 }));
+    // The report is built server-side: one aggregate over the non-CANCELLED
+    // window for the totals, one GROUP BY capped at the GMV-desc top 50 for
+    // the dealer rows — no row slice is ever read into memory.
+    expect(prisma.order.aggregate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          createdAt: { gte: new Date('2025-01-01T00:00:00.000Z'), lte: new Date('2025-03-01T00:00:00.000Z') },
+          status: { not: 'CANCELLED' },
+        }),
+        _sum: { amountVnd: true, discountVnd: true, commissionVnd: true },
+      }),
+    );
+    expect(prisma.order.groupBy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        by: ['dealerId'],
+        orderBy: { _sum: { amountVnd: 'desc' } },
+        take: 50,
+      }),
+    );
+  });
+
+  it('builds the report exclusively from aggregate/groupBy/$queryRaw, byMonth ascending', async () => {
+    // The double exposes no findMany on order/payment/refund/ledgerEntry at
+    // all, so the pre-aggregation implementation — which page-read those
+    // delegates — cannot produce a report from it.
+    const prisma = makeAggregatedPrisma();
+    const service = new SettlementService(prisma, { record: jest.fn().mockResolvedValue(undefined) } as never);
+
+    const report = await service.revenue({ from: '2025-01-01T00:00:00.000Z', to: '2025-03-01T00:00:00.000Z' });
+
+    expect((prisma.order as never as Record<string, unknown>).findMany).toBeUndefined();
+    expect((prisma.payment as never as Record<string, unknown>).findMany).toBeUndefined();
+    expect((prisma.refund as never as Record<string, unknown>).findMany).toBeUndefined();
+    expect((prisma.ledgerEntry as never as Record<string, unknown>).findMany).toBeUndefined();
+    // Totals equal the mocked aggregate sums exactly.
+    expect(report.gmvVnd).toBe('3500000');
+    expect(report.netRevenueVnd).toBe('3400000');
+    expect(report.couponDiscountVnd).toBe('100000');
+    expect(report.commissionAccruedVnd).toBe('135000');
+    expect(report.depositsCollectedVnd).toBe('900000');
+    expect(report.refundsVnd).toBe('50000');
+    // The month rows come back from the $queryRaw already date_trunc-ed and
+    // ordered ascending, keys exactly YYYY-MM.
+    expect(report.byMonth.map((row) => row.month)).toEqual(['2025-01', '2025-02']);
+    expect(report.byMonth[0]).toEqual({ month: '2025-01', orders: 2, gmvVnd: '3000000', netRevenueVnd: '2900000', commissionVnd: '90000' });
+    expect(prisma.$queryRaw).toHaveBeenCalled();
   });
 
   it('clamps the window to 24 months', async () => {
     const prisma = {
-      order: { findMany: jest.fn().mockResolvedValue([]) },
-      payment: { findMany: jest.fn().mockResolvedValue([]) },
-      refund: { findMany: jest.fn().mockResolvedValue([]) },
-      ledgerEntry: { findMany: jest.fn().mockResolvedValue([]), groupBy: jest.fn().mockResolvedValue([]) },
+      order: {
+        aggregate: jest.fn().mockResolvedValue({ _sum: { amountVnd: null, discountVnd: null, commissionVnd: null } }),
+        groupBy: jest.fn().mockResolvedValue([]),
+      },
+      dealer: { findMany: jest.fn().mockResolvedValue([]) },
+      payment: { aggregate: jest.fn().mockResolvedValue({ _sum: { amountVnd: null } }) },
+      refund: { aggregate: jest.fn().mockResolvedValue({ _sum: { amountVnd: null } }) },
+      ledgerEntry: { groupBy: jest.fn().mockResolvedValue([]) },
+      $queryRaw: jest.fn().mockResolvedValue([]),
     } as unknown as PrismaService;
     const service = new SettlementService(prisma, { record: jest.fn().mockResolvedValue(undefined) } as never);
 
@@ -446,7 +559,7 @@ describe('SettlementService.revenue', () => {
     // A 5-year request is clamped to the 24 months before `to`.
     expect(report.from).toBe('2023-01-01T00:00:00.000Z');
     expect(report.to).toBe('2025-01-01T00:00:00.000Z');
-    expect(prisma.order.findMany).toHaveBeenCalledWith(
+    expect(prisma.order.aggregate).toHaveBeenCalledWith(
       expect.objectContaining({ where: expect.objectContaining({ createdAt: { gte: new Date('2023-01-01T00:00:00.000Z'), lte: new Date('2025-01-01T00:00:00.000Z') } }) }),
     );
   });

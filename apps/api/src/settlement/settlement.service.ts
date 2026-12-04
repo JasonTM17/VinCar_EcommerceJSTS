@@ -26,6 +26,19 @@ export interface RevenueReport {
   byDealer: Array<{ dealerId: string; dealerName: string; orders: number; gmvVnd: string; commissionVnd: string; balanceVnd: string }>;
 }
 
+/**
+ * One row of the byMonth raw aggregation. `orders` is cast to int4 in SQL and
+ * the sums to bigint, because COUNT is int8 and SUM(bigint) is numeric in
+ * Postgres — the casts make Prisma deserialize them as number/BigInt.
+ */
+interface MonthAggregateRow {
+  month: string;
+  orders: number;
+  gmvVnd: bigint;
+  netRevenueVnd: bigint;
+  commissionVnd: bigint;
+}
+
 /** reviewedBy must never leak passwordHash, so it is always an explicit select. */
 const PAYOUT_INCLUDE = {
   dealer: { select: { id: true, name: true } },
@@ -184,13 +197,13 @@ export class SettlementService {
     excludePayoutId?: string,
   ): Promise<bigint> {
     const balance = await this.balanceOf(tx, dealerId);
-    const reserved = await tx.payout.findMany({
+    // Server-side SUM over every PENDING/APPROVED payout — a row-capped page
+    // would undercount the reservation and overpay the dealer.
+    const reserved = await tx.payout.aggregate({
       where: { dealerId, status: { in: ['PENDING', 'APPROVED'] }, ...(excludePayoutId ? { id: { not: excludePayoutId } } : {}) },
-      select: { amountVnd: true },
-      orderBy: { createdAt: 'desc' },
-      take: 200,
+      _sum: { amountVnd: true },
     });
-    return balance - reserved.reduce((sum, payout) => sum + payout.amountVnd, 0n);
+    return balance - (reserved._sum.amountVnd ?? 0n);
   }
 
   /**
@@ -208,8 +221,9 @@ export class SettlementService {
 
   /**
    * Platform revenue over a bounded window (max 24 months, default last 12).
-   * Aggregates run over bounded findMany queries (take 10_000, like
-   * analytics.exportOrders) rather than unbounded table scans.
+   * Every money figure is aggregated server-side (SUM/GROUP BY in Postgres),
+   * so the report is exact no matter how many rows the window contains — a
+   * row-capped read would silently truncate the totals.
    */
   async revenue(query: { from?: string; to?: string }): Promise<RevenueReport> {
     const to = query.to ? new Date(query.to) : new Date();
@@ -218,89 +232,91 @@ export class SettlementService {
     if (from > to) throw new BadRequestException('from must be before to');
     const clampedFrom = from < monthsBefore(to, 24) ? monthsBefore(to, 24) : from;
 
-    const [orders, payments, refunds, ledger] = await Promise.all([
-      this.prisma.order.findMany({
-        where: { createdAt: { gte: clampedFrom, lte: to }, status: { not: 'CANCELLED' } },
-        include: { dealer: DEALER_INCLUDE },
-        orderBy: { createdAt: 'asc' },
-        take: 10_000,
+    const orderWhere: Prisma.OrderWhereInput = { createdAt: { gte: clampedFrom, lte: to }, status: { not: 'CANCELLED' } };
+    const [orderTotals, dealerGroups, paymentTotals, refundTotals, ledgerFlow, monthRows] = await Promise.all([
+      this.prisma.order.aggregate({
+        where: orderWhere,
+        _sum: { amountVnd: true, discountVnd: true, commissionVnd: true },
       }),
-      this.prisma.payment.findMany({
+      // GMV-descending top 50 straight from the GROUP BY — the ordering and
+      // the cap are enforced by the query, not by an in-memory sort of a
+      // truncated row slice.
+      this.prisma.order.groupBy({
+        by: ['dealerId'],
+        where: orderWhere,
+        _sum: { amountVnd: true, commissionVnd: true },
+        _count: { _all: true },
+        orderBy: { _sum: { amountVnd: 'desc' } },
+        take: 50,
+      }),
+      this.prisma.payment.aggregate({
         where: { status: 'SUCCEEDED', createdAt: { gte: clampedFrom, lte: to } },
-        select: { amountVnd: true },
-        take: 10_000,
+        _sum: { amountVnd: true },
       }),
-      this.prisma.refund.findMany({
+      this.prisma.refund.aggregate({
         where: { createdAt: { gte: clampedFrom, lte: to } },
-        select: { amountVnd: true },
-        take: 10_000,
+        _sum: { amountVnd: true },
       }),
-      this.prisma.ledgerEntry.findMany({
+      this.prisma.ledgerEntry.groupBy({
+        by: ['type', 'direction'],
         where: { createdAt: { gte: clampedFrom, lte: to } },
-        select: { type: true, direction: true, amountVnd: true },
-        take: 10_000,
+        _sum: { amountVnd: true },
       }),
+      // byMonth cannot be expressed in the Prisma query API. date_trunc does
+      // the month bucketing in Postgres over the stored UTC timestamps, which
+      // matches the old createdAt.toISOString().slice(0, 7) keys exactly.
+      this.prisma.$queryRaw<MonthAggregateRow[]>`
+        SELECT
+          to_char(date_trunc('month', "createdAt"), 'YYYY-MM') AS month,
+          COUNT(*)::int AS orders,
+          SUM("amountVnd")::bigint AS "gmvVnd",
+          SUM("amountVnd" - "discountVnd")::bigint AS "netRevenueVnd",
+          SUM("commissionVnd")::bigint AS "commissionVnd"
+        FROM "Order"
+        WHERE "createdAt" >= ${clampedFrom} AND "createdAt" <= ${to} AND "status" <> 'CANCELLED'
+        GROUP BY 1
+        ORDER BY 1 ASC
+      `,
     ]);
 
-    let gmvVnd = 0n;
-    let couponDiscountVnd = 0n;
-    const byMonth = new Map<string, { orders: number; gmvVnd: bigint; netRevenueVnd: bigint; commissionVnd: bigint }>();
-    const byDealer = new Map<string, { dealerName: string; orders: number; gmvVnd: bigint; commissionVnd: bigint }>();
-
-    for (const order of orders) {
-      gmvVnd += order.amountVnd;
-      couponDiscountVnd += order.discountVnd;
-      const net = order.amountVnd - order.discountVnd;
-
-      const month = order.createdAt.toISOString().slice(0, 7);
-      const monthRow = byMonth.get(month) ?? { orders: 0, gmvVnd: 0n, netRevenueVnd: 0n, commissionVnd: 0n };
-      monthRow.orders += 1;
-      monthRow.gmvVnd += order.amountVnd;
-      monthRow.netRevenueVnd += net;
-      monthRow.commissionVnd += order.commissionVnd;
-      byMonth.set(month, monthRow);
-
-      const dealerRow = byDealer.get(order.dealerId) ?? { dealerName: order.dealer.name, orders: 0, gmvVnd: 0n, commissionVnd: 0n };
-      dealerRow.orders += 1;
-      dealerRow.gmvVnd += order.amountVnd;
-      dealerRow.commissionVnd += order.commissionVnd;
-      byDealer.set(order.dealerId, dealerRow);
-    }
-
-    const depositsCollectedVnd = payments.reduce((sum, payment) => sum + payment.amountVnd, 0n);
-    const refundsVnd = refunds.reduce((sum, refund) => sum + refund.amountVnd, 0n);
+    const gmvVnd = orderTotals._sum.amountVnd ?? 0n;
+    const couponDiscountVnd = orderTotals._sum.discountVnd ?? 0n;
     // Platform commission must come from the order snapshots (netted: the
     // window's orders are already non-CANCELLED), never from the ledger —
     // a COMMISSION_ACCRUAL row stores the DEALER's earning (net - commission),
     // so summing it here would report dealer income as platform income.
-    const commissionAccruedVnd = orders.reduce((sum, order) => sum + order.commissionVnd, 0n);
-    // The dealer-side ledger flow in the window: accruals minus cancellation
-    // reversals.
-    const dealerEarningsAccruedVnd = ledger
-      .filter((entry) => entry.type === 'COMMISSION_ACCRUAL' || entry.type === 'ADJUSTMENT')
-      .reduce((sum, entry) => sum + (entry.direction === 'CREDIT' ? entry.amountVnd : -entry.amountVnd), 0n);
-    const paidOutVnd = ledger
-      .filter((entry) => entry.type === 'PAYOUT' && entry.direction === 'DEBIT')
-      .reduce((sum, entry) => sum + entry.amountVnd, 0n);
+    const commissionAccruedVnd = orderTotals._sum.commissionVnd ?? 0n;
+    const depositsCollectedVnd = paymentTotals._sum.amountVnd ?? 0n;
+    const refundsVnd = refundTotals._sum.amountVnd ?? 0n;
 
-    const topDealers = [...byDealer.entries()]
-      .sort(([, a], [, b]) => (b.gmvVnd > a.gmvVnd ? 1 : b.gmvVnd < a.gmvVnd ? -1 : 0))
-      .slice(0, 50);
+    // The dealer-side ledger flow in the window: accruals minus cancellation
+    // reversals, and the money actually paid out.
+    let dealerEarningsAccruedVnd = 0n;
+    let paidOutVnd = 0n;
+    for (const entry of ledgerFlow) {
+      const amountVnd = entry._sum.amountVnd ?? 0n;
+      if (entry.type === 'COMMISSION_ACCRUAL' || entry.type === 'ADJUSTMENT') {
+        dealerEarningsAccruedVnd += entry.direction === 'CREDIT' ? amountVnd : -amountVnd;
+      }
+      if (entry.type === 'PAYOUT' && entry.direction === 'DEBIT') {
+        paidOutVnd += amountVnd;
+      }
+    }
+
+    const dealerIds = dealerGroups.map((group) => group.dealerId);
+    const dealers = dealerIds.length
+      ? await this.prisma.dealer.findMany({ where: { id: { in: dealerIds } }, select: { id: true, name: true } })
+      : [];
+    const dealerNames = new Map(dealers.map((dealer) => [dealer.id, dealer.name]));
     // Current ledger balance per dealer (not window-scoped), bounded to the
     // top-50 dealer list so the report can never fan out unboundedly.
-    const balanceGroups = topDealers.length
+    const balanceGroups = dealerIds.length
       ? await this.prisma.ledgerEntry.groupBy({
           by: ['dealerId', 'direction'],
           _sum: { amountVnd: true },
-          where: { dealerId: { in: topDealers.map(([dealerId]) => dealerId) } },
+          where: { dealerId: { in: dealerIds } },
         })
       : [];
-    const balances = new Map<string, bigint>();
-    for (const [dealerId] of topDealers) {
-      const credit = balanceGroups.find((group) => group.dealerId === dealerId && group.direction === 'CREDIT')?._sum.amountVnd ?? 0n;
-      const debit = balanceGroups.find((group) => group.dealerId === dealerId && group.direction === 'DEBIT')?._sum.amountVnd ?? 0n;
-      balances.set(dealerId, credit - debit);
-    }
 
     return {
       from: clampedFrom.toISOString(),
@@ -313,23 +329,25 @@ export class SettlementService {
       commissionAccruedVnd: commissionAccruedVnd.toString(),
       dealerEarningsAccruedVnd: dealerEarningsAccruedVnd.toString(),
       paidOutVnd: paidOutVnd.toString(),
-      byMonth: [...byMonth.entries()]
-        .sort(([a], [b]) => a.localeCompare(b))
-        .map(([month, row]) => ({
-          month,
-          orders: row.orders,
-          gmvVnd: row.gmvVnd.toString(),
-          netRevenueVnd: row.netRevenueVnd.toString(),
-          commissionVnd: row.commissionVnd.toString(),
-        })),
-      byDealer: topDealers.map(([dealerId, row]) => ({
-        dealerId,
-        dealerName: row.dealerName,
+      byMonth: monthRows.map((row) => ({
+        month: row.month,
         orders: row.orders,
         gmvVnd: row.gmvVnd.toString(),
+        netRevenueVnd: row.netRevenueVnd.toString(),
         commissionVnd: row.commissionVnd.toString(),
-        balanceVnd: (balances.get(dealerId) ?? 0n).toString(),
       })),
+      byDealer: dealerGroups.map((group) => {
+        const credit = balanceGroups.find((balance) => balance.dealerId === group.dealerId && balance.direction === 'CREDIT')?._sum.amountVnd ?? 0n;
+        const debit = balanceGroups.find((balance) => balance.dealerId === group.dealerId && balance.direction === 'DEBIT')?._sum.amountVnd ?? 0n;
+        return {
+          dealerId: group.dealerId,
+          dealerName: dealerNames.get(group.dealerId) ?? '',
+          orders: group._count._all,
+          gmvVnd: (group._sum.amountVnd ?? 0n).toString(),
+          commissionVnd: (group._sum.commissionVnd ?? 0n).toString(),
+          balanceVnd: (credit - debit).toString(),
+        };
+      }),
     };
   }
 
