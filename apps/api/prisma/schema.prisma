@@ -408,6 +408,8 @@ model AuditLog {
 
   @@index([actorId, createdAt])
   @@index([resource, resourceId])
+  /// Admin audit-log reads order globally by createdAt with no filter.
+  @@index([createdAt])
 }
 
 /// A promotion is eligible for a set of vehicle models and may exclude specific
