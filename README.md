@@ -219,6 +219,8 @@ curl -X POST "https://api.render.com/v1/services/<service-id>/deploys" \
 
 Ràng buộc chéo: `WEB_ORIGIN` (Render) phải khớp origin Vercel và `NEXT_PUBLIC_API_URL` (Vercel, build-time) phải là URL public của Render — một trong hai là `localhost` thì toàn bộ storefront prod lỗi CORS/404.
 
+**Production hiện tại (thực tế đang chạy):** API ở Render service `lacviet-ev-api` (`https://lacviet-ev-api.onrender.com`, Docker deploy từ `apps/api/Dockerfile`, auto-deploy khi push `main`) với maintenance loop nhúng in-process — **không** chạy worker service riêng và không dùng Redis ở topology một-instance này (outbox dispatch in-process đã đủ, xem `main.ts`); storefront ở Vercel project `lacviet-ev` (`https://lacviet-ev.vercel.app`, git-connected, Root Directory `apps/web`, cũng auto-deploy khi push `main`). Env production: Render có `DATABASE_URL`, `JWT_SECRET`, `PAYMENT_WEBHOOK_SECRET`, `DEEPSEEK_API_KEY`, `NODE_ENV=production`, `WEB_ORIGIN=https://lacviet-ev.vercel.app`; Vercel có `NEXT_PUBLIC_API_URL`/`NEXT_PUBLIC_SITE_URL`. Vì vậy **một lần push `main` deploy đồng thời cả hai đầu** — hãy chắc gates xanh trước khi push. Blueprint `render.yaml` bên trên mô tả topology đầy đủ (API + worker + Redis) cho khi cần scale ngang.
+
 ## 🔒 Bảo Mật
 
 - Mọi response của API đều đi qua middleware `securityHeaders` (`X-Content-Type-Options`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Permissions-Policy`, CSP); tự bật thêm HSTS (`Strict-Transport-Security`) khi `NODE_ENV=production`.
