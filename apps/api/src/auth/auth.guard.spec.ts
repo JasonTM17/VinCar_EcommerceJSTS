@@ -81,12 +81,49 @@ describe('AuthGuard', () => {
     expect(req.user).toEqual(payload);
   });
 
-  // KNOWN GAP (reported, not asserted): the guard verifies the signature/expiry
-  // only — it does NOT validate the payload shape. A well-formed token whose
-  // payload lacks `sub`/`role` is currently ACCEPTED and attached to the
-  // request, so downstream role checks reading `user.role` would see undefined.
-  // The brief's case "token whose payload lacks sub/role -> 401" describes
-  // behavior the implementation does not have; it is tracked here as a todo
-  // instead of inventing assertions the code cannot satisfy.
-  it.todo('rejects a verified token whose payload lacks sub/role with 401');
+  // Payload-shape hardening (F-32): signature/expiry verification is not
+  // enough — a validly signed token whose payload lacks a truthy string
+  // `sub`/`role` must be rejected with the same 401 as any other invalid
+  // token, and must never be attached to the request.
+  it('rejects a verified token whose payload is an empty object with 401', () => {
+    verify.mockReturnValue({});
+    const { ctx, req } = ctxWithHeaders({ authorization: 'Bearer validly-signed.jwt' });
+    expectUnauthorized(() => guard.canActivate(ctx), 'Invalid token');
+    expect(req.user).toBeUndefined();
+  });
+
+  it('rejects a verified token whose sub is not a string with 401', () => {
+    verify.mockReturnValue({ sub: 123, role: 'ADMIN' });
+    const { ctx, req } = ctxWithHeaders({ authorization: 'Bearer validly-signed.jwt' });
+    expectUnauthorized(() => guard.canActivate(ctx), 'Invalid token');
+    expect(req.user).toBeUndefined();
+  });
+
+  it('rejects a verified token whose sub is an empty string with 401', () => {
+    verify.mockReturnValue({ sub: '', role: 'ADMIN' });
+    const { ctx, req } = ctxWithHeaders({ authorization: 'Bearer validly-signed.jwt' });
+    expectUnauthorized(() => guard.canActivate(ctx), 'Invalid token');
+    expect(req.user).toBeUndefined();
+  });
+
+  it('rejects a verified token whose role is missing with 401', () => {
+    verify.mockReturnValue({ sub: 'user-1' });
+    const { ctx, req } = ctxWithHeaders({ authorization: 'Bearer validly-signed.jwt' });
+    expectUnauthorized(() => guard.canActivate(ctx), 'Invalid token');
+    expect(req.user).toBeUndefined();
+  });
+
+  it('rejects a verified token whose role is an empty string with 401', () => {
+    verify.mockReturnValue({ sub: 'user-1', role: '' });
+    const { ctx, req } = ctxWithHeaders({ authorization: 'Bearer validly-signed.jwt' });
+    expectUnauthorized(() => guard.canActivate(ctx), 'Invalid token');
+    expect(req.user).toBeUndefined();
+  });
+
+  it('rejects a verified token whose role is not a string with 401', () => {
+    verify.mockReturnValue({ sub: 'user-1', role: 42 });
+    const { ctx, req } = ctxWithHeaders({ authorization: 'Bearer validly-signed.jwt' });
+    expectUnauthorized(() => guard.canActivate(ctx), 'Invalid token');
+    expect(req.user).toBeUndefined();
+  });
 });

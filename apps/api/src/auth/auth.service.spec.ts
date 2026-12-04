@@ -60,14 +60,29 @@ describe('AuthService', () => {
     expect(sign).not.toHaveBeenCalled();
   });
 
-  it('rejects an unknown email with the same UnauthorizedException', async () => {
+  it('rejects an unknown email with the same UnauthorizedException and still pays the bcrypt cost', async () => {
     findUnique.mockResolvedValue(null);
 
     await expect(service.login('ghost@example.com', 'whatever123')).rejects.toBeInstanceOf(UnauthorizedException);
+    await expect(service.login('ghost@example.com', 'whatever123')).rejects.toThrow('Invalid credentials');
     expect(sign).not.toHaveBeenCalled();
-    // Actual behavior: the `!user ||` short-circuit means bcrypt.compare never
-    // runs for unknown emails, so the two rejection paths are timing-distinguishable.
-    expect(bcryptMock.compare).not.toHaveBeenCalled();
+    // Timing side channel (F-33): the unknown-email path must still run a
+    // bcrypt compare against a precomputed dummy hash at the same cost factor
+    // (12 rounds) as real password hashes, so the response time does not
+    // reveal whether the email is registered.
+    expect(bcryptMock.compare).toHaveBeenCalledTimes(2);
+    expect(bcryptMock.compare).toHaveBeenCalledWith('whatever123', expect.stringMatching(/^\$2[aby]\$12\$/));
+  });
+
+  it('rejects an unknown email even if the dummy compare were to match, and issues no token', async () => {
+    // Fail-closed: the compare result is irrelevant when there is no user row —
+    // a login for a missing account must never produce a token.
+    findUnique.mockResolvedValue(null);
+    bcryptMock.compare.mockResolvedValue(true);
+
+    await expect(service.login('ghost@example.com', 'whatever123')).rejects.toBeInstanceOf(UnauthorizedException);
+    await expect(service.login('ghost@example.com', 'whatever123')).rejects.toThrow('Invalid credentials');
+    expect(sign).not.toHaveBeenCalled();
   });
 
   it('registers a new user with a bcrypt hash of 12 rounds and never stores plaintext', async () => {

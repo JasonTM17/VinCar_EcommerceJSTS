@@ -2,6 +2,13 @@ import { ConflictException, Injectable, UnauthorizedException } from '@nestjs/co
 import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcryptjs';
 import { PrismaService } from '../prisma/prisma.service';
+// Precomputed bcrypt hash (12 rounds, the same cost factor as registered
+// passwords) of a random plaintext that is not recorded anywhere. The login
+// path compares against it when the email is unknown so both rejection paths
+// pay the same bcrypt cost and the response timing does not reveal whether
+// an email is registered (F-33). The compare result is never trusted on its
+// own: a missing user row always rejects.
+const DUMMY_HASH = '$2b$12$L3iPu43loXZJCzhLJv9twOq6PWMeN5f9OVTk3.NfmfnhQDOa6KTQy';
 @Injectable()
 export class AuthService {
   constructor(private readonly prisma: PrismaService, private readonly jwt: JwtService) {}
@@ -14,7 +21,8 @@ export class AuthService {
   }
   async login(email: string, password: string) {
     const user = await this.prisma.user.findUnique({ where: { email } });
-    if (!user || !(await bcrypt.compare(password, user.passwordHash))) throw new UnauthorizedException('Invalid credentials');
+    const passwordMatches = await bcrypt.compare(password, user ? user.passwordHash : DUMMY_HASH);
+    if (!user || !passwordMatches) throw new UnauthorizedException('Invalid credentials');
     return { user: { id: user.id, email: user.email, name: user.name, role: user.role }, token: this.sign(user) };
   }
   private sign(user: { id: string; email: string; role: string }) {
