@@ -11,13 +11,15 @@ export class MyFinanceService {
    * boundary — role is never consulted and can never widen the read.
    */
   async summary(userId: string) {
-    const [orders, paymentGroups, refundGroups, recentPayments] = await Promise.all([
-      // One bounded read feeds every order-derived figure, so the summary cannot disagree with itself.
-      this.prisma.order.findMany({
-        where: { userId },
-        select: { status: true, amountVnd: true, discountVnd: true },
-        orderBy: { createdAt: 'desc' }, // newest rows survive if the bound ever overflows
-        take: 10_000,
+    const [orderStatusGroups, orderTotals, paymentGroups, refundGroups, recentPayments] = await Promise.all([
+      // Server-side aggregation feeds every order-derived figure, so the totals
+      // are exact no matter how many orders the buyer has — a row-capped slice
+      // would silently stop counting past the cap.
+      this.prisma.order.groupBy({ by: ['status'], where: { userId }, _count: { _all: true } }),
+      // Cancelled orders never count as spend, so the sums exclude them in the where.
+      this.prisma.order.aggregate({
+        where: { userId, status: { not: 'CANCELLED' } },
+        _sum: { amountVnd: true, discountVnd: true },
       }),
       // Deposit/refund scope rides the order relation; the status split is folded in JS.
       this.prisma.payment.groupBy({ by: ['status'], where: { order: { userId } }, _sum: { amountVnd: true } }),
@@ -37,18 +39,15 @@ export class MyFinanceService {
       }),
     ]);
 
+    let totalOrders = 0;
     let activeOrders = 0;
     let deliveredOrders = 0;
     let cancelledOrders = 0;
-    let totalOrderValueVnd = 0n;
-    let couponSavingsVnd = 0n;
-    for (const order of orders) {
-      if (order.status === 'CANCELLED') cancelledOrders += 1;
-      else if (order.status === 'DELIVERED') deliveredOrders += 1;
-      else activeOrders += 1; // anything still in flight counts as active
-      if (order.status === 'CANCELLED') continue; // cancelled orders never count as spend
-      totalOrderValueVnd += order.amountVnd;
-      couponSavingsVnd += order.discountVnd;
+    for (const group of orderStatusGroups) {
+      totalOrders += group._count._all;
+      if (group.status === 'CANCELLED') cancelledOrders += group._count._all;
+      else if (group.status === 'DELIVERED') deliveredOrders += group._count._all;
+      else activeOrders += group._count._all; // anything still in flight counts as active
     }
 
     // Only SUCCEEDED money actually left the buyer's pocket; only REQUESTED refunds are still owed.
@@ -61,14 +60,14 @@ export class MyFinanceService {
 
     return {
       totals: {
-        orders: orders.length,
+        orders: totalOrders,
         activeOrders,
         deliveredOrders,
         cancelledOrders,
-        totalOrderValueVnd: totalOrderValueVnd.toString(),
+        totalOrderValueVnd: (orderTotals._sum.amountVnd ?? 0n).toString(),
         totalDepositsPaidVnd: depositsPaidVnd.toString(),
         pendingRefundsVnd: pendingRefundsVnd.toString(),
-        couponSavingsVnd: couponSavingsVnd.toString(),
+        couponSavingsVnd: (orderTotals._sum.discountVnd ?? 0n).toString(),
       },
       recentPayments: recentPayments.map((payment) => ({
         id: payment.id,

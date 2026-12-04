@@ -7,16 +7,13 @@ import { MyFinanceService } from './my-finance.service';
 const BUYER = { sub: 'u-buyer', email: 'buyer@autonova.vn', role: 'CUSTOMER' };
 const ADMIN = { sub: 'u-admin', email: 'admin@autonova.vn', role: 'ADMIN' };
 
-function order(status: string, amountVnd: bigint, discountVnd = 0n) {
-  return { status, amountVnd, discountVnd };
-}
-
 function payment(id: string, orderId: string, amountVnd: bigint, status: string, createdAt: string, orderStatus: string) {
   return { id, orderId, amountVnd, status, createdAt: new Date(createdAt), order: { status: orderStatus } };
 }
 
 interface MockData {
-  orders?: unknown[];
+  orderStatusGroups?: unknown[];
+  orderTotals?: { _sum: { amountVnd: bigint | null; discountVnd: bigint | null } };
   paymentGroups?: unknown[];
   refundGroups?: unknown[];
   recentPayments?: unknown[];
@@ -25,10 +22,16 @@ interface MockData {
 /**
  * Builds the service over a fully mocked PrismaService; every delegate method
  * the service touches gets its own jest.fn so call assertions stay precise.
+ * The order delegate deliberately exposes only groupBy/aggregate — the
+ * pre-aggregation implementation page-read order.findMany through a 10_000
+ * row cap, so it cannot produce a summary from this double at all.
  */
 function makeService(data: MockData = {}) {
   const prisma = {
-    order: { findMany: jest.fn().mockResolvedValue(data.orders ?? []) },
+    order: {
+      groupBy: jest.fn().mockResolvedValue(data.orderStatusGroups ?? []),
+      aggregate: jest.fn().mockResolvedValue(data.orderTotals ?? { _sum: { amountVnd: null, discountVnd: null } }),
+    },
     payment: {
       groupBy: jest.fn().mockResolvedValue(data.paymentGroups ?? []),
       findMany: jest.fn().mockResolvedValue(data.recentPayments ?? []),
@@ -41,12 +44,16 @@ function makeService(data: MockData = {}) {
 describe('MyFinanceService.summary aggregation', () => {
   it('splits order counts by status and sums value and coupon savings over non-cancelled orders only', async () => {
     const { service } = makeService({
-      orders: [
-        order('PENDING_DEPOSIT', 3000n, 200n),
-        order('DEPOSIT_PAID', 1000n, 100n),
-        order('DELIVERED', 4000n, 400n),
-        order('CANCELLED', 5000n, 999n), // counted as cancelled, never as spend
+      orderStatusGroups: [
+        { status: 'PENDING_DEPOSIT', _count: { _all: 1 } },
+        { status: 'DEPOSIT_PAID', _count: { _all: 1 } },
+        { status: 'DELIVERED', _count: { _all: 1 } },
+        { status: 'CANCELLED', _count: { _all: 1 } },
       ],
+      // Postgres sums over the non-CANCELLED rows only (the aggregate where
+      // excludes them): 3000 + 1000 + 4000 value, 200 + 100 + 400 savings —
+      // the cancelled 5000/999 never counts.
+      orderTotals: { _sum: { amountVnd: 8_000n, discountVnd: 700n } },
     });
 
     const result = await service.summary('u-buyer');
@@ -56,10 +63,10 @@ describe('MyFinanceService.summary aggregation', () => {
       activeOrders: 2, // PENDING_DEPOSIT + DEPOSIT_PAID; DELIVERED and CANCELLED are closed
       deliveredOrders: 1,
       cancelledOrders: 1,
-      totalOrderValueVnd: '8000', // 3000 + 1000 + 4000; the cancelled 5000 never counts
+      totalOrderValueVnd: '8000',
       totalDepositsPaidVnd: '0',
       pendingRefundsVnd: '0',
-      couponSavingsVnd: '700', // 200 + 100 + 400; the cancelled 999 never counts
+      couponSavingsVnd: '700',
     });
     expect(result.recentPayments).toEqual([]);
   });
@@ -81,6 +88,30 @@ describe('MyFinanceService.summary aggregation', () => {
     });
     expect(result.recentPayments).toEqual([]);
   });
+
+  it('counts every order in full even past the old 10_000-row cap', async () => {
+    // Fail-before proof: 12_345 grouped orders must all land in totals.orders.
+    // The row slice used to stop at the newest 10_000, undercounting every
+    // order-derived figure — and this double has no order.findMany to read at all.
+    const { service, prisma } = makeService({
+      orderStatusGroups: [
+        { status: 'DELIVERED', _count: { _all: 10_000 } },
+        { status: 'CANCELLED', _count: { _all: 2_000 } },
+        { status: 'DEPOSIT_PAID', _count: { _all: 345 } },
+      ],
+      orderTotals: { _sum: { amountVnd: 98_765_432_100n, discountVnd: 1_234_567n } },
+    });
+
+    const result = await service.summary('u-buyer');
+
+    expect((prisma.order as never as Record<string, unknown>).findMany).toBeUndefined();
+    expect(result.totals.orders).toBe(12_345);
+    expect(result.totals.deliveredOrders).toBe(10_000);
+    expect(result.totals.cancelledOrders).toBe(2_000);
+    expect(result.totals.activeOrders).toBe(345);
+    expect(result.totals.totalOrderValueVnd).toBe('98765432100');
+    expect(result.totals.couponSavingsVnd).toBe('1234567');
+  });
 });
 
 describe('MyFinanceService scoping', () => {
@@ -89,8 +120,16 @@ describe('MyFinanceService scoping', () => {
 
     await service.summary('u-buyer');
 
-    expect(prisma.order.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { userId: 'u-buyer' }, take: 10_000 }),
+    expect(prisma.order.groupBy).toHaveBeenCalledWith(
+      expect.objectContaining({ by: ['status'], where: { userId: 'u-buyer' } }),
+    );
+    // The spend sums exclude cancelled orders inside the aggregate where —
+    // never by post-hoc JS filtering of a row slice.
+    expect(prisma.order.aggregate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { userId: 'u-buyer', status: { not: 'CANCELLED' } },
+        _sum: { amountVnd: true, discountVnd: true },
+      }),
     );
     // Payment/refund scope rides the order relation, never a post-hoc JS filter.
     expect(prisma.payment.groupBy).toHaveBeenCalledWith(
@@ -190,15 +229,18 @@ describe('MyFinance module and controller wiring', () => {
     // An ADMIN calling me/finance is scoped to their own rows exactly like anyone else.
     await controller.summary(ADMIN);
 
-    expect(prisma.order.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { userId: 'u-admin' }, take: 10_000 }),
+    expect(prisma.order.groupBy).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { userId: 'u-admin' } }),
+    );
+    expect(prisma.order.aggregate).toHaveBeenCalledWith(
+      expect.objectContaining({ where: expect.objectContaining({ userId: 'u-admin' }) }),
     );
     expect(prisma.payment.findMany).toHaveBeenCalledWith(
       expect.objectContaining({ where: { order: { userId: 'u-admin' } }, take: 10 }),
     );
 
     await controller.summary(BUYER);
-    expect(prisma.order.findMany).toHaveBeenLastCalledWith(
+    expect(prisma.order.groupBy).toHaveBeenLastCalledWith(
       expect.objectContaining({ where: { userId: 'u-buyer' } }),
     );
   });

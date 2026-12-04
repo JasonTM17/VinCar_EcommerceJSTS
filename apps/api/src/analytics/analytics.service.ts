@@ -7,22 +7,17 @@ const MS_PER_DAY = 24 * 60 * 60 * 1000;
 /** No analytics read ever scans an unbounded result set. */
 const ROW_LIMIT = 100_000;
 
+/** Rows per keyset page of the orders CSV export — bounded memory per round-trip, never a cap on the total. */
+const EXPORT_BATCH_SIZE = 10_000;
+
 /** UTC calendar day key ('YYYY-MM-DD') so buckets never drift with the server timezone. */
 function dayKey(date: Date): string {
   return date.toISOString().slice(0, 10);
 }
 
-type QuoteSnapshotLike = {
-  configuration?: { modelName?: unknown; modelSlug?: unknown };
-};
-
-/** Reads the model label captured in the quote snapshot at order time. */
-function snapshotModel(snapshot: unknown): { modelName: string; modelSlug: string | null } {
-  const config = (snapshot as QuoteSnapshotLike | null)?.configuration ?? {};
-  const modelName = typeof config.modelName === 'string' && config.modelName.trim() !== '' ? config.modelName : 'Không xác định';
-  const modelSlug = typeof config.modelSlug === 'string' && config.modelSlug.trim() !== '' ? config.modelSlug : null;
-  return { modelName, modelSlug };
-}
+type DayCountRow = { day: string; count: number };
+type DaySumRow = { day: string; totalVnd: bigint };
+type VehicleGroupRow = { modelName: string; modelSlug: string | null; orders: number; revenueVnd: bigint };
 
 @Injectable()
 export class AnalyticsService {
@@ -123,40 +118,108 @@ export class AnalyticsService {
    * controller clamps): orders, succeeded deposits, booked test drives,
    * newsletter subscribes and marketing events by type — plus the windowed
    * segmentation: top vehicles, dealer leaderboard and the test-drive funnel.
-   * Every query is bounded by the createdAt window and a row cap.
+   * Every figure is aggregated server-side (date_trunc GROUP BY in Postgres,
+   * which matches the dayKey() UTC keys exactly), so the series is exact no
+   * matter how many rows the window contains. The one exception is the
+   * marketing-event scan: batch counts live in per-row metadata, so that row
+   * read is inherent — it stays bounded by ROW_LIMIT and a count guard flips
+   * the additive `truncated` flag when the cap actually hides rows.
    */
   async series(days: number) {
     const to = new Date();
     const from = new Date(Date.UTC(to.getUTCFullYear(), to.getUTCMonth(), to.getUTCDate()) - (days - 1) * MS_PER_DAY);
     const window = { createdAt: { gte: from, lte: to } };
 
-    const [orders, payments, testDrives, subscribers, marketingEvents] = await Promise.all([
-      this.prisma.order.findMany({
-        where: window,
-        select: { createdAt: true, status: true, amountVnd: true, dealerId: true, quote: { select: { snapshot: true } } },
-        orderBy: { createdAt: 'asc' },
-        take: ROW_LIMIT,
+    const [
+      orderDayRows,
+      paymentDayRows,
+      testDriveDayRows,
+      subscriberDayRows,
+      vehicleRows,
+      testDriveStatusGroups,
+      dealerGroups,
+      marketingEvents,
+      marketingEventCount,
+    ] = await Promise.all([
+      // Per-day buckets cannot be expressed in the Prisma query API. date_trunc
+      // buckets in Postgres over the stored UTC timestamps (timestamp(3), no
+      // timezone conversion), which matches the old createdAt day keys exactly.
+      this.prisma.$queryRaw<DayCountRow[]>`
+        SELECT to_char(date_trunc('day', "createdAt"), 'YYYY-MM-DD') AS day, COUNT(*)::int AS count
+        FROM "Order"
+        WHERE "createdAt" >= ${from} AND "createdAt" <= ${to}
+        GROUP BY 1
+      `,
+      this.prisma.$queryRaw<DaySumRow[]>`
+        SELECT to_char(date_trunc('day', "createdAt"), 'YYYY-MM-DD') AS day, SUM("amountVnd")::bigint AS "totalVnd"
+        FROM "Payment"
+        WHERE "status" = 'SUCCEEDED' AND "createdAt" >= ${from} AND "createdAt" <= ${to}
+        GROUP BY 1
+      `,
+      // "Booked" per day counts confirmed bookings, the state a slot reservation reaches.
+      this.prisma.$queryRaw<DayCountRow[]>`
+        SELECT to_char(date_trunc('day', "createdAt"), 'YYYY-MM-DD') AS day, COUNT(*)::int AS count
+        FROM "TestDrive"
+        WHERE "status" IN ('CONFIRMED', 'BOOKED') AND "createdAt" >= ${from} AND "createdAt" <= ${to}
+        GROUP BY 1
+      `,
+      this.prisma.$queryRaw<DayCountRow[]>`
+        SELECT to_char(date_trunc('day', "createdAt"), 'YYYY-MM-DD') AS day, COUNT(*)::int AS count
+        FROM "NewsletterSubscriber"
+        WHERE "status" = 'SUBSCRIBED' AND "createdAt" >= ${from} AND "createdAt" <= ${to}
+        GROUP BY 1
+      `,
+      // The topVehicles grouping key lives inside the quote snapshot JSON, so
+      // the aggregation extracts it in Postgres under exactly the rules the
+      // old in-memory snapshotModel() applied: string-typed and trim-non-empty
+      // or absent, modelName falling back to 'Không xác định', key = slug ?? name,
+      // first row in createdAt order supplying the labels. Cancelled orders
+      // never count as revenue.
+      this.prisma.$queryRaw<VehicleGroupRow[]>`
+        SELECT
+          (array_agg(labeled."modelName" ORDER BY labeled."createdAt" ASC))[1] AS "modelName",
+          (array_agg(labeled."modelSlug" ORDER BY labeled."createdAt" ASC))[1] AS "modelSlug",
+          COUNT(*)::int AS "orders",
+          SUM(labeled."amountVnd")::bigint AS "revenueVnd"
+        FROM (
+          SELECT
+            o."createdAt" AS "createdAt",
+            o."amountVnd" AS "amountVnd",
+            CASE
+              WHEN jsonb_typeof(q."snapshot" -> 'configuration' -> 'modelName') = 'string'
+                   AND btrim(q."snapshot" -> 'configuration' ->> 'modelName') <> ''
+              THEN q."snapshot" -> 'configuration' ->> 'modelName'
+              ELSE 'Không xác định'
+            END AS "modelName",
+            CASE
+              WHEN jsonb_typeof(q."snapshot" -> 'configuration' -> 'modelSlug') = 'string'
+                   AND btrim(q."snapshot" -> 'configuration' ->> 'modelSlug') <> ''
+              THEN q."snapshot" -> 'configuration' ->> 'modelSlug'
+              ELSE NULL
+            END AS "modelSlug"
+          FROM "Order" o
+          JOIN "Quote" q ON q."id" = o."quoteId"
+          WHERE o."createdAt" >= ${from} AND o."createdAt" <= ${to} AND o."status" <> 'CANCELLED'
+        ) labeled
+        GROUP BY COALESCE(labeled."modelSlug", labeled."modelName")
+      `,
+      // Funnel counts across the window straight from the GROUP BY — exact at any scale.
+      this.prisma.testDrive.groupBy({ by: ['status'], where: window, _count: { _all: true } }),
+      this.prisma.order.groupBy({
+        by: ['dealerId'],
+        where: { ...window, status: { not: 'CANCELLED' } },
+        _count: { _all: true },
+        _sum: { amountVnd: true },
       }),
-      this.prisma.payment.findMany({
-        where: { status: 'SUCCEEDED', createdAt: { gte: from, lte: to } },
-        select: { amountVnd: true, createdAt: true },
-        take: ROW_LIMIT,
-      }),
-      this.prisma.testDrive.findMany({
-        where: window,
-        select: { createdAt: true, status: true, userId: true },
-        take: ROW_LIMIT,
-      }),
-      this.prisma.newsletterSubscriber.findMany({
-        where: { ...window, status: 'SUBSCRIBED' },
-        select: { createdAt: true },
-        take: ROW_LIMIT,
-      }),
+      // Funnel rows may represent a batch (metadata.batchCount), which no
+      // aggregate can multiply out per row — this row read is inherent, so it
+      // stays bounded and the count guard below proves whether rows were hidden.
       this.prisma.marketingEvent.findMany({
         where: window,
         select: { type: true, valueVnd: true, metadata: true, createdAt: true },
         take: ROW_LIMIT,
       }),
+      this.prisma.marketingEvent.count({ where: window }),
     ]);
 
     const buckets = new Map<
@@ -182,24 +245,21 @@ export class AnalyticsService {
       });
     }
 
-    for (const order of orders) {
-      const bucket = buckets.get(dayKey(order.createdAt));
-      if (bucket) bucket.orders += 1;
+    for (const row of orderDayRows) {
+      const bucket = buckets.get(row.day);
+      if (bucket) bucket.orders += row.count;
     }
-    for (const payment of payments) {
-      const bucket = buckets.get(dayKey(payment.createdAt));
-      if (bucket) bucket.depositsVnd += payment.amountVnd;
+    for (const row of paymentDayRows) {
+      const bucket = buckets.get(row.day);
+      if (bucket) bucket.depositsVnd += row.totalVnd;
     }
-    for (const testDrive of testDrives) {
-      // "Booked" per day counts confirmed bookings, the state a slot reservation reaches.
-      if (testDrive.status === 'CONFIRMED' || testDrive.status === 'BOOKED') {
-        const bucket = buckets.get(dayKey(testDrive.createdAt));
-        if (bucket) bucket.testDrives += 1;
-      }
+    for (const row of testDriveDayRows) {
+      const bucket = buckets.get(row.day);
+      if (bucket) bucket.testDrives += row.count;
     }
-    for (const subscriber of subscribers) {
-      const bucket = buckets.get(dayKey(subscriber.createdAt));
-      if (bucket) bucket.newsletterSubscribes += 1;
+    for (const row of subscriberDayRows) {
+      const bucket = buckets.get(row.day);
+      if (bucket) bucket.newsletterSubscribes += row.count;
     }
     for (const event of marketingEvents) {
       const bucket = buckets.get(dayKey(event.createdAt));
@@ -209,19 +269,14 @@ export class AnalyticsService {
       bucket.marketingEvents[event.type] = (bucket.marketingEvents[event.type] ?? 0) + count;
     }
 
-    // Segmentation over the same window. Cancelled orders never count as revenue.
-    const activeOrders = orders.filter((order) => order.status !== 'CANCELLED');
-
-    const vehicleTotals = new Map<string, { modelName: string; modelSlug: string | null; orders: number; revenueVnd: bigint }>();
-    for (const order of activeOrders) {
-      const { modelName, modelSlug } = snapshotModel(order.quote?.snapshot);
-      const key = modelSlug ?? modelName;
-      const entry = vehicleTotals.get(key) ?? { modelName, modelSlug, orders: 0, revenueVnd: 0n };
-      entry.orders += 1;
-      entry.revenueVnd += order.amountVnd;
-      vehicleTotals.set(key, entry);
-    }
-    const topVehiclesList = [...vehicleTotals.values()];
+    // Segmentation over the same window, aggregated server-side. Cancelled
+    // orders never count as revenue (folded into both queries).
+    const topVehiclesList = vehicleRows.map((row) => ({
+      modelName: row.modelName,
+      modelSlug: row.modelSlug,
+      orders: row.orders,
+      revenueVnd: row.revenueVnd,
+    }));
     const topVehicles = {
       byOrders: [...topVehiclesList]
         .sort((a, b) => b.orders - a.orders || (b.revenueVnd > a.revenueVnd ? 1 : b.revenueVnd < a.revenueVnd ? -1 : 0))
@@ -233,14 +288,8 @@ export class AnalyticsService {
         .map((entry) => ({ ...entry, revenueVnd: entry.revenueVnd.toString() })),
     };
 
-    const dealerTotals = new Map<string, { dealerId: string; orders: number; revenueVnd: bigint }>();
-    for (const order of activeOrders) {
-      const entry = dealerTotals.get(order.dealerId) ?? { dealerId: order.dealerId, orders: 0, revenueVnd: 0n };
-      entry.orders += 1;
-      entry.revenueVnd += order.amountVnd;
-      dealerTotals.set(order.dealerId, entry);
-    }
-    const dealerLeaderboard = [...dealerTotals.values()]
+    const dealerLeaderboard = dealerGroups
+      .map((group) => ({ dealerId: group.dealerId, orders: group._count._all, revenueVnd: group._sum.amountVnd ?? 0n }))
       .sort((a, b) => (b.revenueVnd > a.revenueVnd ? 1 : b.revenueVnd < a.revenueVnd ? -1 : b.orders - a.orders))
       .slice(0, 20)
       .map((entry) => ({ ...entry, revenueVnd: entry.revenueVnd.toString() }));
@@ -252,20 +301,24 @@ export class AnalyticsService {
     let booked = 0;
     let completed = 0;
     let cancelled = 0;
-    const bookedUserIds = new Set<string>();
-    for (const testDrive of testDrives) {
-      if (testDrive.status === 'REQUESTED') requested += 1;
-      else if (testDrive.status === 'CONFIRMED' || testDrive.status === 'BOOKED') {
-        booked += 1;
-        bookedUserIds.add(testDrive.userId);
-      } else if (testDrive.status === 'COMPLETED') completed += 1;
-      else if (testDrive.status === 'CANCELLED') cancelled += 1;
+    for (const group of testDriveStatusGroups) {
+      if (group.status === 'REQUESTED') requested += group._count._all;
+      else if (group.status === 'CONFIRMED' || group.status === 'BOOKED') booked += group._count._all;
+      else if (group.status === 'COMPLETED') completed += group._count._all;
+      else if (group.status === 'CANCELLED') cancelled += group._count._all;
     }
-    // booked -> order conversion: windowed orders placed by users who booked a test drive in the window.
+    // booked -> order conversion: windowed orders placed by users who booked a
+    // test drive in the window. The EXISTS filter inside the count is exactly
+    // the old bookedUserIds set membership, without transferring a single row.
     const bookedToOrder =
-      bookedUserIds.size === 0
+      booked === 0
         ? 0
-        : await this.prisma.order.count({ where: { ...window, userId: { in: [...bookedUserIds] } } });
+        : await this.prisma.order.count({
+            where: {
+              ...window,
+              user: { testDrives: { some: { createdAt: window.createdAt, status: { in: ['CONFIRMED', 'BOOKED'] } } } },
+            },
+          });
     const testDriveFunnel = {
       requested,
       booked,
@@ -283,16 +336,48 @@ export class AnalyticsService {
       topVehicles,
       dealerLeaderboard,
       testDriveFunnel,
+      // Only the marketing-event scan is row-based (batch counts live in
+      // per-row metadata); everything else is aggregated server-side and exact
+      // at any scale. The flag flips when the window actually overflows the cap.
+      truncated: marketingEventCount > ROW_LIMIT,
     };
   }
 
-  /** Bounded export so a report can never scan an unbounded result set. */
+  /**
+   * Complete export: keyset-paginates the whole filtered set over
+   * (createdAt, id) in bounded pages, so every matching row reaches the CSV
+   * no matter how large the result grows — a hard row cap would silently
+   * truncate a report an operator treats as the full ledger. Memory stays
+   * flat per round-trip and the row order matches the old createdAt-desc
+   * export exactly (the id tiebreak only orders rows sharing one millisecond;
+   * createdAt is timestamp(3), so the boundary Date round-trips exactly).
+   */
   async exportOrders(status?: string) {
-    return this.prisma.order.findMany({
-      where: status ? { status } : {},
-      orderBy: { createdAt: 'desc' },
-      take: 10_000,
-      select: { id: true, status: true, amountVnd: true, depositVnd: true, dealerId: true, createdAt: true },
-    });
+    const select = { id: true, status: true, amountVnd: true, depositVnd: true, dealerId: true, createdAt: true } as const;
+    type ExportRow = { id: string; status: string; amountVnd: bigint; depositVnd: bigint; dealerId: string; createdAt: Date };
+    const orders: ExportRow[] = [];
+    let cursor: { createdAt: Date; id: string } | null = null;
+    for (;;) {
+      const batch: ExportRow[] = await this.prisma.order.findMany({
+        where: {
+          ...(status ? { status } : {}),
+          ...(cursor
+            ? {
+                OR: [
+                  { createdAt: { lt: cursor.createdAt } },
+                  { createdAt: cursor.createdAt, id: { lt: cursor.id } },
+                ],
+              }
+            : {}),
+        },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        take: EXPORT_BATCH_SIZE,
+        select,
+      });
+      orders.push(...batch);
+      if (batch.length < EXPORT_BATCH_SIZE) return orders;
+      const last = batch[batch.length - 1];
+      cursor = { createdAt: last.createdAt, id: last.id };
+    }
   }
 }
