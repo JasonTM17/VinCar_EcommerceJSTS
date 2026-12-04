@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { CheckCircle2, Loader2, Lock, Mail, QrCode } from "lucide-react";
-import { apiFetch } from "@/lib/api";
+import { apiFetch, type Vehicle } from "@/lib/api";
 import { apiErrorMessageVi } from "@/lib/api-error-vi";
 import { idempotencyKeyForAttempt } from "@/lib/idempotency";
 
@@ -29,6 +29,28 @@ interface CouponPreview {
   netAmountVnd: string;
 }
 
+interface StoredConfiguredCar {
+  vehicleName?: string;
+  trimName?: string;
+  trimId?: string;
+  colorName?: string;
+  colorHex?: string;
+  totalVnd?: string;
+  depositVnd?: string;
+  slug?: string;
+}
+
+const HEX_COLOR_RE = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
+
+const validHexColor = (value: unknown): string | null =>
+  typeof value === "string" && HEX_COLOR_RE.test(value) ? value : null;
+
+const asTrimmedString = (value: unknown): string | null => {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : null;
+};
+
 /** Parses a server VND amount without ever going through a float. */
 const toBigIntOrNull = (val: unknown): bigint | null => {
   if (typeof val !== "string" && typeof val !== "number" && typeof val !== "bigint") return null;
@@ -50,12 +72,13 @@ const ORDER_STATUS_LABEL: Record<string, string> = {
 export default function Checkout() {
   const router = useRouter();
   const [dealers, setDealers] = useState<Dealer[]>([]);
+  const [catalogVehicles, setCatalogVehicles] = useState<Vehicle[]>([]);
   // Empty until the user picks a real showroom from GET /dealers — never a hardcoded id.
   const [selectedDealerId, setSelectedDealerId] = useState("");
   const [dealersError, setDealersError] = useState(false);
 
   const [quoteId, setQuoteId] = useState("");
-  const [configuredCar, setConfiguredCar] = useState<any>(null);
+  const [configuredCar, setConfiguredCar] = useState<StoredConfiguredCar | null>(null);
   const [checkoutState, setCheckoutState] = useState<"loading" | "ready" | "missing">("loading");
 
   const [couponInput, setCouponInput] = useState("");
@@ -84,9 +107,13 @@ export default function Checkout() {
 
     const savedCar = localStorage.getItem("autonova_configured_car");
     let hasCheckoutContext = Boolean(savedQuote && savedCar);
+    let parsedCar: StoredConfiguredCar | null = null;
     if (savedCar) {
       try {
-        setConfiguredCar(JSON.parse(savedCar));
+        const parsed: unknown = JSON.parse(savedCar);
+        parsedCar = parsed && typeof parsed === "object" ? (parsed as StoredConfiguredCar) : null;
+        setConfiguredCar(parsedCar);
+        if (!parsedCar) hasCheckoutContext = false;
       } catch {
         setConfiguredCar(null);
         hasCheckoutContext = false;
@@ -100,7 +127,16 @@ export default function Checkout() {
     const initialCampaign = urlCampaign?.trim() || savedCampaign?.trim() || "";
     if (initialCampaign) setCampaignCode(initialCampaign);
 
+    const hasStoredColorHex = Boolean(validHexColor(parsedCar?.colorHex));
+    const hasStoredTrimId = Boolean(asTrimmedString(parsedCar?.trimId));
+    const needsCatalogLookup = Boolean(asTrimmedString(parsedCar?.slug)) && (!hasStoredColorHex || !hasStoredTrimId);
+
     loadDealers();
+    if (needsCatalogLookup) {
+      apiFetch<{ data: Vehicle[] }>("/vehicles?limit=50")
+        .then((data) => setCatalogVehicles(Array.isArray(data?.data) ? data.data : []))
+        .catch(() => setCatalogVehicles([]));
+    }
   }, []);
 
   async function ensureQuoteId(): Promise<string> {
@@ -243,11 +279,34 @@ export default function Checkout() {
   const netTotal = toBigIntOrNull(couponResult?.netAmountVnd) ?? (grossTotal != null ? grossTotal - discountVnd : null);
   const depositAmount =
     toBigIntOrNull(orderSuccess?.depositVnd) ?? (netTotal != null ? (netTotal * 10n) / 100n : null);
-  const carSlug: string = configuredCar?.slug ?? "";
-  const fallbackName = configuredCar?.vehicleName || "Xe điện Lạc Việt";
+  const carSlug = asTrimmedString(configuredCar?.slug) ?? "";
+  const fallbackName = asTrimmedString(configuredCar?.vehicleName) ?? "Xe điện Lạc Việt";
   const carName = carSlug ? getDisplayVehicleName(carSlug, fallbackName) : fallbackName;
-  const trimName = configuredCar?.trimName || "Tiêu chuẩn";
-  const colorName = getDisplayColorName(configuredCar?.colorName);
+  const trimName = asTrimmedString(configuredCar?.trimName) ?? "Tiêu chuẩn";
+  const colorName = getDisplayColorName(asTrimmedString(configuredCar?.colorName));
+  const storedColorHex = validHexColor(configuredCar?.colorHex);
+  const storedTrimId = asTrimmedString(configuredCar?.trimId) ?? "";
+  // Quotes stored before colorHex/trimId were added still carry slug/trim/color
+  // names; resolve those presentation details from the public catalog instead
+  // of guessing a paint color client-side.
+  const catalogVehicle = carSlug ? catalogVehicles.find((item) => item.slug === carSlug) : null;
+  const catalogTrim =
+    catalogVehicle?.trims.find((item) => item.id === storedTrimId) ??
+    catalogVehicle?.trims.find((item) => item.name === trimName) ??
+    null;
+  const catalogColor =
+    catalogTrim?.colors.find((item) => storedColorHex !== null && item.hex === storedColorHex) ??
+    catalogTrim?.colors.find(
+      (item) => item.name === configuredCar?.colorName || getDisplayColorName(item.name) === colorName,
+    ) ??
+    null;
+  const colorHex = storedColorHex ?? validHexColor(catalogColor?.hex);
+  const changeTrimId = storedTrimId || catalogTrim?.id || "";
+  const changeConfigurationParams = new URLSearchParams();
+  if (carSlug) changeConfigurationParams.set("model", carSlug);
+  if (changeTrimId) changeConfigurationParams.set("trimId", changeTrimId);
+  const changeConfigurationQuery = changeConfigurationParams.toString();
+  const changeConfigurationHref = `/configurator${changeConfigurationQuery ? `?${changeConfigurationQuery}` : ""}`;
 
   return (
     <main className="max-w-[1440px] mx-auto px-6 lg:px-16 py-10">
@@ -455,11 +514,23 @@ export default function Checkout() {
                   alt={carName}
                   className="w-24 h-16 object-contain bg-white rounded-xl p-1 border border-slate-200"
                 />
-                <div>
+                <div className="min-w-0">
                   <h3 className="font-display text-xl font-medium text-slate-950">{carName}</h3>
-                  <span className="text-xs text-slate-500 block">
-                    {trimName} • Màu {colorName}
+                  <span className="mt-1 flex items-center gap-2 text-xs text-slate-500">
+                    <span>
+                      {trimName} • Màu {colorName}
+                    </span>
+                    {colorHex ? (
+                      <span
+                        aria-hidden="true"
+                        className="inline-block h-3.5 w-3.5 shrink-0 rounded-full border border-slate-300"
+                        style={{ backgroundColor: colorHex }}
+                      />
+                    ) : null}
                   </span>
+                  <Link href={changeConfigurationHref} className="mt-1 inline-flex min-h-6 items-center text-xs font-semibold text-[#0066CC] hover:text-slate-950">
+                    Đổi cấu hình
+                  </Link>
                 </div>
               </div>
 

@@ -389,7 +389,7 @@ export default function OnRoad({
                     href={`/configurator?trimId=${trimId}`}
                     className="bg-slate-950 hover:bg-[#0066CC] text-white text-xs font-semibold py-3 rounded-full text-center shadow transition-all"
                   >
-                    Đặt cọc xe ngay
+                    Đặt cọc giữ chỗ
                   </Link>
 
                   <Link

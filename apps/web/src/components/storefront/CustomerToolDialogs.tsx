@@ -104,7 +104,20 @@ function VrPanel() {
         </select>
       </label>
       {mode === "embed" && dealer?.vrUrl ? (
-        <iframe title={`VR ${dealer.name}`} src={dealer.vrUrl} className="h-80 w-full rounded-2xl border-0" />
+        <div className="space-y-2">
+          <iframe
+            title={`VR ${dealer.name}`}
+            src={dealer.vrUrl}
+            allow="xr; fullscreen; gyroscope; accelerometer"
+            allowFullScreen
+            loading="lazy"
+            sandbox="allow-scripts allow-same-origin allow-forms allow-popups"
+            className="h-80 w-full rounded-2xl border-0 sm:h-[60vh]"
+          />
+          <a href={dealer.vrUrl} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-6 items-center text-sm font-semibold text-[#0066CC]">
+            Mở toàn trang trong tab mới
+          </a>
+        </div>
       ) : (
         <div className="rounded-2xl bg-slate-950 px-6 py-10 text-white">
           <p className="text-lg font-extrabold">Sắp ra mắt</p>

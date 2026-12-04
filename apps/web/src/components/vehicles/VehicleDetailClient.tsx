@@ -222,7 +222,7 @@ export function VehicleDetailClient({ vehicle }: VehicleDetailClientProps) {
         </div>
       </section>
 
-      <section id="configurator" className="border-t border-black/[0.04] bg-[#F2F2F2] px-4 py-20 sm:px-6 lg:px-8 lg:py-28">
+      <section id="configurator" className="scroll-mt-24 border-t border-black/[0.04] bg-[#F2F2F2] px-4 py-20 sm:px-6 lg:px-8 lg:py-28">
         <div className="mx-auto max-w-[1280px]">
           <div className="relative mb-12 pt-8">
             <span className="pointer-events-none absolute -left-2 -top-4 z-0 select-none text-[88px] font-extrabold leading-[0.88] tracking-[-0.04em] text-[#E2E2E2] sm:text-[120px]">03</span>
@@ -320,7 +320,7 @@ export function VehicleDetailClient({ vehicle }: VehicleDetailClientProps) {
                   href={`/configurator?trimId=${activeTrim?.id ?? ""}&model=${vehicle.slug}`}
                   className="inline-flex items-center gap-4 rounded-full bg-[#FF1B2D] px-8 py-4 text-xs font-bold uppercase tracking-[0.14em] text-white shadow-[0_14px_30px_-10px_rgba(255,27,45,0.48)] hover:bg-[#D91122]"
                 >
-                  Đặt cọc giữ suất
+                  Đặt cọc giữ chỗ
                   <ArrowRight className="h-4 w-4" />
                 </Link>
               </div>
