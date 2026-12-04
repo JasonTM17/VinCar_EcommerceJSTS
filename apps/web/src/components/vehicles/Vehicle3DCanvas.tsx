@@ -133,31 +133,50 @@ const CAR_PROFILES: Record<string, CarProfile> = {
   },
 };
 
+type PaintParams = {
+  metalness: number;
+  roughness: number;
+  clearcoatRoughness: number;
+  envMapIntensity: number;
+};
+
+type PaintTween = {
+  t0: number;
+  duration: number;
+  fromColor: THREE.Color;
+  toColor: THREE.Color;
+  fromParams: PaintParams;
+  toParams: PaintParams;
+  fromRingColor?: THREE.Color;
+  toRingColor?: THREE.Color;
+  fromRingEmissive?: THREE.Color;
+  toRingEmissive?: THREE.Color;
+};
+
+function paintTargetForHex(hex: string): PaintParams & { color: THREE.Color; lum: number } {
+  const color = new THREE.Color(hex);
+  const lum = 0.2126 * color.r + 0.7152 * color.g + 0.0722 * color.b;
+  const inv = 1 - lum;
+  return {
+    color,
+    lum,
+    metalness: 0.05 + inv * 0.2,
+    roughness: 0.28 + lum * 0.1,
+    clearcoatRoughness: 0.04 + lum * 0.04,
+    envMapIntensity: 1.0 + inv * 0.35,
+  };
+}
+
 function applyPaintStyle(mat: THREE.MeshPhysicalMaterial, hex: string): number {
-  mat.color.set(hex);
-  const { r, g, b } = mat.color;
-  const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-  if (lum > 0.72) {
-    mat.metalness = 0.22;
-    mat.roughness = 0.16;
-    mat.clearcoat = 1.0;
-    mat.clearcoatRoughness = 0.06;
-    mat.envMapIntensity = 1.25;
-  } else if (lum < 0.06) {
-    mat.metalness = 0.58;
-    mat.roughness = 0.12;
-    mat.clearcoat = 1.0;
-    mat.clearcoatRoughness = 0.04;
-    mat.envMapIntensity = 1.85;
-  } else {
-    mat.metalness = 0.48;
-    mat.roughness = 0.18;
-    mat.clearcoat = 1.0;
-    mat.clearcoatRoughness = 0.07;
-    mat.envMapIntensity = 1.55;
-  }
+  const target = paintTargetForHex(hex);
+  mat.color.copy(target.color);
+  mat.metalness = target.metalness;
+  mat.roughness = target.roughness;
+  mat.clearcoat = 1.0;
+  mat.clearcoatRoughness = target.clearcoatRoughness;
+  mat.envMapIntensity = target.envMapIntensity;
   mat.needsUpdate = true;
-  return lum;
+  return target.lum;
 }
 
 function resolveRingColor(hex: string, lum: number, isLightStage: boolean): THREE.Color {
@@ -479,6 +498,7 @@ export function Vehicle3DCanvas({
     modelFitRadius?: number;
     modelSize?: THREE.Vector3;
     fitDistance?: number;
+    paintTween?: PaintTween;
   }>({});
 
   // Build Three.js scene whenever vehicle silhouette slug changes
@@ -524,7 +544,7 @@ export function Vehicle3DCanvas({
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 0.98;
     renderer.shadowMap.enabled = quality !== "low";
-    renderer.shadowMap.type = THREE.PCFShadowMap;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     container.innerHTML = "";
     container.appendChild(renderer.domElement);
 
@@ -553,9 +573,11 @@ export function Vehicle3DCanvas({
     controls.target.set(...defaultPreset.target);
     controls.update();
 
+    let lastInteractAt = -Infinity;
     const clearCamTarget = () => {
       runtimeRef.current.targetCamPos = undefined;
       runtimeRef.current.targetLookAt = undefined;
+      lastInteractAt = performance.now();
     };
     controls.addEventListener("start", clearCamTarget);
 
@@ -572,7 +594,10 @@ export function Vehicle3DCanvas({
     const keyLight = new THREE.DirectionalLight(0xffffff, isLight ? 1.95 : 1.85);
     keyLight.position.set(5, 8, 5);
     keyLight.castShadow = quality !== "low";
-    keyLight.shadow.mapSize.set(1024, 1024);
+    const shadowMapSize = quality === "high" ? 2048 : 1024;
+    keyLight.shadow.mapSize.set(shadowMapSize, shadowMapSize);
+    keyLight.shadow.bias = -0.0002;
+    keyLight.shadow.normalBias = 0.03;
     keyLight.shadow.camera.near = 1;
     keyLight.shadow.camera.far = 24;
     keyLight.shadow.camera.left = -4;
@@ -971,6 +996,26 @@ export function Vehicle3DCanvas({
       );
     };
 
+    const disposeMaterial = (m: THREE.Material) => {
+      for (const value of Object.values(m)) {
+        if (value instanceof THREE.Texture) value.dispose();
+      }
+      m.dispose();
+    };
+
+    const disposeTree = (root: THREE.Object3D) => {
+      root.traverse((obj) => {
+        if (obj instanceof THREE.Mesh) {
+          obj.geometry.dispose();
+          if (Array.isArray(obj.material)) {
+            obj.material.forEach(disposeMaterial);
+          } else if (obj.material) {
+            disposeMaterial(obj.material);
+          }
+        }
+      });
+    };
+
     const syncCameraFit = (reframe: boolean) => {
       const activePreset =
         CAMERA_PRESETS.find((item) => item.id === stateRef.current.preset) ?? defaultPreset;
@@ -1002,6 +1047,12 @@ export function Vehicle3DCanvas({
       runtimeRef.current.modelRadius = sphere.radius;
       runtimeRef.current.modelFitRadius = projectedRadiiForPreset(size, heroPreset).horizontal;
       runtimeRef.current.modelSize = size;
+      const shadowHalfExtent = sphere.radius + 0.5;
+      keyLight.shadow.camera.left = -shadowHalfExtent;
+      keyLight.shadow.camera.right = shadowHalfExtent;
+      keyLight.shadow.camera.top = shadowHalfExtent;
+      keyLight.shadow.camera.bottom = -shadowHalfExtent;
+      keyLight.shadow.camera.updateProjectionMatrix();
       updateShadowPlane(modelBox);
       syncCameraFit(true);
     };
@@ -1011,9 +1062,7 @@ export function Vehicle3DCanvas({
       (gltf) => {
         const gltfScene = gltf.scene;
         if (cancelled) {
-          gltfScene.traverse((obj) => {
-            if (obj instanceof THREE.Mesh) obj.geometry.dispose();
-          });
+          disposeTree(gltfScene);
           return;
         }
 
@@ -1039,7 +1088,9 @@ export function Vehicle3DCanvas({
           stateRef.current.accentHex || DEFAULT_PAINT[stateRef.current.slug] || "#B91C1C";
         const curXray = stateRef.current.xrayMode;
         const curLights = stateRef.current.lightsOn;
-        applyPaintStyle(paintMat, curPaintHex);
+        if (!runtimeRef.current.paintTween) {
+          applyPaintStyle(paintMat, curPaintHex);
+        }
 
         gltfScene.traverse((child) => {
           if (child instanceof THREE.Mesh) {
@@ -1086,6 +1137,18 @@ export function Vehicle3DCanvas({
               return mat;
             });
             child.material = Array.isArray(child.material) ? mapped : mapped[0];
+          }
+        });
+
+        const maxAnisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+        gltfScene.traverse((child) => {
+          if (child instanceof THREE.Mesh) {
+            const mats = Array.isArray(child.material) ? child.material : [child.material];
+            for (const mat of mats) {
+              if (mat instanceof THREE.MeshStandardMaterial && mat.map) {
+                mat.map.anisotropy = maxAnisotropy;
+              }
+            }
           }
         });
 
@@ -1155,14 +1218,27 @@ export function Vehicle3DCanvas({
     });
     resizeObserver.observe(container);
 
+    let inViewport = true;
+    let pageVisible = document.visibilityState !== "hidden";
+    const intersectionObserver = new IntersectionObserver((entries) => {
+      const entry = entries[0];
+      if (entry) inViewport = entry.isIntersecting;
+    });
+    intersectionObserver.observe(container);
+    const handleVisibilityChange = () => {
+      pageVisible = document.visibilityState !== "hidden";
+    };
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+
     let animId = 0;
     const clock = new THREE.Clock();
 
     const animate = () => {
       animId = requestAnimationFrame(animate);
       const dt = Math.min(clock.getDelta(), 0.05);
+      if (!inViewport || !pageVisible) return;
 
-      if (stateRef.current.autoSpin) {
+      if (stateRef.current.autoSpin && performance.now() - lastInteractAt >= 4000) {
         carGroup.rotation.y += dt * 0.36;
         for (const w of wheelSpinners) {
           w.rotation.z -= dt * 1.85;
@@ -1173,6 +1249,32 @@ export function Vehicle3DCanvas({
       }
 
       const rt = runtimeRef.current;
+      const tween = rt.paintTween;
+      if (tween && rt.paintMat) {
+        const k = Math.min(1, (performance.now() - tween.t0) / tween.duration);
+        const eased = 1 - Math.pow(1 - k, 3);
+        rt.paintMat.color.copy(tween.fromColor).lerp(tween.toColor, eased);
+        rt.paintMat.metalness = THREE.MathUtils.lerp(tween.fromParams.metalness, tween.toParams.metalness, eased);
+        rt.paintMat.roughness = THREE.MathUtils.lerp(tween.fromParams.roughness, tween.toParams.roughness, eased);
+        rt.paintMat.clearcoatRoughness = THREE.MathUtils.lerp(
+          tween.fromParams.clearcoatRoughness,
+          tween.toParams.clearcoatRoughness,
+          eased,
+        );
+        rt.paintMat.envMapIntensity = THREE.MathUtils.lerp(
+          tween.fromParams.envMapIntensity,
+          tween.toParams.envMapIntensity,
+          eased,
+        );
+        if (rt.ringMat && tween.fromRingColor && tween.toRingColor) {
+          rt.ringMat.color.copy(tween.fromRingColor).lerp(tween.toRingColor, eased);
+        }
+        if (rt.ringMat && tween.fromRingEmissive && tween.toRingEmissive) {
+          rt.ringMat.emissive.copy(tween.fromRingEmissive).lerp(tween.toRingEmissive, eased);
+        }
+        if (k >= 1) rt.paintTween = undefined;
+      }
+
       if (rt.targetCamPos && rt.targetLookAt) {
         camera.position.lerp(rt.targetCamPos, Math.min(1, dt * 6));
         controls.target.lerp(rt.targetLookAt, Math.min(1, dt * 6));
@@ -1192,24 +1294,14 @@ export function Vehicle3DCanvas({
       dracoLoader.dispose();
       cancelAnimationFrame(animId);
       resizeObserver.disconnect();
+      intersectionObserver.disconnect();
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
       controls.removeEventListener("start", clearCamTarget);
       renderer.domElement.removeEventListener("webglcontextlost", handleContextLost);
       controls.dispose();
       shadowTex.dispose();
       envTarget.dispose();
       pmrem.dispose();
-      const disposeTree = (root: THREE.Object3D) => {
-        root.traverse((obj) => {
-          if (obj instanceof THREE.Mesh) {
-            obj.geometry.dispose();
-            if (Array.isArray(obj.material)) {
-              obj.material.forEach((m) => m.dispose());
-            } else {
-              obj.material.dispose();
-            }
-          }
-        });
-      };
       disposeTree(scene);
       if (!shellGroup.parent) disposeTree(shellGroup);
       renderer.dispose();
@@ -1222,16 +1314,43 @@ export function Vehicle3DCanvas({
   useEffect(() => {
     const rt = runtimeRef.current;
     const targetHex = accentHex || DEFAULT_PAINT[slug] || "#B91C1C";
-    let lum = 0.3;
-    if (rt.paintMat) {
-      lum = applyPaintStyle(rt.paintMat, targetHex);
+    const isLight = studioTheme === "light";
+    const target = paintTargetForHex(targetHex);
+    const nextRing = resolveRingColor(targetHex, target.lum, isLight);
+    const ringColor = isLight ? new THREE.Color(0x64748b) : nextRing;
+    const ringEmissive = isLight ? new THREE.Color(0x94a3b8) : nextRing;
+    if (!rt.paintMat) return;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      rt.paintTween = undefined;
+      applyPaintStyle(rt.paintMat, targetHex);
+      if (rt.ringMat) {
+        rt.ringMat.color.copy(ringColor);
+        rt.ringMat.emissive.copy(ringEmissive);
+      }
+      return;
     }
-    if (rt.ringMat) {
-      const isLight = studioTheme === "light";
-      const nextRing = resolveRingColor(targetHex, lum, isLight);
-      rt.ringMat.color.copy(isLight ? new THREE.Color(0x64748b) : nextRing);
-      rt.ringMat.emissive.copy(isLight ? new THREE.Color(0x94a3b8) : nextRing);
-    }
+    rt.paintTween = {
+      t0: performance.now(),
+      duration: 350,
+      fromColor: rt.paintMat.color.clone(),
+      toColor: target.color,
+      fromParams: {
+        metalness: rt.paintMat.metalness,
+        roughness: rt.paintMat.roughness,
+        clearcoatRoughness: rt.paintMat.clearcoatRoughness,
+        envMapIntensity: rt.paintMat.envMapIntensity,
+      },
+      toParams: {
+        metalness: target.metalness,
+        roughness: target.roughness,
+        clearcoatRoughness: target.clearcoatRoughness,
+        envMapIntensity: target.envMapIntensity,
+      },
+      fromRingColor: rt.ringMat?.color.clone(),
+      toRingColor: ringColor,
+      fromRingEmissive: rt.ringMat?.emissive.clone(),
+      toRingEmissive: ringEmissive,
+    };
   }, [accentHex, slug, studioTheme]);
 
   // Live update headlights & taillights
@@ -1259,12 +1378,6 @@ export function Vehicle3DCanvas({
       rt.floorDiscMat.roughness = isLight ? 0.55 : 0.34;
     }
     if (rt.ringMat) {
-      const activeHex = accentHex || DEFAULT_PAINT[slug] || "#B91C1C";
-      const c = new THREE.Color(activeHex);
-      const lum = 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
-      const ringCol = resolveRingColor(activeHex, lum, isLight);
-      rt.ringMat.color.copy(isLight ? new THREE.Color(0x64748b) : ringCol);
-      rt.ringMat.emissive.copy(isLight ? new THREE.Color(0x94a3b8) : ringCol);
       rt.ringMat.emissiveIntensity = isLight ? 0.35 : 1.15;
     }
     if (rt.hemiLight) {
