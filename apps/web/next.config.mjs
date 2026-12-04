@@ -28,11 +28,16 @@ function contentSecurityPolicy() {
     "frame-ancestors 'none'",
     "form-action 'self'",
     "object-src 'none'",
-    `connect-src 'self' ${apiOrigin()}`,
-    "img-src 'self' data: https:",
-    "script-src 'self' 'unsafe-inline'",
+    `connect-src 'self' blob: ${apiOrigin()}`,
+    "img-src 'self' data: blob: https:",
+    // 'wasm-unsafe-eval' (not 'unsafe-eval') — the GLB viewer's Draco/meshopt
+    // decoders instantiate WebAssembly; full JS eval stays blocked.
+    "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'",
     "style-src 'self' 'unsafe-inline'",
     "font-src 'self' data:",
+    // three.js spawns decoder workers and fetches GLB textures through
+    // blob: object URLs, so both directives whitelist the blob scheme.
+    "worker-src 'self' blob:",
   ].join("; ");
 }
 

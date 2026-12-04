@@ -32,7 +32,7 @@ test("CSP connect-src whitelists the configured API origin without its path", as
   assert.ok(connectSrc, "connect-src directive present");
   const origins = connectSrc.split(/\s+/).slice(1);
   for (const origin of origins) {
-    if (origin === "'self'") continue;
+    if (origin === "'self'" || origin === "blob:") continue;
     assert.match(origin, /^https?:\/\/[^/]+$/, `connect-src entry ${origin} must be a bare origin`);
   }
   const expected = process.env.NEXT_PUBLIC_API_URL ? new URL(process.env.NEXT_PUBLIC_API_URL).origin : "http://localhost:4000";
@@ -40,4 +40,27 @@ test("CSP connect-src whitelists the configured API origin without its path", as
     connectSrc.includes(expected),
     `connect-src must include the API origin ${expected}`,
   );
+});
+
+test("CSP permits the WebGL pipeline: WASM decoders, blob workers and blob textures", async () => {
+  const rules = await nextConfig.headers();
+  const csp = rules[0].headers.find((h) => h.key === "Content-Security-Policy").value;
+  const directives = new Map(
+    csp.split(";").map((part) => part.trim()).map((part) => {
+      const tokens = part.split(/\s+/);
+      return [tokens[0], tokens.slice(1)];
+    }),
+  );
+  const scriptSrc = directives.get("script-src") ?? [];
+  assert.ok(
+    scriptSrc.includes("'wasm-unsafe-eval'"),
+    "script-src must allow WebAssembly instantiation for the Draco/meshopt GLB decoders",
+  );
+  assert.ok(!scriptSrc.includes("'unsafe-eval'"), "script-src must not open full eval");
+  const connectSrc = directives.get("connect-src") ?? [];
+  assert.ok(connectSrc.includes("blob:"), "connect-src must allow blob: for GLB texture fetches");
+  const imgSrc = directives.get("img-src") ?? [];
+  assert.ok(imgSrc.includes("blob:"), "img-src must allow blob: object URLs for decoded GLB textures");
+  const workerSrc = directives.get("worker-src") ?? [];
+  assert.ok(workerSrc.includes("blob:"), "worker-src must allow blob: decoder workers");
 });
