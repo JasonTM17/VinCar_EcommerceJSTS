@@ -169,6 +169,8 @@ export default function Configurator({
           totalVnd: quoteRes.totalVnd,
           depositVnd: String((BigInt(quoteRes.totalVnd) * 10n) / 100n),
           slug: selectedVehicle?.slug,
+          trimId: selectedTrimId,
+          colorHex: currentColor?.hex,
         }),
       );
 
@@ -217,6 +219,7 @@ export default function Configurator({
                 <VehicleTurntable
                   slug={selectedVehicle.slug}
                   vehicleName={displayName}
+                  autoSpinDefault
                   posterImage={detailTurntableImage(selectedVehicle, currentColor)}
                   accentHex={currentColor?.hex}
                   colorName={getDisplayColorName(currentColor?.name)}
@@ -370,8 +373,19 @@ export default function Configurator({
                   Tổng kết báo giá cấu hình
                 </span>
                 <h2 className="mt-3 font-display text-3xl font-medium tracking-tight text-slate-950">{displayName}</h2>
-                <p className="mt-1 text-sm leading-relaxed text-slate-500">
-                  Phiên bản {currentTrim?.name} • Màu {getDisplayColorName(currentColor?.name)}
+                <p className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-sm leading-relaxed text-slate-500">
+                  <span>Phiên bản {currentTrim?.name}</span>
+                  <span aria-hidden="true">•</span>
+                  <span className="inline-flex items-center gap-1.5">
+                    {currentColor?.hex ? (
+                      <span
+                        aria-hidden="true"
+                        className="h-3 w-3 shrink-0 rounded-full border border-slate-300 shadow-inner"
+                        style={{ backgroundColor: currentColor.hex }}
+                      />
+                    ) : null}
+                    <span>Màu {getDisplayColorName(currentColor?.name)}</span>
+                  </span>
                 </p>
               </div>
 
@@ -442,7 +456,7 @@ export default function Configurator({
                   </>
                 ) : (
                   <>
-                    <span>Tiến hành đặt cọc trực tuyến</span>
+                    <span>Đặt cọc giữ chỗ</span>
                     <ArrowRight className="w-4 h-4" />
                   </>
                 )}

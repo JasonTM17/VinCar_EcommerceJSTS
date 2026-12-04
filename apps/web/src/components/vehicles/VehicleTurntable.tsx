@@ -38,6 +38,29 @@ const Vehicle3DCanvas = dynamic(
   { ssr: false },
 );
 
+type NavigatorWithMemory = Navigator & {
+  deviceMemory?: number;
+  connection?: { saveData?: boolean };
+};
+
+function detectCoarsePointer(): boolean {
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") return false;
+  return window.matchMedia("(pointer: coarse)").matches;
+}
+
+function detectCanvasQuality(): "high" | "low" {
+  if (typeof window === "undefined" || typeof navigator === "undefined") return "high";
+  const nav = navigator as NavigatorWithMemory;
+  const lowMemory = typeof nav.deviceMemory === "number" && nav.deviceMemory <= 4;
+  const saveData = Boolean(nav.connection?.saveData);
+  return lowMemory || saveData || detectCoarsePointer() ? "low" : "high";
+}
+
+function detectMotionOK(): boolean {
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") return true;
+  return !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
 export type VehicleTurntableProps = {
   slug: string;
   vehicleName?: string;
@@ -45,6 +68,7 @@ export type VehicleTurntableProps = {
   accentHex?: string;
   colorName?: string;
   colorChangeSeq?: number;
+  autoSpinDefault?: boolean;
   specs?: {
     rangeKm?: number;
     powerHp?: number;
@@ -62,6 +86,7 @@ export function VehicleTurntable({
   accentHex,
   colorName,
   colorChangeSeq = 0,
+  autoSpinDefault = false,
   specs,
   className = "",
 }: VehicleTurntableProps) {
@@ -91,6 +116,7 @@ export function VehicleTurntable({
   const [realIdx, setRealIdx] = useState(0);
   const [angleIdx, setAngleIdx] = useState(2);
   const [autoSpin, setAutoSpin] = useState(false);
+  const [coarsePointer, setCoarsePointer] = useState(false);
   const [lightsOn, setLightsOn] = useState(true);
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
@@ -102,6 +128,7 @@ export function VehicleTurntable({
   const startAngleRef = useRef(2);
   const lastSeqRef = useRef(0);
   const swipeDoneRef = useRef(false);
+  const autoSpinDefaultAppliedRef = useRef(false);
 
   useEffect(() => {
     // Only auto-switch when the swatch itself changed for THIS vehicle —
@@ -109,6 +136,24 @@ export function VehicleTurntable({
     if (colorChangeSeq > 0 && colorChangeSeq !== lastSeqRef.current && hasGlbModel(slug)) setViewMode("3d");
     lastSeqRef.current = colorChangeSeq;
   }, [colorChangeSeq, slug]);
+
+  useEffect(() => {
+    if (typeof window.matchMedia !== "function") return;
+    const pointerQuery = window.matchMedia("(pointer: coarse)");
+    const applyPointer = () => setCoarsePointer(pointerQuery.matches);
+    applyPointer();
+    pointerQuery.addEventListener("change", applyPointer);
+    return () => pointerQuery.removeEventListener("change", applyPointer);
+  }, []);
+
+  useEffect(() => {
+    if (!autoSpinDefault || autoSpinDefaultAppliedRef.current) return;
+    autoSpinDefaultAppliedRef.current = true;
+    // Detection is browser-only, so the deterministic `false` initial state
+    // above keeps SSR and hydration identical before this first-client effect.
+    const qualityIsHigh = detectCanvasQuality() === "high";
+    setAutoSpin(qualityIsHigh && detectMotionOK());
+  }, [autoSpinDefault]);
 
   useEffect(() => {
     setRealIdx(0);
@@ -471,7 +516,9 @@ export function VehicleTurntable({
                 studioTheme === "light" ? "text-slate-700" : "text-[#C9C5BD]/80"
               }`}
             >
-              Kéo chuột xoay 360° • Cuộn để thu phóng
+              {coarsePointer
+                ? "Kéo một ngón để xoay 360° • Chụm hai ngón để thu phóng"
+                : "Kéo chuột xoay 360° • Cuộn để thu phóng"}
             </span>
           </div>
         ) : (
