@@ -16,6 +16,10 @@ export type GlbModelConfig = {
   tailLightMatchers: RegExp[];
   wheelNames?: string[];
   wheelAxis?: "x" | "z";
+  // True when the slug intentionally bypasses its legacy GLB URL and builds a
+  // code-defined vehicle shell in the canvas instead. The URL and matchers stay
+  // in this table as the repaint contract and as documentation of the superseded asset.
+  useParametric?: boolean;
 };
 
 // Material names verified against the binary GLB chunks (see
@@ -67,8 +71,12 @@ export const GLB_MODEL_CONFIG: Record<string, GlbModelConfig> = {
   },
   "vf-9": {
     url: "/assets/models/lv-7-mpv.glb",
-    targetLength: 4.7,
+    targetLength: 4.75,
     rotationY: Math.PI / 2,
+    // The binary at this URL is sports-car shaped, so vf-9 uses the true-MPV
+    // parametric body instead; the matchers below intentionally remain the
+    // material contract for both paint tones, glass and lights.
+    useParametric: true,
     // Both tones: Paint 1 is the main body, Paint 2 covers the roof panel,
     // handles, mirror caps and grill — leaving it dark grey while the body
     // repaints reads as a mismatch. The unused Pearl/Graphite variant
@@ -102,19 +110,10 @@ export const DEFAULT_PAINT: Record<string, string> = {
 };
 
 // Per-slug opening camera preset for the 3D stage/turntable; slugs without
-// an entry fall back to the "hero34" three-quarter showcase angle.
-//
-// P-10 (plans/vibe-teamlead/PLAN-POLISH.md): vf-9 is sold as a 7-seat MPV,
-// but the only GLB asset available for it (lv-7-mpv.glb, above) is sports-car
-// shaped and replacing the asset is out of scope. The presentation
-// mitigation is to open vf-9 on the side profile instead of the 3/4 hero:
-// in profile the low silhouette reads as a sleek sport-wagon design, while
-// the hero34 angle exposes the aggressive sports-car stance that contradicts
-// the MPV positioning. Drop this entry once a true MPV-shaped lv-7 asset
-// lands — do not "fix" it by editing the GLB.
-export const PREFERRED_CAMERA_PRESET: Partial<Record<string, CameraPresetId>> = {
-  "vf-9": "side",
-};
+// an entry fall back to the "hero34" three-quarter showcase angle. The former
+// vf-9 side-profile mitigation was tied to the sports-car-shaped GLB and is
+// intentionally absent now that the slug uses a true MPV body.
+export const PREFERRED_CAMERA_PRESET: Partial<Record<string, CameraPresetId>> = {};
 
 export function hasGlbModel(slug: string): boolean {
   return Object.prototype.hasOwnProperty.call(GLB_MODEL_CONFIG, slug);

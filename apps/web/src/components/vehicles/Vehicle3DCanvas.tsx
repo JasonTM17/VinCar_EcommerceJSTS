@@ -9,6 +9,7 @@ import { DRACOLoader } from "three/examples/jsm/loaders/DRACOLoader.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
 import { CAMERA_PRESETS, type CameraPresetId } from "./camera-presets";
+import { buildMpvCar } from "./parametric-car";
 import { fitDistance, fitProjectedDistance, scaleForLength } from "@/lib/camera-fit";
 import { DEFAULT_PAINT, GLB_MODEL_CONFIG } from "@/lib/vehicle-3d";
 
@@ -99,21 +100,20 @@ const CAR_PROFILES: Record<string, CarProfile> = {
     hasSpoiler: true,
   },
   "vf-9": {
-    halfLen: 2.46,
-    halfWidth: 0.98,
-    wheelBase: 3.12,
-    wheelRadius: 0.40,
-    wheelWidth: 0.26,
-    clearance: 0.20,
-    hoodX: 1.10,
-    windshieldTopX: 0.32,
-    roofEndX: -1.98,
-    tailX: -2.38,
-    beltY: 0.94,
-    roofY: 1.60,
-    noseY: 0.72,
+    halfLen: 2.375,
+    halfWidth: 0.93,
+    wheelBase: 2.9,
+    wheelRadius: 0.34,
+    wheelWidth: 0.235,
+    clearance: 0.17,
+    hoodX: 1.30,
+    windshieldTopX: 0.54,
+    roofEndX: -1.90,
+    tailX: -2.30,
+    beltY: 1.03,
+    roofY: 1.75,
+    noseY: 0.75,
     caliperHex: 0x64748b,
-    hasSpoiler: true,
   },
   "vf-cargo": {
     halfLen: 2.24,
@@ -220,9 +220,10 @@ function fittedDistanceForPreset(
   modelSize: THREE.Vector3 | undefined,
   modelFitRadius: number | undefined,
   fallbackRadius = 0,
+  padding = 1.12,
 ): number {
   if (!modelSize || modelFitRadius === undefined) {
-    return fitDistance(fallbackRadius, camera.fov, camera.aspect);
+    return fitDistance(fallbackRadius, camera.fov, camera.aspect, padding);
   }
   const radii = projectedRadiiForPreset(modelSize, preset);
   return fitProjectedDistance(
@@ -230,6 +231,7 @@ function fittedDistanceForPreset(
     radii.vertical,
     camera.fov,
     camera.aspect,
+    padding,
   );
 }
 
@@ -1184,6 +1186,10 @@ export function Vehicle3DCanvas({
         rt.modelSize,
         rt.modelFitRadius,
         fallbackRadius,
+        // The parametric MPV is wider and taller than the low GLB shells; the
+        // small extra margin compensates for perspective magnification of its
+        // closer nose at the three-quarter hero angle.
+        glbConfig.useParametric ? 1.19 : 1.12,
       );
       rt.fitDistance = nextFitDistance;
       const boundingRadius = rt.modelRadius ?? fallbackRadius;
@@ -1215,129 +1221,156 @@ export function Vehicle3DCanvas({
       syncCameraFit(true);
     };
 
-    gltfLoader.load(
-      glbConfig.url,
-      (gltf) => {
-        const gltfScene = gltf.scene;
-        if (cancelled) {
-          disposeTree(gltfScene);
-          return;
+    const installVehicleModel = (
+      modelRoot: THREE.Object3D,
+      applyConfiguredRotation: boolean,
+      parametricWheelSpinners: THREE.Group[] = [],
+    ) => {
+      // GLB assets arrive in inconsistent authored orientations and therefore
+      // use the per-asset rotation. The MPV builder is already nose-first on
+      // +X; both paths share the same bounding-box normalization below.
+      if (applyConfiguredRotation) {
+        modelRoot.rotation.y = glbConfig.rotationY;
+      }
+      modelRoot.updateMatrixWorld(true);
+
+      const rawBox = new THREE.Box3().setFromObject(modelRoot);
+      const rawSize = new THREE.Vector3();
+      rawBox.getSize(rawSize);
+      const span = Math.max(rawSize.x, rawSize.z, 0.001);
+      const normScale = glbConfig.targetLength / span;
+      modelRoot.scale.multiplyScalar(normScale);
+      modelRoot.updateMatrixWorld(true);
+
+      const box = new THREE.Box3().setFromObject(modelRoot);
+      const center = new THREE.Vector3();
+      box.getCenter(center);
+      modelRoot.position.set(-center.x, -box.min.y + 0.002, -center.z);
+      fitModelToStage(modelRoot);
+
+      const curPaintHex =
+        stateRef.current.accentHex || DEFAULT_PAINT[stateRef.current.slug] || "#B91C1C";
+      const curXray = stateRef.current.xrayMode;
+      const curLights = stateRef.current.lightsOn;
+      if (!runtimeRef.current.paintTween) {
+        applyPaintStyle(paintMat, curPaintHex);
+      }
+
+      modelRoot.traverse((child) => {
+        if (child instanceof THREE.Mesh) {
+          child.castShadow = true;
+          const mats = Array.isArray(child.material) ? child.material : [child.material];
+          const mapped = mats.map((mat) => {
+            if (!mat) return mat;
+            const matName = mat.name || "";
+
+            if (matchesAny(matName, glbConfig.bodyMatMatchers)) {
+              mat.dispose();
+              return paintMat;
+            }
+
+            if (matchesAny(matName, glbConfig.glassMatMatchers)) {
+              if (mat instanceof THREE.MeshStandardMaterial && (mat.map || glbConfig.useParametric)) {
+                mat.transparent = true;
+                mat.depthWrite = !curXray;
+                mat.opacity = curXray ? 0.14 : 0.78;
+                mat.needsUpdate = true;
+                if (!extraGlassMats.includes(mat)) extraGlassMats.push(mat);
+                return mat;
+              }
+              mat.dispose();
+              return glassMat;
+            }
+
+            if (
+              mat instanceof THREE.MeshStandardMaterial &&
+              matchesAny(matName, glbConfig.headLightMatchers)
+            ) {
+              mat.emissiveIntensity = curLights ? 2.4 : 0.25;
+              extraHeadMats.push(mat);
+            }
+
+            if (
+              mat instanceof THREE.MeshStandardMaterial &&
+              matchesAny(matName, glbConfig.tailLightMatchers)
+            ) {
+              mat.emissiveIntensity = curLights ? 2.2 : 0.25;
+              extraTailMats.push(mat);
+            }
+
+            return mat;
+          });
+          child.material = Array.isArray(child.material) ? mapped : mapped[0];
         }
+      });
 
-        // Orient front toward +X and normalize scale to showroom turntable (~targetLength m)
-        gltfScene.rotation.y = glbConfig.rotationY;
-        gltfScene.updateMatrixWorld(true);
-
-        const rawBox = new THREE.Box3().setFromObject(gltfScene);
-        const rawSize = new THREE.Vector3();
-        rawBox.getSize(rawSize);
-        const span = Math.max(rawSize.x, rawSize.z, 0.001);
-        const normScale = glbConfig.targetLength / span;
-        gltfScene.scale.multiplyScalar(normScale);
-        gltfScene.updateMatrixWorld(true);
-
-        const box = new THREE.Box3().setFromObject(gltfScene);
-        const center = new THREE.Vector3();
-        box.getCenter(center);
-        gltfScene.position.set(-center.x, -box.min.y + 0.002, -center.z);
-        fitModelToStage(gltfScene);
-
-        const curPaintHex =
-          stateRef.current.accentHex || DEFAULT_PAINT[stateRef.current.slug] || "#B91C1C";
-        const curXray = stateRef.current.xrayMode;
-        const curLights = stateRef.current.lightsOn;
-        if (!runtimeRef.current.paintTween) {
-          applyPaintStyle(paintMat, curPaintHex);
-        }
-
-        gltfScene.traverse((child) => {
-          if (child instanceof THREE.Mesh) {
-            child.castShadow = true;
-            const mats = Array.isArray(child.material) ? child.material : [child.material];
-            const mapped = mats.map((mat) => {
-              if (!mat) return mat;
-              const matName = mat.name || "";
-
-              if (matchesAny(matName, glbConfig.bodyMatMatchers)) {
-                mat.dispose();
-                return paintMat;
-              }
-
-              if (matchesAny(matName, glbConfig.glassMatMatchers)) {
-                if (mat instanceof THREE.MeshStandardMaterial && mat.map) {
-                  mat.transparent = true;
-                  mat.depthWrite = !curXray;
-                  mat.opacity = curXray ? 0.14 : 0.84;
-                  mat.needsUpdate = true;
-                  extraGlassMats.push(mat);
-                  return mat;
-                }
-                mat.dispose();
-                return glassMat;
-              }
-
-              if (
-                mat instanceof THREE.MeshStandardMaterial &&
-                matchesAny(matName, glbConfig.headLightMatchers)
-              ) {
-                mat.emissiveIntensity = curLights ? 2.4 : 0.25;
-                extraHeadMats.push(mat);
-              }
-
-              if (
-                mat instanceof THREE.MeshStandardMaterial &&
-                matchesAny(matName, glbConfig.tailLightMatchers)
-              ) {
-                mat.emissiveIntensity = curLights ? 2.2 : 0.25;
-                extraTailMats.push(mat);
-              }
-
-              return mat;
-            });
-            child.material = Array.isArray(child.material) ? mapped : mapped[0];
-          }
-        });
-
-        const maxAnisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
-        gltfScene.traverse((child) => {
-          if (child instanceof THREE.Mesh) {
-            const mats = Array.isArray(child.material) ? child.material : [child.material];
-            for (const mat of mats) {
-              if (mat instanceof THREE.MeshStandardMaterial && mat.map) {
-                mat.map.anisotropy = maxAnisotropy;
-              }
+      const maxAnisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+      modelRoot.traverse((child) => {
+        if (child instanceof THREE.Mesh) {
+          const mats = Array.isArray(child.material) ? child.material : [child.material];
+          for (const mat of mats) {
+            if (mat instanceof THREE.MeshStandardMaterial && mat.map) {
+              mat.map.anisotropy = maxAnisotropy;
             }
           }
-        });
+        }
+      });
 
-        for (const wName of glbConfig.wheelNames ?? []) {
-          const wObj = gltfScene.getObjectByName(wName);
-          if (wObj) glbWheels.push(wObj);
-        }
+      for (const wName of glbConfig.wheelNames ?? []) {
+        const wObj = modelRoot.getObjectByName(wName);
+        if (wObj) glbWheels.push(wObj);
+      }
+      if (parametricWheelSpinners.length > 0) {
+        // The error-fallback shell is built unconditionally; do not waste
+        // animation work spinning its hidden wheels when the MPV body supplies
+        // the visible set.
+        wheelSpinners.length = 0;
+      }
+      wheelSpinners.push(...parametricWheelSpinners);
 
-        carGroup.add(gltfScene);
-        setModelLoading(false);
-        setLoadProgress(null);
-        onModelReadyRef.current?.();
-      },
-      (progress) => {
-        if (!cancelled && progress.lengthComputable && progress.total > 0) {
-          setLoadProgress(Math.min(99, Math.round((progress.loaded / progress.total) * 100)));
-        }
-      },
-      (loadError) => {
-        // eslint-disable-next-line no-console
-        console.error("[Vehicle3DCanvas] GLB load failed", loadError);
-        if (!cancelled) {
-          carGroup.add(shellGroup);
-          fitModelToStage(shellGroup);
-          setModelLoading(false);
-          setLoadProgress(null);
-          onModelErrorRef.current?.();
-          onModelReadyRef.current?.();
-        }
-      },
-    );
+      carGroup.add(modelRoot);
+      setModelLoading(false);
+      setLoadProgress(null);
+      onModelReadyRef.current?.();
+    };
+
+    if (glbConfig.useParametric) {
+      const parametricModel = buildMpvCar();
+      const userSpinners = parametricModel.userData.wheelSpinners;
+      const parametricWheelSpinners = Array.isArray(userSpinners)
+        ? userSpinners.filter((item): item is THREE.Group => item instanceof THREE.Group)
+        : [];
+      installVehicleModel(parametricModel, false, parametricWheelSpinners);
+    } else {
+      gltfLoader.load(
+        glbConfig.url,
+        (gltf) => {
+          const gltfScene = gltf.scene;
+          if (cancelled) {
+            disposeTree(gltfScene);
+            return;
+          }
+          installVehicleModel(gltfScene, true);
+        },
+        (progress) => {
+          if (!cancelled && progress.lengthComputable && progress.total > 0) {
+            setLoadProgress(Math.min(99, Math.round((progress.loaded / progress.total) * 100)));
+          }
+        },
+        (loadError) => {
+          // eslint-disable-next-line no-console
+          console.error("[Vehicle3DCanvas] GLB load failed", loadError);
+          if (!cancelled) {
+            carGroup.add(shellGroup);
+            fitModelToStage(shellGroup);
+            setModelLoading(false);
+            setLoadProgress(null);
+            onModelErrorRef.current?.();
+            onModelReadyRef.current?.();
+          }
+        },
+      );
+    }
 
     scene.add(carGroup);
     runtimeRef.current = {
@@ -1593,7 +1626,14 @@ export function Vehicle3DCanvas({
     if (!p || !rt.camera || !rt.controls) return;
     let distance = rt.fitDistance;
     if (rt.modelSize && rt.modelFitRadius !== undefined) {
-      distance = fittedDistanceForPreset(p, rt.camera, rt.modelSize, rt.modelFitRadius);
+      distance = fittedDistanceForPreset(
+        p,
+        rt.camera,
+        rt.modelSize,
+        rt.modelFitRadius,
+        0,
+        GLB_MODEL_CONFIG[slug]?.useParametric ? 1.19 : 1.12,
+      );
       rt.fitDistance = distance;
       const boundingRadius = rt.modelRadius ?? rt.modelFitRadius;
       rt.controls.minDistance = Math.max(distance * 0.55, boundingRadius * 1.15);

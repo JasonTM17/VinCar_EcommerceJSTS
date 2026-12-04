@@ -85,7 +85,19 @@ function usedMaterialNames(glb) {
 
 const modelsDir = join(import.meta.dirname, "../../public/assets/models");
 
+test("vf-9 uses the parametric MPV body while keeping the two-tone repaint contract", () => {
+  const cfg = mod.GLB_MODEL_CONFIG["vf-9"];
+  assert.equal(cfg.useParametric, true);
+  assert.equal(cfg.url, "/assets/models/lv-7-mpv.glb");
+  assert.equal(cfg.bodyMatMatchers.some((re) => re.test("Paint 1 Body")), true);
+  assert.equal(cfg.bodyMatMatchers.some((re) => re.test("Paint 2 Roof")), true);
+  assert.equal(cfg.glassMatMatchers.some((re) => re.test("Glass")), true);
+  assert.equal(cfg.headLightMatchers.some((re) => re.test("Headlight")), true);
+  assert.equal(cfg.tailLightMatchers.some((re) => re.test("Brakelight")), true);
+});
+
 for (const [slug, cfg] of Object.entries(mod.GLB_MODEL_CONFIG)) {
+  if (cfg.useParametric) continue;
   test(`matchers hit only used materials in ${slug} GLB`, () => {
     const glbPath = join(modelsDir, cfg.url.split("/").pop());
     const glb = parseGlbJson(glbPath);
