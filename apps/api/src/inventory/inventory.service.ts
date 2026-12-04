@@ -35,9 +35,12 @@ export class InventoryService {
   /** Releases holds whose deposit window closed without payment. */
   async releaseExpired() {
     const now = new Date();
+    const where: Prisma.InventoryReservationWhereInput = { status: 'HELD', expiresAt: { lt: now }, order: { status: 'PENDING_DEPOSIT' } };
     const expired = await this.prisma.inventoryReservation.findMany({
-      where: { status: 'HELD', expiresAt: { lt: now }, order: { status: 'PENDING_DEPOSIT' } },
+      where,
       include: { vehicleUnit: true, order: { select: { userId: true } } },
+      orderBy: { expiresAt: 'asc' },
+      take: 500,
     });
 
     let released = 0;
@@ -79,7 +82,8 @@ export class InventoryService {
       });
       if (didRelease) released += 1;
     }
-    return { expired: expired.length, released };
+    const remaining = await this.prisma.inventoryReservation.count({ where });
+    return { expired: expired.length, released, remaining };
   }
 
   /** Assigns a specific physical unit to a paid order and converts the hold. */

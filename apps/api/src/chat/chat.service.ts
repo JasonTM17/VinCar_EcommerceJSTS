@@ -57,9 +57,13 @@ const STRICT_RAG_INTENTS: ReadonlySet<ChatIntent> = new Set<ChatIntent>([
   'FALLBACK',
 ]);
 
+const CHAT_CATALOG_CACHE_TTL_MS = 30 * 1000;
+
 @Injectable()
 export class ChatService {
   private readonly logger = new Logger(ChatService.name);
+  private catalogCache: { rows: CatalogVehicle[]; loadedAt: number } | null = null;
+  private catalogLoad: Promise<CatalogVehicle[]> | null = null;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -222,23 +226,36 @@ export class ChatService {
   }
 
   private async loadCatalog(): Promise<CatalogVehicle[]> {
-    return this.prisma.vehicleModel.findMany({
-      where: { status: 'PUBLISHED', slug: { notIn: [...CHAT_EXCLUDED_MODEL_SLUGS] } },
-      select: {
-        id: true,
-        name: true,
-        slug: true,
-        category: true,
-        seats: true,
-        powertrain: true,
-        brand: { select: { name: true } },
-        trims: {
-          orderBy: [{ basePriceVnd: 'asc' }, { rangeKm: 'desc' }],
-          select: { name: true, basePriceVnd: true, rangeKm: true },
-        },
-      },
-      orderBy: { slug: 'asc' },
-    });
+    const cached = this.catalogCache;
+    if (cached && Date.now() - cached.loadedAt < CHAT_CATALOG_CACHE_TTL_MS) return cached.rows;
+    if (!this.catalogLoad) {
+      this.catalogLoad = (async () => {
+        try {
+          const rows = await this.prisma.vehicleModel.findMany({
+            where: { status: 'PUBLISHED', slug: { notIn: [...CHAT_EXCLUDED_MODEL_SLUGS] } },
+            select: {
+              id: true,
+              name: true,
+              slug: true,
+              category: true,
+              seats: true,
+              powertrain: true,
+              brand: { select: { name: true } },
+              trims: {
+                orderBy: [{ basePriceVnd: 'asc' }, { rangeKm: 'desc' }],
+                select: { name: true, basePriceVnd: true, rangeKm: true },
+              },
+            },
+            orderBy: { slug: 'asc' },
+          });
+          this.catalogCache = { rows, loadedAt: Date.now() };
+          return rows;
+        } finally {
+          this.catalogLoad = null;
+        }
+      })();
+    }
+    return this.catalogLoad;
   }
 
   private async loadDealers(): Promise<DealerSummary[]> {

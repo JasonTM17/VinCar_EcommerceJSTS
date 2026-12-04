@@ -4,13 +4,14 @@ import { InventoryService } from './inventory.service';
 
 function makeService(expired: unknown[], tx: Record<string, any>) {
   const reservationFindMany = jest.fn().mockResolvedValue(expired);
+  const reservationCount = jest.fn().mockResolvedValue(0);
   const vehicleUnitFindMany = jest.fn().mockResolvedValue([]);
   const prisma = {
-    inventoryReservation: { findMany: reservationFindMany },
+    inventoryReservation: { findMany: reservationFindMany, count: reservationCount },
     vehicleUnit: { findMany: vehicleUnitFindMany },
     $transaction: jest.fn(async (cb: (tx: unknown) => unknown) => cb(tx)),
   } as unknown as PrismaService;
-  return { service: new InventoryService(prisma, { record: jest.fn() } as never), vehicleUnitFindMany };
+  return { service: new InventoryService(prisma, { record: jest.fn() } as never), vehicleUnitFindMany, reservationFindMany, reservationCount };
 }
 
 describe('InventoryService.releaseExpired race guard', () => {
@@ -35,7 +36,7 @@ describe('InventoryService.releaseExpired race guard', () => {
     expect(tx.marketingEvent.deleteMany).toHaveBeenCalledWith({ where: { orderId: 'ord-1', type: 'CONVERTED' } });
     expect(tx.outboxEvent.create).toHaveBeenCalled();
     expect(tx.auditLog.create).toHaveBeenCalled();
-    expect(result).toEqual({ expired: 1, released: 1 });
+    expect(result).toEqual({ expired: 1, released: 1, remaining: 0 });
   });
 
   it('does not touch the reservation or unit when the order already moved on (e.g. paid concurrently)', async () => {
@@ -46,7 +47,25 @@ describe('InventoryService.releaseExpired race guard', () => {
 
     expect(tx.order.updateMany).toHaveBeenCalledWith({ where: { id: 'ord-1', status: 'PENDING_DEPOSIT' }, data: { status: 'CANCELLED' } });
     expect(tx.$executeRaw).not.toHaveBeenCalled();
-    expect(result).toEqual({ expired: 1, released: 0 });
+    expect(result).toEqual({ expired: 1, released: 0, remaining: 0 });
+  });
+
+  it('bounds each expiry sweep and reports the expired backlog still remaining', async () => {
+    const { service, reservationFindMany, reservationCount } = makeService([], {});
+    reservationCount.mockResolvedValue(7);
+
+    const result = await service.releaseExpired();
+
+    expect(reservationFindMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        orderBy: { expiresAt: 'asc' },
+        take: 500,
+      }),
+    );
+    const where = (reservationFindMany.mock.calls[0][0] as { where: unknown }).where;
+    expect(where).toEqual(expect.objectContaining({ status: 'HELD', order: { status: 'PENDING_DEPOSIT' } }));
+    expect(reservationCount).toHaveBeenCalledWith({ where });
+    expect(result).toEqual({ expired: 0, released: 0, remaining: 7 });
   });
 
   it('caps the admin unit list', async () => {

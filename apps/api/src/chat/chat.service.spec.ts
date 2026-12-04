@@ -74,6 +74,47 @@ describe('ChatService RAG hybrid (feature-flagged)', () => {
     expect(assistantCreate[0].data.metadata).not.toHaveProperty('mode');
   });
 
+  it('reuses the in-process catalog for rapid flag-off messages with byte-identical content', async () => {
+    const { service, mock } = makeService({ flag: false, rag: 'null' });
+    mock.vehicleModel.findMany.mockResolvedValue([
+      {
+        id: 'model-vf7',
+        name: 'VF 7',
+        slug: 'vf-7',
+        category: 'C-SUV',
+        seats: 5,
+        powertrain: 'ELECTRIC',
+        brand: { name: 'Lạc Việt EV' },
+        trims: [{ name: 'Eco', basePriceVnd: 850_000_000n, rangeKm: 431 }],
+      },
+    ]);
+
+    const [first, second] = await Promise.all([
+      service.postMessage({ message: 'VF 7 giá bao nhiêu?' }),
+      service.postMessage({ message: 'VF 7 giá bao nhiêu?' }),
+    ]);
+
+    expect(mock.vehicleModel.findMany).toHaveBeenCalledTimes(1);
+    expect(second.message.content).toBe(first.message.content);
+  });
+
+  it('refreshes the catalog after the 30 second cache lifetime', async () => {
+    const { service, mock } = makeService({ flag: false, rag: 'null' });
+    const now = jest.spyOn(Date, 'now').mockReturnValue(1_000_000);
+
+    try {
+      await service.postMessage({ message: 'Xe dưới 700 triệu' });
+      expect(mock.vehicleModel.findMany).toHaveBeenCalledTimes(1);
+
+      now.mockReturnValue(1_031_000);
+      await service.postMessage({ message: 'Xe dưới 700 triệu' });
+
+      expect(mock.vehicleModel.findMany).toHaveBeenCalledTimes(2);
+    } finally {
+      now.mockRestore();
+    }
+  });
+
   it('uses the grounded RAG content with citations while the flag is on', async () => {
     const { service, mock, rag } = makeService({ flag: true, rag: 'answer' });
     const result = await service.postMessage({ message: 'Bảo hành pin bao nhiêu năm?' });
