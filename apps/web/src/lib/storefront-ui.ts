@@ -456,6 +456,14 @@ export function detailTurntableImage(
   return firstUrl(color?.imageUrl, vehicle.cardImage, vehicle.heroImage) ?? getCarImage(vehicle.slug);
 }
 
+/** Compare still. The picked color's file wins, then catalog card/hero, then the slug fallback. */
+export function colorAwareCarImage(
+  vehicle: Pick<CatalogVehicle, "slug" | "heroImage" | "cardImage">,
+  color?: { imageUrl?: string | null } | null,
+): string {
+  return detailTurntableImage(vehicle, color);
+}
+
 /** Photo mode when this slug has no spin or gallery frames of its own. */
 export function detailTurntableMode(input: {
   posterImage?: string | null;

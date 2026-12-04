@@ -2,9 +2,11 @@
 
 import { use, useEffect, useState } from "react";
 import Link from "next/link";
-import { getCarImage, getDisplayColorName, isShowroomVehicle } from "@/lib/car-assets";
+import { getDisplayColorName, isShowroomVehicle } from "@/lib/car-assets";
 import { apiFetch, type ExteriorColor, type Vehicle, type VehicleTrim } from "@/lib/api";
 import { formatVND } from "@/lib/formatters";
+import { colorAwareCarImage } from "@/lib/storefront-ui";
+import { ColorStage } from "@/components/vehicles/ColorStage";
 import { ColorSwatch } from "@/components/vehicles/ColorSwatch";
 
 interface CarSpec {
@@ -203,6 +205,23 @@ export default function ComparePage({
   const colors2 = firstTrimColors(car2.slug);
   const activeColor1 = colors1.find((c) => c.id === colorPick1) ?? colors1.find((c) => c.id === sp.color1) ?? colors1[0] ?? null;
   const activeColor2 = colors2.find((c) => c.id === colorPick2) ?? colors2.find((c) => c.id === sp.color2) ?? colors2[0] ?? null;
+  const vehicleImage1 = colorAwareCarImage(liveBySlug.get(car1.slug) ?? { slug: car1.slug }, activeColor1);
+  const vehicleImage2 = colorAwareCarImage(liveBySlug.get(car2.slug) ?? { slug: car2.slug }, activeColor2);
+
+  useEffect(() => {
+    // Warm the swatch images so a color pick can crossfade immediately.
+    const imageUrls = new Set<string>();
+    for (const slug of [car1.slug, car2.slug]) {
+      for (const color of liveBySlug.get(slug)?.trims[0]?.colors ?? []) {
+        const imageUrl = color.imageUrl?.trim();
+        if (imageUrl) imageUrls.add(imageUrl);
+      }
+    }
+    for (const imageUrl of imageUrls) {
+      const image = new Image();
+      image.src = imageUrl;
+    }
+  }, [car1.slug, car2.slug, liveBySlug]);
 
   function renderColorCell(colors: ExteriorColor[], activeColor: ExteriorColor | null, onPick: (id: string) => void) {
     if (colors.length === 0) {
@@ -212,15 +231,16 @@ export default function ComparePage({
       <div className="flex flex-col items-center md:items-start gap-2">
         <div className="flex flex-wrap items-center justify-center md:justify-start gap-3 py-1">
           {colors.map((color) => (
-            <ColorSwatch
-              key={color.id}
-              variant="dot"
-              hex={color.hex}
-              name={color.name}
-              surchargeVnd={color.surchargeVnd}
-              selected={activeColor?.id === color.id}
-              onSelect={() => onPick(color.id)}
-            />
+            <span key={color.id} title={getDisplayColorName(color.name)} className="inline-flex">
+              <ColorSwatch
+                variant="dot"
+                hex={color.hex}
+                name={color.name}
+                surchargeVnd={color.surchargeVnd}
+                selected={activeColor?.id === color.id}
+                onSelect={() => onPick(color.id)}
+              />
+            </span>
           ))}
         </div>
         {activeColor && (
@@ -312,13 +332,22 @@ export default function ComparePage({
                 ))}
               </select>
 
-              <div className="aspect-[16/9] w-full max-w-[260px] mx-auto relative mb-3">
-                <img
-                  src={getCarImage(car1.slug)}
+              <div className="aspect-[16/9] w-full max-w-[260px] mx-auto relative mb-1">
+                <ColorStage
+                  src={vehicleImage1}
                   alt={car1.name}
-                  className="w-full h-full object-contain"
+                  hex={activeColor1?.hex}
+                  className="h-full w-full"
+                  imageClassName="h-full w-full object-contain"
                 />
               </div>
+              <Link
+                href={`/configurator?model=${car1.slug}`}
+                aria-label={`Xem mô hình 3D của ${car1.name}`}
+                className="mb-3 inline-flex min-h-11 items-center justify-center rounded-full px-3 text-xs font-bold text-[#0066CC] underline decoration-[#0066CC]/40 underline-offset-4 transition hover:text-[#0052A3] hover:decoration-[#0052A3] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-2"
+              >
+                Xem mô hình 3D
+              </Link>
               <h3 className="text-base font-black text-[#0B0B0C]">{car1.name}</h3>
               <p className="text-xs text-slate-500">{car1.segment}</p>
             </div>
@@ -340,13 +369,22 @@ export default function ComparePage({
                 ))}
               </select>
 
-              <div className="aspect-[16/9] w-full max-w-[260px] mx-auto relative mb-3">
-                <img
-                  src={getCarImage(car2.slug)}
+              <div className="aspect-[16/9] w-full max-w-[260px] mx-auto relative mb-1">
+                <ColorStage
+                  src={vehicleImage2}
                   alt={car2.name}
-                  className="w-full h-full object-contain"
+                  hex={activeColor2?.hex}
+                  className="h-full w-full"
+                  imageClassName="h-full w-full object-contain"
                 />
               </div>
+              <Link
+                href={`/configurator?model=${car2.slug}`}
+                aria-label={`Xem mô hình 3D của ${car2.name}`}
+                className="mb-3 inline-flex min-h-11 items-center justify-center rounded-full px-3 text-xs font-bold text-[#0066CC] underline decoration-[#0066CC]/40 underline-offset-4 transition hover:text-[#0052A3] hover:decoration-[#0052A3] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-2"
+              >
+                Xem mô hình 3D
+              </Link>
               <h3 className="text-base font-black text-[#0B0B0C]">{car2.name}</h3>
               <p className="text-xs text-slate-500">{car2.segment}</p>
             </div>
