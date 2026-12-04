@@ -30,6 +30,7 @@ import {
 } from "@/lib/car-assets";
 import { ColorStage } from "@/components/vehicles/ColorStage";
 import { detailTurntableMode } from "@/lib/storefront-ui";
+import { hasGlbModel } from "@/lib/vehicle-3d";
 import { CAMERA_PRESETS, type CameraPresetId } from "./camera-presets";
 
 const Vehicle3DCanvas = dynamic(
@@ -100,8 +101,8 @@ export function VehicleTurntable({
   const swipeDoneRef = useRef(false);
 
   useEffect(() => {
-    if (colorChangeSeq > 0 && !posterImage?.trim()) setViewMode("3d");
-  }, [colorChangeSeq, posterImage]);
+    if (colorChangeSeq > 0 && hasGlbModel(slug)) setViewMode("3d");
+  }, [colorChangeSeq, slug]);
 
   useEffect(() => {
     setRealIdx(0);
