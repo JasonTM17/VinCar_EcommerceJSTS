@@ -589,6 +589,18 @@ export function Vehicle3DCanvas({
   });
   stateRef.current = { lightsOn, xrayMode, autoSpin, studioTheme, accentHex, slug, preset };
 
+  // Sticky "the user positioned the camera" flag, shared between the scene
+  // effect (set in clearCamTarget, read by the resize policy) and the
+  // preset/zoom/rotate effects. Cleared only by deliberate reframes — first
+  // model fit, preset pick, aspect-class refit — so it means "interacted
+  // since the last reframe".
+  const userMovedCamRef = useRef(false);
+  // Render dirty flag for scene mutations that happen outside the animation
+  // loop: prop effects, the async model install and resize force at least
+  // one render each; the RAF loop consumes it. Starts dirty so the very
+  // first frame always draws.
+  const renderSignalRef = useRef(true);
+
   const runtimeRef = useRef<{
     paintMat?: THREE.MeshPhysicalMaterial;
     glassMat?: THREE.MeshPhysicalMaterial;
@@ -692,11 +704,16 @@ export function Vehicle3DCanvas({
     controls.target.set(...defaultPreset.target);
     controls.update();
 
+    // Aspect captured at the last deliberate camera reframe; the resize
+    // policy only reframes an untouched camera when the aspect class changes
+    // (|Δaspect| > 0.25), so mobile URL-bar height jitter never re-frames.
+    let lastReframeAspect = width / height;
     let lastInteractAt = -Infinity;
     const clearCamTarget = () => {
       runtimeRef.current.targetCamPos = undefined;
       runtimeRef.current.targetLookAt = undefined;
       lastInteractAt = performance.now();
+      userMovedCamRef.current = true;
     };
     controls.addEventListener("start", clearCamTarget);
 
@@ -1203,6 +1220,11 @@ export function Vehicle3DCanvas({
       if (!reframe) return;
       rt.targetCamPos = positionForPreset(activePreset, nextFitDistance);
       rt.targetLookAt = new THREE.Vector3(...activePreset.target);
+      // A deliberate reframe re-anchors the aspect-class detector and ends
+      // the "user positioned the camera" stickiness — interactions are only
+      // protected since the last reframe.
+      lastReframeAspect = camera.aspect;
+      userMovedCamRef.current = false;
     };
 
     const fitModelToStage = (root: THREE.Object3D) => {
@@ -1334,6 +1356,9 @@ export function Vehicle3DCanvas({
       wheelSpinners.push(...parametricWheelSpinners);
 
       carGroup.add(modelRoot);
+      // The model pop-in happens outside the RAF loop (async load callback);
+      // even when the reframe lerp covers it, force one draw explicitly.
+      renderSignalRef.current = true;
       setModelLoading(false);
       setLoadProgress(null);
       onModelReadyRef.current?.();
@@ -1369,6 +1394,7 @@ export function Vehicle3DCanvas({
           if (!cancelled) {
             carGroup.add(shellGroup);
             fitModelToStage(shellGroup);
+            renderSignalRef.current = true;
             setModelLoading(false);
             setLoadProgress(null);
             onModelErrorRef.current?.();
@@ -1405,6 +1431,10 @@ export function Vehicle3DCanvas({
       fitDistance: initialFitDistance,
     };
 
+    // First frame of a freshly built scene must always draw, even when the
+    // camera never moves and no tween is in flight.
+    renderSignalRef.current = true;
+
     const resizeObserver = new ResizeObserver((entries) => {
       const entry = entries[0];
       if (!entry) return;
@@ -1413,21 +1443,52 @@ export function Vehicle3DCanvas({
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
-      syncCameraFit(true);
+      // R-1: never reframe a camera the user has positioned — a mobile
+      // URL-bar show/hide or casual window resize must not discard their
+      // pinch zoom/orbit. Even an untouched camera only reframes on an
+      // aspect-class change (|Δaspect| > 0.25, e.g. device rotation); small
+      // resizes keep the framing because the fit depends on aspect, not
+      // pixels. Either way the fit distances/zoom clamps stay in sync.
+      const aspectDelta = Math.abs(camera.aspect - lastReframeAspect);
+      syncCameraFit(!userMovedCamRef.current && aspectDelta > 0.25);
+      renderSignalRef.current = true;
     });
     resizeObserver.observe(container);
 
     let inViewport = true;
     let pageVisible = document.visibilityState !== "hidden";
+    // R-2: while the stage is inactive the RAF loop early-returns, but the
+    // paint tween clock is wall-time — without a correction a tab hidden
+    // mid-repaint resumes with k≥1 and snaps. Track the inactive span and
+    // shift tween.t0 forward by it on resume, so the blend continues from
+    // where it visually paused.
+    let hiddenAt: number | null = null;
+    const syncTweenClock = () => {
+      if (!inViewport || !pageVisible) {
+        if (hiddenAt === null) hiddenAt = performance.now();
+        return;
+      }
+      if (hiddenAt !== null) {
+        const pausedFor = performance.now() - hiddenAt;
+        hiddenAt = null;
+        const tween = runtimeRef.current.paintTween;
+        if (tween) tween.t0 += pausedFor;
+      }
+    };
     const intersectionObserver = new IntersectionObserver((entries) => {
       const entry = entries[0];
       if (entry) inViewport = entry.isIntersecting;
+      syncTweenClock();
     });
     intersectionObserver.observe(container);
     const handleVisibilityChange = () => {
       pageVisible = document.visibilityState !== "hidden";
+      syncTweenClock();
     };
     document.addEventListener("visibilitychange", handleVisibilityChange);
+    // Establish the initial state — the tab can already be hidden when the
+    // scene mounts (e.g. prerendered background tab).
+    syncTweenClock();
 
     let animId = 0;
     const clock = new THREE.Clock();
@@ -1437,6 +1498,16 @@ export function Vehicle3DCanvas({
       const dt = Math.min(clock.getDelta(), 0.05);
       if (!inViewport || !pageVisible) return;
 
+      // R-3: render only when something actually changed — continuous spin,
+      // a paint or camera tween in flight, damping movement reported by
+      // controls.update(), or a forced invalidation from outside the loop.
+      // Idle frames keep the cheap RAF alive but skip the draw entirely, so
+      // a static stage (autoSpin off, no interaction) stops paying for the
+      // scene render — and with it the reflector's second pass on high
+      // quality. preserveDrawingBuffer keeps the last frame on screen.
+      let dirty = renderSignalRef.current;
+      renderSignalRef.current = false;
+
       if (stateRef.current.autoSpin && performance.now() - lastInteractAt >= 4000) {
         carGroup.rotation.y += dt * 0.36;
         for (const w of wheelSpinners) {
@@ -1445,11 +1516,13 @@ export function Vehicle3DCanvas({
         for (const w of glbWheels) {
           w.rotation.x -= dt * 1.85;
         }
+        dirty = true;
       }
 
       const rt = runtimeRef.current;
       const tween = rt.paintTween;
       if (tween && rt.paintMat) {
+        dirty = true;
         const k = Math.min(1, (performance.now() - tween.t0) / tween.duration);
         const eased = 1 - Math.pow(1 - k, 3);
         rt.paintMat.color.copy(tween.fromColor).lerp(tween.toColor, eased);
@@ -1475,6 +1548,7 @@ export function Vehicle3DCanvas({
       }
 
       if (rt.targetCamPos && rt.targetLookAt) {
+        dirty = true;
         camera.position.lerp(rt.targetCamPos, Math.min(1, dt * 6));
         controls.target.lerp(rt.targetLookAt, Math.min(1, dt * 6));
         if (camera.position.distanceTo(rt.targetCamPos) < 0.03) {
@@ -1483,8 +1557,11 @@ export function Vehicle3DCanvas({
         }
       }
 
-      controls.update();
-      renderer.render(scene, camera);
+      // update() runs every active frame so damping can settle; it reports
+      // whether the camera actually moved this frame (user input, inertia,
+      // or the lerp above writing camera.position).
+      if (controls.update()) dirty = true;
+      if (dirty) renderer.render(scene, camera);
     };
     animate();
 
@@ -1516,6 +1593,9 @@ export function Vehicle3DCanvas({
   // Live update paint color without recreating WebGL context
   useEffect(() => {
     const rt = runtimeRef.current;
+    // Covers the reduced-motion instant path; the tweened path stays dirty
+    // for the tween's whole flight on its own.
+    renderSignalRef.current = true;
     const targetHex = accentHex || DEFAULT_PAINT[slug] || "#B91C1C";
     const isLight = studioTheme === "light";
     const target = paintTargetForHex(targetHex);
@@ -1559,6 +1639,7 @@ export function Vehicle3DCanvas({
   // Live update headlights & taillights
   useEffect(() => {
     const rt = runtimeRef.current;
+    renderSignalRef.current = true;
     if (rt.headLightMat) rt.headLightMat.emissiveIntensity = lightsOn ? 3.4 : 0.45;
     if (rt.tailLightMat) rt.tailLightMat.emissiveIntensity = lightsOn ? 3.2 : 0.4;
     for (const m of rt.extraHeadMats ?? []) {
@@ -1574,6 +1655,7 @@ export function Vehicle3DCanvas({
   // Live update studio lighting theme (Dark Obsidian vs Light Pearl Showroom)
   useEffect(() => {
     const rt = runtimeRef.current;
+    renderSignalRef.current = true;
     const isLight = studioTheme === "light";
     if (rt.floorDiscMat) {
       rt.floorDiscMat.color.setHex(isLight ? 0xe5e7eb : 0x16161a);
@@ -1602,6 +1684,7 @@ export function Vehicle3DCanvas({
   // Live update EV Chassis / Battery X-Ray mode
   useEffect(() => {
     const rt = runtimeRef.current;
+    renderSignalRef.current = true;
     if (rt.chassisGroup) rt.chassisGroup.visible = xrayMode;
     if (rt.paintMat) {
       rt.paintMat.transparent = xrayMode;
@@ -1629,7 +1712,12 @@ export function Vehicle3DCanvas({
   useEffect(() => {
     const p = CAMERA_PRESETS.find((item) => item.id === preset);
     const rt = runtimeRef.current;
+    renderSignalRef.current = true;
     if (!p || !rt.camera || !rt.controls) return;
+    // A preset pick (or reset) is a deliberate reframe: the camera flies to
+    // framing the user just asked for, so prior manual positioning is no
+    // longer protected from aspect-class refits.
+    userMovedCamRef.current = false;
     let distance = rt.fitDistance;
     if (rt.modelSize && rt.modelFitRadius !== undefined) {
       distance = fittedDistanceForPreset(
@@ -1654,7 +1742,11 @@ export function Vehicle3DCanvas({
   useEffect(() => {
     if (!zoomTrigger.seq) return;
     const rt = runtimeRef.current;
+    renderSignalRef.current = true;
     if (!rt.camera || !rt.controls) return;
+    // Toolbar zoom positions the camera just like a pinch — protect it from
+    // resize-driven reframes exactly as clearCamTarget does for drags.
+    userMovedCamRef.current = true;
     const dir = rt.camera.position.clone().sub(rt.controls.target);
     const nextDist = Math.max(
       rt.controls.minDistance,
@@ -1669,7 +1761,10 @@ export function Vehicle3DCanvas({
   useEffect(() => {
     if (!rotateTrigger?.seq) return;
     const rt = runtimeRef.current;
+    renderSignalRef.current = true;
     if (!rt.camera || !rt.controls) return;
+    // Same protection as the zoom trigger: this is user-positioned framing.
+    userMovedCamRef.current = true;
     const basePos = rt.targetCamPos ?? rt.camera.position;
     const offset = basePos.clone().sub(rt.controls.target);
     const spherical = new THREE.Spherical().setFromVector3(offset);
