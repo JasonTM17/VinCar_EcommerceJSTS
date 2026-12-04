@@ -26,7 +26,18 @@ function makePrisma(events: Array<{ type: string; valueVnd: bigint; createdAt: D
     newsletterSubscriber: { groupBy: jest.fn().mockResolvedValue([{ status: 'SUBSCRIBED', _count: { _all: 4 } }]) },
     ledgerEntry: { groupBy: jest.fn().mockResolvedValue([]) },
     payout: { aggregate: jest.fn().mockResolvedValue({ _sum: { amountVnd: 0n } }) },
-    marketingEvent: { findMany: jest.fn().mockResolvedValue(events) },
+    marketingEvent: {
+      // Simulates the database groupBy the dashboard now uses: rows are
+      // filtered by the where window/type and summed per type server-side.
+      groupBy: jest.fn().mockImplementation(async (args: { where: { type: { in: string[] }; createdAt: { gte: Date } } }) => {
+        const inWindow = events.filter(
+          (event) => args.where.type.in.includes(event.type) && event.createdAt.getTime() >= args.where.createdAt.gte.getTime(),
+        );
+        const sums = new Map<string, bigint>();
+        for (const event of inWindow) sums.set(event.type, (sums.get(event.type) ?? 0n) + event.valueVnd);
+        return [...sums.entries()].map(([type, valueVnd]) => ({ type, _sum: { valueVnd } }));
+      }),
+    },
   };
 }
 
@@ -64,19 +75,38 @@ describe('AnalyticsService.dashboard marketing window', () => {
     expect(dashboard.marketing.roas30d).toBeNull();
   });
 
-  it('bounds the marketing event scan inside its aggregation window', async () => {
+  it('aggregates the marketing window server-side with no row scan', async () => {
+    // Regression for the ROW_LIMIT slice: the dashboard money figures must
+    // come from a database aggregate, so no row cap can truncate them.
     const prisma = makePrisma([]);
     const service = new AnalyticsService(prisma as unknown as PrismaService);
 
     await service.dashboard();
 
-    expect(prisma.marketingEvent.findMany).toHaveBeenCalledWith(expect.objectContaining({
-      take: 100_000,
-      orderBy: { createdAt: 'asc' },
-    }));
-    const where = (prisma.marketingEvent.findMany as jest.Mock).mock.calls[0][0].where;
-    expect(where.type).toEqual({ in: ['SPEND', 'CONVERTED'] });
-    expect(where.createdAt.gte).toBeInstanceOf(Date);
+    const groupBy = prisma.marketingEvent.groupBy as jest.Mock;
+    expect(groupBy).toHaveBeenCalledTimes(1);
+    const args = groupBy.mock.calls[0][0];
+    expect(args.by).toEqual(['type']);
+    expect(args._sum).toEqual({ valueVnd: true });
+    expect(args.where.type).toEqual({ in: ['SPEND', 'CONVERTED'] });
+    expect(args.where.createdAt.gte).toBeInstanceOf(Date);
+    expect(args.take).toBeUndefined();
+  });
+
+  it('derives the dashboard money from the aggregate exactly, however large', async () => {
+    // Fail-before proof: pre-fix the slice would cap at ROW_LIMIT rows; the
+    // aggregate value appears in full regardless of event volume.
+    const prisma = makePrisma([
+      { type: 'SPEND', valueVnd: 40_000_000_000n, createdAt: daysAgo(2) },
+      { type: 'SPEND', valueVnd: 7_000_000_001n, createdAt: daysAgo(1) },
+      { type: 'CONVERTED', valueVnd: 123_000_000_000n, createdAt: daysAgo(1) },
+    ]);
+    const service = new AnalyticsService(prisma as unknown as PrismaService);
+
+    const dashboard = await service.dashboard();
+
+    expect(dashboard.marketing.spendVnd30d).toBe('47000000001');
+    expect(dashboard.marketing.attributedValueVnd30d).toBe('123000000000');
   });
 });
 

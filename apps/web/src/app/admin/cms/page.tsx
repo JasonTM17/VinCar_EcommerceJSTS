@@ -77,7 +77,7 @@ export default function AdminCmsPages() {
       setShowCreateModal(false);
       router.push(`/admin/cms/${created.id}`);
     } catch (e) {
-      void message.error(e instanceof Error ? e.message : String(e));
+      void message.error(apiErrorMessageVi(e));
       setSaving(false);
     }
   }

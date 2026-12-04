@@ -29,7 +29,7 @@ export class AnalyticsService {
    */
   async dashboard() {
     const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
-    const [orderGroups, paymentGroups, testDriveGroups, dealerGroups, refundGroups, campaignGroups, redemptionGroups, subscriberGroups, commissionTotals, ledgerDirectionGroups, payoutGroups, marketingEvents] = await Promise.all([
+    const [orderGroups, paymentGroups, testDriveGroups, dealerGroups, refundGroups, campaignGroups, redemptionGroups, subscriberGroups, commissionTotals, ledgerDirectionGroups, payoutGroups, marketingByType] = await Promise.all([
       this.prisma.order.groupBy({ by: ['status'], _count: { _all: true } }),
       this.prisma.payment.groupBy({ by: ['status'], _sum: { amountVnd: true } }),
       this.prisma.testDrive.groupBy({ by: ['status'], _count: { _all: true } }),
@@ -43,11 +43,13 @@ export class AnalyticsService {
       this.prisma.order.aggregate({ where: { status: { not: 'CANCELLED' } }, _sum: { commissionVnd: true } }),
       this.prisma.ledgerEntry.groupBy({ by: ['direction'], _sum: { amountVnd: true } }),
       this.prisma.payout.aggregate({ where: { status: { in: ['PENDING', 'APPROVED'] } }, _sum: { amountVnd: true } }),
-      this.prisma.marketingEvent.findMany({
+      // The dashboard only ever sums valueVnd by type inside the window, so
+      // the database aggregates it exactly — a row slice would silently
+      // truncate past ROW_LIMIT with no truncated flag on this surface.
+      this.prisma.marketingEvent.groupBy({
+        by: ['type'],
         where: { type: { in: ['SPEND', 'CONVERTED'] }, createdAt: { gte: thirtyDaysAgo } },
-        select: { type: true, valueVnd: true, createdAt: true },
-        orderBy: { createdAt: 'asc' },
-        take: ROW_LIMIT,
+        _sum: { valueVnd: true },
       }),
     ]);
 
@@ -67,7 +69,12 @@ export class AnalyticsService {
 
     const campaignsByStatus = Object.fromEntries(campaignGroups.map((row) => [row.status, row._count._all]));
     const subscribersByStatus = Object.fromEntries(subscriberGroups.map((row) => [row.status, row._count._all]));
-    const windowedMarketing = windowedMarketingTotals(marketingEvents, thirtyDaysAgo);
+    // One synthetic in-window row per type carries the exact server-side sum
+    // into the shared totals helper — the money is aggregated, never sliced.
+    const windowedMarketing = windowedMarketingTotals(
+      marketingByType.map((row) => ({ type: row.type, valueVnd: row._sum.valueVnd ?? 0n, createdAt: thirtyDaysAgo })),
+      thirtyDaysAgo,
+    );
 
     return {
       orders: {

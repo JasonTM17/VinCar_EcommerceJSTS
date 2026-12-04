@@ -323,7 +323,7 @@ export default function Admin() {
       void message.success("Đã tạo khung giờ lái thử.");
       setSlotDate("");
     } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e);
+      const msg = apiErrorMessageVi(e);
       void message.error(msg);
     } finally {
       setBusy(false);
@@ -370,7 +370,7 @@ export default function Admin() {
       setAllocUnitId("");
       await load();
     } catch (e) {
-      void message.error(e instanceof Error ? e.message : String(e));
+      void message.error(apiErrorMessageVi(e));
     } finally {
       setAllocBusy(false);
     }

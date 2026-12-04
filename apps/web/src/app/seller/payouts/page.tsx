@@ -5,6 +5,7 @@ import { Alert, Button, Card, Col, Row, Skeleton, Statistic, Table, Typography }
 import type { TableColumnsType } from "antd";
 import { DownloadOutlined } from "@ant-design/icons";
 import { apiFetch } from "@/lib/api";
+import { apiErrorMessageVi } from "@/lib/api-error-vi";
 import { SellerGuard } from "@/app/seller/SellerGuard";
 import { TableEmpty } from "@/components/admin/antd/TableEmpty";
 import {
@@ -89,7 +90,7 @@ function SellerPayoutsContent() {
       );
       setPayouts(Array.isArray(list) ? list : []);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(apiErrorMessageVi(e));
     } finally {
       setLoading(false);
     }

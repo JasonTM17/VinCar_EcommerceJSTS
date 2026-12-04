@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Button, Typography } from "antd";
 import { DownloadOutlined } from "@ant-design/icons";
+import { apiErrorMessageVi } from "@/lib/api-error-vi";
 
 /**
  * Downloads a CSV report: authenticated fetch -> Blob -> object URL -> temporary <a>.
@@ -82,7 +83,7 @@ export function CsvDownloadButton({ path, label }: CsvDownloadButtonProps) {
       // Give the browser a moment to latch onto the blob URL before releasing it.
       window.setTimeout(() => URL.revokeObjectURL(objectUrl), 5000);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(apiErrorMessageVi(e));
     } finally {
       setBusy(false);
     }

@@ -30,6 +30,7 @@ import {
   WalletOutlined,
 } from "@ant-design/icons";
 import { apiFetch } from "@/lib/api";
+import { apiErrorMessageVi } from "@/lib/api-error-vi";
 import { RoleConsultPanel } from "@/components/consult/RoleConsultPanel";
 import { SellerGuard } from "@/app/seller/SellerGuard";
 import { TableEmpty } from "@/components/admin/antd/TableEmpty";
@@ -200,7 +201,7 @@ function SellerOverviewContent() {
       setRevenue(r);
       setTestDrives(t);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(apiErrorMessageVi(e));
     }
   }, [scope.ready, scopeDealerId, months]);
 
@@ -217,7 +218,7 @@ function SellerOverviewContent() {
       );
       setStats(s);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(apiErrorMessageVi(e));
     }
   }, [scope.ready, scopeDealerId, months]);
 

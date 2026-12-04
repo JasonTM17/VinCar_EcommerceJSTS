@@ -970,7 +970,7 @@ async function main() {
   // the first creation; the admin console owns runtime toggles afterwards.
   const ragChatDefault = process.env.RAG_CHAT_ENABLED === 'true';
   const assistantDefault = process.env.RAG_ADMIN_ASSISTANT_ENABLED === 'true';
-  const roleConsultDefault = process.env.RAG_ROLE_CONSULT_ENABLED !== 'false';
+  const roleConsultDefault = process.env.RAG_ROLE_CONSULT_ENABLED === 'true';
   await prisma.featureFlag.upsert({
     where: { key: 'RAG_CHAT_ENABLED' },
     update: {},

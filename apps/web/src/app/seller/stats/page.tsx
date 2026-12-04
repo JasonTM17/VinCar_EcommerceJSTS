@@ -5,6 +5,7 @@ import { Alert, Button, Card, Col, Row, Segmented, Skeleton, Statistic, Table, T
 import type { TableColumnsType } from "antd";
 import { DownloadOutlined } from "@ant-design/icons";
 import { apiFetch } from "@/lib/api";
+import { apiErrorMessageVi } from "@/lib/api-error-vi";
 import { SellerGuard } from "@/app/seller/SellerGuard";
 import { TableEmpty } from "@/components/admin/antd/TableEmpty";
 import {
@@ -130,7 +131,7 @@ function SellerStatsContent() {
       );
       setStats(data);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(apiErrorMessageVi(e));
       setStats(null);
     } finally {
       setLoading(false);

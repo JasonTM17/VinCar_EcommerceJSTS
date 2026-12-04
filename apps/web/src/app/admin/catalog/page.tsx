@@ -130,7 +130,7 @@ export default function AdminCatalog() {
       setShowModelModal(false);
       await load();
     } catch (e) {
-      void message.error(e instanceof Error ? e.message : String(e));
+      void message.error(apiErrorMessageVi(e));
     } finally {
       setBusy(false);
     }
@@ -159,7 +159,7 @@ export default function AdminCatalog() {
       setShowTrimModal(false);
       await load();
     } catch (e) {
-      void message.error(e instanceof Error ? e.message : String(e));
+      void message.error(apiErrorMessageVi(e));
     } finally {
       setBusy(false);
     }
@@ -187,7 +187,7 @@ export default function AdminCatalog() {
       setTrimFeatureModal(null);
       await load();
     } catch (e) {
-      void message.error(e instanceof Error ? e.message : String(e));
+      void message.error(apiErrorMessageVi(e));
     } finally {
       setBusy(false);
     }
@@ -213,7 +213,7 @@ export default function AdminCatalog() {
       setTrimFeatureModal(null);
       await load();
     } catch (e) {
-      void message.error(e instanceof Error ? e.message : String(e));
+      void message.error(apiErrorMessageVi(e));
     } finally {
       setBusy(false);
     }
@@ -230,7 +230,7 @@ export default function AdminCatalog() {
       void message.success(status === "ARCHIVED" ? "Đã lưu trữ mẫu xe." : "Đã khôi phục hiển thị mẫu xe.");
       await load();
     } catch (e) {
-      void message.error(e instanceof Error ? e.message : String(e));
+      void message.error(apiErrorMessageVi(e));
     } finally {
       setBusyId("");
     }

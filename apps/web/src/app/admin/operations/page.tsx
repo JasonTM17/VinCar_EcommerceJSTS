@@ -135,7 +135,7 @@ export default function AdminOperations() {
       void message.success(`Đã xử lý ${result.processed}/${result.pending} sự kiện Outbox.`);
       await load();
     } catch (e) {
-      void message.error(e instanceof Error ? e.message : String(e));
+      void message.error(apiErrorMessageVi(e));
     } finally {
       setDispatchBusy(false);
     }
@@ -164,7 +164,7 @@ export default function AdminOperations() {
       setShowAddUnit(false);
       await load();
     } catch (e) {
-      void message.error(e instanceof Error ? e.message : String(e));
+      void message.error(apiErrorMessageVi(e));
     } finally {
       setCreateBusy(false);
     }

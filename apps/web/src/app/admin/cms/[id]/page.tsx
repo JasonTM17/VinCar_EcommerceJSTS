@@ -57,7 +57,7 @@ export default function AdminCmsEditor({ params }: { params: Promise<{ id: strin
       setNote("");
       await load();
     } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e);
+      const msg = apiErrorMessageVi(e);
       setError(msg);
       void message.error(msg);
     } finally {

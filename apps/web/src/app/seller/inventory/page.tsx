@@ -8,6 +8,7 @@ import { apiFetch, type Vehicle } from "@/lib/api";
 import { getDisplayVehicleName } from "@/lib/car-assets";
 import { SellerGuard } from "@/app/seller/SellerGuard";
 import { TableEmpty } from "@/components/admin/antd/TableEmpty";
+import { apiErrorMessageVi } from "@/lib/api-error-vi";
 import {
   DealerScopeBar,
   buildSellingPath,
@@ -115,7 +116,7 @@ function SellerInventoryContent() {
       setData(inventory);
       setVehicles(vehicleList);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(apiErrorMessageVi(e));
       setData(null);
     } finally {
       setLoading(false);

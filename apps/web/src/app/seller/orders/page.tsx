@@ -5,6 +5,7 @@ import { Alert, Button, Card, Col, Input, Row, Segmented, Skeleton, Space, Stati
 import type { TableColumnsType } from "antd";
 import { DownloadOutlined } from "@ant-design/icons";
 import { apiFetch } from "@/lib/api";
+import { apiErrorMessageVi } from "@/lib/api-error-vi";
 import { SellerGuard } from "@/app/seller/SellerGuard";
 import { TableEmpty } from "@/components/admin/antd/TableEmpty";
 import {
@@ -116,7 +117,7 @@ function SellerOrdersContent() {
       );
       setOrders(Array.isArray(list) ? list : []);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(apiErrorMessageVi(e));
     } finally {
       setLoading(false);
     }
