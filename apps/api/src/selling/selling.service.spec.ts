@@ -13,10 +13,22 @@ const CUSTOMER = { sub: 'u-customer', email: 'customer@autonova.vn', role: 'CUST
 
 const DEALER = { id: 'd1', name: 'AutoNova Saigon', province: 'Ho Chi Minh', city: 'Ho Chi Minh', status: 'ACTIVE' };
 
+interface MockOrder {
+  id?: string;
+  status?: string;
+  amountVnd: bigint;
+  discountVnd: bigint;
+  commissionVnd: bigint;
+  createdAt: Date;
+}
+
 interface ServiceMockData {
   user?: unknown;
   dealer?: unknown;
-  orders?: unknown[];
+  orders?: MockOrder[];
+  orderAggregate?: unknown;
+  statusGroups?: unknown[];
+  monthRows?: unknown[];
   ledgerGroups?: unknown[];
   payoutGroups?: unknown[];
   unitGroups?: unknown[];
@@ -28,15 +40,65 @@ function order(id: string, status: string, amountVnd: bigint, discountVnd: bigin
   return { id, status, amountVnd, discountVnd, commissionVnd, createdAt };
 }
 
+function monthKey(date: Date): string {
+  return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}`;
+}
+
+/** Mirrors the order aggregate Postgres would compute over the scenario rows. */
+function aggregateOrders(orders: MockOrder[]) {
+  const rows = orders.filter((row) => row.status !== 'CANCELLED');
+  if (!rows.length) return { _sum: { amountVnd: null, discountVnd: null, commissionVnd: null } };
+  return {
+    _sum: {
+      amountVnd: rows.reduce((sum, row) => sum + row.amountVnd, 0n),
+      discountVnd: rows.reduce((sum, row) => sum + row.discountVnd, 0n),
+      commissionVnd: rows.reduce((sum, row) => sum + row.commissionVnd, 0n),
+    },
+  };
+}
+
+/** Mirrors the status GROUP BY Postgres would compute over the scenario rows. */
+function groupOrdersByStatus(orders: MockOrder[]) {
+  const counts = new Map<string, number>();
+  for (const row of orders) counts.set(row.status ?? 'UNKNOWN', (counts.get(row.status ?? 'UNKNOWN') ?? 0) + 1);
+  return [...counts.entries()].map(([status, count]) => ({ status, _count: { _all: count } }));
+}
+
+/** Mirrors the date_trunc month rows Postgres would compute over the scenario rows. */
+function aggregateMonths(orders: MockOrder[], gte: Date, lt: Date) {
+  const rows = new Map<string, { month: string; orders: number; gmvVnd: bigint; netRevenueVnd: bigint; commissionVnd: bigint }>();
+  for (const orderRow of orders) {
+    if (orderRow.status === 'CANCELLED' || orderRow.createdAt < gte || orderRow.createdAt >= lt) continue;
+    const key = monthKey(orderRow.createdAt);
+    const row = rows.get(key) ?? { month: key, orders: 0, gmvVnd: 0n, netRevenueVnd: 0n, commissionVnd: 0n };
+    row.orders += 1;
+    row.gmvVnd += orderRow.amountVnd;
+    row.netRevenueVnd += orderRow.amountVnd - orderRow.discountVnd;
+    row.commissionVnd += orderRow.commissionVnd;
+    rows.set(key, row);
+  }
+  return [...rows.values()].sort((a, b) => a.month.localeCompare(b.month));
+}
+
 /**
- * Builds the service over a fully mocked PrismaService; every delegate method
- * the service touches gets its own jest.fn so call assertions stay precise.
+ * Builds the service over a fully mocked PrismaService. The order delegate
+ * exposes aggregate/groupBy plus only the small display findMany the overview
+ * needs; aggregate results are derived from the same scenario rows so the
+ * assertions below still prove every formula.
  */
 function makeService(data: ServiceMockData = {}) {
+  const orders = data.orders ?? [];
   const prisma = {
     user: { findUnique: jest.fn().mockResolvedValue(data.user ?? { dealerId: null }) },
     dealer: { findUnique: jest.fn().mockResolvedValue(data.dealer === undefined ? DEALER : data.dealer) },
-    order: { findMany: jest.fn().mockResolvedValue(data.orders ?? []) },
+    order: {
+      aggregate: jest.fn().mockImplementation(async () => data.orderAggregate ?? aggregateOrders(orders)),
+      groupBy: jest.fn().mockImplementation(async () => data.statusGroups ?? groupOrdersByStatus(orders)),
+      findMany: jest.fn().mockImplementation(async (args?: { take?: number }) => {
+        const sorted = [...orders].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+        return typeof args?.take === 'number' ? sorted.slice(0, args.take) : sorted;
+      }),
+    },
     ledgerEntry: { groupBy: jest.fn().mockResolvedValue(data.ledgerGroups ?? []) },
     payout: { groupBy: jest.fn().mockResolvedValue(data.payoutGroups ?? []), findMany: jest.fn().mockResolvedValue([]) },
     vehicleUnit: { groupBy: jest.fn().mockResolvedValue(data.unitGroups ?? []), findMany: jest.fn().mockResolvedValue([]) },
@@ -47,8 +109,15 @@ function makeService(data: ServiceMockData = {}) {
       ),
       findMany: jest.fn().mockResolvedValue([]),
     },
+    $queryRaw: jest.fn().mockImplementation(async (_strings: TemplateStringsArray, ...values: unknown[]) =>
+      data.monthRows ?? aggregateMonths(orders, values[1] as Date, values[2] as Date),
+    ),
   } as unknown as PrismaService;
   return { service: new SellingService(prisma), prisma };
+}
+
+function rawCalls(prisma: PrismaService): unknown[][] {
+  return (prisma.$queryRaw as unknown as jest.Mock).mock.calls;
 }
 
 describe('SellingService.requireSeller', () => {
@@ -134,8 +203,13 @@ describe('SellingService.overview aggregation', () => {
 
     const result = await service.overview(ADMIN, 'd1');
 
+    expect(prisma.order.aggregate).toHaveBeenCalledWith({
+      where: { dealerId: 'd1', status: { not: 'CANCELLED' } },
+      _sum: { amountVnd: true, discountVnd: true, commissionVnd: true },
+    });
+    expect(prisma.order.groupBy).toHaveBeenCalledWith({ by: ['status'], where: { dealerId: 'd1' }, _count: { _all: true } });
     expect(prisma.order.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { dealerId: 'd1' }, orderBy: { createdAt: 'desc' }, take: 10_000 }),
+      expect.objectContaining({ where: { dealerId: 'd1' }, orderBy: { createdAt: 'desc' }, take: 5 }),
     );
     expect(prisma.payout.groupBy).toHaveBeenCalledWith(
       expect.objectContaining({ where: { dealerId: 'd1', status: { in: ['PENDING', 'APPROVED'] } } }),
@@ -168,6 +242,59 @@ describe('SellingService.overview aggregation', () => {
       discountVnd: 200n,
       createdAt: new Date('2025-06-20T09:00:00Z'),
     });
+  });
+
+  it('keeps recentOrders to the newest five while totals come from the aggregates', async () => {
+    const { service, prisma } = makeService({
+      orders: [1, 2, 3, 4, 5, 6].map((i) =>
+        order(`o${i}`, 'DELIVERED', BigInt(i * 1_000), 0n, 10n, new Date(`2025-06-${String(i).padStart(2, '0')}T08:00:00Z`)),
+      ),
+    });
+
+    const result = await service.overview(ADMIN, 'd1');
+
+    expect(result.orders.total).toBe(6);
+    expect(result.money.gmvVnd).toBe(21_000n);
+    expect(result.recentOrders.map((row) => row.id)).toEqual(['o6', 'o5', 'o4', 'o3', 'o2']);
+    expect(prisma.order.findMany).toHaveBeenCalledWith(expect.objectContaining({ take: 5 }));
+  });
+
+  it('builds overview totals exclusively from aggregate/groupBy plus the bounded display findMany', async () => {
+    // The double deliberately rejects the pre-fix take:10_000 row slice. A
+    // count of 10_001 proves the grouped total is exact beyond the old cap,
+    // and the mocked sums must reach money in full.
+    const displayOrder = order('o-display', 'DELIVERED', 1_000n, 0n, 10n, new Date('2025-06-20T09:00:00Z'));
+    const displayFindMany = jest.fn().mockImplementation(async (args?: { take?: number }) => {
+      if (args?.take !== 5) throw new Error('only the bounded display findMany is available');
+      return [displayOrder];
+    });
+    const prisma = {
+      dealer: { findUnique: jest.fn().mockResolvedValue(DEALER) },
+      order: {
+        aggregate: jest.fn().mockResolvedValue({
+          _sum: { amountVnd: 10_001_000_000n, discountVnd: 1_000_000n, commissionVnd: 500_000n },
+        }),
+        groupBy: jest.fn().mockResolvedValue([{ status: 'DELIVERED', _count: { _all: 10_001 } }]),
+        findMany: displayFindMany,
+      },
+      ledgerEntry: { groupBy: jest.fn().mockResolvedValue([]) },
+      payout: { groupBy: jest.fn().mockResolvedValue([]) },
+      vehicleUnit: { groupBy: jest.fn().mockResolvedValue([]) },
+      testDrive: { count: jest.fn().mockResolvedValue(0) },
+    } as unknown as PrismaService;
+    const service = new SellingService(prisma);
+
+    const result = await service.overview(ADMIN, 'd1');
+
+    expect(result.orders).toEqual({ total: 10_001, byStatus: { DELIVERED: 10_001 }, depositPaid: 0, delivered: 10_001, cancelled: 0 });
+    expect(result.money.gmvVnd).toBe(10_001_000_000n);
+    expect(result.money.netRevenueVnd).toBe(10_000_000_000n);
+    expect(result.money.commissionVnd).toBe(500_000n);
+    expect(result.recentOrders.map((row) => row.id)).toEqual(['o-display']);
+    expect(prisma.order.aggregate).toHaveBeenCalledTimes(1);
+    expect(prisma.order.groupBy).toHaveBeenCalledTimes(1);
+    expect(displayFindMany).toHaveBeenCalledWith(expect.objectContaining({ take: 5 }));
+    expect(displayFindMany).not.toHaveBeenCalledWith(expect.objectContaining({ take: 10_000 }));
   });
 
   it('counts upcoming test drives from the start of today', async () => {
@@ -213,18 +340,47 @@ describe('SellingService.revenue monthly series', () => {
 
     const series = await service.revenue(ADMIN, 'd1', 3);
 
-    expect(prisma.order.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: { dealerId: 'd1', status: { not: 'CANCELLED' }, createdAt: { gte: new Date('2025-04-01T00:00:00.000Z') } },
-        orderBy: { createdAt: 'desc' },
-        take: 10_000,
-      }),
-    );
+    expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
+    expect(rawCalls(prisma)[0].slice(1)).toEqual([
+      'd1',
+      new Date('2025-04-01T00:00:00.000Z'),
+      new Date('2025-07-01T00:00:00.000Z'),
+    ]);
+    const sql = (rawCalls(prisma)[0][0] as TemplateStringsArray).join(' ');
+    expect(sql).toContain("date_trunc('month'");
     expect(series).toEqual([
       { month: '2025-04', orders: 1, gmvVnd: 1000n, netRevenueVnd: 900n, commissionVnd: 50n },
       { month: '2025-05', orders: 0, gmvVnd: 0n, netRevenueVnd: 0n, commissionVnd: 0n },
       { month: '2025-06', orders: 2, gmvVnd: 5000n, netRevenueVnd: 4800n, commissionVnd: 250n },
     ]);
+  });
+
+  it('builds revenue exclusively from $queryRaw, ascending and exact beyond the old row cap', async () => {
+    jest.useFakeTimers();
+    jest.setSystemTime(new Date('2025-06-15T10:30:00.000Z'));
+    // No order.findMany exists on this double at all: the pre-aggregation
+    // implementation cannot even start its take:10_000 slice here.
+    const prisma = {
+      order: {},
+      $queryRaw: jest.fn().mockResolvedValue([
+        { month: '2025-05', orders: 2, gmvVnd: 2_000n, netRevenueVnd: 1_900n, commissionVnd: 100n },
+        { month: '2025-06', orders: 10_001, gmvVnd: 10_001_000_000n, netRevenueVnd: 10_000_000_000n, commissionVnd: 500_000n },
+      ]),
+    } as unknown as PrismaService;
+    const service = new SellingService(prisma);
+
+    const series = await service.revenue(ADMIN, 'd1', 2);
+
+    expect((prisma.order as never as Record<string, unknown>).findMany).toBeUndefined();
+    expect(series.map((row) => row.month)).toEqual(['2025-05', '2025-06']);
+    expect(series[1]).toEqual({
+      month: '2025-06',
+      orders: 10_001,
+      gmvVnd: 10_001_000_000n,
+      netRevenueVnd: 10_000_000_000n,
+      commissionVnd: 500_000n,
+    });
+    expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
   });
 
   it('defaults to a 12-month window and rejects months outside 1..24', async () => {
@@ -233,9 +389,11 @@ describe('SellingService.revenue monthly series', () => {
     const { service, prisma } = makeService();
 
     await service.revenue(ADMIN, 'd1');
-    expect(prisma.order.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({ where: expect.objectContaining({ createdAt: { gte: new Date('2024-07-01T00:00:00.000Z') } }) }),
-    );
+    expect(rawCalls(prisma)[0].slice(1)).toEqual([
+      'd1',
+      new Date('2024-07-01T00:00:00.000Z'),
+      new Date('2025-07-01T00:00:00.000Z'),
+    ]);
 
     await expect(service.revenue(ADMIN, 'd1', 0)).rejects.toThrow(BadRequestException);
     await expect(service.revenue(ADMIN, 'd1', 25)).rejects.toThrow(BadRequestException);
@@ -288,8 +446,7 @@ describe('Selling module and controller wiring', () => {
     // A DEALER_MANAGER is pinned to their bound dealer exactly like a seller:
     // the query may name it but can never widen the scope.
     await controller.revenue(MANAGER, { dealerId: 'd-own', months: 6 });
-    expect(prisma.order.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({ where: expect.objectContaining({ dealerId: 'd-own' }) }),
-    );
+    expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
+    expect(rawCalls(prisma)[0][1]).toBe('d-own');
   });
 });

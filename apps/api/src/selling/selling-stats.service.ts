@@ -3,10 +3,32 @@ import { PrismaService } from '../prisma/prisma.service';
 import { SellingService } from './selling.service';
 import type { AuthUser } from './selling.service';
 
-const BOUNDED_READ = 10_000;
 const DEFAULT_MONTHS = 6;
 const MAX_MONTHS = 24;
 const TOP_MODELS = 5;
+
+/**
+ * One row of the combined order+payout month aggregation. `orders` is cast to
+ * int4 in SQL and the sums to bigint, because COUNT is int8 and SUM(bigint) is
+ * numeric in Postgres — the casts make Prisma deserialize them as number/BigInt.
+ */
+interface SellerMonthAggregateRow {
+  month: string;
+  orders: number;
+  gmvVnd: bigint;
+  netRevenueVnd: bigint;
+  commissionVnd: bigint;
+  discountVnd: bigint;
+  payoutsVnd: bigint;
+}
+
+/** One GMV-descending top-model row, already grouped and capped in Postgres. */
+interface SellerTopModelAggregateRow {
+  modelId: string;
+  modelName: string;
+  orders: number;
+  gmvVnd: bigint;
+}
 
 interface MonthBucket {
   month: string;
@@ -92,8 +114,8 @@ export class SellingStatsService {
 
   /**
    * Dealer-scoped stats over the last N calendar months (current month
-   * included). Orders one extra month back are read so MoM growth still has a
-   * baseline when months === 1; they never reach totals/series/topModels.
+   * included). One extra month back is aggregated so MoM growth still has a
+   * baseline when months === 1; it never reaches totals/series/topModels.
    */
   async stats(user: AuthUser, dealerIdQuery?: string, months?: number): Promise<SellerStats> {
     const dealerId = await this.selling.requireSeller(user, dealerIdQuery);
@@ -107,27 +129,86 @@ export class SellingStatsService {
     const windowStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - (window - 1), 1));
     const previousMonthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1));
     const fetchStart = windowStart < previousMonthStart ? windowStart : previousMonthStart;
+    const nextMonthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
 
-    const [orders, payouts, ledgerGroups] = await Promise.all([
-      // Newest rows are kept when the window overflows this bounded read.
-      this.prisma.order.findMany({
-        where: { dealerId, status: { not: 'CANCELLED' }, createdAt: { gte: fetchStart } },
-        select: {
-          amountVnd: true,
-          discountVnd: true,
-          commissionVnd: true,
-          createdAt: true,
-          quote: { select: { config: true } },
-        },
-        orderBy: { createdAt: 'desc' },
-        take: BOUNDED_READ,
+    const [orderTotals, payoutTotals, monthRows, topModelRows, ledgerGroups] = await Promise.all([
+      // Totals are SUM/COUNT-ed in Postgres over every non-cancelled order in
+      // the window; a row-capped read would silently truncate them past the cap.
+      this.prisma.order.aggregate({
+        where: { dealerId, status: { not: 'CANCELLED' }, createdAt: { gte: windowStart } },
+        _count: { _all: true },
+        _sum: { amountVnd: true, discountVnd: true, commissionVnd: true },
       }),
-      this.prisma.payout.findMany({
-        where: { dealerId, status: 'PAID', createdAt: { gte: windowStart } },
-        select: { amountVnd: true, createdAt: true },
-        orderBy: { createdAt: 'desc' },
-        take: BOUNDED_READ,
+      // Paid payouts are summed in Postgres over the same calendar window that
+      // the series can represent (through the end of the current month).
+      this.prisma.payout.aggregate({
+        where: { dealerId, status: 'PAID', createdAt: { gte: windowStart, lt: nextMonthStart } },
+        _sum: { amountVnd: true },
       }),
+      // Orders and payouts feed one logical month series. Their date_trunc-ed
+      // buckets are aggregated separately in Postgres and FULL JOIN-ed by month,
+      // so neither money table is ever page-read into memory.
+      this.prisma.$queryRaw<SellerMonthAggregateRow[]>`
+        WITH order_months AS (
+          SELECT
+            date_trunc('month', "createdAt") AS month_start,
+            COUNT(*)::int AS orders,
+            SUM("amountVnd")::bigint AS "gmvVnd",
+            SUM("amountVnd" - "discountVnd")::bigint AS "netRevenueVnd",
+            SUM("commissionVnd")::bigint AS "commissionVnd",
+            SUM("discountVnd")::bigint AS "discountVnd"
+          FROM "Order"
+          WHERE "dealerId" = ${dealerId}
+            AND "status" <> 'CANCELLED'
+            AND "createdAt" >= ${fetchStart}
+            AND "createdAt" < ${nextMonthStart}
+          GROUP BY 1
+        ),
+        payout_months AS (
+          SELECT
+            date_trunc('month', "createdAt") AS month_start,
+            SUM("amountVnd")::bigint AS "payoutsVnd"
+          FROM "Payout"
+          WHERE "dealerId" = ${dealerId}
+            AND "status" = 'PAID'
+            AND "createdAt" >= ${windowStart}
+            AND "createdAt" < ${nextMonthStart}
+          GROUP BY 1
+        )
+        SELECT
+          to_char(COALESCE(order_months.month_start, payout_months.month_start), 'YYYY-MM') AS month,
+          COALESCE(order_months.orders, 0)::int AS orders,
+          COALESCE(order_months."gmvVnd", 0)::bigint AS "gmvVnd",
+          COALESCE(order_months."netRevenueVnd", 0)::bigint AS "netRevenueVnd",
+          COALESCE(order_months."commissionVnd", 0)::bigint AS "commissionVnd",
+          COALESCE(order_months."discountVnd", 0)::bigint AS "discountVnd",
+          COALESCE(payout_months."payoutsVnd", 0)::bigint AS "payoutsVnd"
+        FROM order_months
+        FULL JOIN payout_months ON payout_months.month_start = order_months.month_start
+        ORDER BY 1 ASC
+      `,
+      // The trim id lives inside the quote's JSON configuration, so Prisma's
+      // groupBy cannot express this top-N. Postgres extracts it, joins the trim
+      // to its model, groups by model and enforces the GMV-descending cap in
+      // one query; trimless and deleted-trim orders collapse into 'Khác' exactly
+      // as before.
+      this.prisma.$queryRaw<SellerTopModelAggregateRow[]>`
+        SELECT
+          COALESCE(vm."id", 'other') AS "modelId",
+          COALESCE(vm."name", 'Khác') AS "modelName",
+          COUNT(*)::int AS orders,
+          SUM(o."amountVnd")::bigint AS "gmvVnd"
+        FROM "Order" AS o
+        INNER JOIN "Quote" AS q ON q."id" = o."quoteId"
+        LEFT JOIN "VehicleTrim" AS vt ON vt."id" = (q."config" ->> 'trimId')
+        LEFT JOIN "VehicleModel" AS vm ON vm."id" = vt."modelId"
+        WHERE o."dealerId" = ${dealerId}
+          AND o."status" <> 'CANCELLED'
+          AND o."createdAt" >= ${windowStart}
+        GROUP BY 1, 2
+        ORDER BY "gmvVnd" DESC, "modelId" ASC
+        LIMIT ${TOP_MODELS}
+      `,
       this.prisma.ledgerEntry.groupBy({ by: ['direction'], where: { dealerId }, _sum: { amountVnd: true } }),
     ]);
 
@@ -144,72 +225,40 @@ export class SellingStatsService {
     }
     const windowKey = monthKey(windowStart);
 
-    const totals = { orders: 0, gmvVnd: 0n, netRevenueVnd: 0n, commissionVnd: 0n, discountVnd: 0n };
-    // Trim-level grouping first; the model name is resolved after one bounded
-    // trim read. Orders without a resolvable trim collapse into 'other'.
-    const byTrim = new Map<string, { orders: number; gmvVnd: bigint }>();
+    const gmvVnd = orderTotals._sum.amountVnd ?? 0n;
+    const discountVnd = orderTotals._sum.discountVnd ?? 0n;
+    const totals = {
+      orders: orderTotals._count._all,
+      gmvVnd,
+      netRevenueVnd: gmvVnd - discountVnd,
+      commissionVnd: orderTotals._sum.commissionVnd ?? 0n,
+      discountVnd,
+    };
 
-    for (const order of orders) {
-      const bucket = buckets.get(monthKey(order.createdAt));
-      if (bucket) {
-        bucket.orders += 1;
-        bucket.gmvVnd += order.amountVnd;
-        bucket.netRevenueVnd += order.amountVnd - order.discountVnd;
-        bucket.commissionVnd += order.commissionVnd;
-        bucket.discountVnd += order.discountVnd;
-      }
-      if (order.createdAt < windowStart) continue; // growth baseline only (months === 1)
-
-      totals.orders += 1;
-      totals.gmvVnd += order.amountVnd;
-      totals.netRevenueVnd += order.amountVnd - order.discountVnd;
-      totals.commissionVnd += order.commissionVnd;
-      totals.discountVnd += order.discountVnd;
-
-      const config = order.quote.config as { trimId?: string } | null;
-      const key = config?.trimId ?? 'other';
-      const trimRow = byTrim.get(key) ?? { orders: 0, gmvVnd: 0n };
-      trimRow.orders += 1;
-      trimRow.gmvVnd += order.amountVnd;
-      byTrim.set(key, trimRow);
+    // Each row is already a complete month aggregate. The pre-seeded buckets
+    // keep gaps as explicit zeros and drop nothing inside the fetched window.
+    for (const row of monthRows) {
+      const bucket = buckets.get(row.month);
+      if (!bucket) continue; // outside the window; unreachable given the where clause
+      bucket.orders = row.orders;
+      bucket.gmvVnd = row.gmvVnd;
+      bucket.netRevenueVnd = row.netRevenueVnd;
+      bucket.commissionVnd = row.commissionVnd;
+      bucket.discountVnd = row.discountVnd;
+      bucket.payoutsVnd = row.payoutsVnd;
     }
 
-    // Payouts are bucketed by their own createdAt; only window buckets count
-    // toward payoutPaidVnd, so growth-month payouts can never leak in.
-    for (const payout of payouts) {
-      const bucket = buckets.get(monthKey(payout.createdAt));
-      if (bucket) bucket.payoutsVnd += payout.amountVnd;
-    }
-    let payoutPaidVnd = 0n;
-    for (const bucket of buckets.values()) {
-      if (bucket.month >= windowKey) payoutPaidVnd += bucket.payoutsVnd;
-    }
+    // Payouts are bucketed by their own createdAt in the series; the total is
+    // the independent server-side aggregate over window months only, so the
+    // growth-baseline month can never leak in when months === 1.
+    const payoutPaidVnd = payoutTotals._sum.amountVnd ?? 0n;
 
-    const trimIds = [...byTrim.keys()].filter((key) => key !== 'other');
-    const trims = trimIds.length
-      ? await this.prisma.vehicleTrim.findMany({
-          where: { id: { in: trimIds } },
-          select: { id: true, model: { select: { id: true, name: true } } },
-          take: BOUNDED_READ,
-        })
-      : [];
-    const modelByTrim = new Map<string, { id: string; name: string }>();
-    for (const trim of trims) modelByTrim.set(trim.id, trim.model);
-
-    // A trim that no longer exists groups under 'Khác' just like a trimless order.
-    const byModel = new Map<string, { modelName: string; orders: number; gmvVnd: bigint }>();
-    for (const [trimId, row] of byTrim) {
-      const model = modelByTrim.get(trimId);
-      const modelId = model?.id ?? 'other';
-      const modelRow = byModel.get(modelId) ?? { modelName: model?.name ?? 'Khác', orders: 0, gmvVnd: 0n };
-      modelRow.orders += row.orders;
-      modelRow.gmvVnd += row.gmvVnd;
-      byModel.set(modelId, modelRow);
-    }
-    const topModels = [...byModel.entries()]
-      .sort(([, a], [, b]) => (b.gmvVnd > a.gmvVnd ? 1 : b.gmvVnd < a.gmvVnd ? -1 : 0))
-      .slice(0, TOP_MODELS)
-      .map(([modelId, row]) => ({ modelId, modelName: row.modelName, orders: row.orders, gmvVnd: toStr(row.gmvVnd) }));
+    const topModels = topModelRows.map((row) => ({
+      modelId: row.modelId,
+      modelName: row.modelName,
+      orders: row.orders,
+      gmvVnd: toStr(row.gmvVnd),
+    }));
 
     // The ledger is double-sided: what the platform owes is CREDIT minus DEBIT.
     const ledgerSum = (direction: string) =>

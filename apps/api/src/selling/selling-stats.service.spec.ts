@@ -24,27 +24,137 @@ function sellerOrder(input: { amountVnd: bigint; discountVnd?: bigint; commissio
   };
 }
 
+type SellerOrderRow = ReturnType<typeof sellerOrder>;
+type SellerPayoutRow = { amountVnd: bigint; createdAt: Date };
+type SellerTrimRow = { id: string; model: { id: string; name: string } };
+
 interface MockData {
   user?: unknown;
-  orders?: unknown[];
-  payouts?: unknown[];
+  orders?: SellerOrderRow[];
+  payouts?: SellerPayoutRow[];
   ledgerGroups?: unknown[];
-  trims?: unknown[];
+  trims?: SellerTrimRow[];
+  orderAggregate?: unknown;
+  payoutAggregate?: unknown;
+  monthRows?: unknown[];
+  topModelRows?: unknown[];
+}
+
+function monthKey(date: Date): string {
+  return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}`;
+}
+
+/** Mirrors the windowed order aggregate Postgres computes over the scenario rows. */
+function aggregateOrders(orders: SellerOrderRow[], gte: Date) {
+  const rows = orders.filter((row) => row.createdAt >= gte);
+  return {
+    _count: { _all: rows.length },
+    _sum: rows.length
+      ? {
+          amountVnd: rows.reduce((sum, row) => sum + row.amountVnd, 0n),
+          discountVnd: rows.reduce((sum, row) => sum + row.discountVnd, 0n),
+          commissionVnd: rows.reduce((sum, row) => sum + row.commissionVnd, 0n),
+        }
+      : { amountVnd: null, discountVnd: null, commissionVnd: null },
+  };
+}
+
+/** Mirrors the windowed PAID payout aggregate Postgres computes over the scenario rows. */
+function aggregatePayouts(payouts: SellerPayoutRow[], gte: Date, lt: Date) {
+  const rows = payouts.filter((row) => row.createdAt >= gte && row.createdAt < lt);
+  return { _sum: { amountVnd: rows.length ? rows.reduce((sum, row) => sum + row.amountVnd, 0n) : null } };
+}
+
+/** Mirrors the combined order+payout date_trunc series Postgres computes. */
+function aggregateMonthRows(
+  orders: SellerOrderRow[],
+  payouts: SellerPayoutRow[],
+  orderGte: Date,
+  orderLt: Date,
+  payoutGte: Date,
+  payoutLt: Date,
+) {
+  const rows = new Map<
+    string,
+    { month: string; orders: number; gmvVnd: bigint; netRevenueVnd: bigint; commissionVnd: bigint; discountVnd: bigint; payoutsVnd: bigint }
+  >();
+  const bucket = (month: string) => {
+    const row = rows.get(month) ?? { month, orders: 0, gmvVnd: 0n, netRevenueVnd: 0n, commissionVnd: 0n, discountVnd: 0n, payoutsVnd: 0n };
+    rows.set(month, row);
+    return row;
+  };
+  for (const orderRow of orders) {
+    if (orderRow.createdAt < orderGte || orderRow.createdAt >= orderLt) continue;
+    const row = bucket(monthKey(orderRow.createdAt));
+    row.orders += 1;
+    row.gmvVnd += orderRow.amountVnd;
+    row.netRevenueVnd += orderRow.amountVnd - orderRow.discountVnd;
+    row.commissionVnd += orderRow.commissionVnd;
+    row.discountVnd += orderRow.discountVnd;
+  }
+  for (const payout of payouts) {
+    if (payout.createdAt < payoutGte || payout.createdAt >= payoutLt) continue;
+    bucket(monthKey(payout.createdAt)).payoutsVnd += payout.amountVnd;
+  }
+  return [...rows.values()].sort((a, b) => a.month.localeCompare(b.month));
+}
+
+/** Mirrors the JSON trim extraction, trim→model join, GMV ordering and LIMIT in the top-model SQL. */
+function aggregateTopModels(orders: SellerOrderRow[], trims: SellerTrimRow[], gte: Date, limit: number) {
+  const byModel = new Map<string, { modelId: string; modelName: string; orders: number; gmvVnd: bigint }>();
+  for (const orderRow of orders) {
+    if (orderRow.createdAt < gte) continue;
+    const trimId = (orderRow.quote.config as { trimId?: string }).trimId;
+    const model = trims.find((trim) => trim.id === trimId)?.model ?? { id: 'other', name: 'Khác' };
+    const row = byModel.get(model.id) ?? { modelId: model.id, modelName: model.name, orders: 0, gmvVnd: 0n };
+    row.orders += 1;
+    row.gmvVnd += orderRow.amountVnd;
+    byModel.set(model.id, row);
+  }
+  return [...byModel.values()]
+    .sort((a, b) => (b.gmvVnd > a.gmvVnd ? 1 : b.gmvVnd < a.gmvVnd ? -1 : a.modelId.localeCompare(b.modelId)))
+    .slice(0, limit);
 }
 
 /**
- * Builds the service over a fully mocked PrismaService and the real
- * SellingService, so requireSeller runs exactly as in production.
+ * Builds the service over a Prisma double that deliberately has no order or
+ * payout findMany: only aggregate/groupBy/$queryRaw can feed the report.
+ * Aggregate results are derived from the same scenario rows so the assertions
+ * below still prove every formula.
  */
 function makeService(data: MockData = {}) {
+  const orders = data.orders ?? [];
+  const payouts = data.payouts ?? [];
+  const trims = data.trims ?? [];
   const prisma = {
     user: { findUnique: jest.fn().mockResolvedValue(data.user ?? { dealerId: 'd-own' }) },
-    order: { findMany: jest.fn().mockResolvedValue(data.orders ?? []) },
-    payout: { findMany: jest.fn().mockResolvedValue(data.payouts ?? []) },
+    order: {
+      aggregate: jest.fn().mockImplementation(async (args: { where: { createdAt: { gte: Date } } }) =>
+        data.orderAggregate ?? aggregateOrders(orders, args.where.createdAt.gte),
+      ),
+    },
+    payout: {
+      aggregate: jest.fn().mockImplementation(async (args: { where: { createdAt: { gte: Date; lt: Date } } }) =>
+        data.payoutAggregate ?? aggregatePayouts(payouts, args.where.createdAt.gte, args.where.createdAt.lt),
+      ),
+    },
     ledgerEntry: { groupBy: jest.fn().mockResolvedValue(data.ledgerGroups ?? []) },
-    vehicleTrim: { findMany: jest.fn().mockResolvedValue(data.trims ?? []) },
+    $queryRaw: jest.fn().mockImplementation(async (strings: TemplateStringsArray, ...values: unknown[]) => {
+      const sql = strings.join(' ');
+      if (sql.includes('WITH order_months')) {
+        return data.monthRows ?? aggregateMonthRows(orders, payouts, values[1] as Date, values[2] as Date, values[4] as Date, values[5] as Date);
+      }
+      if (sql.includes('VehicleTrim')) {
+        return data.topModelRows ?? aggregateTopModels(orders, trims, values[1] as Date, values[2] as number);
+      }
+      return [];
+    }),
   } as unknown as PrismaService;
   return { service: new SellingStatsService(prisma, new SellingService(prisma)), prisma };
+}
+
+function rawCalls(prisma: PrismaService): unknown[][] {
+  return (prisma.$queryRaw as unknown as jest.Mock).mock.calls;
 }
 
 const ZERO_MONTH = (month: string) => ({
@@ -94,23 +204,35 @@ describe('SellingStatsService.stats aggregation', () => {
 
     const result = await service.stats(SELLER, undefined, 3);
 
-    // Window = Apr..Jun; the read reaches back only far enough for MoM growth.
-    expect(prisma.order.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: { dealerId: 'd-own', status: { not: 'CANCELLED' }, createdAt: { gte: new Date('2025-04-01T00:00:00.000Z') } },
-        orderBy: { createdAt: 'desc' },
-        take: 10_000,
-      }),
-    );
-    expect(prisma.payout.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: { dealerId: 'd-own', status: 'PAID', createdAt: { gte: new Date('2025-04-01T00:00:00.000Z') } },
-        take: 10_000,
-      }),
-    );
-    expect(prisma.vehicleTrim.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { id: { in: ['t-alpha', 't-gone', 't-beta'] } }, take: 10_000 }),
-    );
+    // Window = Apr..Jun; totals use the aggregate window, while the combined
+    // raw series carries the order/payout date bounds as parameters.
+    expect(prisma.order.aggregate).toHaveBeenCalledWith({
+      where: { dealerId: 'd-own', status: { not: 'CANCELLED' }, createdAt: { gte: new Date('2025-04-01T00:00:00.000Z') } },
+      _count: { _all: true },
+      _sum: { amountVnd: true, discountVnd: true, commissionVnd: true },
+    });
+    expect(prisma.payout.aggregate).toHaveBeenCalledWith({
+      where: {
+        dealerId: 'd-own',
+        status: 'PAID',
+        createdAt: { gte: new Date('2025-04-01T00:00:00.000Z'), lt: new Date('2025-07-01T00:00:00.000Z') },
+      },
+      _sum: { amountVnd: true },
+    });
+    expect(rawCalls(prisma)).toHaveLength(2);
+    expect(rawCalls(prisma)[0].slice(1)).toEqual([
+      'd-own',
+      new Date('2025-04-01T00:00:00.000Z'),
+      new Date('2025-07-01T00:00:00.000Z'),
+      'd-own',
+      new Date('2025-04-01T00:00:00.000Z'),
+      new Date('2025-07-01T00:00:00.000Z'),
+    ]);
+    const seriesSql = (rawCalls(prisma)[0][0] as TemplateStringsArray).join(' ');
+    expect(seriesSql).toContain("date_trunc('month'");
+    expect(rawCalls(prisma)[1].slice(1)).toEqual(['d-own', new Date('2025-04-01T00:00:00.000Z'), 5]);
+    const topModelsSql = (rawCalls(prisma)[1][0] as TemplateStringsArray).join(' ');
+    expect(topModelsSql).toContain('LIMIT');
 
     expect(result.dealerId).toBe('d-own');
     expect(result.months).toBe(3);
@@ -162,6 +284,71 @@ describe('SellingStatsService.stats aggregation', () => {
     expect(result.series).toEqual([ZERO_MONTH('2025-05'), ZERO_MONTH('2025-06')]);
     expect(result.topModels).toEqual([]); // 'Khác' only appears when such orders exist
   });
+
+  it('builds stats exclusively from aggregate/groupBy/$queryRaw with counts beyond the old row cap in full', async () => {
+    jest.useFakeTimers();
+    jest.setSystemTime(NOW);
+    // No order/payout findMany exists on this double at all, so the pre-fix
+    // implementation cannot even start either take:10_000 slice. The mocked
+    // aggregate represents 10_001 rows and every sum must reach the report.
+    const prisma = {
+      order: {
+        aggregate: jest.fn().mockResolvedValue({
+          _count: { _all: 10_001 },
+          _sum: { amountVnd: 50_000_000n, discountVnd: 1_000_000n, commissionVnd: 2_000_000n },
+        }),
+      },
+      payout: { aggregate: jest.fn().mockResolvedValue({ _sum: { amountVnd: 3_000_000n } }) },
+      ledgerEntry: { groupBy: jest.fn().mockResolvedValue([]) },
+      $queryRaw: jest.fn().mockImplementation(async (strings: TemplateStringsArray) => {
+        if (strings.join(' ').includes('WITH order_months')) {
+          return [
+            {
+              month: '2025-06',
+              orders: 10_001,
+              gmvVnd: 50_000_000n,
+              netRevenueVnd: 49_000_000n,
+              commissionVnd: 2_000_000n,
+              discountVnd: 1_000_000n,
+              payoutsVnd: 3_000_000n,
+            },
+          ];
+        }
+        return [{ modelId: 'm1', modelName: 'Model One', orders: 10_001, gmvVnd: 50_000_000n }];
+      }),
+    } as unknown as PrismaService;
+    const service = new SellingStatsService(prisma, new SellingService(prisma));
+
+    const result = await service.stats(ADMIN, 'd1', 1);
+
+    expect((prisma.order as never as Record<string, unknown>).findMany).toBeUndefined();
+    expect((prisma.payout as never as Record<string, unknown>).findMany).toBeUndefined();
+    expect(result.totals).toEqual({
+      orders: 10_001,
+      gmvVnd: '50000000',
+      netRevenueVnd: '49000000',
+      commissionVnd: '2000000',
+      discountAbsorbedVnd: '1000000',
+      avgOrderValueVnd: '4999',
+      payoutPaidVnd: '3000000',
+      balanceVnd: '0',
+    });
+    expect(result.series).toEqual([
+      {
+        month: '2025-06',
+        orders: 10_001,
+        gmvVnd: '50000000',
+        netRevenueVnd: '49000000',
+        commissionVnd: '2000000',
+        discountVnd: '1000000',
+        payoutsVnd: '3000000',
+      },
+    ]);
+    expect(result.topModels).toEqual([{ modelId: 'm1', modelName: 'Model One', orders: 10_001, gmvVnd: '50000000' }]);
+    expect(prisma.order.aggregate).toHaveBeenCalledTimes(1);
+    expect(prisma.payout.aggregate).toHaveBeenCalledTimes(1);
+    expect(prisma.$queryRaw).toHaveBeenCalledTimes(2);
+  });
 });
 
 describe('SellingStatsService.stats MoM growth window', () => {
@@ -181,9 +368,17 @@ describe('SellingStatsService.stats MoM growth window', () => {
 
     const result = await service.stats(SELLER, undefined, 1);
 
-    expect(prisma.order.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({ where: expect.objectContaining({ createdAt: { gte: new Date('2025-05-01T00:00:00.000Z') } }) }),
+    expect(prisma.order.aggregate).toHaveBeenCalledWith(
+      expect.objectContaining({ where: expect.objectContaining({ createdAt: { gte: new Date('2025-06-01T00:00:00.000Z') } }) }),
     );
+    expect(rawCalls(prisma)[0].slice(1)).toEqual([
+      'd-own',
+      new Date('2025-05-01T00:00:00.000Z'),
+      new Date('2025-07-01T00:00:00.000Z'),
+      'd-own',
+      new Date('2025-06-01T00:00:00.000Z'),
+      new Date('2025-07-01T00:00:00.000Z'),
+    ]);
     expect(result.series).toHaveLength(1); // only the current month is in the series
     expect(result.series[0]).toEqual({
       month: '2025-06',
@@ -223,15 +418,17 @@ describe('SellingStatsService window validation and scoping', () => {
 
     await service.stats(SELLER);
 
-    expect(prisma.order.findMany).toHaveBeenCalledWith(
+    expect(prisma.order.aggregate).toHaveBeenCalledWith(
       expect.objectContaining({ where: expect.objectContaining({ createdAt: { gte: new Date('2025-01-01T00:00:00.000Z') } }) }),
     );
-    expect(prisma.payout.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: { dealerId: 'd-own', status: 'PAID', createdAt: { gte: new Date('2025-01-01T00:00:00.000Z') } },
-        take: 10_000,
-      }),
-    );
+    expect(rawCalls(prisma)[0].slice(1)).toEqual([
+      'd-own',
+      new Date('2025-01-01T00:00:00.000Z'),
+      new Date('2025-07-01T00:00:00.000Z'),
+      'd-own',
+      new Date('2025-01-01T00:00:00.000Z'),
+      new Date('2025-07-01T00:00:00.000Z'),
+    ]);
 
     await expect(service.stats(SELLER, undefined, 0)).rejects.toThrow(BadRequestException);
     await expect(service.stats(SELLER, undefined, 25)).rejects.toThrow(BadRequestException);
@@ -246,7 +443,7 @@ describe('SellingStatsService window validation and scoping', () => {
     // A seller's dealerId query is carried but ignored by requireSeller.
     await service.stats(SELLER, 'd-other');
     expect(prisma.user.findUnique).toHaveBeenCalledWith({ where: { id: 'u-seller' }, select: { dealerId: true } });
-    expect(prisma.order.findMany).toHaveBeenCalledWith(
+    expect(prisma.order.aggregate).toHaveBeenCalledWith(
       expect.objectContaining({ where: expect.objectContaining({ dealerId: 'd-own' }) }),
     );
 
@@ -254,12 +451,12 @@ describe('SellingStatsService window validation and scoping', () => {
     // dealer and can never inspect another one.
     await expect(service.stats(ADMIN)).rejects.toThrow('dealerId required');
     await service.stats(ADMIN, 'd-picked');
-    expect(prisma.order.findMany).toHaveBeenLastCalledWith(
+    expect(prisma.order.aggregate).toHaveBeenLastCalledWith(
       expect.objectContaining({ where: expect.objectContaining({ dealerId: 'd-picked' }) }),
     );
 
     await service.stats(MANAGER); // no query: pinned to the bound dealer 'd-own'
-    expect(prisma.order.findMany).toHaveBeenLastCalledWith(
+    expect(prisma.order.aggregate).toHaveBeenLastCalledWith(
       expect.objectContaining({ where: expect.objectContaining({ dealerId: 'd-own' }) }),
     );
     await expect(service.stats(MANAGER, 'd-other')).rejects.toThrow('Dealer scope mismatch');
@@ -300,11 +497,12 @@ describe('SellingStats module and controller wiring', () => {
 
     await controller.stats(SELLER, { months: 2 });
 
-    expect(prisma.order.findMany).toHaveBeenCalledWith(
+    expect(prisma.order.aggregate).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({ dealerId: 'd-own', createdAt: { gte: new Date('2025-05-01T00:00:00.000Z') } }),
-        take: 10_000,
       }),
     );
+    expect(rawCalls(prisma)[0][1]).toBe('d-own');
+    expect(rawCalls(prisma)[0][2]).toEqual(new Date('2025-05-01T00:00:00.000Z'));
   });
 });

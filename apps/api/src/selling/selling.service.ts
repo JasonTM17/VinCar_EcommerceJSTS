@@ -20,6 +20,19 @@ function monthKey(date: Date): string {
   return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}`;
 }
 
+/**
+ * One row of the monthly revenue raw aggregation. `orders` is cast to int4 in
+ * SQL and the sums to bigint, because COUNT is int8 and SUM(bigint) is numeric
+ * in Postgres — the casts make Prisma deserialize them as number/BigInt.
+ */
+interface RevenueMonthAggregateRow {
+  month: string;
+  orders: number;
+  gmvVnd: bigint;
+  netRevenueVnd: bigint;
+  commissionVnd: bigint;
+}
+
 @Injectable()
 export class SellingService {
   constructor(private readonly prisma: PrismaService) {}
@@ -38,14 +51,23 @@ export class SellingService {
   async overview(user: AuthUser, dealerIdQuery?: string) {
     const dealerId = await this.requireSeller(user, dealerIdQuery);
 
-    const [dealer, orders, ledgerGroups, payoutGroups, unitGroups, testDriveTotal, testDriveUpcoming] = await Promise.all([
+    const [dealer, orderTotals, statusGroups, recentOrders, ledgerGroups, payoutGroups, unitGroups, testDriveTotal, testDriveUpcoming] = await Promise.all([
       this.prisma.dealer.findUnique({ where: { id: dealerId }, select: { id: true, name: true, province: true, city: true, status: true } }),
-      // One bounded read feeds every order-derived section, so the dashboard cannot disagree with itself.
+      // Money totals are SUM-ed in Postgres over every non-cancelled order;
+      // a row-capped read would silently truncate them past the cap.
+      this.prisma.order.aggregate({
+        where: { dealerId, status: { not: 'CANCELLED' } },
+        _sum: { amountVnd: true, discountVnd: true, commissionVnd: true },
+      }),
+      // The status funnel is a small cardinality GROUP BY (one row per status),
+      // so the total is exact no matter how many orders the dealer has.
+      this.prisma.order.groupBy({ by: ['status'], where: { dealerId }, _count: { _all: true } }),
+      // recentOrders is a display list, not a total: it stays a tiny bounded page.
       this.prisma.order.findMany({
         where: { dealerId },
-        select: { id: true, status: true, amountVnd: true, discountVnd: true, commissionVnd: true, createdAt: true },
+        select: { id: true, status: true, amountVnd: true, discountVnd: true, createdAt: true },
         orderBy: { createdAt: 'desc' },
-        take: 10_000,
+        take: 5,
       }),
       this.prisma.ledgerEntry.groupBy({ by: ['direction'], where: { dealerId }, _sum: { amountVnd: true } }),
       this.prisma.payout.groupBy({ by: ['status'], where: { dealerId, status: { in: ['PENDING', 'APPROVED'] } }, _sum: { amountVnd: true } }),
@@ -57,16 +79,15 @@ export class SellingService {
     if (!dealer) throw new NotFoundException('Dealer not found');
 
     const byStatus: Record<string, number> = {};
-    let gmvVnd = 0n;
-    let netRevenueVnd = 0n;
-    let commissionVnd = 0n;
-    for (const order of orders) {
-      byStatus[order.status] = (byStatus[order.status] ?? 0) + 1;
-      if (order.status === 'CANCELLED') continue; // cancelled orders never count as revenue
-      gmvVnd += order.amountVnd;
-      netRevenueVnd += order.amountVnd - order.discountVnd;
-      commissionVnd += order.commissionVnd;
+    let totalOrders = 0;
+    for (const group of statusGroups) {
+      byStatus[group.status] = group._count._all;
+      totalOrders += group._count._all;
     }
+    const gmvVnd = orderTotals._sum.amountVnd ?? 0n;
+    const discountVnd = orderTotals._sum.discountVnd ?? 0n;
+    const netRevenueVnd = gmvVnd - discountVnd;
+    const commissionVnd = orderTotals._sum.commissionVnd ?? 0n;
 
     const ledgerSum = (direction: string) =>
       ledgerGroups.filter((row) => row.direction === direction).reduce((sum, row) => sum + (row._sum.amountVnd ?? 0n), 0n);
@@ -76,7 +97,7 @@ export class SellingService {
     return {
       dealer,
       orders: {
-        total: orders.length,
+        total: totalOrders,
         byStatus,
         depositPaid: byStatus.DEPOSIT_PAID ?? 0,
         delivered: byStatus.DELIVERED ?? 0,
@@ -99,7 +120,7 @@ export class SellingService {
         sold: unitCount('SOLD'),
       },
       testDrives: { upcoming: testDriveUpcoming, total: testDriveTotal },
-      recentOrders: orders.slice(0, 5).map((order) => ({
+      recentOrders: recentOrders.map((order) => ({
         id: order.id,
         status: order.status,
         amountVnd: order.amountVnd,
@@ -136,14 +157,26 @@ export class SellingService {
 
     const now = new Date();
     const windowStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - (window - 1), 1));
+    const nextMonthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
 
-    // Newest rows are kept when the window overflows this bounded read.
-    const orders = await this.prisma.order.findMany({
-      where: { dealerId, status: { not: 'CANCELLED' }, createdAt: { gte: windowStart } },
-      select: { createdAt: true, amountVnd: true, discountVnd: true, commissionVnd: true },
-      orderBy: { createdAt: 'desc' },
-      take: 10_000,
-    });
+    // The month buckets cannot be expressed in the Prisma query API. date_trunc
+    // does the bucketing in Postgres over every matching row, which matches the
+    // old createdAt.toISOString().slice(0, 7) keys exactly without a row cap.
+    const monthRows = await this.prisma.$queryRaw<RevenueMonthAggregateRow[]>`
+      SELECT
+        to_char(date_trunc('month', "createdAt"), 'YYYY-MM') AS month,
+        COUNT(*)::int AS orders,
+        SUM("amountVnd")::bigint AS "gmvVnd",
+        SUM("amountVnd" - "discountVnd")::bigint AS "netRevenueVnd",
+        SUM("commissionVnd")::bigint AS "commissionVnd"
+      FROM "Order"
+      WHERE "dealerId" = ${dealerId}
+        AND "status" <> 'CANCELLED'
+        AND "createdAt" >= ${windowStart}
+        AND "createdAt" < ${nextMonthStart}
+      GROUP BY 1
+      ORDER BY 1 ASC
+    `;
 
     const buckets = new Map<
       string,
@@ -154,13 +187,13 @@ export class SellingService {
       buckets.set(key, { month: key, orders: 0, gmvVnd: 0n, netRevenueVnd: 0n, commissionVnd: 0n });
     }
 
-    for (const order of orders) {
-      const bucket = buckets.get(monthKey(order.createdAt));
+    for (const row of monthRows) {
+      const bucket = buckets.get(row.month);
       if (!bucket) continue; // outside the window; unreachable given the where clause
-      bucket.orders += 1;
-      bucket.gmvVnd += order.amountVnd;
-      bucket.netRevenueVnd += order.amountVnd - order.discountVnd;
-      bucket.commissionVnd += order.commissionVnd;
+      bucket.orders = row.orders;
+      bucket.gmvVnd = row.gmvVnd;
+      bucket.netRevenueVnd = row.netRevenueVnd;
+      bucket.commissionVnd = row.commissionVnd;
     }
 
     return [...buckets.values()]; // seeded in ascending month order
