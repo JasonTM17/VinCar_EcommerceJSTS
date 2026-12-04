@@ -88,6 +88,13 @@ export class InventoryService {
       if (!order) throw new NotFoundException('Order not found');
       if (order.status !== 'DEPOSIT_PAID') throw new BadRequestException(`Only DEPOSIT_PAID orders can be allocated (current: ${order.status})`);
 
+      // Claim the order transition first and conditionally: a concurrent cancel
+      // that already committed leaves zero rows matched, and any later throw
+      // rolls this back inside the same transaction — so the order can never
+      // end up ALLOCATED while its refund is in flight.
+      const claimed = await tx.order.updateMany({ where: { id: orderId, status: 'DEPOSIT_PAID' }, data: { status: 'ALLOCATED' } });
+      if (claimed.count === 0) throw new BadRequestException('Order state changed; refresh and retry');
+
       const unit = await tx.vehicleUnit.findUnique({ where: { id: vehicleUnitId } });
       if (!unit || unit.dealerId !== order.dealerId) throw new NotFoundException('Unit not found for this dealer');
       if (unit.status !== 'IN_STOCK' && unit.status !== 'RESERVED') throw new BadRequestException(`Unit is not available (status: ${unit.status})`);
@@ -95,9 +102,17 @@ export class InventoryService {
         throw new BadRequestException('Unit is reserved for another order');
       }
 
+      // A RESERVED unit is only claimable when this order itself holds it —
+      // never a unit reserved by a different order, even if it flipped back
+      // to IN_STOCK and got re-reserved between our read and this write.
       const allocated = await tx.$executeRaw`
         UPDATE "VehicleUnit" SET "status" = 'ALLOCATED', "vin" = COALESCE("vin", ${`VIN-${unit.id}`})
-        WHERE "id" = ${unit.id} AND "status" IN ('IN_STOCK', 'RESERVED')
+        WHERE "id" = ${unit.id} AND (
+          "status" = 'IN_STOCK'
+          OR ("status" = 'RESERVED' AND "id" IN (
+            SELECT "vehicleUnitId" FROM "InventoryReservation" WHERE "orderId" = ${orderId} AND "status" = 'HELD'
+          ))
+        )
       `;
       if (allocated === 0) throw new BadRequestException('Unit state changed; refresh and retry');
 
@@ -107,7 +122,7 @@ export class InventoryService {
         await tx.inventoryReservation.create({ data: { orderId, vehicleUnitId: unit.id, status: 'CONVERTED', expiresAt: new Date() } });
       }
 
-      return tx.order.update({ where: { id: orderId }, data: { status: 'ALLOCATED' }, include: { reservation: { include: { vehicleUnit: true } } } });
+      return tx.order.findUniqueOrThrow({ where: { id: orderId }, include: { reservation: { include: { vehicleUnit: true } } } });
     });
   }
 

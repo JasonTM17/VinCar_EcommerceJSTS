@@ -63,6 +63,8 @@ describe('InventoryService.allocate race guard', () => {
       order: {
         findUnique: jest.fn().mockResolvedValue({ id: 'ord-1', dealerId: 'dealer-1', status: 'DEPOSIT_PAID', reservation }),
         update: jest.fn().mockResolvedValue({}),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+        findUniqueOrThrow: jest.fn().mockResolvedValue({ id: 'ord-1', status: 'ALLOCATED' }),
       },
       vehicleUnit: { findUnique: jest.fn().mockResolvedValue({ id: 'unit-1', dealerId: 'dealer-1', status: unitStatus }) },
       inventoryReservation: { update: jest.fn().mockResolvedValue({}), create: jest.fn().mockResolvedValue({}) },
@@ -86,5 +88,44 @@ describe('InventoryService.allocate race guard', () => {
     await expect(service.allocate('ord-1', 'unit-1')).rejects.toThrow('Unit state changed');
     expect(tx.inventoryReservation.update).not.toHaveBeenCalled();
     expect(tx.order.update).not.toHaveBeenCalled();
+  });
+
+  it('rejects without touching the unit when the order claim loses a concurrent cancel race', async () => {
+    // The read returned DEPOSIT_PAID but a concurrent cancel committed first:
+    // the conditional claim matches zero rows. No unit UPDATE may execute —
+    // before the fix the raw unit UPDATE ran and the final order.update
+    // unconditionally overwrote CANCELLED back to ALLOCATED.
+    const tx = allocateTx('IN_STOCK', 1);
+    tx.order.updateMany = jest.fn().mockResolvedValue({ count: 0 });
+    const prisma = { $transaction: jest.fn(async (cb: (tx: unknown) => unknown) => cb(tx)) } as unknown as PrismaService;
+    const service = new InventoryService(prisma);
+    await expect(service.allocate('ord-1', 'unit-1')).rejects.toThrow();
+    expect(tx.$executeRaw).not.toHaveBeenCalled();
+    expect(tx.inventoryReservation.update).not.toHaveBeenCalled();
+    expect(tx.order.update).not.toHaveBeenCalled();
+  });
+
+  it('claims the order conditionally before touching stock on the happy path', async () => {
+    const tx = allocateTx('RESERVED', 1, { id: 'res-1', status: 'HELD', vehicleUnitId: 'unit-1' });
+    tx.order.updateMany = jest.fn().mockResolvedValue({ count: 1 });
+    tx.order.findUniqueOrThrow = jest.fn().mockResolvedValue({ id: 'ord-1', status: 'ALLOCATED' });
+    const prisma = { $transaction: jest.fn(async (cb: (tx: unknown) => unknown) => cb(tx)) } as unknown as PrismaService;
+    const service = new InventoryService(prisma);
+    await service.allocate('ord-1', 'unit-1');
+    expect(tx.order.updateMany).toHaveBeenCalledWith({ where: { id: 'ord-1', status: 'DEPOSIT_PAID' }, data: { status: 'ALLOCATED' } });
+    expect(tx.inventoryReservation.update).toHaveBeenCalledWith({ where: { id: 'res-1' }, data: { status: 'CONVERTED', vehicleUnitId: 'unit-1' } });
+  });
+
+  it('tightens the raw unit claim so a foreign RESERVED unit cannot be stolen', async () => {
+    const tx = allocateTx('IN_STOCK', 1);
+    tx.order.updateMany = jest.fn().mockResolvedValue({ count: 1 });
+    tx.order.findUniqueOrThrow = jest.fn().mockResolvedValue({ id: 'ord-1', status: 'ALLOCATED' });
+    const prisma = { $transaction: jest.fn(async (cb: (tx: unknown) => unknown) => cb(tx)) } as unknown as PrismaService;
+    const service = new InventoryService(prisma);
+    await service.allocate('ord-1', 'unit-1');
+    const fragments = tx.$executeRaw.mock.calls[0][0];
+    const sqlText = fragments.join ? fragments.join('') : String(fragments);
+    expect(sqlText).toContain('InventoryReservation');
+    expect(sqlText).toContain('HELD');
   });
 });
