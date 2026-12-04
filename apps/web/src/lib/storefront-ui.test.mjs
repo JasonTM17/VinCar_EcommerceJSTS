@@ -276,3 +276,22 @@ test("search uses the catalog text query and a missing VR url is unavailable", (
   assert.equal(ui.themeFromStorage("light"), "light");
   assert.equal(ui.themeFromStorage(null), "light");
 });
+
+test("colorAwareCarImage prefers the picked color image, then catalog fallbacks", () => {
+  const vehicle = { slug: "vf-7", heroImage: "https://cdn.example/hero.webp", cardImage: "https://cdn.example/card.webp" };
+  assert.equal(
+    ui.colorAwareCarImage(vehicle, { imageUrl: "https://cdn.example/blue.webp" }),
+    "https://cdn.example/blue.webp",
+  );
+  assert.equal(ui.colorAwareCarImage(vehicle, { imageUrl: null }), "https://cdn.example/card.webp");
+  assert.equal(ui.colorAwareCarImage(vehicle, null), "https://cdn.example/card.webp");
+  const noCard = { slug: "vf-7", heroImage: "https://cdn.example/hero.webp", cardImage: null };
+  assert.equal(ui.colorAwareCarImage(noCard, null), "https://cdn.example/hero.webp");
+  const bare = { slug: "vf-7", heroImage: null, cardImage: null };
+  assert.ok(ui.colorAwareCarImage(bare, undefined).length > 0, "slug fallback always returns art");
+  assert.equal(
+    ui.colorAwareCarImage(vehicle, { imageUrl: "  " }),
+    "https://cdn.example/card.webp",
+    "blank imageUrl is ignored",
+  );
+});
