@@ -2,7 +2,7 @@
 
 Modular monolith: Next.js (apps/web) → NestJS REST API (apps/api) → PostgreSQL (Prisma) + Redis; BullMQ worker later. Shared pure-TS logic in packages/pricing + shared-js (JS/ESM with JSDoc).
 
-Modules in api: health, auth, users, catalog, recommendations, dealers, test-drives, quotes, orders, payments, notifications, admin, promotions, marketing, settlement, selling, inventory, analytics, finance, cms, chat, rag.
+Modules in api (see `apps/api/src/app.module.ts`): health, auth, audit, catalog, recommendations, dealers, test-drives, quotes, orders, payments, notifications, admin, promotions, marketing, settlement, selling, inventory, analytics, finance, pricing, my-finance, cms, chat, rag. `docs/engineering.md` is the authoritative invariant list; this document describes the contracts behind them.
 
 ## Web design system
 
@@ -58,7 +58,7 @@ The chunk cache, CMS lifecycle hub and flag cache are in-process state per repli
 
 - `DATABASE_URL` — required (PostgreSQL connection string); the API and worker refuse to start without it.
 - `JWT_SECRET` and `PAYMENT_WEBHOOK_SECRET` — in production (`NODE_ENV=production`) both must be set to non-default values; `assertRequiredEnv` rejects the development fallbacks (`dev-secret` / `mock-secret`) so a misconfigured deployment fails fast.
-- `MOCK_PAYMENTS_ENABLED` — only honored outside production; leave unset/`false` in production so mock payments stay disabled.
+- `MOCK_PAYMENTS_ENABLED` — the mock completion endpoint (`completeMockPayment`) 404s in production unless this is explicitly `'true'`; outside production the endpoint is always available (`apps/api/src/payments/payments.service.ts`). Leave it unset in production unless the deployment still runs the sandbox provider.
 - `WEB_ORIGIN` — comma-separated allowed storefront origins for CORS (default `http://localhost:3000`).
 - `TRUST_PROXY` — Express trusted-proxy setting; defaults to `1` in production, off otherwise.
 - `SWAGGER_ENABLED` — production `/docs` is disabled unless this is explicitly `true`.
