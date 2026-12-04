@@ -4,9 +4,10 @@ import { useEffect, useState, use } from "react";
 import Link from "next/link";
 import { BadgeCheck, Calculator, Loader2 } from "lucide-react";
 import { apiFetch, type Vehicle } from "@/lib/api";
-import { getCarImage, getDisplayVehicleName, isShowroomVehicle } from "@/lib/car-assets";
+import { getCarImage, getDisplayColorName, getDisplayVehicleName, isShowroomVehicle } from "@/lib/car-assets";
 import { formatVND } from "@/lib/formatters";
 import { apiErrorMessageVi } from "@/lib/api-error-vi";
+import { ColorSwatch } from "@/components/vehicles/ColorSwatch";
 
 type OnRoadResult = {
   configuration: { trimName: string; modelName: string; colorName: string | null; optionIds: string[] };
@@ -223,20 +224,15 @@ export default function OnRoad({
                 </label>
                 <div className="flex flex-wrap gap-2">
                   {trim.colors.map((c) => (
-                    <button
+                    <ColorSwatch
                       key={c.id}
-                      type="button"
-                      onClick={() => setColorId(c.id)}
-                      className={`flex items-center gap-2 rounded-full border px-3.5 py-1.5 text-xs font-medium transition-all cursor-pointer ${
-                        colorId === c.id
-                          ? "border-[#0066CC] bg-blue-50/60 text-slate-950 font-bold"
-                          : "border-slate-200 text-slate-700 hover:bg-slate-50"
-                      }`}
-                    >
-                      <span className="h-3.5 w-3.5 rounded-full border border-slate-300" style={{ backgroundColor: c.hex }} />
-                      <span>{c.name}</span>
-                      {c.surchargeVnd !== "0" && <span className="text-slate-400 font-normal">+{formatVND(c.surchargeVnd)}</span>}
-                    </button>
+                      variant="row"
+                      hex={c.hex}
+                      name={c.name}
+                      surchargeVnd={c.surchargeVnd}
+                      selected={colorId === c.id}
+                      onSelect={() => setColorId(c.id)}
+                    />
                   ))}
                 </div>
               </div>
@@ -339,7 +335,7 @@ export default function OnRoad({
                     </h3>
                     <p className="text-xs text-slate-500 mt-0.5">
                       Đăng ký tại: <strong>{PROVINCE_LABELS[province] ?? province}</strong> • Màu:{" "}
-                      {result.configuration.colorName ?? "Tiêu chuẩn"}
+                      {result.configuration.colorName ? getDisplayColorName(result.configuration.colorName) : "Tiêu chuẩn"}
                     </p>
                   </div>
                 </div>

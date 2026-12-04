@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { use, useEffect, useState } from "react";
 import Link from "next/link";
-import { getCarImage, isShowroomVehicle } from "@/lib/car-assets";
-import { apiFetch, type Vehicle, type VehicleTrim } from "@/lib/api";
+import { getCarImage, getDisplayColorName, isShowroomVehicle } from "@/lib/car-assets";
+import { apiFetch, type ExteriorColor, type Vehicle, type VehicleTrim } from "@/lib/api";
 import { formatVND } from "@/lib/formatters";
+import { ColorSwatch } from "@/components/vehicles/ColorSwatch";
 
 interface CarSpec {
   name: string;
@@ -158,9 +159,17 @@ function lowestTrimPriceVnd(trims: VehicleTrim[]): bigint | null {
   return lowest;
 }
 
-export default function ComparePage() {
+export default function ComparePage({
+  searchParams,
+}: {
+  searchParams?: Promise<{ color1?: string; color2?: string }>;
+}) {
+  // ?color1=<colorId>&color2=<colorId> preselect the exterior color of each column.
+  const sp = searchParams ? use(searchParams) : {};
   const [slug1, setSlug1] = useState("vf-6");
   const [slug2, setSlug2] = useState("vf-7");
+  const [colorPick1, setColorPick1] = useState("");
+  const [colorPick2, setColorPick2] = useState("");
   const [liveBySlug, setLiveBySlug] = useState<Map<string, Vehicle>>(new Map());
   const [priceError, setPriceError] = useState(false);
 
@@ -187,6 +196,44 @@ export default function ComparePage() {
   const car2 = CAR_SPECS_DATA[slug2] || CAR_SPECS_DATA["vf-7"];
 
   const modelKeys = Object.keys(CAR_SPECS_DATA);
+
+  // Exterior colors come from live server data — each vehicle's first trim.
+  const firstTrimColors = (slug: string): ExteriorColor[] => liveBySlug.get(slug)?.trims[0]?.colors ?? [];
+  const colors1 = firstTrimColors(car1.slug);
+  const colors2 = firstTrimColors(car2.slug);
+  const activeColor1 = colors1.find((c) => c.id === colorPick1) ?? colors1.find((c) => c.id === sp.color1) ?? colors1[0] ?? null;
+  const activeColor2 = colors2.find((c) => c.id === colorPick2) ?? colors2.find((c) => c.id === sp.color2) ?? colors2[0] ?? null;
+
+  function renderColorCell(colors: ExteriorColor[], activeColor: ExteriorColor | null, onPick: (id: string) => void) {
+    if (colors.length === 0) {
+      return <span className="text-slate-400">—</span>;
+    }
+    return (
+      <div className="flex flex-col items-center md:items-start gap-2">
+        <div className="flex flex-wrap items-center justify-center md:justify-start gap-3 py-1">
+          {colors.map((color) => (
+            <ColorSwatch
+              key={color.id}
+              variant="dot"
+              hex={color.hex}
+              name={color.name}
+              surchargeVnd={color.surchargeVnd}
+              selected={activeColor?.id === color.id}
+              onSelect={() => onPick(color.id)}
+            />
+          ))}
+        </div>
+        {activeColor && (
+          <p className="text-xs font-semibold text-[#0B0B0C]">
+            {getDisplayColorName(activeColor.name)}
+            {activeColor.surchargeVnd !== "0" && (
+              <span className="text-slate-400 font-normal"> (+{formatVND(activeColor.surchargeVnd)})</span>
+            )}
+          </p>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className="bg-[#FAF9F6] min-h-screen text-[#0B0B0C] pb-24 pt-20">
@@ -329,6 +376,12 @@ export default function ComparePage() {
               <div className="md:col-span-4 font-bold text-emerald-800">Lệ phí trước bạ (Nghị định 10)</div>
               <div className="md:col-span-4 font-extrabold text-emerald-700 text-center md:text-left">0 VNĐ (Miễn 100%)</div>
               <div className="md:col-span-4 font-extrabold text-emerald-700 text-center md:text-left">0 VNĐ (Miễn 100%)</div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-12 py-3 px-6 hover:bg-slate-50">
+              <div className="md:col-span-4 font-semibold text-slate-600 flex items-center">Màu ngoại thất</div>
+              <div className="md:col-span-4 text-center md:text-left">{renderColorCell(colors1, activeColor1, setColorPick1)}</div>
+              <div className="md:col-span-4 text-center md:text-left">{renderColorCell(colors2, activeColor2, setColorPick2)}</div>
             </div>
           </div>
 
