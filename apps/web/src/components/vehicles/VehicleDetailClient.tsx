@@ -52,6 +52,10 @@ export function VehicleDetailClient({ vehicle }: VehicleDetailClientProps) {
 
   const totalPrice =
     BigInt(activeTrim?.basePriceVnd ?? "0") + BigInt(activeColor?.surchargeVnd ?? "0");
+  const activeColorSurchargeLabel =
+    activeColor && activeColor.surchargeVnd !== "0"
+      ? `Phụ phí màu này: +${formatVND(activeColor.surchargeVnd)}`
+      : "Đã bao gồm";
   const maxRange = Math.max(editorial?.rangeKm ?? 0, ...vehicle.trims.map((t) => t.rangeKm || 0));
   const readout = detailReadout({ seats: vehicle.seats, trim: activeTrim, editorial });
   const cutout = detailTurntableImage(vehicle, activeColor);
@@ -241,9 +245,12 @@ export function VehicleDetailClient({ vehicle }: VehicleDetailClientProps) {
                   className="w-full max-w-[560px]"
                   imageClassName="h-auto w-full object-contain drop-shadow-[0_14px_20px_rgba(0,0,0,0.12)]"
                 />
-                <div className="mt-6 flex w-full items-center justify-between border-t border-black/[0.06] pt-4 text-xs">
+                <div className="mt-6 flex w-full flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-black/[0.06] pt-4 text-xs">
                   <span className="font-semibold uppercase tracking-[0.12em] text-[#666666]">Màu đang chọn</span>
-                  <span className="font-bold text-[#111111]">{getDisplayColorName(activeColor?.name)}</span>
+                  <span className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1">
+                    <span className="font-bold text-[#111111]">{getDisplayColorName(activeColor?.name)}</span>
+                    <span className="text-[11px] font-semibold tabular-nums text-[#666666]">{activeColorSurchargeLabel}</span>
+                  </span>
                 </div>
               </div>
             </div>
@@ -289,8 +296,10 @@ export function VehicleDetailClient({ vehicle }: VehicleDetailClientProps) {
                           key={color.id}
                           type="button"
                           aria-label={getDisplayColorName(color.name)}
+                          aria-pressed={selected}
+                          title={`${getDisplayColorName(color.name)}${color.surchargeVnd !== "0" ? ` (+${formatVND(color.surchargeVnd)})` : ""}`}
                           onClick={() => selectColor(color.id)}
-                          className={`flex h-11 w-11 items-center justify-center rounded-full transition ${
+                          className={`flex h-11 w-11 items-center justify-center rounded-full transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF1B2D] focus-visible:ring-offset-2 ${
                             selected ? "scale-110 ring-2 ring-[#FF1B2D] ring-offset-4 ring-offset-[#F2F2F2]" : "ring-1 ring-black/15 hover:scale-105"
                           }`}
                           style={{ backgroundColor: color.hex }}
