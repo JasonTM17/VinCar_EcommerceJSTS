@@ -195,7 +195,7 @@ export class CmsService {
       });
       return updated;
     });
-    this.emitLifecycle(page, 'published');
+    if (page.status === 'PUBLISHED') this.emitLifecycle(page, 'published');
     return page;
   }
 
@@ -290,6 +290,9 @@ export class CmsService {
   }
 
   private emitLifecycle(page: CmsPage, action: CmsPageLifecycleEvent['action']) {
+    // The events channel is public: never broadcast the slug of content that
+    // is not and never was publicly published (unannounced drafts).
+    if (page.status !== 'PUBLISHED' && page.publishedVersion === null) return;
     this.events.emit({
       action,
       pageId: page.id,
