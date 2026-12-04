@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
+import { Reflector } from "three/examples/jsm/objects/Reflector.js";
 import { DRACOLoader } from "three/examples/jsm/loaders/DRACOLoader.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
@@ -251,6 +252,115 @@ function createFloorShadowTexture(): THREE.CanvasTexture {
   return tex;
 }
 
+// Grayscale radial falloff for the showroom floor apron's alphaMap (alphaMap
+// samples the green channel; fractions are of the plane half-size). Stays
+// solid while the shader-side vignette darkening ramps up, then melts to zero
+// well inside the plane edge so the disc never shows a hard silhouette against
+// the page gradient behind the alpha canvas. Deliberately left in the default
+// (linear) color space so the falloff is read exactly as painted.
+function createBackdropFadeTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement("canvas");
+  canvas.width = 512;
+  canvas.height = 512;
+  const ctx = canvas.getContext("2d");
+  if (ctx) {
+    const grad = ctx.createRadialGradient(256, 256, 0, 256, 256, 256);
+    grad.addColorStop(0, "#ffffff");
+    grad.addColorStop(0.36, "#ffffff");
+    grad.addColorStop(0.58, "#9c9c9c");
+    grad.addColorStop(0.74, "#3d3d3d");
+    grad.addColorStop(0.88, "#000000");
+    grad.addColorStop(1, "#000000");
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 512, 512);
+  }
+  return new THREE.CanvasTexture(canvas);
+}
+
+// Radial darkening injected into the floor apron's standard material. A plain
+// alpha fade cannot melt the pedestal into the page gradient on its own: the
+// metalness-driven grazing reflections keep the floor bright no matter how
+// transparent it gets, so semi-transparent zones read as a gray sheet. The
+// injected mix() attenuates the fully-lit outgoingLight (diffuse, specular and
+// env alike) toward the page gradient's edge color first, and the alpha fade
+// then dissolves an already-matching tone — the seam becomes invisible.
+// Fractions are of the plane half-size; the ramp spans radii 3.5–6.7 in stage
+// units, starting right at the pedestal rim.
+function injectBackdropVignette(
+  material: THREE.MeshStandardMaterial,
+  vignetteColor: THREE.Color,
+): void {
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.vignetteColor = { value: vignetteColor };
+    shader.vertexShader = shader.vertexShader
+      .replace("#include <common>", "#include <common>\nvarying float vVigR;")
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvVigR = length( position.xy ) / 14.0;");
+    shader.fragmentShader = shader.fragmentShader
+      .replace("#include <common>", "#include <common>\nvarying float vVigR;\nuniform vec3 vignetteColor;")
+      .replace(
+        "#include <opaque_fragment>",
+        "outgoingLight = mix( outgoingLight, vignetteColor, smoothstep( 0.25, 0.48, vVigR ) );\n#include <opaque_fragment>",
+      );
+  };
+}
+
+// Custom Reflector shader: the polished-floor mirror alpha-blends over the
+// opaque disc (mirrorOpacity) and fades out radially toward its rim so no
+// reflectivity seam is ever visible on the pedestal. The `color` uniform is
+// required by Reflector's constructor but intentionally unused — blending is
+// controlled purely by alpha.
+const SHOWROOM_MIRROR_SHADER = {
+  name: "ShowroomMirrorShader",
+  uniforms: {
+    color: { value: null },
+    tDiffuse: { value: null },
+    textureMatrix: { value: null },
+    mirrorOpacity: { value: 0.35 },
+  },
+  vertexShader: /* glsl */ `
+    uniform mat4 textureMatrix;
+    varying vec4 vUv;
+    varying vec2 vPlaneUv;
+
+    #include <common>
+    #include <logdepthbuf_pars_vertex>
+
+    void main() {
+
+      vUv = textureMatrix * vec4( position, 1.0 );
+      vPlaneUv = uv;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4( position, 1.0 );
+
+      #include <logdepthbuf_vertex>
+
+    }`,
+  fragmentShader: /* glsl */ `
+    uniform vec3 color;
+    uniform sampler2D tDiffuse;
+    uniform float mirrorOpacity;
+    varying vec4 vUv;
+    varying vec2 vPlaneUv;
+
+    #include <logdepthbuf_pars_fragment>
+
+    void main() {
+
+      #include <logdepthbuf_fragment>
+
+      vec4 reflected = texture2DProj( tDiffuse, vUv );
+      float radial = length( vPlaneUv - vec2( 0.5 ) ) * 2.0;
+      float mask = 1.0 - smoothstep( 0.5, 0.95, radial );
+      // reflected.a is 0 where the mirrored view hit no geometry (the scene
+      // has no sky geometry), so empty regions leave the disc untouched
+      // instead of darkening it toward the clear color.
+      gl_FragColor = vec4( reflected.rgb, mirrorOpacity * mask * reflected.a );
+
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+
+    }`,
+};
+
 function buildLowerBodyGeometry(p: CarProfile, width: number, bevel = 0.065): THREE.ExtrudeGeometry {
   const shape = new THREE.Shape();
   const base = p.clearance + 0.04;
@@ -484,6 +594,8 @@ export function Vehicle3DCanvas({
     batteryMat?: THREE.MeshStandardMaterial;
     hvCableMat?: THREE.MeshStandardMaterial;
     floorDiscMat?: THREE.MeshStandardMaterial;
+    backdropMat?: THREE.MeshStandardMaterial;
+    backdropVignetteColor?: THREE.Color;
     ringMat?: THREE.MeshStandardMaterial;
     hemiLight?: THREE.HemisphereLight;
     keyLight?: THREE.DirectionalLight;
@@ -650,7 +762,53 @@ export function Vehicle3DCanvas({
     );
     shadowPlane.rotation.x = -Math.PI / 2;
     shadowPlane.position.y = 0.002;
+    shadowPlane.renderOrder = 2;
     stageGroup.add(shadowPlane);
+
+    // Floor apron: a large radial-fade plane just below the pedestal, sharing
+    // the disc material response so the floor color continues past the rim,
+    // then darkens toward the page gradient's edge tone (see the comment on
+    // injectBackdropVignette) and dissolves — no hard disc edge against the
+    // alpha canvas. The vignette colors track the stage containers' gradients
+    // (PaintStage3D / VehicleTurntable, dark bottom #09090B / light #CBD5E1).
+    const backdropFadeTex = createBackdropFadeTexture();
+    const backdropMat = new THREE.MeshStandardMaterial({
+      color: isLight ? 0xe5e7eb : 0x16161a,
+      metalness: isLight ? 0.25 : 0.72,
+      roughness: isLight ? 0.55 : 0.34,
+      alphaMap: backdropFadeTex,
+      transparent: true,
+      depthWrite: false,
+    });
+    const backdropVignetteColor = new THREE.Color(isLight ? 0xcbd5e1 : 0x09090b);
+    injectBackdropVignette(backdropMat, backdropVignetteColor);
+    const backdrop = new THREE.Mesh(new THREE.PlaneGeometry(28, 28), backdropMat);
+    backdrop.rotation.x = -Math.PI / 2;
+    backdrop.position.y = -0.088;
+    backdrop.receiveShadow = true;
+    stageGroup.add(backdrop);
+
+    // Polished-floor mirror inlay (high quality only): a real planar reflector
+    // rendered at low res and blended at 0.35 over the disc. Circular because
+    // the turntable spins the car through every orientation. Low quality and
+    // saveData paths never pay the second render pass.
+    let mirrorReflector: Reflector | null = null;
+    if (quality === "high") {
+      mirrorReflector = new Reflector(new THREE.CircleGeometry(3.1, 64), {
+        clipBias: 0.003,
+        textureWidth: 512,
+        textureHeight: 512,
+        shader: SHOWROOM_MIRROR_SHADER,
+        multisample: 2,
+      });
+      mirrorReflector.rotation.x = -Math.PI / 2;
+      mirrorReflector.position.y = -0.002;
+      mirrorReflector.renderOrder = 1;
+      const mirrorMaterial = mirrorReflector.material as THREE.ShaderMaterial;
+      mirrorMaterial.transparent = true;
+      stageGroup.add(mirrorReflector);
+    }
+
     stageGroup.scale.setScalar(stageScale);
     scene.add(stageGroup);
 
@@ -1195,6 +1353,8 @@ export function Vehicle3DCanvas({
       batteryMat,
       hvCableMat,
       floorDiscMat,
+      backdropMat,
+      backdropVignetteColor,
       ringMat,
       hemiLight,
       keyLight,
@@ -1300,6 +1460,10 @@ export function Vehicle3DCanvas({
       renderer.domElement.removeEventListener("webglcontextlost", handleContextLost);
       controls.dispose();
       shadowTex.dispose();
+      backdropFadeTex.dispose();
+      // The reflector's render target is not reachable through material
+      // properties, so disposeTree alone would leak it.
+      mirrorReflector?.dispose();
       envTarget.dispose();
       pmrem.dispose();
       disposeTree(scene);
@@ -1376,6 +1540,14 @@ export function Vehicle3DCanvas({
       rt.floorDiscMat.color.setHex(isLight ? 0xe5e7eb : 0x16161a);
       rt.floorDiscMat.metalness = isLight ? 0.25 : 0.72;
       rt.floorDiscMat.roughness = isLight ? 0.55 : 0.34;
+    }
+    if (rt.backdropMat) {
+      rt.backdropMat.color.setHex(isLight ? 0xe5e7eb : 0x16161a);
+      rt.backdropMat.metalness = isLight ? 0.25 : 0.72;
+      rt.backdropMat.roughness = isLight ? 0.55 : 0.34;
+    }
+    if (rt.backdropVignetteColor) {
+      rt.backdropVignetteColor.setHex(isLight ? 0xcbd5e1 : 0x09090b);
     }
     if (rt.ringMat) {
       rt.ringMat.emissiveIntensity = isLight ? 0.35 : 1.15;
