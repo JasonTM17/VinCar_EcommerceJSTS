@@ -1,12 +1,13 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { AuditService } from '../audit/audit.service';
 import { PrismaService } from '../prisma/prisma.service';
 
 const RESERVATION_TTL_MS = 30 * 60 * 1000; // a deposit hold lasts 30 minutes
 
 @Injectable()
 export class InventoryService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(private readonly prisma: PrismaService, private readonly audit: AuditService) {}
 
   /**
    * Holds stock for a new order. A single atomic conditional UPDATE claims the unit,
@@ -82,7 +83,7 @@ export class InventoryService {
   }
 
   /** Assigns a specific physical unit to a paid order and converts the hold. */
-  async allocate(orderId: string, vehicleUnitId: string) {
+  async allocate(orderId: string, vehicleUnitId: string, actorId?: string) {
     return this.prisma.$transaction(async (tx) => {
       const order = await tx.order.findUnique({ where: { id: orderId }, include: { reservation: true } });
       if (!order) throw new NotFoundException('Order not found');
@@ -121,6 +122,16 @@ export class InventoryService {
       } else {
         await tx.inventoryReservation.create({ data: { orderId, vehicleUnitId: unit.id, status: 'CONVERTED', expiresAt: new Date() } });
       }
+
+      // The audit row shares this transaction, so the allocation is never
+      // committed without its trail nor audited without committing.
+      await this.audit.record(tx, {
+        actorId: actorId ?? null,
+        action: 'ORDER_ALLOCATED',
+        resource: 'Order',
+        resourceId: orderId,
+        meta: { orderId, vehicleUnitId: unit.id },
+      });
 
       return tx.order.findUniqueOrThrow({ where: { id: orderId }, include: { reservation: { include: { vehicleUnit: true } } } });
     });

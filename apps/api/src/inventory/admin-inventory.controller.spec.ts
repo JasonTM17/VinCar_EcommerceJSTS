@@ -15,28 +15,64 @@ describe('AdminInventoryController', () => {
   const releaseExpired = jest.fn();
   const inventory = { allocate, listUnits, listReservations, releaseExpired } as unknown as InventoryService;
   const vehicleUnitCreate = jest.fn();
-  const prisma = { vehicleUnit: { create: vehicleUnitCreate } } as unknown as PrismaService;
-  const controller = new AdminInventoryController(inventory, prisma);
+  // The transaction client the controller's mutations must run against: the audit
+  // row is only atomic when it is recorded through this same client object.
+  const tx = { vehicleUnit: { create: vehicleUnitCreate } };
+  const transaction = jest.fn(async (cb: (client: unknown) => unknown) => cb(tx));
+  const prisma = { vehicleUnit: { create: vehicleUnitCreate }, $transaction: transaction } as unknown as PrismaService;
+  const audit = { record: jest.fn().mockResolvedValue(undefined) };
+  const controller = new AdminInventoryController(inventory, prisma, audit as never);
 
   beforeEach(() => {
     allocate.mockClear().mockResolvedValue({});
     vehicleUnitCreate.mockClear();
+    transaction.mockClear();
+    audit.record.mockClear();
   });
 
   it('denies non-ADMIN roles on allocate and never calls the service', () => {
-    expect(() => controller.allocate({ role: 'CUSTOMER' }, 'ord-1', { vehicleUnitId: 'unit-1' })).toThrow(ForbiddenException);
-    expect(() => controller.allocate({ role: 'DEALER_MANAGER' }, 'ord-1', { vehicleUnitId: 'unit-1' })).toThrow(ForbiddenException);
+    expect(() => controller.allocate({ sub: 'x', role: 'CUSTOMER' }, 'ord-1', { vehicleUnitId: 'unit-1' })).toThrow(ForbiddenException);
+    expect(() => controller.allocate({ sub: 'x', role: 'DEALER_MANAGER' }, 'ord-1', { vehicleUnitId: 'unit-1' })).toThrow(ForbiddenException);
     expect(allocate).not.toHaveBeenCalled();
   });
 
-  it('forwards the vehicleUnitId for ADMIN', () => {
-    controller.allocate({ role: 'ADMIN' }, 'ord-1', { vehicleUnitId: 'unit-1' });
-    expect(allocate).toHaveBeenCalledWith('ord-1', 'unit-1');
+  it('forwards the vehicleUnitId and the admin actor for ADMIN', () => {
+    controller.allocate({ sub: 'admin-1', role: 'ADMIN' }, 'ord-1', { vehicleUnitId: 'unit-1' });
+    expect(allocate).toHaveBeenCalledWith('ord-1', 'unit-1', 'admin-1');
   });
 
   it('AllocateOrderDto rejects non-string vehicleUnitId (the old body had no metatype, so the pipe skipped it)', async () => {
     expect(await validate(Object.assign(new AllocateOrderDto(), { vehicleUnitId: 42 }))).not.toHaveLength(0);
     expect(await validate(Object.assign(new AllocateOrderDto(), {}))).not.toHaveLength(0);
     expect(await validate(Object.assign(new AllocateOrderDto(), { vehicleUnitId: 'unit-1' }))).toHaveLength(0);
+  });
+
+  it('createUnit writes UNIT_CREATED inside one transaction with the admin actor', async () => {
+    vehicleUnitCreate.mockResolvedValue({ id: 'unit-new' });
+    await controller.createUnit(
+      { sub: 'admin-1', role: 'ADMIN' },
+      { dealerId: 'dealer-1', modelId: 'model-1', trimId: 'trim-1', vin: 'VIN-X' },
+    );
+    expect(transaction).toHaveBeenCalledTimes(1);
+    expect(vehicleUnitCreate).toHaveBeenCalledTimes(1);
+    expect(audit.record).toHaveBeenCalledTimes(1);
+    expect(audit.record).toHaveBeenCalledWith(
+      tx,
+      expect.objectContaining({
+        actorId: 'admin-1',
+        action: 'UNIT_CREATED',
+        resource: 'VehicleUnit',
+        resourceId: 'unit-new',
+        meta: expect.objectContaining({ dealerId: 'dealer-1', modelId: 'model-1', trimId: 'trim-1' }),
+      }),
+    );
+  });
+
+  it('denies non-ADMIN roles on createUnit and never audits', () => {
+    for (const role of ['CUSTOMER', 'SELLER', 'DEALER_MANAGER']) {
+      expect(() => controller.createUnit({ sub: 'x', role }, { dealerId: 'dealer-1', modelId: 'model-1' })).toThrow(ForbiddenException);
+    }
+    expect(vehicleUnitCreate).not.toHaveBeenCalled();
+    expect(audit.record).not.toHaveBeenCalled();
   });
 });

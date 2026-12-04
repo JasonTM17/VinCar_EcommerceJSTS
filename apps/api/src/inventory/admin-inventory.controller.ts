@@ -1,5 +1,7 @@
 import { Body, Controller, ForbiddenException, Get, Param, Post, Query, UseGuards } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { IsIn, IsOptional, IsString } from 'class-validator';
+import { AuditService } from '../audit/audit.service';
 import { AuthGuard } from '../auth/auth.guard';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { PrismaService } from '../prisma/prisma.service';
@@ -33,7 +35,11 @@ class CreateVehicleUnitDto {
 @Controller('admin')
 @UseGuards(AuthGuard)
 export class AdminInventoryController {
-  constructor(private readonly inventory: InventoryService, private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly inventory: InventoryService,
+    private readonly prisma: PrismaService,
+    private readonly audit: AuditService,
+  ) {}
 
   private requireAdmin(user: { role: string }) {
     if (user.role !== 'ADMIN') throw new ForbiddenException('Admin only');
@@ -58,14 +64,32 @@ export class AdminInventoryController {
   }
 
   @Post('inventory/vehicle-units')
-  createUnit(@CurrentUser() user: { role: string }, @Body() dto: CreateVehicleUnitDto) {
+  createUnit(@CurrentUser() user: { sub: string; role: string }, @Body() dto: CreateVehicleUnitDto) {
     this.requireAdmin(user);
-    return this.prisma.vehicleUnit.create({ data: dto });
+    return this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+      const unit = await tx.vehicleUnit.create({ data: dto });
+      await this.audit.record(tx, {
+        actorId: user.sub,
+        action: 'UNIT_CREATED',
+        resource: 'VehicleUnit',
+        resourceId: unit.id,
+        meta: {
+          dealerId: dto.dealerId,
+          modelId: dto.modelId,
+          trimId: dto.trimId ?? null,
+          vin: dto.vin ?? null,
+          status: dto.status ?? 'IN_STOCK',
+        },
+      });
+      return unit;
+    });
   }
 
   @Post('orders/:id/allocate')
-  allocate(@CurrentUser() user: { role: string }, @Param('id') id: string, @Body() body: AllocateOrderDto) {
+  allocate(@CurrentUser() user: { sub: string; role: string }, @Param('id') id: string, @Body() body: AllocateOrderDto) {
     this.requireAdmin(user);
-    return this.inventory.allocate(id, body.vehicleUnitId);
+    // The actor flows into the service so the audit row is written inside the
+    // allocation transaction itself — not in a separate, non-atomic write.
+    return this.inventory.allocate(id, body.vehicleUnitId, user.sub);
   }
 }

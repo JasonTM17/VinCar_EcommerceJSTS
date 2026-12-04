@@ -21,18 +21,26 @@ function makeController() {
   const record = jest.fn().mockResolvedValue(undefined);
   const publish = jest.fn().mockResolvedValue(undefined);
 
+  // One shared transaction client: mutations under test must run through it so
+  // the audit row commits or rolls back with the mutation it describes. The
+  // delegate mocks are the same jest functions as the top-level prisma ones,
+  // so existing call assertions keep working unchanged.
   const tx = {
     order: { findUnique: orderFindUnique },
     refund: { findUnique: refundFindUnique, updateMany: refundUpdateMany },
     payment: { updateMany: paymentUpdateMany },
+    testDriveSlot: { create: slotCreate },
+    user: { findUnique: userFindUnique, create: userCreate },
+    dealer: { findUnique: dealerFindUnique },
   };
+  const transaction = jest.fn((cb: (client: unknown) => unknown) => cb(tx));
   const prisma = {
     order: { findMany: orderFindMany },
     testDriveSlot: { create: slotCreate },
     refund: { findMany: refundFindMany },
     user: { findUnique: userFindUnique, findMany: userFindMany, create: userCreate },
     dealer: { findUnique: dealerFindUnique },
-    $transaction: jest.fn((cb: (client: unknown) => unknown) => cb(tx)),
+    $transaction: transaction,
   } as unknown as PrismaService;
 
   const controller = new AdminController(
@@ -56,6 +64,8 @@ function makeController() {
       dealerFindUnique,
       record,
       publish,
+      tx,
+      transaction,
     },
   };
 }
@@ -192,5 +202,74 @@ describe('AdminController refund review scoping', () => {
     await controller.approveRefund(MANAGER, 'r1', { note: 'ok' });
     expect(mocks.refundUpdateMany).toHaveBeenCalled();
     expect(mocks.record).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ action: 'REFUND_PROCESSED' }));
+  });
+});
+
+describe('AdminController seller/slot audits', () => {
+  it('createSlot writes SLOT_CREATED inside one transaction with the admin actor', async () => {
+    const { controller, mocks } = makeController();
+    mocks.slotCreate.mockResolvedValue({ id: 'slot-1' });
+    await controller.createSlot(ADMIN, { dealerId: 'dealer-1', date: '2026-03-01', startTime: '09:00', capacity: 3 });
+    expect(mocks.transaction).toHaveBeenCalledTimes(1);
+    expect(mocks.slotCreate).toHaveBeenCalledTimes(1);
+    expect(mocks.record).toHaveBeenCalledTimes(1);
+    expect(mocks.record).toHaveBeenCalledWith(
+      mocks.tx,
+      expect.objectContaining({
+        actorId: 'admin-1',
+        action: 'SLOT_CREATED',
+        resource: 'TestDriveSlot',
+        resourceId: 'slot-1',
+        meta: expect.objectContaining({ dealerId: 'dealer-1', startTime: '09:00', capacity: 3 }),
+      }),
+    );
+  });
+
+  it('createSeller writes SELLER_CREATED inside one transaction with the admin actor and the normalized email', async () => {
+    const { controller, mocks } = makeController();
+    mocks.dealerFindUnique.mockResolvedValue({ id: 'dealer-1', status: 'ACTIVE' });
+    mocks.userFindUnique.mockResolvedValue(null);
+    mocks.userCreate.mockResolvedValue({ id: 'seller-1' });
+    await controller.createSeller(ADMIN, {
+      email: 'New.Seller@example.com',
+      password: 'Password123!',
+      name: 'Seller Mới',
+      dealerId: 'dealer-1',
+    });
+    expect(mocks.transaction).toHaveBeenCalledTimes(1);
+    expect(mocks.record).toHaveBeenCalledTimes(1);
+    expect(mocks.record).toHaveBeenCalledWith(
+      mocks.tx,
+      expect.objectContaining({
+        actorId: 'admin-1',
+        action: 'SELLER_CREATED',
+        resource: 'User',
+        resourceId: 'seller-1',
+        meta: { email: 'new.seller@example.com', role: 'SELLER', dealerId: 'dealer-1' },
+      }),
+    );
+    // The audit trail must never carry the password or its hash.
+    expect(JSON.stringify(mocks.record.mock.calls[0][1].meta)).not.toContain('Password123!');
+    expect(JSON.stringify(mocks.record.mock.calls[0][1])).not.toContain('passwordHash');
+  });
+
+  it('audits nothing when the dealer is unavailable or the email is already registered', async () => {
+    const { controller, mocks } = makeController();
+    const dto = { email: 'seller@example.com', password: 'Password123!', name: 'Seller', dealerId: 'dealer-1' };
+
+    mocks.dealerFindUnique.mockResolvedValue(null);
+    await expect(controller.createSeller(ADMIN, dto)).rejects.toThrow('Dealer unavailable');
+    expect(mocks.record).not.toHaveBeenCalled();
+    expect(mocks.userCreate).not.toHaveBeenCalled();
+
+    mocks.dealerFindUnique.mockResolvedValue({ id: 'dealer-1', status: 'INACTIVE' });
+    await expect(controller.createSeller(ADMIN, dto)).rejects.toThrow('Dealer unavailable');
+    expect(mocks.record).not.toHaveBeenCalled();
+
+    mocks.dealerFindUnique.mockResolvedValue({ id: 'dealer-1', status: 'ACTIVE' });
+    mocks.userFindUnique.mockResolvedValue({ id: 'existing-user' });
+    await expect(controller.createSeller(ADMIN, dto)).rejects.toThrow('Email already registered');
+    expect(mocks.record).not.toHaveBeenCalled();
+    expect(mocks.userCreate).not.toHaveBeenCalled();
   });
 });

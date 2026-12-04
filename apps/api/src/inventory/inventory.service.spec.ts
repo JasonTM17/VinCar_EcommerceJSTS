@@ -10,7 +10,7 @@ function makeService(expired: unknown[], tx: Record<string, any>) {
     vehicleUnit: { findMany: vehicleUnitFindMany },
     $transaction: jest.fn(async (cb: (tx: unknown) => unknown) => cb(tx)),
   } as unknown as PrismaService;
-  return { service: new InventoryService(prisma), vehicleUnitFindMany };
+  return { service: new InventoryService(prisma, { record: jest.fn() } as never), vehicleUnitFindMany };
 }
 
 describe('InventoryService.releaseExpired race guard', () => {
@@ -72,10 +72,15 @@ describe('InventoryService.allocate race guard', () => {
     };
   }
 
+  function makeAllocateService(tx: Record<string, any>) {
+    const audit = { record: jest.fn().mockResolvedValue(undefined) };
+    const prisma = { $transaction: jest.fn(async (cb: (client: unknown) => unknown) => cb(tx)) } as unknown as PrismaService;
+    return { service: new InventoryService(prisma, audit as never), audit, prisma };
+  }
+
   it('rejects a unit reserved by another order', async () => {
     const tx = allocateTx('RESERVED', 1, { id: 'res-1', status: 'HELD', vehicleUnitId: 'unit-other' });
-    const prisma = { $transaction: jest.fn(async (cb: (tx: unknown) => unknown) => cb(tx)) } as unknown as PrismaService;
-    const service = new InventoryService(prisma);
+    const { service } = makeAllocateService(tx);
     await expect(service.allocate('ord-1', 'unit-1')).rejects.toThrow('reserved for another order');
     expect(tx.$executeRaw).not.toHaveBeenCalled();
     expect(tx.order.update).not.toHaveBeenCalled();
@@ -83,8 +88,7 @@ describe('InventoryService.allocate race guard', () => {
 
   it('aborts when the conditional unit update claims zero rows', async () => {
     const tx = allocateTx('IN_STOCK', 0);
-    const prisma = { $transaction: jest.fn(async (cb: (tx: unknown) => unknown) => cb(tx)) } as unknown as PrismaService;
-    const service = new InventoryService(prisma);
+    const { service } = makeAllocateService(tx);
     await expect(service.allocate('ord-1', 'unit-1')).rejects.toThrow('Unit state changed');
     expect(tx.inventoryReservation.update).not.toHaveBeenCalled();
     expect(tx.order.update).not.toHaveBeenCalled();
@@ -97,8 +101,7 @@ describe('InventoryService.allocate race guard', () => {
     // unconditionally overwrote CANCELLED back to ALLOCATED.
     const tx = allocateTx('IN_STOCK', 1);
     tx.order.updateMany = jest.fn().mockResolvedValue({ count: 0 });
-    const prisma = { $transaction: jest.fn(async (cb: (tx: unknown) => unknown) => cb(tx)) } as unknown as PrismaService;
-    const service = new InventoryService(prisma);
+    const { service } = makeAllocateService(tx);
     await expect(service.allocate('ord-1', 'unit-1')).rejects.toThrow();
     expect(tx.$executeRaw).not.toHaveBeenCalled();
     expect(tx.inventoryReservation.update).not.toHaveBeenCalled();
@@ -109,8 +112,7 @@ describe('InventoryService.allocate race guard', () => {
     const tx = allocateTx('RESERVED', 1, { id: 'res-1', status: 'HELD', vehicleUnitId: 'unit-1' });
     tx.order.updateMany = jest.fn().mockResolvedValue({ count: 1 });
     tx.order.findUniqueOrThrow = jest.fn().mockResolvedValue({ id: 'ord-1', status: 'ALLOCATED' });
-    const prisma = { $transaction: jest.fn(async (cb: (tx: unknown) => unknown) => cb(tx)) } as unknown as PrismaService;
-    const service = new InventoryService(prisma);
+    const { service } = makeAllocateService(tx);
     await service.allocate('ord-1', 'unit-1');
     expect(tx.order.updateMany).toHaveBeenCalledWith({ where: { id: 'ord-1', status: 'DEPOSIT_PAID' }, data: { status: 'ALLOCATED' } });
     expect(tx.inventoryReservation.update).toHaveBeenCalledWith({ where: { id: 'res-1' }, data: { status: 'CONVERTED', vehicleUnitId: 'unit-1' } });
@@ -120,12 +122,44 @@ describe('InventoryService.allocate race guard', () => {
     const tx = allocateTx('IN_STOCK', 1);
     tx.order.updateMany = jest.fn().mockResolvedValue({ count: 1 });
     tx.order.findUniqueOrThrow = jest.fn().mockResolvedValue({ id: 'ord-1', status: 'ALLOCATED' });
-    const prisma = { $transaction: jest.fn(async (cb: (tx: unknown) => unknown) => cb(tx)) } as unknown as PrismaService;
-    const service = new InventoryService(prisma);
+    const { service } = makeAllocateService(tx);
     await service.allocate('ord-1', 'unit-1');
     const fragments = tx.$executeRaw.mock.calls[0][0];
     const sqlText = fragments.join ? fragments.join('') : String(fragments);
     expect(sqlText).toContain('InventoryReservation');
     expect(sqlText).toContain('HELD');
+  });
+
+  it('writes ORDER_ALLOCATED inside the same transaction with the admin actor', async () => {
+    const tx = allocateTx('IN_STOCK', 1);
+    const { service, audit, prisma } = makeAllocateService(tx);
+    await service.allocate('ord-1', 'unit-1', 'admin-1');
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+    expect(audit.record).toHaveBeenCalledTimes(1);
+    expect(audit.record).toHaveBeenCalledWith(
+      tx,
+      expect.objectContaining({
+        actorId: 'admin-1',
+        action: 'ORDER_ALLOCATED',
+        resource: 'Order',
+        resourceId: 'ord-1',
+        meta: { orderId: 'ord-1', vehicleUnitId: 'unit-1' },
+      }),
+    );
+  });
+
+  it('writes no audit row when the order claim loses the cancel race', async () => {
+    const tx = allocateTx('IN_STOCK', 1);
+    tx.order.updateMany = jest.fn().mockResolvedValue({ count: 0 });
+    const { service, audit } = makeAllocateService(tx);
+    await expect(service.allocate('ord-1', 'unit-1', 'admin-1')).rejects.toThrow();
+    expect(audit.record).not.toHaveBeenCalled();
+  });
+
+  it('writes no audit row when the unit claim matches zero rows', async () => {
+    const tx = allocateTx('IN_STOCK', 0);
+    const { service, audit } = makeAllocateService(tx);
+    await expect(service.allocate('ord-1', 'unit-1', 'admin-1')).rejects.toThrow('Unit state changed');
+    expect(audit.record).not.toHaveBeenCalled();
   });
 });

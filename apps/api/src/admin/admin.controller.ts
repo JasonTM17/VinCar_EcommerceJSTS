@@ -88,8 +88,18 @@ export class AdminController {
     this.requireAdmin(user);
     const scope = await this.dealerScope(user);
     const dealerId = scope.scoped ? scope.dealerId : dto.dealerId;
-    return this.prisma.testDriveSlot.create({
-      data: { dealerId, date: new Date(dto.date), startTime: dto.startTime, capacity: dto.capacity },
+    return this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+      const slot = await tx.testDriveSlot.create({
+        data: { dealerId, date: new Date(dto.date), startTime: dto.startTime, capacity: dto.capacity },
+      });
+      await this.auditService.record(tx, {
+        actorId: user.sub,
+        action: 'SLOT_CREATED',
+        resource: 'TestDriveSlot',
+        resourceId: slot.id,
+        meta: { dealerId, date: dto.date, startTime: dto.startTime, capacity: dto.capacity },
+      });
+      return slot;
     });
   }
 
@@ -110,20 +120,33 @@ export class AdminController {
     this.requireAdmin(user);
     const scope = await this.dealerScope(user);
     if (scope.scoped) dto.dealerId = scope.dealerId;
-    const dealer = await this.prisma.dealer.findUnique({ where: { id: dto.dealerId } });
-    if (!dealer || dealer.status !== 'ACTIVE') throw new BadRequestException('Dealer unavailable');
+    // Hash before opening the transaction: bcrypt is pure CPU work and must not
+    // hold a transaction open. The audit row never carries the password or the hash.
+    const passwordHash = await bcrypt.hash(dto.password, 12);
     const email = dto.email.trim().toLowerCase();
-    const exists = await this.prisma.user.findUnique({ where: { email } });
-    if (exists) throw new ConflictException('Email already registered');
-    return this.prisma.user.create({
-      data: {
-        email,
-        passwordHash: await bcrypt.hash(dto.password, 12),
-        name: dto.name,
-        role: 'SELLER',
-        dealerId: dto.dealerId,
-      },
-      select: { id: true, email: true, name: true, role: true, dealerId: true, dealer: { select: { id: true, name: true } }, createdAt: true },
+    return this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+      const dealer = await tx.dealer.findUnique({ where: { id: dto.dealerId } });
+      if (!dealer || dealer.status !== 'ACTIVE') throw new BadRequestException('Dealer unavailable');
+      const exists = await tx.user.findUnique({ where: { email } });
+      if (exists) throw new ConflictException('Email already registered');
+      const seller = await tx.user.create({
+        data: {
+          email,
+          passwordHash,
+          name: dto.name,
+          role: 'SELLER',
+          dealerId: dto.dealerId,
+        },
+        select: { id: true, email: true, name: true, role: true, dealerId: true, dealer: { select: { id: true, name: true } }, createdAt: true },
+      });
+      await this.auditService.record(tx, {
+        actorId: user.sub,
+        action: 'SELLER_CREATED',
+        resource: 'User',
+        resourceId: seller.id,
+        meta: { email, role: 'SELLER', dealerId: dto.dealerId },
+      });
+      return seller;
     });
   }
 
