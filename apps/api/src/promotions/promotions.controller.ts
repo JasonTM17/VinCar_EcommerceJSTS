@@ -53,6 +53,6 @@ export class PromotionsController {
   @UseGuards(AuthGuard)
   setStatus(@CurrentUser() user: { role: string }, @Param('id') id: string, @Body() body: UpdatePromotionStatusDto) {
     this.requireAdmin(user);
-    return this.prisma.promotion.update({ where: { id }, data: { status: body.status } });
+    return this.promotions.setStatus(id, body.status);
   }
 }

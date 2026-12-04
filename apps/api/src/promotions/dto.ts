@@ -1,4 +1,4 @@
-import { IsArray, IsIn, IsOptional, IsString, MinLength } from 'class-validator';
+import { ArrayMaxSize, ArrayUnique, IsArray, IsDateString, IsIn, IsInt, IsOptional, IsString, Max, Min, MinLength } from 'class-validator';
 import { Type } from 'class-transformer';
 
 export class CreatePromotionDto {
@@ -17,19 +17,28 @@ export class CreatePromotionDto {
 
   /** Basis points for PERCENTAGE, VND for FIXED. */
   @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  @Max(Number.MAX_SAFE_INTEGER)
   discountValue!: number;
 
   @IsOptional()
   @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  @Max(Number.MAX_SAFE_INTEGER)
   maxDiscountVnd?: number;
 
   @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  @Max(Number.MAX_SAFE_INTEGER)
   minVehiclePriceVnd!: number;
 
-  @IsString()
+  @IsDateString()
   startsAt!: string;
 
-  @IsString()
+  @IsDateString()
   endsAt!: string;
 
   @IsIn(['EXCLUSIVE', 'STACKABLE'])
@@ -37,9 +46,13 @@ export class CreatePromotionDto {
 
   @IsArray()
   @IsString({ each: true })
+  @ArrayUnique()
+  @ArrayMaxSize(50)
   modelIds!: string[];
 
   @IsArray()
   @IsString({ each: true })
+  @ArrayUnique()
+  @ArrayMaxSize(50)
   excludedTrimIds!: string[];
 }

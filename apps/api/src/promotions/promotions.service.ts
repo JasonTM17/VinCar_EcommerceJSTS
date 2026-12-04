@@ -1,4 +1,5 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import type { CreatePromotionDto } from './dto';
 
@@ -17,23 +18,44 @@ export class PromotionsService {
   constructor(private readonly prisma: PrismaService) {}
 
   async create(dto: CreatePromotionDto) {
-    return this.prisma.promotion.create({
-      data: {
-        code: dto.code,
-        name: dto.name,
-        description: dto.description,
-        discountType: dto.discountType,
-        discountValue: BigInt(dto.discountValue),
-        maxDiscountVnd: dto.maxDiscountVnd === undefined ? null : BigInt(dto.maxDiscountVnd),
-        minVehiclePriceVnd: BigInt(dto.minVehiclePriceVnd),
-        startsAt: new Date(dto.startsAt),
-        endsAt: new Date(dto.endsAt),
-        stacking: dto.stacking,
-        models: { create: dto.modelIds.map((modelId) => ({ modelId })) },
-        excludedTrims: { create: dto.excludedTrimIds.map((trimId) => ({ trimId })) },
-      },
-      include: { models: true, excludedTrims: true },
-    });
+    const startsAt = new Date(dto.startsAt);
+    const endsAt = new Date(dto.endsAt);
+    if (endsAt <= startsAt) throw new BadRequestException('endsAt must be after startsAt');
+    try {
+      return await this.prisma.promotion.create({
+        data: {
+          code: dto.code,
+          name: dto.name,
+          description: dto.description,
+          discountType: dto.discountType,
+          discountValue: BigInt(dto.discountValue),
+          maxDiscountVnd: dto.maxDiscountVnd === undefined ? null : BigInt(dto.maxDiscountVnd),
+          minVehiclePriceVnd: BigInt(dto.minVehiclePriceVnd),
+          startsAt,
+          endsAt,
+          stacking: dto.stacking,
+          models: { create: dto.modelIds.map((modelId) => ({ modelId })) },
+          excludedTrims: { create: dto.excludedTrimIds.map((trimId) => ({ trimId })) },
+        },
+        include: { models: true, excludedTrims: true },
+      });
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+        throw new ConflictException('A promotion with this code already exists');
+      }
+      throw error;
+    }
+  }
+
+  async setStatus(id: string, status: string) {
+    try {
+      return await this.prisma.promotion.update({ where: { id }, data: { status } });
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') {
+        throw new NotFoundException('Promotion not found');
+      }
+      throw error;
+    }
   }
 
   /**
