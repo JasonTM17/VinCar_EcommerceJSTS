@@ -10,6 +10,8 @@ import {
   RocketOutlined,
   SettingOutlined,
   ShopOutlined,
+  AuditOutlined,
+  HomeOutlined,
   WalletOutlined,
 } from "@ant-design/icons";
 
@@ -34,5 +36,7 @@ export const ADMIN_NAV_ITEMS: AdminNavItem[] = [
   { href: "/admin/cms", label: "Nội dung CMS", antdIcon: FileTextOutlined, roles: ["ADMIN"] },
   { href: "/admin/assistant", label: "Trợ lý AI", antdIcon: RobotOutlined, roles: ["ADMIN"] },
   { href: "/admin/feature-flags", label: "Feature flags", antdIcon: FlagOutlined, roles: ["ADMIN"] },
+  { href: "/admin/dealers", label: "Showroom", antdIcon: HomeOutlined, roles: ["ADMIN"] },
+  { href: "/admin/audit", label: "Nhật ký", antdIcon: AuditOutlined, roles: ["ADMIN"] },
   { href: "/admin/operations", label: "Vận hành", antdIcon: SettingOutlined, roles: ["ADMIN"] },
 ];
