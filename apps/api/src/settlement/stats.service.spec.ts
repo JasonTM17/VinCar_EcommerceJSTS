@@ -9,50 +9,82 @@ import { SettlementStatsService } from './stats.service';
 const ADMIN = { sub: 'u-admin', email: 'admin@autonova.vn', role: 'ADMIN' };
 const CUSTOMER = { sub: 'u-customer', email: 'customer@autonova.vn', role: 'CUSTOMER' };
 
-function order(input: {
-  status?: string;
-  dealerId?: string;
-  dealerName?: string;
-  amountVnd: bigint;
-  discountVnd?: bigint;
-  commissionVnd?: bigint;
-  createdAt: string;
-}) {
-  const dealerId = input.dealerId ?? 'd1';
-  return {
-    status: input.status ?? 'DELIVERED',
-    amountVnd: input.amountVnd,
-    discountVnd: input.discountVnd ?? 0n,
-    commissionVnd: input.commissionVnd ?? 0n,
-    createdAt: new Date(input.createdAt),
-    dealerId,
-    dealer: { id: dealerId, name: input.dealerName ?? 'Dealer One' },
-  };
+interface AggregateInput {
+  amountVnd?: bigint | null;
+  discountVnd?: bigint | null;
+  commissionVnd?: bigint | null;
+  count?: number;
 }
 
 interface MockData {
-  orders?: unknown[];
-  previousOrders?: unknown[];
-  payments?: unknown[];
-  refunds?: unknown[];
+  /** Totals aggregate for the current window (non-cancelled orders). */
+  orderTotals?: AggregateInput;
+  /** Totals aggregate for the equal-length previous window. */
+  previousTotals?: AggregateInput;
+  /** Per-status groups over ALL statuses in the window (funnel + cancel rate). */
+  statusGroups?: unknown[];
+  /** Per-dealer groups over non-cancelled orders, GMV-descending. */
+  dealerGroups?: unknown[];
+  /** Rows of the bounded dealer-name join. */
+  dealers?: unknown[];
+  paymentTotalVnd?: bigint | null;
+  refundTotalVnd?: bigint | null;
+  /** date_trunc-ed per-bucket rows the raw series queries return. */
+  orderSeries?: unknown[];
+  paymentSeries?: unknown[];
+  refundSeries?: unknown[];
   ledgerGroups?: unknown[];
+  /**
+   * ISO string of the current window's `from`. The service reads the previous
+   * window with the identical aggregate shape, so the mock tells the two apart
+   * structurally: the previous window is the one whose `lt` is the current
+   * window's `gte` (`from`).
+   */
+  currentFrom?: string;
+}
+
+function aggregateResult(input: AggregateInput) {
+  return {
+    _sum: {
+      amountVnd: input.amountVnd ?? null,
+      discountVnd: input.discountVnd ?? null,
+      commissionVnd: input.commissionVnd ?? null,
+    },
+    _count: { _all: input.count ?? 0 },
+  };
 }
 
 /**
- * Builds a fully mocked PrismaService. The current-window order query filters
- * no status (the funnel needs cancelled orders) while the previous-window
- * query does, so the mock dispatches on that.
+ * Builds a fully mocked PrismaService exposing ONLY aggregate/groupBy/
+ * $queryRaw on the money delegates plus the bounded dealer-name findMany —
+ * exactly what Postgres would compute over the underlying rows. The
+ * pre-aggregation implementation, which page-read order/payment/refund rows
+ * with `take: 10_000`, cannot produce anything from this double: there is no
+ * findMany on those delegates at all.
  */
 function makePrisma(data: MockData = {}) {
   return {
     order: {
-      findMany: jest.fn().mockImplementation(async (args?: { where?: { status?: unknown } }) =>
-        args?.where?.status ? (data.previousOrders ?? []) : (data.orders ?? []),
+      aggregate: jest.fn().mockImplementation(async (args: { where: { createdAt: { lt: Date } } }) => {
+        const isPrevious =
+          data.currentFrom !== undefined && args.where.createdAt.lt.getTime() === new Date(data.currentFrom).getTime();
+        return aggregateResult(isPrevious ? (data.previousTotals ?? {}) : (data.orderTotals ?? {}));
+      }),
+      groupBy: jest.fn().mockImplementation(async (args: { by: string[] }) =>
+        args.by.includes('status') ? (data.statusGroups ?? []) : (data.dealerGroups ?? []),
       ),
     },
-    payment: { findMany: jest.fn().mockResolvedValue(data.payments ?? []) },
-    refund: { findMany: jest.fn().mockResolvedValue(data.refunds ?? []) },
+    dealer: { findMany: jest.fn().mockResolvedValue(data.dealers ?? []) },
+    payment: { aggregate: jest.fn().mockResolvedValue({ _sum: { amountVnd: data.paymentTotalVnd ?? null } }) },
+    refund: { aggregate: jest.fn().mockResolvedValue({ _sum: { amountVnd: data.refundTotalVnd ?? null } }) },
     ledgerEntry: { groupBy: jest.fn().mockResolvedValue(data.ledgerGroups ?? []) },
+    $queryRaw: jest.fn().mockImplementation(async (strings: TemplateStringsArray) => {
+      const sql = strings.join('');
+      if (sql.includes('FROM "Order"')) return data.orderSeries ?? [];
+      if (sql.includes('FROM "Payment"')) return data.paymentSeries ?? [];
+      if (sql.includes('FROM "Refund"')) return data.refundSeries ?? [];
+      return [];
+    }),
   } as unknown as PrismaService;
 }
 
@@ -69,21 +101,45 @@ const ZERO_POINT = {
 describe('SettlementStatsService.stats totals math', () => {
   afterEach(() => jest.useRealTimers());
 
-  it('computes bps ratios with truncating BigInt math and keeps cancelled orders out of gmv', async () => {
-    const prisma = makePrisma({
-      orders: [
-        order({ status: 'DELIVERED', amountVnd: 1_000_000n, discountVnd: 100_000n, commissionVnd: 90_000n, createdAt: '2025-01-05T10:00:00Z' }),
-        order({ status: 'DEPOSIT_PAID', amountVnd: 500_000n, commissionVnd: 45_000n, createdAt: '2025-01-20T10:00:00Z' }),
-        order({ status: 'CANCELLED', amountVnd: 2_000_000n, createdAt: '2025-01-10T10:00:00Z', dealerId: 'd2', dealerName: 'Dealer Two' }),
+  // Same scenario as the pre-aggregation suite — o1 (d1, DELIVERED, 1M amount,
+  // 100k discount, 90k commission, 2025-01-05), o2 (d1, DEPOSIT_PAID, 500k, 0,
+  // 45k, 2025-01-20), o3 (d2, CANCELLED, 2M, 2025-01-10) — but expressed as the
+  // server-side aggregates Postgres would compute over those rows.
+  function makeScenarioPrisma() {
+    return makePrisma({
+      currentFrom: '2025-01-01T00:00:00.000Z',
+      orderTotals: { amountVnd: 1_500_000n, discountVnd: 100_000n, commissionVnd: 135_000n, count: 2 },
+      previousTotals: { amountVnd: 1_000_000n, discountVnd: 0n, commissionVnd: 100_000n, count: 1 },
+      statusGroups: [
+        { status: 'DELIVERED', _sum: { amountVnd: 1_000_000n }, _count: { _all: 1 } },
+        { status: 'DEPOSIT_PAID', _sum: { amountVnd: 500_000n }, _count: { _all: 1 } },
+        { status: 'CANCELLED', _sum: { amountVnd: 2_000_000n }, _count: { _all: 1 } },
       ],
-      previousOrders: [{ amountVnd: 1_000_000n, discountVnd: 0n, commissionVnd: 100_000n }],
-      payments: [{ amountVnd: 900_000n, createdAt: new Date('2025-01-06T10:00:00Z') }],
-      refunds: [{ amountVnd: 90_000n, createdAt: new Date('2025-01-25T10:00:00Z') }],
+      dealerGroups: [
+        {
+          dealerId: 'd1',
+          _sum: { amountVnd: 1_500_000n, discountVnd: 100_000n, commissionVnd: 135_000n },
+          _count: { _all: 2 },
+        },
+      ],
+      dealers: [{ id: 'd1', name: 'Dealer One' }],
+      paymentTotalVnd: 900_000n,
+      refundTotalVnd: 90_000n,
+      orderSeries: [
+        { bucket: '2025-01-05', orders: 1, gmvVnd: 1_000_000n, netRevenueVnd: 900_000n, commissionVnd: 90_000n, couponDiscountVnd: 100_000n },
+        { bucket: '2025-01-20', orders: 1, gmvVnd: 500_000n, netRevenueVnd: 500_000n, commissionVnd: 45_000n, couponDiscountVnd: 0n },
+      ],
+      paymentSeries: [{ bucket: '2025-01-06', totalVnd: 900_000n }],
+      refundSeries: [{ bucket: '2025-01-25', totalVnd: 90_000n }],
       ledgerGroups: [
         { dealerId: 'd1', direction: 'CREDIT', _sum: { amountVnd: 900_000n } },
         { dealerId: 'd1', direction: 'DEBIT', _sum: { amountVnd: 400_000n } },
       ],
     });
+  }
+
+  it('computes bps ratios with truncating BigInt math and keeps cancelled orders out of gmv', async () => {
+    const prisma = makeScenarioPrisma();
     const service = new SettlementStatsService(prisma);
 
     const result = await service.stats({ from: '2025-01-01T00:00:00.000Z', to: '2025-02-01T00:00:00.000Z' });
@@ -134,10 +190,74 @@ describe('SettlementStatsService.stats totals math', () => {
       refundsVnd: '0',
       couponDiscountVnd: '0',
     });
-    // Every aggregation query is a bounded read.
-    expect(prisma.order.findMany).toHaveBeenCalledWith(expect.objectContaining({ take: 10_000 }));
-    expect(prisma.payment.findMany).toHaveBeenCalledWith(expect.objectContaining({ take: 10_000 }));
-    expect(prisma.refund.findMany).toHaveBeenCalledWith(expect.objectContaining({ take: 10_000 }));
+    expect(result.series.find((point) => point.bucket === '2025-01-06')).toEqual({
+      bucket: '2025-01-06',
+      orders: 0,
+      gmvVnd: '0',
+      netRevenueVnd: '0',
+      commissionVnd: '0',
+      depositsVnd: '900000',
+      refundsVnd: '0',
+      couponDiscountVnd: '0',
+    });
+    // The report is built server-side: aggregates over the non-CANCELLED window
+    // for the totals, GROUP BYs for the funnel and the dealer rows, raw
+    // date_trunc series — no row slice is ever read into memory.
+    expect((prisma.order as never as Record<string, unknown>).findMany).toBeUndefined();
+    expect((prisma.payment as never as Record<string, unknown>).findMany).toBeUndefined();
+    expect((prisma.refund as never as Record<string, unknown>).findMany).toBeUndefined();
+    expect(prisma.order.aggregate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          createdAt: { gte: new Date('2025-01-01T00:00:00.000Z'), lt: new Date('2025-02-01T00:00:00.000Z') },
+          status: { not: 'CANCELLED' },
+        }),
+        _sum: { amountVnd: true, discountVnd: true, commissionVnd: true },
+        _count: { _all: true },
+      }),
+    );
+    expect(prisma.order.groupBy).toHaveBeenCalledWith(
+      expect.objectContaining({ by: ['status'], where: expect.objectContaining({ createdAt: expect.anything() }) }),
+    );
+    expect(prisma.order.groupBy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        by: ['dealerId'],
+        orderBy: { _sum: { amountVnd: 'desc' } },
+        take: 10,
+      }),
+    );
+    expect(prisma.$queryRaw).toHaveBeenCalled();
+  });
+
+  it('returns full totals for mocked aggregates representing more than 10 000 rows', async () => {
+    // The regression the aggregation fixed: a window with 15 000 orders used to
+    // report only the newest 10 000 rows of the capped slice. Now the mocked
+    // server-side sums must appear in full, however large they are.
+    const prisma = makePrisma({
+      currentFrom: '2025-01-01T00:00:00.000Z',
+      orderTotals: { amountVnd: 150_000_000_000n, discountVnd: 5_000_000_000n, commissionVnd: 1_350_000_000n, count: 15_000 },
+      statusGroups: [
+        { status: 'DELIVERED', _sum: { amountVnd: 100_000_000_000n }, _count: { _all: 10_000 } },
+        { status: 'DEPOSIT_PAID', _sum: { amountVnd: 50_000_000_000n }, _count: { _all: 5_000 } },
+        { status: 'CANCELLED', _sum: { amountVnd: 30_000_000_000n }, _count: { _all: 2_500 } },
+      ],
+      paymentTotalVnd: 120_000_000_000n,
+      refundTotalVnd: 3_000_000_000n,
+    });
+    const service = new SettlementStatsService(prisma);
+
+    const result = await service.stats({ from: '2025-01-01T00:00:00.000Z', to: '2025-02-01T00:00:00.000Z' });
+
+    expect(result.totals.orders).toBe(15_000);
+    expect(result.totals.gmvVnd).toBe('150000000000');
+    expect(result.totals.netRevenueVnd).toBe('145000000000');
+    expect(result.totals.commissionVnd).toBe('1350000000');
+    expect(result.totals.depositsCollectedVnd).toBe('120000000000');
+    expect(result.totals.refundsVnd).toBe('3000000000');
+    // 2 500 cancelled of 17 500 total orders in the window — counts that a
+    // 10 000-row slice could never have produced.
+    expect(result.totals.cancelRateBps).toBe(1428); // 2_500 * 10_000 / 17_500, truncated
+    expect(result.funnel.deliveredValueVnd).toBe('100000000000');
   });
 
   it('returns zero ratios, all four funnel keys and null deltas for an empty window', async () => {
@@ -171,7 +291,8 @@ describe('SettlementStatsService.stats totals math', () => {
 
   it('nulls every delta whose previous value is 0 even when the current window has data', async () => {
     const prisma = makePrisma({
-      orders: [order({ amountVnd: 500_000n, commissionVnd: 50_000n, createdAt: '2025-01-05T10:00:00Z' })],
+      currentFrom: '2025-01-01T00:00:00.000Z',
+      orderTotals: { amountVnd: 500_000n, discountVnd: 0n, commissionVnd: 50_000n, count: 1 },
     });
     const service = new SettlementStatsService(prisma);
 
@@ -197,9 +318,11 @@ describe('SettlementStatsService.stats totals math', () => {
 describe('SettlementStatsService.stats series', () => {
   it('zero-fills every DAILY bucket and buckets deposits/refunds by their own createdAt', async () => {
     const prisma = makePrisma({
-      orders: [order({ amountVnd: 1_000n, createdAt: '2025-01-02T08:00:00Z' })],
-      payments: [{ amountVnd: 400n, createdAt: new Date('2025-01-03T08:00:00Z') }],
-      refunds: [{ amountVnd: 100n, createdAt: new Date('2025-01-04T08:00:00Z') }],
+      orderSeries: [
+        { bucket: '2025-01-02', orders: 1, gmvVnd: 1_000n, netRevenueVnd: 1_000n, commissionVnd: 0n, couponDiscountVnd: 0n },
+      ],
+      paymentSeries: [{ bucket: '2025-01-03', totalVnd: 400n }],
+      refundSeries: [{ bucket: '2025-01-04', totalVnd: 100n }],
     });
     const service = new SettlementStatsService(prisma);
 
@@ -215,12 +338,12 @@ describe('SettlementStatsService.stats series', () => {
 
   it('zero-fills calendar months from from (inclusive) to to (exclusive)', async () => {
     const prisma = makePrisma({
-      orders: [
-        order({ amountVnd: 2_000n, commissionVnd: 100n, createdAt: '2025-02-10T08:00:00Z' }),
-        order({ amountVnd: 3_000n, discountVnd: 500n, createdAt: '2025-04-15T08:00:00Z' }),
+      orderSeries: [
+        { bucket: '2025-02', orders: 1, gmvVnd: 2_000n, netRevenueVnd: 2_000n, commissionVnd: 100n, couponDiscountVnd: 0n },
+        { bucket: '2025-04', orders: 1, gmvVnd: 3_000n, netRevenueVnd: 2_500n, commissionVnd: 0n, couponDiscountVnd: 500n },
       ],
-      payments: [{ amountVnd: 900n, createdAt: new Date('2025-02-20T08:00:00Z') }],
-      refunds: [{ amountVnd: 300n, createdAt: new Date('2025-03-25T08:00:00Z') }],
+      paymentSeries: [{ bucket: '2025-02', totalVnd: 900n }],
+      refundSeries: [{ bucket: '2025-03', totalVnd: 300n }],
     });
     const service = new SettlementStatsService(prisma);
 
@@ -233,6 +356,29 @@ describe('SettlementStatsService.stats series', () => {
       { bucket: '2025-04', orders: 1, gmvVnd: '3000', netRevenueVnd: '2500', commissionVnd: '0', depositsVnd: '0', refundsVnd: '0', couponDiscountVnd: '500' },
     ]);
     expect(result.granularity).toBe('MONTHLY');
+  });
+
+  it('passes the server-side bucket unit and format as bound parameters, day for DAILY and month for MONTHLY', async () => {
+    const prisma = makePrisma();
+    const service = new SettlementStatsService(prisma);
+
+    await service.stats({ from: '2025-01-01T00:00:00.000Z', to: '2025-01-05T00:00:00.000Z' });
+
+    const dailyCall = (prisma.$queryRaw as jest.Mock).mock.calls.find(([strings]: [TemplateStringsArray]) =>
+      strings.join('').includes('FROM "Order"'),
+    );
+    expect(dailyCall).toBeDefined();
+    // values[0] is the date_trunc unit, values[1] the to_char format — bound
+    // parameters, never interpolated into the SQL text.
+    expect(dailyCall.slice(1)).toEqual(expect.arrayContaining(['day', 'YYYY-MM-DD']));
+
+    (prisma.$queryRaw as jest.Mock).mockClear();
+    await service.stats({ from: '2025-01-01T00:00:00.000Z', to: '2025-04-01T00:00:00.000Z', granularity: 'MONTHLY' });
+
+    const monthlyCall = (prisma.$queryRaw as jest.Mock).mock.calls.find(([strings]: [TemplateStringsArray]) =>
+      strings.join('').includes('FROM "Order"'),
+    );
+    expect(monthlyCall.slice(1)).toEqual(expect.arrayContaining(['month', 'YYYY-MM']));
   });
 });
 
@@ -247,7 +393,8 @@ describe('SettlementStatsService window and granularity validation', () => {
     await expect(
       service.stats({ from: '2025-01-01T00:00:00.000Z', to: '2025-06-01T00:00:00.000Z' }),
     ).rejects.toThrow(/MONTHLY/);
-    expect(prisma.order.findMany).not.toHaveBeenCalled();
+    expect(prisma.order.aggregate).not.toHaveBeenCalled();
+    expect(prisma.$queryRaw).not.toHaveBeenCalled();
   });
 
   it('accepts a DAILY window of exactly 92 days', async () => {
@@ -279,13 +426,12 @@ describe('SettlementStatsService window and granularity validation', () => {
 describe('SettlementStatsService.financeMonthly (finance.csv rows)', () => {
   it('returns one zero-filled row per calendar month with the same definitions as the MONTHLY series', async () => {
     const prisma = makePrisma({
-      orders: [
-        order({ status: 'DELIVERED', amountVnd: 1_000_000n, discountVnd: 100_000n, commissionVnd: 90_000n, createdAt: '2025-01-05T10:00:00Z' }),
-        order({ status: 'CANCELLED', amountVnd: 9_999_999n, createdAt: '2025-01-06T10:00:00Z' }),
-        order({ amountVnd: 500_000n, commissionVnd: 45_000n, createdAt: '2025-02-10T10:00:00Z' }),
+      orderSeries: [
+        { bucket: '2025-01', orders: 1, gmvVnd: 1_000_000n, netRevenueVnd: 900_000n, commissionVnd: 90_000n, couponDiscountVnd: 100_000n },
+        { bucket: '2025-02', orders: 1, gmvVnd: 500_000n, netRevenueVnd: 500_000n, commissionVnd: 45_000n, couponDiscountVnd: 0n },
       ],
-      payments: [{ amountVnd: 900_000n, createdAt: new Date('2025-01-06T10:00:00Z') }],
-      refunds: [{ amountVnd: 50_000n, createdAt: new Date('2025-02-20T10:00:00Z') }],
+      paymentSeries: [{ bucket: '2025-01', totalVnd: 900_000n }],
+      refundSeries: [{ bucket: '2025-02', totalVnd: 50_000n }],
     });
     const service = new SettlementStatsService(prisma);
 
@@ -296,7 +442,64 @@ describe('SettlementStatsService.financeMonthly (finance.csv rows)', () => {
       { month: '2025-02', orders: 1, gmvVnd: '500000', netRevenueVnd: '500000', couponDiscountVnd: '0', commissionVnd: '45000', depositsCollectedVnd: '0', refundsVnd: '50000' },
       { month: '2025-03', orders: 0, gmvVnd: '0', netRevenueVnd: '0', couponDiscountVnd: '0', commissionVnd: '0', depositsCollectedVnd: '0', refundsVnd: '0' },
     ]);
-    expect(prisma.order.findMany).toHaveBeenCalledWith(expect.objectContaining({ take: 10_000 }));
+    // The CSV rows come from the date_trunc aggregation — no row slice exists.
+    expect((prisma.order as never as Record<string, unknown>).findMany).toBeUndefined();
+    expect((prisma.payment as never as Record<string, unknown>).findMany).toBeUndefined();
+    expect((prisma.refund as never as Record<string, unknown>).findMany).toBeUndefined();
+    expect(prisma.$queryRaw).toHaveBeenCalledTimes(3);
+  });
+
+  it('carries mocked sums representing more than 10 000 rows in full, months zero-filled ascending', async () => {
+    // The regression the aggregation fixed: a month with 12 000+ orders used to
+    // be silently cut off at the row cap. The mocked SQL aggregates must flow
+    // into the CSV rows untouched, and the months stay zero-filled ascending.
+    const prisma = makePrisma({
+      orderSeries: [
+        { bucket: '2025-01', orders: 12_000, gmvVnd: 120_000_000_000n, netRevenueVnd: 118_000_000_000n, commissionVnd: 1_080_000_000n, couponDiscountVnd: 2_000_000_000n },
+        { bucket: '2025-03', orders: 15_000, gmvVnd: 150_000_000_000n, netRevenueVnd: 150_000_000_000n, commissionVnd: 1_350_000_000n, couponDiscountVnd: 0n },
+      ],
+      paymentSeries: [
+        { bucket: '2025-01', totalVnd: 100_000_000_000n },
+        { bucket: '2025-03', totalVnd: 130_000_000_000n },
+      ],
+      refundSeries: [{ bucket: '2025-03', totalVnd: 4_000_000_000n }],
+    });
+    const service = new SettlementStatsService(prisma);
+
+    const rows = await service.financeMonthly({ from: '2025-01-01T00:00:00.000Z', to: '2025-05-01T00:00:00.000Z' });
+
+    expect(rows.map((row) => row.month)).toEqual(['2025-01', '2025-02', '2025-03', '2025-04']);
+    expect(rows[0]).toEqual({
+      month: '2025-01',
+      orders: 12_000,
+      gmvVnd: '120000000000',
+      netRevenueVnd: '118000000000',
+      couponDiscountVnd: '2000000000',
+      commissionVnd: '1080000000',
+      depositsCollectedVnd: '100000000000',
+      refundsVnd: '0',
+    });
+    // February had no rows at all: explicit zeros, not a missing line.
+    expect(rows[1]).toEqual({
+      month: '2025-02',
+      orders: 0,
+      gmvVnd: '0',
+      netRevenueVnd: '0',
+      couponDiscountVnd: '0',
+      commissionVnd: '0',
+      depositsCollectedVnd: '0',
+      refundsVnd: '0',
+    });
+    expect(rows[2]).toEqual({
+      month: '2025-03',
+      orders: 15_000,
+      gmvVnd: '150000000000',
+      netRevenueVnd: '150000000000',
+      couponDiscountVnd: '0',
+      commissionVnd: '1350000000',
+      depositsCollectedVnd: '130000000000',
+      refundsVnd: '4000000000',
+    });
   });
 });
 
@@ -305,8 +508,10 @@ describe('SettlementStats module and controller wiring', () => {
     expect(SettlementModule).toBeDefined();
 
     const prisma = makePrisma({
-      orders: [order({ amountVnd: 1_000_000n, discountVnd: 100_000n, commissionVnd: 90_000n, createdAt: '2025-01-05T10:00:00Z' })],
-      payments: [{ amountVnd: 900_000n, createdAt: new Date('2025-01-06T10:00:00Z') }],
+      orderSeries: [
+        { bucket: '2025-01', orders: 1, gmvVnd: 1_000_000n, netRevenueVnd: 900_000n, commissionVnd: 90_000n, couponDiscountVnd: 100_000n },
+      ],
+      paymentSeries: [{ bucket: '2025-01', totalVnd: 900_000n }],
     });
     const controller = new SettlementStatsController(new SettlementStatsService(prisma));
 
@@ -328,6 +533,8 @@ describe('SettlementStats module and controller wiring', () => {
     );
     expect(() => controller.stats(CUSTOMER, '2025-01-01T00:00:00.000Z', '2025-02-01T00:00:00.000Z')).toThrow('Admin only');
     await expect(controller.financeCsv(CUSTOMER)).rejects.toThrow('Admin only');
-    expect(prisma.order.findMany).not.toHaveBeenCalled();
+    expect(prisma.order.aggregate).not.toHaveBeenCalled();
+    expect(prisma.order.groupBy).not.toHaveBeenCalled();
+    expect(prisma.$queryRaw).not.toHaveBeenCalled();
   });
 });

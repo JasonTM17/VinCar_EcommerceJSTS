@@ -1,8 +1,7 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 
-/** Every aggregation query is a bounded read, like analytics/settlement. */
-const BOUNDED_READ = 10_000;
 const MS_PER_DAY = 86_400_000;
 /** Windows longer than this are rejected outright; DAILY is capped tighter still. */
 const MAX_WINDOW_DAYS = 365;
@@ -20,17 +19,25 @@ export interface StatsQuery extends WindowQuery {
   granularity?: string;
 }
 
-/** Non-cancelled order aggregates — the shared basis for totals, series and dealers. */
-interface OrderAggregate {
+/**
+ * One row of the per-bucket order aggregation produced by the date_trunc
+ * $queryRaw. `orders` is cast to int4 in SQL and the sums to bigint, because
+ * COUNT is int8 and SUM(bigint) is numeric in Postgres — the casts make
+ * Prisma deserialize them as number/BigInt.
+ */
+interface OrderBucketRow {
+  bucket: string;
   orders: number;
   gmvVnd: bigint;
   netRevenueVnd: bigint;
-  couponDiscountVnd: bigint;
   commissionVnd: bigint;
+  couponDiscountVnd: bigint;
 }
 
-interface DealerAggregate extends OrderAggregate {
-  dealerName: string;
+/** One row of the per-bucket payment/refund sum produced by the date_trunc $queryRaw. */
+interface MoneyBucketRow {
+  bucket: string;
+  totalVnd: bigint;
 }
 
 interface SeriesBucket {
@@ -163,10 +170,6 @@ function utcMonthStart(date: Date): Date {
   return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1));
 }
 
-function emptyAggregate(): OrderAggregate {
-  return { orders: 0, gmvVnd: 0n, netRevenueVnd: 0n, couponDiscountVnd: 0n, commissionVnd: 0n };
-}
-
 function emptyBucket(bucket: string): SeriesBucket {
   return {
     bucket,
@@ -180,120 +183,135 @@ function emptyBucket(bucket: string): SeriesBucket {
   };
 }
 
-/** Cancels never count as revenue; net is what the buyer actually pays. */
-function addOrder(aggregate: OrderAggregate, order: { amountVnd: bigint; discountVnd: bigint; commissionVnd: bigint }): void {
-  aggregate.orders += 1;
-  aggregate.gmvVnd += order.amountVnd;
-  aggregate.netRevenueVnd += order.amountVnd - order.discountVnd;
-  aggregate.couponDiscountVnd += order.discountVnd;
-  aggregate.commissionVnd += order.commissionVnd;
-}
-
 @Injectable()
 export class SettlementStatsService {
   constructor(private readonly prisma: PrismaService) {}
 
   /**
-   * Commerce-economics stats over [from, to). All statuses are fetched with the
-   * window because the funnel and cancel rate need cancelled orders too;
-   * gmv-style metrics drop them in the reduce below.
+   * Commerce-economics stats over [from, to). Every money figure is aggregated
+   * server-side (SUM/GROUP BY in Postgres), so the report is exact no matter
+   * how many rows the window contains — a row-capped read would silently
+   * truncate the totals. Cancelled orders never count as revenue; the funnel
+   * and the cancel rate group over every status, cancelled included.
    */
   async stats(query: StatsQuery): Promise<SettlementStats> {
     const { from, to } = this.resolveWindow(query);
     const granularity = this.resolveGranularity(query.granularity, from, to);
     // The equal-length comparison window immediately before `from`.
     const previousFrom = new Date(from.getTime() - (to.getTime() - from.getTime()));
-    const keyOf = granularity === 'DAILY' ? dayKey : monthKey;
 
-    const [orders, previousOrders, payments, refunds] = await Promise.all([
-      this.prisma.order.findMany({
-        where: { createdAt: { gte: from, lt: to } },
-        select: {
-          status: true,
-          amountVnd: true,
-          discountVnd: true,
-          commissionVnd: true,
-          createdAt: true,
-          dealerId: true,
-          dealer: { select: { id: true, name: true } },
-        },
-        orderBy: { createdAt: 'asc' },
-        take: BOUNDED_READ,
+    const windowWhere: Prisma.OrderWhereInput = { createdAt: { gte: from, lt: to } };
+    const revenueWhere: Prisma.OrderWhereInput = { ...windowWhere, status: { not: 'CANCELLED' } };
+
+    const [
+      totalsRow,
+      previousRow,
+      statusGroups,
+      dealerGroups,
+      paymentTotals,
+      refundTotals,
+      orderSeries,
+      paymentSeries,
+      refundSeries,
+    ] = await Promise.all([
+      this.prisma.order.aggregate({
+        where: revenueWhere,
+        _sum: { amountVnd: true, discountVnd: true, commissionVnd: true },
+        _count: { _all: true },
       }),
-      this.prisma.order.findMany({
+      this.prisma.order.aggregate({
         where: { createdAt: { gte: previousFrom, lt: from }, status: { not: 'CANCELLED' } },
-        select: { amountVnd: true, discountVnd: true, commissionVnd: true },
-        orderBy: { createdAt: 'asc' },
-        take: BOUNDED_READ,
+        _sum: { amountVnd: true, discountVnd: true, commissionVnd: true },
+        _count: { _all: true },
       }),
-      this.prisma.payment.findMany({
+      // The funnel values and the cancel-rate counts need every status.
+      this.prisma.order.groupBy({
+        by: ['status'],
+        where: windowWhere,
+        _sum: { amountVnd: true },
+        _count: { _all: true },
+      }),
+      // GMV-descending top 10 straight from the GROUP BY — the ordering and
+      // the cap are enforced by the query, not by an in-memory sort of a
+      // truncated row slice.
+      this.prisma.order.groupBy({
+        by: ['dealerId'],
+        where: revenueWhere,
+        _sum: { amountVnd: true, discountVnd: true, commissionVnd: true },
+        _count: { _all: true },
+        orderBy: { _sum: { amountVnd: 'desc' } },
+        take: TOP_DEALERS,
+      }),
+      this.prisma.payment.aggregate({
         where: { status: 'SUCCEEDED', createdAt: { gte: from, lt: to } },
-        select: { amountVnd: true, createdAt: true },
-        take: BOUNDED_READ,
+        _sum: { amountVnd: true },
       }),
-      this.prisma.refund.findMany({
+      this.prisma.refund.aggregate({
         where: { createdAt: { gte: from, lt: to } },
-        select: { amountVnd: true, createdAt: true },
-        take: BOUNDED_READ,
+        _sum: { amountVnd: true },
       }),
+      this.orderSeriesRows(from, to, granularity),
+      this.paymentSeriesRows(from, to, granularity),
+      this.refundSeriesRows(from, to, granularity),
     ]);
 
-    const totals = emptyAggregate();
-    const dealers = new Map<string, DealerAggregate>();
+    const gmvVnd = totalsRow._sum.amountVnd ?? 0n;
+    const couponDiscountVnd = totalsRow._sum.discountVnd ?? 0n;
+    const commissionVnd = totalsRow._sum.commissionVnd ?? 0n;
+    // sum(amount - discount) is exactly sum(amount) - sum(discount) in integer
+    // math, so the net revenue needs no row-level scan either.
+    const netRevenueVnd = gmvVnd - couponDiscountVnd;
+    const totalOrders = totalsRow._count._all;
+    const depositsCollectedVnd = paymentTotals._sum.amountVnd ?? 0n;
+    const refundsVnd = refundTotals._sum.amountVnd ?? 0n;
+
     const funnelByStatus = new Map<string, bigint>();
-    const buckets = this.seedBuckets(from, to, granularity);
     let totalOrderCount = 0;
     let cancelledCount = 0;
-
-    for (const order of orders) {
-      totalOrderCount += 1;
-      funnelByStatus.set(order.status, (funnelByStatus.get(order.status) ?? 0n) + order.amountVnd);
-      if (order.status === 'CANCELLED') {
-        cancelledCount += 1;
-        continue;
-      }
-      addOrder(totals, order);
-
-      const dealerRow = dealers.get(order.dealerId) ?? { dealerName: order.dealer.name, ...emptyAggregate() };
-      addOrder(dealerRow, order);
-      dealers.set(order.dealerId, dealerRow);
-
-      const bucket = buckets.get(keyOf(order.createdAt));
-      if (bucket) {
-        bucket.orders += 1;
-        bucket.gmvVnd += order.amountVnd;
-        bucket.netRevenueVnd += order.amountVnd - order.discountVnd;
-        bucket.commissionVnd += order.commissionVnd;
-        bucket.couponDiscountVnd += order.discountVnd;
-      }
+    for (const group of statusGroups) {
+      funnelByStatus.set(group.status, group._sum.amountVnd ?? 0n);
+      totalOrderCount += group._count._all;
+      if (group.status === 'CANCELLED') cancelledCount = group._count._all;
     }
 
+    const buckets = this.seedBuckets(from, to, granularity);
+    for (const row of orderSeries) {
+      const bucket = buckets.get(row.bucket);
+      if (!bucket) continue;
+      bucket.orders += row.orders;
+      bucket.gmvVnd += row.gmvVnd;
+      bucket.netRevenueVnd += row.netRevenueVnd;
+      bucket.commissionVnd += row.commissionVnd;
+      bucket.couponDiscountVnd += row.couponDiscountVnd;
+    }
     // Deposits and refunds are bucketed by their own createdAt, not the order's.
-    for (const payment of payments) {
-      const bucket = buckets.get(keyOf(payment.createdAt));
-      if (bucket) bucket.depositsVnd += payment.amountVnd;
+    for (const row of paymentSeries) {
+      const bucket = buckets.get(row.bucket);
+      if (bucket) bucket.depositsVnd += row.totalVnd;
     }
-    for (const refund of refunds) {
-      const bucket = buckets.get(keyOf(refund.createdAt));
-      if (bucket) bucket.refundsVnd += refund.amountVnd;
+    for (const row of refundSeries) {
+      const bucket = buckets.get(row.bucket);
+      if (bucket) bucket.refundsVnd += row.totalVnd;
     }
 
-    const previousTotals = emptyAggregate();
-    for (const order of previousOrders) addOrder(previousTotals, order);
+    const previousGmvVnd = previousRow._sum.amountVnd ?? 0n;
+    const previousNetRevenueVnd = previousGmvVnd - (previousRow._sum.discountVnd ?? 0n);
+    const previousCommissionVnd = previousRow._sum.commissionVnd ?? 0n;
+    const previousOrders = previousRow._count._all;
 
-    const depositsCollectedVnd = payments.reduce((sum, payment) => sum + payment.amountVnd, 0n);
-    const refundsVnd = refunds.reduce((sum, refund) => sum + refund.amountVnd, 0n);
-
-    const topDealers = [...dealers.entries()]
-      .sort(([, a], [, b]) => (b.gmvVnd > a.gmvVnd ? 1 : b.gmvVnd < a.gmvVnd ? -1 : 0))
-      .slice(0, TOP_DEALERS);
+    // Dealer names join through one bounded findMany over the top-10 ids.
+    const dealerIds = dealerGroups.map((group) => group.dealerId);
+    const dealers = dealerIds.length
+      ? await this.prisma.dealer.findMany({ where: { id: { in: dealerIds } }, select: { id: true, name: true } })
+      : [];
+    const dealerNames = new Map(dealers.map((dealer) => [dealer.id, dealer.name]));
     // Same CREDIT-DEBIT computation as SettlementService.dealerBalance, bounded
     // to the top-10 dealer list so the report can never fan out unboundedly.
-    const balanceGroups = topDealers.length
+    const balanceGroups = dealerIds.length
       ? await this.prisma.ledgerEntry.groupBy({
           by: ['dealerId', 'direction'],
           _sum: { amountVnd: true },
-          where: { dealerId: { in: topDealers.map(([dealerId]) => dealerId) } },
+          where: { dealerId: { in: dealerIds } },
         })
       : [];
 
@@ -302,31 +320,31 @@ export class SettlementStatsService {
       to: to.toISOString(),
       granularity,
       totals: {
-        orders: totals.orders,
-        gmvVnd: toStr(totals.gmvVnd),
-        netRevenueVnd: toStr(totals.netRevenueVnd),
-        couponDiscountVnd: toStr(totals.couponDiscountVnd),
-        commissionVnd: toStr(totals.commissionVnd),
+        orders: totalOrders,
+        gmvVnd: toStr(gmvVnd),
+        netRevenueVnd: toStr(netRevenueVnd),
+        couponDiscountVnd: toStr(couponDiscountVnd),
+        commissionVnd: toStr(commissionVnd),
         depositsCollectedVnd: toStr(depositsCollectedVnd),
         refundsVnd: toStr(refundsVnd),
         // BigInt division truncates toward zero; the sub-dong remainder is dropped.
-        avgOrderValueVnd: toStr(totals.orders === 0 ? 0n : totals.gmvVnd / BigInt(totals.orders)),
-        takeRateBps: toBps(totals.commissionVnd, totals.gmvVnd),
-        discountBurdenBps: toBps(totals.couponDiscountVnd, totals.gmvVnd),
+        avgOrderValueVnd: toStr(totalOrders === 0 ? 0n : gmvVnd / BigInt(totalOrders)),
+        takeRateBps: toBps(commissionVnd, gmvVnd),
+        discountBurdenBps: toBps(couponDiscountVnd, gmvVnd),
         refundRateBps: toBps(refundsVnd, depositsCollectedVnd),
         cancelRateBps: toBps(BigInt(cancelledCount), BigInt(totalOrderCount)),
       },
       previous: {
-        orders: previousTotals.orders,
-        gmvVnd: toStr(previousTotals.gmvVnd),
-        netRevenueVnd: toStr(previousTotals.netRevenueVnd),
-        commissionVnd: toStr(previousTotals.commissionVnd),
+        orders: previousOrders,
+        gmvVnd: toStr(previousGmvVnd),
+        netRevenueVnd: toStr(previousNetRevenueVnd),
+        commissionVnd: toStr(previousCommissionVnd),
       },
       deltas: {
-        ordersPct: toPct(BigInt(totals.orders), BigInt(previousTotals.orders)),
-        gmvPct: toPct(totals.gmvVnd, previousTotals.gmvVnd),
-        netRevenuePct: toPct(totals.netRevenueVnd, previousTotals.netRevenueVnd),
-        commissionPct: toPct(totals.commissionVnd, previousTotals.commissionVnd),
+        ordersPct: toPct(BigInt(totalOrders), BigInt(previousOrders)),
+        gmvPct: toPct(gmvVnd, previousGmvVnd),
+        netRevenuePct: toPct(netRevenueVnd, previousNetRevenueVnd),
+        commissionPct: toPct(commissionVnd, previousCommissionVnd),
       },
       series: [...buckets.values()].map((bucket) => ({
         bucket: bucket.bucket,
@@ -344,17 +362,20 @@ export class SettlementStatsService {
         deliveredValueVnd: toStr(funnelByStatus.get('DELIVERED') ?? 0n),
         cancelledValueVnd: toStr(funnelByStatus.get('CANCELLED') ?? 0n),
       },
-      dealers: topDealers.map(([dealerId, row]) => {
-        const credit = balanceGroups.find((group) => group.dealerId === dealerId && group.direction === 'CREDIT')?._sum.amountVnd ?? 0n;
-        const debit = balanceGroups.find((group) => group.dealerId === dealerId && group.direction === 'DEBIT')?._sum.amountVnd ?? 0n;
+      dealers: dealerGroups.map((group) => {
+        const dealerGmvVnd = group._sum.amountVnd ?? 0n;
+        const dealerDiscountVnd = group._sum.discountVnd ?? 0n;
+        const dealerCommissionVnd = group._sum.commissionVnd ?? 0n;
+        const credit = balanceGroups.find((balance) => balance.dealerId === group.dealerId && balance.direction === 'CREDIT')?._sum.amountVnd ?? 0n;
+        const debit = balanceGroups.find((balance) => balance.dealerId === group.dealerId && balance.direction === 'DEBIT')?._sum.amountVnd ?? 0n;
         return {
-          dealerId,
-          dealerName: row.dealerName,
-          orders: row.orders,
-          gmvVnd: toStr(row.gmvVnd),
-          netRevenueVnd: toStr(row.netRevenueVnd),
-          commissionVnd: toStr(row.commissionVnd),
-          takeRateBps: toBps(row.commissionVnd, row.gmvVnd),
+          dealerId: group.dealerId,
+          dealerName: dealerNames.get(group.dealerId) ?? '',
+          orders: group._count._all,
+          gmvVnd: toStr(dealerGmvVnd),
+          netRevenueVnd: toStr(dealerGmvVnd - dealerDiscountVnd),
+          commissionVnd: toStr(dealerCommissionVnd),
+          takeRateBps: toBps(dealerCommissionVnd, dealerGmvVnd),
           balanceVnd: toStr(credit - debit),
         };
       }),
@@ -364,47 +385,36 @@ export class SettlementStatsService {
   /**
    * Monthly finance rows backing GET /admin/reports/finance.csv — the same
    * definitions as the MONTHLY series, one zero-filled row per calendar month.
+   * The bucketing runs in Postgres, so the CSV is complete no matter how many
+   * rows the window contains.
    */
   async financeMonthly(query: WindowQuery): Promise<FinanceCsvRow[]> {
     const { from, to } = this.resolveWindow(query);
 
-    const [orders, payments, refunds] = await Promise.all([
-      this.prisma.order.findMany({
-        where: { createdAt: { gte: from, lt: to } },
-        select: { status: true, amountVnd: true, discountVnd: true, commissionVnd: true, createdAt: true },
-        orderBy: { createdAt: 'asc' },
-        take: BOUNDED_READ,
-      }),
-      this.prisma.payment.findMany({
-        where: { status: 'SUCCEEDED', createdAt: { gte: from, lt: to } },
-        select: { amountVnd: true, createdAt: true },
-        take: BOUNDED_READ,
-      }),
-      this.prisma.refund.findMany({
-        where: { createdAt: { gte: from, lt: to } },
-        select: { amountVnd: true, createdAt: true },
-        take: BOUNDED_READ,
-      }),
+    const [orderSeries, paymentSeries, refundSeries] = await Promise.all([
+      this.orderSeriesRows(from, to, 'MONTHLY'),
+      this.paymentSeriesRows(from, to, 'MONTHLY'),
+      this.refundSeriesRows(from, to, 'MONTHLY'),
     ]);
 
     const buckets = this.seedBuckets(from, to, 'MONTHLY');
-    for (const order of orders) {
-      if (order.status === 'CANCELLED') continue; // cancelled orders never count as revenue
-      const bucket = buckets.get(monthKey(order.createdAt));
+    for (const row of orderSeries) {
+      const bucket = buckets.get(row.bucket);
       if (!bucket) continue;
-      bucket.orders += 1;
-      bucket.gmvVnd += order.amountVnd;
-      bucket.netRevenueVnd += order.amountVnd - order.discountVnd;
-      bucket.commissionVnd += order.commissionVnd;
-      bucket.couponDiscountVnd += order.discountVnd;
+      bucket.orders += row.orders;
+      bucket.gmvVnd += row.gmvVnd;
+      bucket.netRevenueVnd += row.netRevenueVnd;
+      bucket.commissionVnd += row.commissionVnd;
+      bucket.couponDiscountVnd += row.couponDiscountVnd;
     }
-    for (const payment of payments) {
-      const bucket = buckets.get(monthKey(payment.createdAt));
-      if (bucket) bucket.depositsVnd += payment.amountVnd;
+    // Deposits and refunds are bucketed by their own createdAt, not the order's.
+    for (const row of paymentSeries) {
+      const bucket = buckets.get(row.bucket);
+      if (bucket) bucket.depositsVnd += row.totalVnd;
     }
-    for (const refund of refunds) {
-      const bucket = buckets.get(monthKey(refund.createdAt));
-      if (bucket) bucket.refundsVnd += refund.amountVnd;
+    for (const row of refundSeries) {
+      const bucket = buckets.get(row.bucket);
+      if (bucket) bucket.refundsVnd += row.totalVnd;
     }
 
     return [...buckets.values()].map((bucket) => ({
@@ -417,6 +427,63 @@ export class SettlementStatsService {
       depositsCollectedVnd: toStr(bucket.depositsVnd),
       refundsVnd: toStr(bucket.refundsVnd),
     }));
+  }
+
+  /**
+   * Per-bucket non-cancelled order aggregation for the series. The bucketing
+   * cannot be expressed in the Prisma query API, so date_trunc does it in
+   * Postgres over the UTC wall clock — "AT TIME ZONE 'UTC'" makes the keys
+   * independent of the server session timezone, matching the old
+   * createdAt.toISOString().slice() keys exactly (YYYY-MM-DD daily, YYYY-MM
+   * monthly). The unit and the format are server-side constants bound as
+   * parameters, never interpolated.
+   */
+  private orderSeriesRows(from: Date, to: Date, granularity: Granularity): Promise<OrderBucketRow[]> {
+    const unit = granularity === 'DAILY' ? 'day' : 'month';
+    const format = granularity === 'DAILY' ? 'YYYY-MM-DD' : 'YYYY-MM';
+    return this.prisma.$queryRaw<OrderBucketRow[]>`
+      SELECT
+        to_char(date_trunc(${unit}, "createdAt" AT TIME ZONE 'UTC'), ${format}) AS bucket,
+        COUNT(*)::int AS orders,
+        SUM("amountVnd")::bigint AS "gmvVnd",
+        SUM("amountVnd" - "discountVnd")::bigint AS "netRevenueVnd",
+        SUM("commissionVnd")::bigint AS "commissionVnd",
+        SUM("discountVnd")::bigint AS "couponDiscountVnd"
+      FROM "Order"
+      WHERE "createdAt" >= ${from} AND "createdAt" < ${to} AND "status" <> 'CANCELLED'
+      GROUP BY 1
+      ORDER BY 1 ASC
+    `;
+  }
+
+  /** Per-bucket succeeded-payment sums, bucketed by the payment's own createdAt. */
+  private paymentSeriesRows(from: Date, to: Date, granularity: Granularity): Promise<MoneyBucketRow[]> {
+    const unit = granularity === 'DAILY' ? 'day' : 'month';
+    const format = granularity === 'DAILY' ? 'YYYY-MM-DD' : 'YYYY-MM';
+    return this.prisma.$queryRaw<MoneyBucketRow[]>`
+      SELECT
+        to_char(date_trunc(${unit}, "createdAt" AT TIME ZONE 'UTC'), ${format}) AS bucket,
+        SUM("amountVnd")::bigint AS "totalVnd"
+      FROM "Payment"
+      WHERE "createdAt" >= ${from} AND "createdAt" < ${to} AND "status" = 'SUCCEEDED'
+      GROUP BY 1
+      ORDER BY 1 ASC
+    `;
+  }
+
+  /** Per-bucket refund sums, bucketed by the refund's own createdAt. */
+  private refundSeriesRows(from: Date, to: Date, granularity: Granularity): Promise<MoneyBucketRow[]> {
+    const unit = granularity === 'DAILY' ? 'day' : 'month';
+    const format = granularity === 'DAILY' ? 'YYYY-MM-DD' : 'YYYY-MM';
+    return this.prisma.$queryRaw<MoneyBucketRow[]>`
+      SELECT
+        to_char(date_trunc(${unit}, "createdAt" AT TIME ZONE 'UTC'), ${format}) AS bucket,
+        SUM("amountVnd")::bigint AS "totalVnd"
+      FROM "Refund"
+      WHERE "createdAt" >= ${from} AND "createdAt" < ${to}
+      GROUP BY 1
+      ORDER BY 1 ASC
+    `;
   }
 
   /** Window rules shared by the stats and CSV endpoints: default last 30 days, at most 365. */
