@@ -8,6 +8,7 @@ import { DRACOLoader } from "three/examples/jsm/loaders/DRACOLoader.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
 import { CAMERA_PRESETS, type CameraPresetId } from "./camera-presets";
+import { fitDistance, fitProjectedDistance, scaleForLength } from "@/lib/camera-fit";
 import { DEFAULT_PAINT, GLB_MODEL_CONFIG } from "@/lib/vehicle-3d";
 
 type CarProfile = {
@@ -163,6 +164,53 @@ function resolveRingColor(hex: string, lum: number, isLightStage: boolean): THRE
   if (isLightStage) return new THREE.Color(0x64748b);
   if (lum < 0.08) return new THREE.Color(0x38bdf8);
   return new THREE.Color(hex).lerp(new THREE.Color(0x38bdf8), 0.35);
+}
+
+function positionForPreset(
+  preset: (typeof CAMERA_PRESETS)[number],
+  distance: number,
+): THREE.Vector3 {
+  const target = new THREE.Vector3(...preset.target);
+  const direction = new THREE.Vector3(...preset.position).normalize();
+  return target.add(direction.multiplyScalar(distance));
+}
+
+function projectedRadiiForPreset(
+  size: THREE.Vector3,
+  preset: (typeof CAMERA_PRESETS)[number],
+): { horizontal: number; vertical: number } {
+  const direction = new THREE.Vector3(...preset.position).normalize();
+  const forward = direction.negate();
+  const right = new THREE.Vector3().crossVectors(forward, new THREE.Vector3(0, 1, 0));
+  if (right.lengthSq() < 0.000001) right.set(1, 0, 0);
+  right.normalize();
+  const up = new THREE.Vector3().crossVectors(right, forward).normalize();
+  return {
+    horizontal: (size.x / 2) * Math.abs(right.x) + (size.z / 2) * Math.abs(right.z),
+    vertical:
+      (size.x / 2) * Math.abs(up.x) +
+      (size.y / 2) * Math.abs(up.y) +
+      (size.z / 2) * Math.abs(up.z),
+  };
+}
+
+function fittedDistanceForPreset(
+  preset: (typeof CAMERA_PRESETS)[number],
+  camera: THREE.PerspectiveCamera,
+  modelSize: THREE.Vector3 | undefined,
+  modelFitRadius: number | undefined,
+  fallbackRadius = 0,
+): number {
+  if (!modelSize || modelFitRadius === undefined) {
+    return fitDistance(fallbackRadius, camera.fov, camera.aspect);
+  }
+  const radii = projectedRadiiForPreset(modelSize, preset);
+  return fitProjectedDistance(
+    Math.max(modelFitRadius, radii.horizontal),
+    radii.vertical,
+    camera.fov,
+    camera.aspect,
+  );
 }
 
 function createFloorShadowTexture(): THREE.CanvasTexture {
@@ -401,8 +449,9 @@ export function Vehicle3DCanvas({
     studioTheme,
     accentHex,
     slug,
+    preset,
   });
-  stateRef.current = { lightsOn, xrayMode, autoSpin, studioTheme, accentHex, slug };
+  stateRef.current = { lightsOn, xrayMode, autoSpin, studioTheme, accentHex, slug, preset };
 
   const runtimeRef = useRef<{
     paintMat?: THREE.MeshPhysicalMaterial;
@@ -426,6 +475,10 @@ export function Vehicle3DCanvas({
     controls?: OrbitControls;
     targetCamPos?: THREE.Vector3;
     targetLookAt?: THREE.Vector3;
+    modelRadius?: number;
+    modelFitRadius?: number;
+    modelSize?: THREE.Vector3;
+    fitDistance?: number;
   }>({});
 
   // Build Three.js scene whenever vehicle silhouette slug changes
@@ -459,6 +512,8 @@ export function Vehicle3DCanvas({
 
     setWebglReady(true);
     const glbConfig = GLB_MODEL_CONFIG[slug] ?? GLB_MODEL_CONFIG["vf-6"];
+    const stageScale = scaleForLength(glbConfig.targetLength);
+    const fallbackRadius = glbConfig.targetLength / 2;
     setModelLoading(true);
     setLoadProgress(null);
 
@@ -481,16 +536,18 @@ export function Vehicle3DCanvas({
     roomEnv.dispose();
 
     const camera = new THREE.PerspectiveCamera(36, width / height, 0.1, 60);
-    const defaultPreset = CAMERA_PRESETS[0];
-    camera.position.set(...defaultPreset.position);
+    const defaultPreset =
+      CAMERA_PRESETS.find((item) => item.id === stateRef.current.preset) ?? CAMERA_PRESETS[0];
+    const initialFitDistance = fitDistance(fallbackRadius, camera.fov, camera.aspect);
+    camera.position.copy(positionForPreset(defaultPreset, initialFitDistance));
 
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
     controls.dampingFactor = 0.065;
     controls.rotateSpeed = 0.85;
     controls.enablePan = false;
-    controls.minDistance = 3.6;
-    controls.maxDistance = 10.5;
+    controls.minDistance = Math.max(initialFitDistance * 0.55, fallbackRadius * 1.15);
+    controls.maxDistance = initialFitDistance * 1.6;
     controls.minPolarAngle = 0.16;
     controls.maxPolarAngle = Math.PI / 2 - 0.05;
     controls.target.set(...defaultPreset.target);
@@ -569,6 +626,7 @@ export function Vehicle3DCanvas({
     shadowPlane.rotation.x = -Math.PI / 2;
     shadowPlane.position.y = 0.002;
     stageGroup.add(shadowPlane);
+    stageGroup.scale.setScalar(stageScale);
     scene.add(stageGroup);
 
     // Parametric Vehicle Construction
@@ -903,6 +961,51 @@ export function Vehicle3DCanvas({
     const matchesAny = (name: string, patterns: RegExp[]) =>
       patterns.some((re) => re.test(name));
 
+    const updateShadowPlane = (box: THREE.Box3) => {
+      const size = new THREE.Vector3();
+      box.getSize(size);
+      shadowPlane.scale.set(
+        (size.x * 1.18) / (5.6 * stageScale),
+        (size.z * 1.35) / (3.0 * stageScale),
+        1,
+      );
+    };
+
+    const syncCameraFit = (reframe: boolean) => {
+      const activePreset =
+        CAMERA_PRESETS.find((item) => item.id === stateRef.current.preset) ?? defaultPreset;
+      const rt = runtimeRef.current;
+      const nextFitDistance = fittedDistanceForPreset(
+        activePreset,
+        camera,
+        rt.modelSize,
+        rt.modelFitRadius,
+        fallbackRadius,
+      );
+      rt.fitDistance = nextFitDistance;
+      const boundingRadius = rt.modelRadius ?? fallbackRadius;
+      controls.minDistance = Math.max(nextFitDistance * 0.55, boundingRadius * 1.15);
+      controls.maxDistance = nextFitDistance * 1.6;
+      if (!reframe) return;
+      rt.targetCamPos = positionForPreset(activePreset, nextFitDistance);
+      rt.targetLookAt = new THREE.Vector3(...activePreset.target);
+    };
+
+    const fitModelToStage = (root: THREE.Object3D) => {
+      root.updateMatrixWorld(true);
+      const modelBox = new THREE.Box3().setFromObject(root);
+      const size = new THREE.Vector3();
+      modelBox.getSize(size);
+      const sphere = new THREE.Sphere();
+      modelBox.getBoundingSphere(sphere);
+      const heroPreset = CAMERA_PRESETS.find((item) => item.id === "hero34") ?? CAMERA_PRESETS[0];
+      runtimeRef.current.modelRadius = sphere.radius;
+      runtimeRef.current.modelFitRadius = projectedRadiiForPreset(size, heroPreset).horizontal;
+      runtimeRef.current.modelSize = size;
+      updateShadowPlane(modelBox);
+      syncCameraFit(true);
+    };
+
     gltfLoader.load(
       glbConfig.url,
       (gltf) => {
@@ -930,6 +1033,7 @@ export function Vehicle3DCanvas({
         const center = new THREE.Vector3();
         box.getCenter(center);
         gltfScene.position.set(-center.x, -box.min.y + 0.002, -center.z);
+        fitModelToStage(gltfScene);
 
         const curPaintHex =
           stateRef.current.accentHex || DEFAULT_PAINT[stateRef.current.slug] || "#B91C1C";
@@ -1005,6 +1109,7 @@ export function Vehicle3DCanvas({
         console.error("[Vehicle3DCanvas] GLB load failed", loadError);
         if (!cancelled) {
           carGroup.add(shellGroup);
+          fitModelToStage(shellGroup);
           setModelLoading(false);
           setLoadProgress(null);
           onModelErrorRef.current?.();
@@ -1015,6 +1120,7 @@ export function Vehicle3DCanvas({
 
     scene.add(carGroup);
     runtimeRef.current = {
+      ...runtimeRef.current,
       paintMat,
       glassMat,
       extraGlassMats,
@@ -1034,6 +1140,7 @@ export function Vehicle3DCanvas({
       headBeamRight,
       camera,
       controls,
+      fitDistance: initialFitDistance,
     };
 
     const resizeObserver = new ResizeObserver((entries) => {
@@ -1044,6 +1151,7 @@ export function Vehicle3DCanvas({
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
+      syncCameraFit(true);
     });
     resizeObserver.observe(container);
 
@@ -1196,9 +1304,19 @@ export function Vehicle3DCanvas({
   // Smooth camera preset transition
   useEffect(() => {
     const p = CAMERA_PRESETS.find((item) => item.id === preset);
-    if (!p || !runtimeRef.current.camera) return;
-    runtimeRef.current.targetCamPos = new THREE.Vector3(...p.position);
-    runtimeRef.current.targetLookAt = new THREE.Vector3(...p.target);
+    const rt = runtimeRef.current;
+    if (!p || !rt.camera || !rt.controls) return;
+    let distance = rt.fitDistance;
+    if (rt.modelSize && rt.modelFitRadius !== undefined) {
+      distance = fittedDistanceForPreset(p, rt.camera, rt.modelSize, rt.modelFitRadius);
+      rt.fitDistance = distance;
+      const boundingRadius = rt.modelRadius ?? rt.modelFitRadius;
+      rt.controls.minDistance = Math.max(distance * 0.55, boundingRadius * 1.15);
+      rt.controls.maxDistance = distance * 1.6;
+    }
+    if (!distance) return;
+    rt.targetCamPos = positionForPreset(p, distance);
+    rt.targetLookAt = new THREE.Vector3(...p.target);
   }, [preset, resetSeq]);
 
   // Smooth toolbar zoom in/out
@@ -1207,7 +1325,10 @@ export function Vehicle3DCanvas({
     const rt = runtimeRef.current;
     if (!rt.camera || !rt.controls) return;
     const dir = rt.camera.position.clone().sub(rt.controls.target);
-    const nextDist = Math.max(3.6, Math.min(10.5, dir.length() + zoomTrigger.delta));
+    const nextDist = Math.max(
+      rt.controls.minDistance,
+      Math.min(rt.controls.maxDistance, dir.length() + zoomTrigger.delta),
+    );
     dir.setLength(nextDist);
     rt.targetCamPos = rt.controls.target.clone().add(dir);
     rt.targetLookAt = rt.controls.target.clone();
