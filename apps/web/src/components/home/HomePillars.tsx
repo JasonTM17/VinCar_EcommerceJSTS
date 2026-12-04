@@ -10,7 +10,7 @@ const EXPERIENCE_CARDS = [
     desc: "Chọn phiên bản thuê pin hoặc kèm pin LFP, xem thông số hành khách & thực tải trước khi đặt cọc.",
     cta: "Cấu hình LV-Sport GT",
     image: "/assets/cars/lv-sport-gt.webp",
-    href: "/vehicles/vf-7",
+    href: "/vehicles/lv-sport-gt",
     icon: ShieldCheck,
   },
   {
@@ -19,7 +19,7 @@ const EXPERIENCE_CARDS = [
     desc: "Cảm nhận khả năng tăng tốc mượt mà của động cơ thuần điện cùng chuyên viên tư vấn 1:1.",
     cta: "Đặt lịch ngay",
     image: "/assets/cars/lv-urban-c5.webp",
-    href: "/test-drive?model=vf-5-plus",
+    href: "/test-drive?model=lv-urban-c5",
     icon: Calendar,
   },
   {

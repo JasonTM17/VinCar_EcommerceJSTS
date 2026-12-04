@@ -252,7 +252,7 @@ export default function AdminSellers() {
                 type="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="seller@autonova.vn"
+                placeholder="seller@lacviet-ev.vn"
               />
             </Form.Item>
             <Form.Item label="Mật khẩu" extra="Mật khẩu tối thiểu 8 ký tự.">

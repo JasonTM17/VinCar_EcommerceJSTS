@@ -18,7 +18,7 @@ const ESTIMATE = {
   configuration: {
     trimId: 'trim-1',
     trimName: 'Plus',
-    modelName: 'VF 7',
+    modelName: 'LV-Sport GT',
     colorId: 'color-1',
     colorName: 'Đỏ Đậm',
     optionIds: ['opt-1'],

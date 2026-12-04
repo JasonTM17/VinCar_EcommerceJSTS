@@ -28,12 +28,12 @@ export function Footer() {
           <div>
             <h4 className="text-white font-semibold mb-3 tracking-wide">Các dòng Ô tô LẠC VIỆT EV</h4>
             <ul className="space-y-2.5">
-              <li><Link href="/vehicles/vf-7" className="hover:text-white transition">Lạc Việt LV-Sport GT</Link></li>
-              <li><Link href="/vehicles/vf-5-plus" className="hover:text-white transition">Lạc Việt LV-Urban C5</Link></li>
-              <li><Link href="/vehicles/vf-6" className="hover:text-white transition">Lạc Việt LV-5 SUV</Link></li>
-              <li><Link href="/vehicles/vf-9" className="hover:text-white transition">Lạc Việt LV-7 MPV</Link></li>
-              <li><Link href="/vehicles/vf-3" className="hover:text-white transition">Lạc Việt LV-Mini M4</Link></li>
-              <li><Link href="/vehicles/vf-cargo" className="hover:text-white transition">Lạc Việt LV-Cargo V9</Link></li>
+              <li><Link href="/vehicles/lv-sport-gt" className="hover:text-white transition">Lạc Việt LV-Sport GT</Link></li>
+              <li><Link href="/vehicles/lv-urban-c5" className="hover:text-white transition">Lạc Việt LV-Urban C5</Link></li>
+              <li><Link href="/vehicles/lv-5-suv" className="hover:text-white transition">Lạc Việt LV-5 SUV</Link></li>
+              <li><Link href="/vehicles/lv-7-mpv" className="hover:text-white transition">Lạc Việt LV-7 MPV</Link></li>
+              <li><Link href="/vehicles/lv-mini-m4" className="hover:text-white transition">Lạc Việt LV-Mini M4</Link></li>
+              <li><Link href="/vehicles/lv-cargo-v9" className="hover:text-white transition">Lạc Việt LV-Cargo V9</Link></li>
               <li><Link href="/vehicles/lv-sedan-s3" className="hover:text-white transition">LV-Sedan S3</Link></li>
               <li><Link href="/vehicles/lv-7-prestige" className="hover:text-white transition">LV-7 Prestige</Link></li>
               <li><Link href="/vehicles/lv-trail-x7" className="hover:text-white transition">LV-Trail X7</Link></li>

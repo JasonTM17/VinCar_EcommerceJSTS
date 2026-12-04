@@ -32,11 +32,11 @@ export type GlbModelConfig = {
 
 // Material names verified against the binary GLB chunks (see
 // the round-3 matcher audit (verified against the binary GLB JSON chunks)). Two corrections vs the original
-// in-canvas table: vf-9 must repaint both paint tones (the roof/mirror/grill
-// meshes use "Paint 2 Carmine"), and vf-6 must NOT repaint the cabin/door
+// in-canvas table: lv-7-mpv must repaint both paint tones (the roof/mirror/grill
+// meshes use "Paint 2 Carmine"), and lv-5-suv must NOT repaint the cabin/door
 // interior materials that share the AO_CarPaint prefix.
 export const GLB_MODEL_CONFIG: Record<string, GlbModelConfig> = {
-  "vf-7": {
+  "lv-sport-gt": {
     url: "/assets/models/lv-sport-gt.glb",
     targetLength: 4.5,
     rotationY: -Math.PI / 2,
@@ -53,7 +53,7 @@ export const GLB_MODEL_CONFIG: Record<string, GlbModelConfig> = {
     wheelNames: ["wheel_fl", "wheel_fr", "wheel_rl", "wheel_rr"],
     wheelAxis: "x",
   },
-  "vf-5-plus": {
+  "lv-urban-c5": {
     url: "/assets/models/lv-urban-c5.glb",
     targetLength: 4.45,
     rotationY: -Math.PI / 2,
@@ -66,11 +66,11 @@ export const GLB_MODEL_CONFIG: Record<string, GlbModelConfig> = {
     wheelMatMatchers: [/^wheels\.6(?:\.\d+)?$/i],
     supportsInteriorPeek: true,
   },
-  "vf-3": {
+  "lv-mini-m4": {
     url: "/assets/models/lv-mini-m4.glb",
     targetLength: 3.3,
     rotationY: Math.PI / 2,
-    // The binary at this URL is a boxy SUV, while vf-3 is the small tall-boy
+    // The binary at this URL is a boxy SUV, while lv-mini-m4 is the small tall-boy
     // city car. Use the parametric Mini body but keep the original matcher
     // contract unchanged for repaint and glazing.
     useParametric: true,
@@ -83,7 +83,7 @@ export const GLB_MODEL_CONFIG: Record<string, GlbModelConfig> = {
     headLightMatchers: [],
     tailLightMatchers: [],
   },
-  "vf-6": {
+  "lv-5-suv": {
     url: "/assets/models/lv-5-suv.glb",
     targetLength: 4.55,
     rotationY: Math.PI / 2,
@@ -99,11 +99,11 @@ export const GLB_MODEL_CONFIG: Record<string, GlbModelConfig> = {
     wheelMatMatchers: [/^AO_CHrome_Rim$/i, /^AO_METAL_rim$/i],
     supportsInteriorPeek: true,
   },
-  "vf-9": {
+  "lv-7-mpv": {
     url: "/assets/models/lv-7-mpv.glb",
     targetLength: 4.75,
     rotationY: Math.PI / 2,
-    // The binary at this URL is sports-car shaped, so vf-9 uses the true-MPV
+    // The binary at this URL is sports-car shaped, so lv-7-mpv uses the true-MPV
     // parametric body instead; the matchers below intentionally remain the
     // material contract for both paint tones, glass and lights.
     useParametric: true,
@@ -124,7 +124,7 @@ export const GLB_MODEL_CONFIG: Record<string, GlbModelConfig> = {
     // parametric body is not an audited GLB interior, so the peek stays off.
     supportsInteriorPeek: false,
   },
-  "vf-cargo": {
+  "lv-cargo-v9": {
     url: "/assets/models/lv-cargo-v9.glb",
     targetLength: 4.45,
     rotationY: 0,
@@ -140,17 +140,17 @@ export const GLB_MODEL_CONFIG: Record<string, GlbModelConfig> = {
 // outside the catalog). Mirrors the editorial poster tones, and pages always
 // initialize the first trim color anyway, so these rarely fire.
 export const DEFAULT_PAINT: Record<string, string> = {
-  "vf-7": "#B91C1C",
-  "vf-5-plus": "#2F4A3A",
-  "vf-3": "#D4C5A9",
-  "vf-6": "#1E3A5F",
-  "vf-9": "#3E5560",
-  "vf-cargo": "#64686B",
+  "lv-sport-gt": "#B91C1C",
+  "lv-urban-c5": "#2F4A3A",
+  "lv-mini-m4": "#D4C5A9",
+  "lv-5-suv": "#1E3A5F",
+  "lv-7-mpv": "#3E5560",
+  "lv-cargo-v9": "#64686B",
 };
 
 // Per-slug opening camera preset for the 3D stage/turntable; slugs without
 // an entry fall back to the "hero34" three-quarter showcase angle. The former
-// vf-9 side-profile mitigation was tied to the sports-car-shaped GLB and is
+// lv-7-mpv side-profile mitigation was tied to the sports-car-shaped GLB and is
 // intentionally absent now that the slug uses a true MPV body.
 export const PREFERRED_CAMERA_PRESET: Partial<Record<string, CameraPresetId>> = {};
 

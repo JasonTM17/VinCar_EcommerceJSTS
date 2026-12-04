@@ -16,7 +16,7 @@ const TRIM = {
   id: 'trim-1',
   name: 'Plus',
   basePriceVnd: 850_000_000n,
-  model: { id: 'model-1', name: 'VF 7', category: 'SUV' },
+  model: { id: 'model-1', name: 'LV-Sport GT', category: 'SUV' },
   colors: [{ id: 'color-1', name: 'Đỏ Đậm', surchargeVnd: 8_000_000n }],
   options: [{ id: 'opt-1', name: 'Gói An Toàn', priceVnd: 15_000_000n }],
 };
@@ -87,7 +87,7 @@ describe('PricingService.onRoad disclaimer', () => {
     expect(result.configuration).toEqual({
       trimId: 'trim-1',
       trimName: 'Plus',
-      modelName: 'VF 7',
+      modelName: 'LV-Sport GT',
       colorId: 'color-1',
       colorName: 'Đỏ Đậm',
       optionIds: ['opt-1'],

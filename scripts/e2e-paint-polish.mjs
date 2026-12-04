@@ -59,19 +59,19 @@ const HEX_RE = /^#[0-9a-fA-F]{6}$/;
 // 1. The seeded catalog still supplies the paint data the detail page renders.
 const list = await get(`${API}/vehicles?limit=50`);
 check("vehicles list reachable", list.status === 200 && Array.isArray(list.json?.data), `status=${list.status} ${list.error ?? ""}`);
-const vf7 = (list.json?.data ?? []).find((v) => v.slug === "vf-7");
-check("vf-7 present in seeded catalog", !!vf7);
+const vf7 = (list.json?.data ?? []).find((v) => v.slug === "lv-sport-gt");
+check("lv-sport-gt present in seeded catalog", !!vf7);
 const firstTrimColors = vf7?.trims?.[0]?.colors ?? [];
-check("vf-7 first trim exposes multiple paint colors", firstTrimColors.length >= 2, `got ${firstTrimColors.length}`);
+check("lv-sport-gt first trim exposes multiple paint colors", firstTrimColors.length >= 2, `got ${firstTrimColors.length}`);
 check(
-  "vf-7 paint colors carry hex and surcharge data",
+  "lv-sport-gt paint colors carry hex and surcharge data",
   firstTrimColors.length > 0 && firstTrimColors.every((color) => HEX_RE.test(color.hex ?? "") && typeof color.surchargeVnd === "string"),
   `${firstTrimColors.length} colors checked`,
 );
 
 // 2. Detail-page SSR exposes the accessible paint-stage contract before hydration.
-const page = await get(`${WEB}/vehicles/vf-7`);
-check("vf-7 detail page renders", page.status === 200, `status=${page.status} ${page.error ?? ""}`);
+const page = await get(`${WEB}/vehicles/lv-sport-gt`);
+check("lv-sport-gt detail page renders", page.status === 200, `status=${page.status} ${page.error ?? ""}`);
 const configurator = sectionMarkup(page.text, "configurator");
 check("configurator section present", configurator.length > 0);
 check("configurator section is numbered 03", /<span\b[^>]*>\s*03\s*<\/span>/.test(configurator));

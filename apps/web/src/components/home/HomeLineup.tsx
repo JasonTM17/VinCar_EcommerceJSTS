@@ -25,10 +25,10 @@ const FILTER_TABS: Array<{ id: CategoryFilter; label: string }> = [
 
 function matchCategory(slug: string, filter: CategoryFilter): boolean {
   if (filter === "ALL") return true;
-  if (filter === "SPORT") return slug === "vf-7";
-  if (filter === "URBAN_SUV") return slug === "vf-5-plus" || slug === "vf-6";
-  if (filter === "MPV") return slug === "vf-9";
-  if (filter === "MINI_VAN") return slug === "vf-3" || slug === "vf-cargo";
+  if (filter === "SPORT") return slug === "lv-sport-gt";
+  if (filter === "URBAN_SUV") return slug === "lv-urban-c5" || slug === "lv-5-suv";
+  if (filter === "MPV") return slug === "lv-7-mpv";
+  if (filter === "MINI_VAN") return slug === "lv-mini-m4" || slug === "lv-cargo-v9";
   return true;
 }
 

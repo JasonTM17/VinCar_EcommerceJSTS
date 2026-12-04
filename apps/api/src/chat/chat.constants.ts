@@ -13,7 +13,7 @@ export const MAX_REFERENCED_MODELS = 3;
  * from every storefront editorial listing (web `isShowroomVehicle`), so the
  * chatbot must not surface them either. Their routes stay usable.
  */
-export const CHAT_EXCLUDED_MODEL_SLUGS: readonly string[] = ['nova-v8', 'vf-8'];
+export const CHAT_EXCLUDED_MODEL_SLUGS: readonly string[] = ['lv-sedan-s8'];
 export const MESSAGE_WINDOW = 50;
 export const MAX_BUDGET_VND = 100_000_000_000n;
 export const MAX_RANGE_KM = 5_000;

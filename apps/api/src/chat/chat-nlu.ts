@@ -451,8 +451,8 @@ export function parseMaxRangeKm(normalized: string): number | undefined {
 
 /**
  * Finds published models mentioned by name or canonical slug ("LV-Mini M4",
- * "vf-3", "VF 5 Plus"). Longest terms match first and claim their text span,
- * so "VF 5 Plus" / "LV-Urban C5" never overlaps a shorter alias.
+ * "lv-mini-m4", "LV Urban C5"). Longest terms match first and claim their
+ * text span, so "LV-Urban C5" never overlaps a shorter alias.
  */
 export function matchModels(rawText: string, catalog: readonly CatalogVehicle[]): CatalogVehicle[] {
   const fold = foldText(rawText);

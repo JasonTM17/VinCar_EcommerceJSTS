@@ -56,7 +56,7 @@ export default function OnRoad({
         const list = data.data.filter((v) => isShowroomVehicle(v.slug));
         setVehicles(list);
         const match = sp?.model ? list.find((v) => v.slug === sp.model) : null;
-        let initial = match || list.find((v) => v.slug === "vf-7") || list[0];
+        let initial = match || list.find((v) => v.slug === "lv-sport-gt") || list[0];
         let initTrimId = initial?.trims[0]?.id ?? "";
         // ?price= preselects the showroom vehicle/trim whose base price is closest to the given amount.
         if (!match && priceParam !== null) {

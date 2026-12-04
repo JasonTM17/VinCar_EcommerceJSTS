@@ -3,20 +3,20 @@
 import { useState } from "react";
 import Link from "next/link";
 import { MapPin, Navigation, PiggyBank, Zap } from "lucide-react";
-import { VGREEN_MAP_IMAGE } from "@/lib/car-assets";
+import { CHARGING_MAP_IMAGE } from "@/lib/car-assets";
 import { LACVIET_INFO } from "@/lib/constants";
 
 const CHARGING_MODELS = [
-  { slug: "vf-3", label: "Lạc Việt LV-Mini M4 (Tiêu thụ ~11 kWh/100km)", kwhPer100Km: 11 },
-  { slug: "vf-5-plus", label: "Lạc Việt LV-Urban C5 (Tiêu thụ ~13 kWh/100km)", kwhPer100Km: 13 },
-  { slug: "vf-6", label: "Lạc Việt LV-5 SUV (Tiêu thụ ~15 kWh/100km)", kwhPer100Km: 15 },
-  { slug: "vf-7", label: "Lạc Việt LV-Sport GT (Tiêu thụ ~17 kWh/100km)", kwhPer100Km: 17 },
-  { slug: "vf-9", label: "Lạc Việt LV-7 MPV (Tiêu thụ ~21 kWh/100km)", kwhPer100Km: 21 },
-  { slug: "vf-cargo", label: "Lạc Việt LV-Cargo V9 (Tiêu thụ ~18 kWh/100km)", kwhPer100Km: 18 },
+  { slug: "lv-mini-m4", label: "Lạc Việt LV-Mini M4 (Tiêu thụ ~11 kWh/100km)", kwhPer100Km: 11 },
+  { slug: "lv-urban-c5", label: "Lạc Việt LV-Urban C5 (Tiêu thụ ~13 kWh/100km)", kwhPer100Km: 13 },
+  { slug: "lv-5-suv", label: "Lạc Việt LV-5 SUV (Tiêu thụ ~15 kWh/100km)", kwhPer100Km: 15 },
+  { slug: "lv-sport-gt", label: "Lạc Việt LV-Sport GT (Tiêu thụ ~17 kWh/100km)", kwhPer100Km: 17 },
+  { slug: "lv-7-mpv", label: "Lạc Việt LV-7 MPV (Tiêu thụ ~21 kWh/100km)", kwhPer100Km: 21 },
+  { slug: "lv-cargo-v9", label: "Lạc Việt LV-Cargo V9 (Tiêu thụ ~18 kWh/100km)", kwhPer100Km: 18 },
 ] as const;
 
 export default function ChargingPage() {
-  const [carModel, setCarModel] = useState("vf-7");
+  const [carModel, setCarModel] = useState("lv-sport-gt");
   const [kmPerMonth, setKmPerMonth] = useState(1500);
   const [mapFailed, setMapFailed] = useState(false);
 
@@ -65,7 +65,7 @@ export default function ChargingPage() {
             <div className="rounded-3xl overflow-hidden shadow-2xl border border-white/15 bg-black/50 min-h-[280px] flex items-center justify-center">
               {!mapFailed ? (
                 <img
-                  src={VGREEN_MAP_IMAGE}
+                  src={CHARGING_MAP_IMAGE}
                   alt={`Bản đồ mạng lưới trạm sạc ${LACVIET_INFO.chargingNetwork}`}
                   onError={() => setMapFailed(true)}
                   className="w-full h-auto object-cover hover:scale-105 transition-transform duration-500"

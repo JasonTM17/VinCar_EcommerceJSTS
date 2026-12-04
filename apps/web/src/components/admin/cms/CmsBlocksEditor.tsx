@@ -16,7 +16,7 @@ function CtaFields({ value, onChange }: { value: CmsCtaLink; onChange: (value: C
   return (
     <div className="grid gap-3 sm:grid-cols-2">
       <Field label="Nhãn CTA"><input className={input} value={value.label} onChange={(e) => onChange({ ...value, label: e.target.value })} /></Field>
-      <Field label="Liên kết"><input className={input} value={value.href} onChange={(e) => onChange({ ...value, href: e.target.value })} placeholder="/vehicles/vf-7" /></Field>
+      <Field label="Liên kết"><input className={input} value={value.href} onChange={(e) => onChange({ ...value, href: e.target.value })} placeholder="/vehicles/lv-sport-gt" /></Field>
     </div>
   );
 }
@@ -24,7 +24,7 @@ function CtaFields({ value, onChange }: { value: CmsCtaLink; onChange: (value: C
 function createBlock(type: CmsBlock["type"]): CmsBlock {
   switch (type) {
     case "hero":
-      return { type, eyebrow: "", title: "", subtitle: "", description: "", vehicleSlug: "vf-7", image: "/assets/cars/hero-transparent/vf-7.webp", primaryCta: { label: "Khám phá", href: "/vehicles/vf-7" } };
+      return { type, eyebrow: "", title: "", subtitle: "", description: "", vehicleSlug: "lv-sport-gt", image: "/assets/cars/hero-transparent/lv-sport-gt.webp", primaryCta: { label: "Khám phá", href: "/vehicles/lv-sport-gt" } };
     case "rich-text":
       return { type, heading: "", text: "" };
     case "image":
@@ -32,7 +32,7 @@ function createBlock(type: CmsBlock["type"]): CmsBlock {
     case "cta":
       return { type, title: "", text: "", cta: { label: "Đặt lịch lái thử", href: "/test-drive" } };
     case "vehicle-grid":
-      return { type, heading: "", subheading: "", vehicles: [{ slug: "vf-7" }] };
+      return { type, heading: "", subheading: "", vehicles: [{ slug: "lv-sport-gt" }] };
   }
 }
 

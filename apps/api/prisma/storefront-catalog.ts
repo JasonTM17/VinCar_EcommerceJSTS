@@ -38,7 +38,7 @@ type ModelSeed = {
 const img = (src: string, label: string): GalleryImage => ({ src, label });
 
 const PRESENTATION: Record<string, Presentation> = {
-  'vf-3': {
+  'lv-mini-m4': {
     segment: 'do-thi',
     bodyStyle: 'Mini 4 chỗ',
     cardImage: '/assets/cars/catalog-32/lv-mini-m4-pearl.webp',
@@ -53,7 +53,7 @@ const PRESENTATION: Record<string, Presentation> = {
     powerHp: 43,
     accelLabel: '5,3 giây (0–50)',
   },
-  'vf-5-plus': {
+  'lv-urban-c5': {
     segment: 'pho-thong',
     bodyStyle: 'CUV 5 chỗ',
     cardImage: '/assets/cars/catalog-32/lv-urban-c5-pearl.webp',
@@ -68,7 +68,7 @@ const PRESENTATION: Record<string, Presentation> = {
     powerHp: 150,
     accelLabel: '8,9 giây',
   },
-  'vf-6': {
+  'lv-5-suv': {
     segment: 'gia-dinh',
     bodyStyle: 'SUV 5 chỗ',
     cardImage: '/assets/cars/studio-4k/lv-5-suv-pearl.webp',
@@ -83,7 +83,7 @@ const PRESENTATION: Record<string, Presentation> = {
     powerHp: 174,
     accelLabel: '9,5 giây',
   },
-  'vf-7': {
+  'lv-sport-gt': {
     segment: 'hieu-nang',
     bodyStyle: 'Coupe 2 chỗ',
     cardImage: '/assets/cars/studio-4k/lv-sport-gt-pearl.webp',
@@ -98,7 +98,7 @@ const PRESENTATION: Record<string, Presentation> = {
     powerHp: 280,
     accelLabel: '4,2 giây',
   },
-  'vf-8': {
+  'lv-sedan-s8': {
     segment: 'gia-dinh',
     bodyStyle: 'SUV 5 chỗ',
     cardImage: '/assets/cars/covers/cover-family.webp',
@@ -108,7 +108,7 @@ const PRESENTATION: Record<string, Presentation> = {
     powerHp: 201,
     accelLabel: '7,5 giây',
   },
-  'vf-9': {
+  'lv-7-mpv': {
     segment: 'gia-dinh',
     bodyStyle: 'MPV 7 chỗ',
     cardImage: '/assets/cars/editorial/lv-7-mpv-cutout.webp',
@@ -123,7 +123,7 @@ const PRESENTATION: Record<string, Presentation> = {
     powerHp: 201,
     accelLabel: '8,5 giây',
   },
-  'vf-cargo': {
+  'lv-cargo-v9': {
     segment: 'doanh-nghiep',
     bodyStyle: 'Xe tải van điện',
     cardImage: '/assets/cars/studio-4k/lv-cargo-v9-pearl.webp',
@@ -137,16 +137,6 @@ const PRESENTATION: Record<string, Presentation> = {
     listing: { popular: false, fresh: false, offer: true },
     powerHp: 45,
     accelLabel: 'Leo dốc 20%',
-  },
-  'nova-v8': {
-    segment: 'gia-dinh',
-    bodyStyle: 'SUV',
-    cardImage: '/assets/cars/covers/cover-family.webp',
-    heroImage: '/assets/cars/covers/cover-family.webp',
-    gallery: [img('/assets/cars/covers/cover-family.webp', 'Studio')],
-    listing: { popular: false, fresh: false, offer: false },
-    powerHp: 201,
-    accelLabel: '7,5 giây',
   },
   'lv-city-h3': {
     segment: 'do-thi',

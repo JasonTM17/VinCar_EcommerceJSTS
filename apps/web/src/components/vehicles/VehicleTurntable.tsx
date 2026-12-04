@@ -118,7 +118,7 @@ export function VehicleTurntable({
       hasReal: Boolean(realViews?.length),
     }),
   );
-  // Opening preset is per-slug (P-10, see lib/vehicle-3d.ts): vf-9 opens on
+  // Opening preset is per-slug (P-10, see lib/vehicle-3d.ts): lv-7-mpv opens on
   // its side profile, every other slug on the hero34 showcase angle.
   const [preset, setPreset] = useState<CameraPresetId>(preferredCameraPreset(slug));
   const [resetSeq, setResetSeq] = useState(0);
@@ -795,7 +795,7 @@ export function VehicleTurntable({
               setAutoSpin(false);
               if (viewMode === "3d") {
                 // Reset returns to the slug's opening preset (hero34 for
-                // every slug except vf-9, per the P-10 mitigation).
+                // every slug except lv-7-mpv, per the P-10 mitigation).
                 setPreset(preferredCameraPreset(slug));
                 setResetSeq((s) => s + 1);
               } else {

@@ -75,7 +75,7 @@ export default function Configurator({
           initialVehicle = list.find((v) => v.trims.some((t) => t.id === sp.trimId));
         }
         if (!initialVehicle) {
-          initialVehicle = list.find((v) => v.slug === "vf-7") || list[0];
+          initialVehicle = list.find((v) => v.slug === "lv-sport-gt") || list[0];
         }
 
         if (initialVehicle) {

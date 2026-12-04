@@ -46,7 +46,7 @@ check("chat response returns compact vehicles", Array.isArray(first.json?.vehicl
 const sessionId = first.json.sessionId;
 const contextual = await call("/chat/messages", {
   method: "POST",
-  body: { sessionId, message: "Mẫu này chạy được bao xa?", pageContext: "/vehicles/vf-9" },
+  body: { sessionId, message: "Mẫu này chạy được bao xa?", pageContext: "/vehicles/lv-7-mpv" },
 });
 check("page context grounds follow-up model answer", [200, 201].includes(contextual.status) && /(LV-7 MPV|VF 9)/i.test(contextual.json?.message?.content ?? ""), contextual.json?.message?.content);
 

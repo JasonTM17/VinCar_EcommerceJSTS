@@ -31,9 +31,9 @@ interface CarSpec {
 }
 
 const CAR_SPECS_DATA: Record<string, CarSpec> = {
-  "vf-7": {
+  "lv-sport-gt": {
     name: "Lạc Việt LV-Sport GT",
-    slug: "vf-7",
+    slug: "lv-sport-gt",
     segment: "Sport Coupe",
     seats: 2,
     priceIncluded: "999.000.000 ₫",
@@ -50,9 +50,9 @@ const CAR_SPECS_DATA: Record<string, CarSpec> = {
     airbags: 8,
     adasLevel: "ADAS Cấp độ 2 đầy đủ tính năng",
   },
-  "vf-6": {
+  "lv-5-suv": {
     name: "Lạc Việt LV-5 SUV",
-    slug: "vf-6",
+    slug: "lv-5-suv",
     segment: "SUV điện 5 chỗ",
     seats: 5,
     priceIncluded: "765.000.000 ₫",
@@ -69,9 +69,9 @@ const CAR_SPECS_DATA: Record<string, CarSpec> = {
     airbags: 8,
     adasLevel: "ADAS Cấp độ 2 hỗ trợ lái cao tốc",
   },
-  "vf-9": {
+  "lv-7-mpv": {
     name: "Lạc Việt LV-7 MPV",
-    slug: "vf-9",
+    slug: "lv-7-mpv",
     segment: "MPV điện 7 chỗ",
     seats: 7,
     priceIncluded: "2.114.000.000 ₫",
@@ -88,9 +88,9 @@ const CAR_SPECS_DATA: Record<string, CarSpec> = {
     airbags: 11,
     adasLevel: "ADAS Cấp độ 2+ & Ghế cơ trưởng massage",
   },
-  "vf-5-plus": {
+  "lv-urban-c5": {
     name: "Lạc Việt LV-Urban C5",
-    slug: "vf-5-plus",
+    slug: "lv-urban-c5",
     segment: "Sedan đô thị",
     seats: 5,
     priceIncluded: "548.000.000 ₫",
@@ -107,9 +107,9 @@ const CAR_SPECS_DATA: Record<string, CarSpec> = {
     airbags: 6,
     adasLevel: "Giám sát điểm mù, cảnh báo lùi",
   },
-  "vf-3": {
+  "lv-mini-m4": {
     name: "Lạc Việt LV-Mini M4",
-    slug: "vf-3",
+    slug: "lv-mini-m4",
     segment: "Xe điện đô thị mini",
     seats: 4,
     priceIncluded: "322.000.000 ₫",
@@ -126,9 +126,9 @@ const CAR_SPECS_DATA: Record<string, CarSpec> = {
     airbags: 2,
     adasLevel: "Cảnh báo an toàn cơ bản & Camera lùi",
   },
-  "vf-cargo": {
+  "lv-cargo-v9": {
     name: "Lạc Việt LV-Cargo V9",
-    slug: "vf-cargo",
+    slug: "lv-cargo-v9",
     segment: "Xe tải điện nhẹ 900 kg",
     seats: 2,
     priceIncluded: "295.000.000 ₫",
@@ -168,8 +168,8 @@ export default function ComparePage({
 }) {
   // ?color1=<colorId>&color2=<colorId> preselect the exterior color of each column.
   const sp = searchParams ? use(searchParams) : {};
-  const [slug1, setSlug1] = useState("vf-6");
-  const [slug2, setSlug2] = useState("vf-7");
+  const [slug1, setSlug1] = useState("lv-5-suv");
+  const [slug2, setSlug2] = useState("lv-sport-gt");
   const [colorPick1, setColorPick1] = useState("");
   const [colorPick2, setColorPick2] = useState("");
   const [liveBySlug, setLiveBySlug] = useState<Map<string, Vehicle>>(new Map());
@@ -194,8 +194,8 @@ export default function ComparePage({
     return lowest !== null ? formatVND(lowest) : "Liên hệ";
   };
 
-  const car1 = CAR_SPECS_DATA[slug1] || CAR_SPECS_DATA["vf-6"];
-  const car2 = CAR_SPECS_DATA[slug2] || CAR_SPECS_DATA["vf-7"];
+  const car1 = CAR_SPECS_DATA[slug1] || CAR_SPECS_DATA["lv-5-suv"];
+  const car2 = CAR_SPECS_DATA[slug2] || CAR_SPECS_DATA["lv-sport-gt"];
 
   const modelKeys = Object.keys(CAR_SPECS_DATA);
 
@@ -275,28 +275,28 @@ export default function ComparePage({
             <span className="text-slate-400 font-medium">Gợi ý so sánh nhanh:</span>
             <button
               type="button"
-              onClick={() => { setSlug1("vf-3"); setSlug2("vf-5-plus"); }}
+              onClick={() => { setSlug1("lv-mini-m4"); setSlug2("lv-urban-c5"); }}
               className="bg-white hover:bg-slate-100 text-[#0B0B0C] font-semibold px-3.5 py-1.5 rounded-full border border-black/10 shadow-sm transition-colors"
             >
               LV-Mini M4 vs LV-Urban C5
             </button>
             <button
               type="button"
-              onClick={() => { setSlug1("vf-6"); setSlug2("vf-7"); }}
+              onClick={() => { setSlug1("lv-5-suv"); setSlug2("lv-sport-gt"); }}
               className="bg-white hover:bg-slate-100 text-[#0B0B0C] font-semibold px-3.5 py-1.5 rounded-full border border-black/10 shadow-sm transition-colors"
             >
               LV-5 SUV vs LV-Sport GT
             </button>
             <button
               type="button"
-              onClick={() => { setSlug1("vf-7"); setSlug2("vf-9"); }}
+              onClick={() => { setSlug1("lv-sport-gt"); setSlug2("lv-7-mpv"); }}
               className="bg-white hover:bg-slate-100 text-[#0B0B0C] font-semibold px-3.5 py-1.5 rounded-full border border-black/10 shadow-sm transition-colors"
             >
               LV-Sport GT vs LV-7 MPV
             </button>
             <button
               type="button"
-              onClick={() => { setSlug1("vf-3"); setSlug2("vf-cargo"); }}
+              onClick={() => { setSlug1("lv-mini-m4"); setSlug2("lv-cargo-v9"); }}
               className="bg-white hover:bg-slate-100 text-[#0B0B0C] font-semibold px-3.5 py-1.5 rounded-full border border-black/10 shadow-sm transition-colors"
             >
               LV-Mini M4 vs LV-Cargo V9

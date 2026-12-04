@@ -14,8 +14,8 @@ import { fitDistance, fitProjectedDistance, scaleForLength } from "@/lib/camera-
 import { DEFAULT_PAINT, GLB_MODEL_CONFIG } from "@/lib/vehicle-3d";
 
 const PARAMETRIC_BUILDERS: Partial<Record<string, () => THREE.Group>> = {
-  "vf-3": buildMiniCar,
-  "vf-9": buildMpvCar,
+  "lv-mini-m4": buildMiniCar,
+  "lv-7-mpv": buildMpvCar,
 };
 
 type CarProfile = {
@@ -38,7 +38,7 @@ type CarProfile = {
 };
 
 const CAR_PROFILES: Record<string, CarProfile> = {
-  "vf-7": {
+  "lv-sport-gt": {
     halfLen: 2.24,
     halfWidth: 0.94,
     wheelBase: 2.84,
@@ -55,7 +55,7 @@ const CAR_PROFILES: Record<string, CarProfile> = {
     caliperHex: 0xdc2626,
     hasSpoiler: true,
   },
-  "vf-5-plus": {
+  "lv-urban-c5": {
     halfLen: 2.18,
     halfWidth: 0.89,
     wheelBase: 2.72,
@@ -71,7 +71,7 @@ const CAR_PROFILES: Record<string, CarProfile> = {
     noseY: 0.56,
     caliperHex: 0x0066cc,
   },
-  "vf-3": {
+  "lv-mini-m4": {
     halfLen: 1.65,
     halfWidth: 0.75,
     wheelBase: 2.2,
@@ -87,7 +87,7 @@ const CAR_PROFILES: Record<string, CarProfile> = {
     noseY: 0.62,
     caliperHex: 0xd97706,
   },
-  "vf-6": {
+  "lv-5-suv": {
     halfLen: 2.22,
     halfWidth: 0.92,
     wheelBase: 2.78,
@@ -104,7 +104,7 @@ const CAR_PROFILES: Record<string, CarProfile> = {
     caliperHex: 0x0066cc,
     hasSpoiler: true,
   },
-  "vf-9": {
+  "lv-7-mpv": {
     halfLen: 2.375,
     halfWidth: 0.93,
     wheelBase: 2.9,
@@ -120,7 +120,7 @@ const CAR_PROFILES: Record<string, CarProfile> = {
     noseY: 0.75,
     caliperHex: 0x64748b,
   },
-  "vf-cargo": {
+  "lv-cargo-v9": {
     halfLen: 2.24,
     halfWidth: 0.86,
     wheelBase: 2.88,
@@ -798,7 +798,7 @@ export function Vehicle3DCanvas({
     renderer.domElement.addEventListener("webglcontextlost", handleContextLost);
 
     setWebglReady(true);
-    const glbConfig = GLB_MODEL_CONFIG[slug] ?? GLB_MODEL_CONFIG["vf-6"];
+    const glbConfig = GLB_MODEL_CONFIG[slug] ?? GLB_MODEL_CONFIG["lv-5-suv"];
     const stageScale = scaleForLength(glbConfig.targetLength);
     const fallbackRadius = glbConfig.targetLength / 2;
     setModelLoading(true);
@@ -972,7 +972,7 @@ export function Vehicle3DCanvas({
     scene.add(stageGroup);
 
     // Parametric Vehicle Construction
-    const p = CAR_PROFILES[slug] ?? CAR_PROFILES["vf-7"];
+    const p = CAR_PROFILES[slug] ?? CAR_PROFILES["lv-sport-gt"];
     const carGroup = new THREE.Group();
 
     const initialPaintHex = stateRef.current.accentHex || DEFAULT_PAINT[slug] || "#B91C1C";
@@ -1317,7 +1317,7 @@ export function Vehicle3DCanvas({
       patterns.some((re) => re.test(name));
 
     // Some GLB wheel materials are shared with interior metal or exterior
-    // trim (vf-7's metal_gray is the worst offender). Material matchers are
+    // trim (lv-sport-gt's metal_gray is the worst offender). Material matchers are
     // therefore applied only inside a wheel/rim/brake node subtree.
     const wheelContextPattern = /wheel|rim|tyre|tire|brake|caliper|alloy|hub/i;
     const hasWheelContext = (obj: THREE.Object3D): boolean => {

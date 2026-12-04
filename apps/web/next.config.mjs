@@ -78,5 +78,23 @@ const nextConfig = {
   },
   // Don't advertise the framework in the x-powered-by response header.
   poweredByHeader: false,
+  // Pre-rebrand vehicle URLs keep working: bookmarks, shared links and search
+  // results for the legacy vf-* slugs permanently redirect to the lv-* routes.
+  async redirects() {
+    const legacyVehicleSlugs = [
+      ["vf-3", "lv-mini-m4"],
+      ["vf-5-plus", "lv-urban-c5"],
+      ["vf-6", "lv-5-suv"],
+      ["vf-7", "lv-sport-gt"],
+      ["vf-8", "lv-sedan-s8"],
+      ["vf-9", "lv-7-mpv"],
+      ["vf-cargo", "lv-cargo-v9"],
+    ];
+    return legacyVehicleSlugs.map(([from, to]) => ({
+      source: `/vehicles/${from}`,
+      destination: `/vehicles/${to}`,
+      permanent: true,
+    }));
+  },
 };
 export default nextConfig;

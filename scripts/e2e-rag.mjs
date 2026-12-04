@@ -88,8 +88,8 @@ try {
           title: `Chương trình ưu đãi ${marker}`,
           subtitle: "Dành cho khách đặt cọc trong tháng này",
           description: "Khách đặt cọc trong tháng này được tặng gói sạc miễn phí tại nhà trong 12 tháng.",
-          vehicleSlug: "vf-7",
-          image: "/assets/cars/hero-transparent/vf-7.webp",
+          vehicleSlug: "lv-sport-gt",
+          image: "/assets/cars/hero-transparent/lv-sport-gt.webp",
           primaryCta: { label: "Đặt cọc", href: "/configurator" },
         },
         {

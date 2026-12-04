@@ -8,8 +8,8 @@ import { RagIndexService } from './rag-index.service';
 
 const vf7: CatalogVehicle = {
   id: 'model-vf7',
-  name: 'VF 7',
-  slug: 'vf-7',
+  name: 'LV-Sport GT',
+  slug: 'lv-sport-gt',
   category: 'C-SUV',
   seats: 5,
   powertrain: 'ELECTRIC',
@@ -127,14 +127,14 @@ describe('RagIndexService', () => {
   it('cold-start retrieve syncs sources, embeds chunks and ranks a matching query', async () => {
     const { service, raw, storedChunks } = makeService({ vehicles: [vf7] });
 
-    const ranked = await service.retrieve('VF 7 giá bao nhiêu');
+    const ranked = await service.retrieve('LV-Sport GT giá bao nhiêu');
 
     expect(ranked.length).toBeGreaterThan(0);
-    expect(ranked[0].chunk.sourceKey).toBe('vf-7');
+    expect(ranked[0].chunk.sourceKey).toBe('lv-sport-gt');
     // Fixture/legacy slugs are never indexed as citable vehicle knowledge.
     expect(raw.vehicleModel.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: expect.objectContaining({ slug: { notIn: expect.arrayContaining(['nova-v8', 'vf-8']) } }),
+        where: expect.objectContaining({ slug: { notIn: expect.arrayContaining(['lv-sedan-s8']) } }),
       }),
     );
     // Vehicle fact sheet + builtin support facts are both indexed.
@@ -149,7 +149,7 @@ describe('RagIndexService', () => {
     const vehicleHash = contentHash(paragraphsToChunks([vehicleFactSheet(vf7)]).join('\u0000'));
     const builtinHash = contentHash(paragraphsToChunks([builtinSupportFacts()]).join('\u0000'));
     const existing = new Map<string, StoredDoc>([
-      ['vehicle:vf-7', { id: 'doc-vf-7', sourceType: 'vehicle', sourceKey: 'vf-7', title: 'VF 7', href: '/vehicles/vf-7', contentHash: vehicleHash }],
+      ['vehicle:lv-sport-gt', { id: 'doc-lv-sport-gt', sourceType: 'vehicle', sourceKey: 'lv-sport-gt', title: 'LV-Sport GT', href: '/vehicles/lv-sport-gt', contentHash: vehicleHash }],
       ['builtin:support-facts', { id: 'doc-builtin', sourceType: 'builtin', sourceKey: 'support-facts', title: 'Thông tin hỗ trợ & bảo hành', href: null, contentHash: builtinHash }],
     ]);
     const { service, raw } = makeService({ vehicles: [vf7], existingDocs: existing });
@@ -174,7 +174,7 @@ describe('RagIndexService', () => {
     const vehicleHash = contentHash(paragraphsToChunks([vehicleFactSheet(vf7)]).join('\u0000'));
     const builtinHash = contentHash(paragraphsToChunks([builtinSupportFacts()]).join('\u0000'));
     const existing = new Map<string, StoredDoc>([
-      ['vehicle:vf-7', { id: 'doc-vf-7', sourceType: 'vehicle', sourceKey: 'vf-7', title: 'Tên cũ', href: '/vehicles/vf-7', contentHash: vehicleHash }],
+      ['vehicle:lv-sport-gt', { id: 'doc-lv-sport-gt', sourceType: 'vehicle', sourceKey: 'lv-sport-gt', title: 'Tên cũ', href: '/vehicles/lv-sport-gt', contentHash: vehicleHash }],
       ['builtin:support-facts', { id: 'doc-builtin', sourceType: 'builtin', sourceKey: 'support-facts', title: 'Thông tin hỗ trợ & bảo hành', href: null, contentHash: builtinHash }],
     ]);
     const { service, raw } = makeService({ vehicles: [vf7], existingDocs: existing });
@@ -184,8 +184,8 @@ describe('RagIndexService', () => {
     // Same body -> no chunk rewrite, but the citation label must not stay stale.
     expect(raw.$transaction).not.toHaveBeenCalled();
     expect(raw.ragDocument.update).toHaveBeenCalledWith({
-      where: { id: 'doc-vf-7' },
-      data: expect.objectContaining({ title: 'VF 7', href: '/vehicles/vf-7' }),
+      where: { id: 'doc-lv-sport-gt' },
+      data: expect.objectContaining({ title: 'LV-Sport GT', href: '/vehicles/lv-sport-gt' }),
     });
   });
 
@@ -194,7 +194,7 @@ describe('RagIndexService', () => {
     await service.reindex();
     raw.ragChunk.findMany.mockClear();
 
-    await Promise.all([service.retrieve('VF 7 giá'), service.retrieve('VF 7 bảo hành'), service.retrieve('VF 7 tầm xa')]);
+    await Promise.all([service.retrieve('LV-Sport GT giá'), service.retrieve('LV-Sport GT bảo hành'), service.retrieve('LV-Sport GT tầm xa')]);
 
     expect(raw.ragChunk.findMany).toHaveBeenCalledTimes(1);
   });
@@ -254,9 +254,9 @@ describe('RagIndexService', () => {
   it('never rejects retrieval when a full sync fails', async () => {
     const { service } = makeService({ failVehicles: true });
 
-    await expect(service.retrieve('VF 7 bảo hành')).resolves.toEqual([]);
+    await expect(service.retrieve('LV-Sport GT bảo hành')).resolves.toEqual([]);
     // The backoff keeps retrying on later reads; it still never throws.
-    await expect(service.retrieve('VF 7 bảo hành')).resolves.toEqual([]);
+    await expect(service.retrieve('LV-Sport GT bảo hành')).resolves.toEqual([]);
   });
 
   it('reports document counts, chunk total and the cache capacity', async () => {

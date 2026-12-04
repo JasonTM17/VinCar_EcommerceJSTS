@@ -103,19 +103,19 @@ const { getCarImage } = await import("../apps/web/src/lib/car-assets.ts");
 const list = await get(`${API}/vehicles?limit=50`);
 check("vehicles list reachable", list.status === 200 && Array.isArray(list.json?.data), `status=${list.status} ${list.error ?? ""}`);
 const vehicles = list.json?.data ?? [];
-const vf7 = vehicles.find((v) => v.slug === "vf-7");
-const vf6 = vehicles.find((v) => v.slug === "vf-6");
-check("compare default columns vf-6/vf-7 present in seeded catalog", Boolean(vf6 && vf7));
+const vf7 = vehicles.find((v) => v.slug === "lv-sport-gt");
+const vf6 = vehicles.find((v) => v.slug === "lv-5-suv");
+check("compare default columns lv-5-suv/lv-sport-gt present in seeded catalog", Boolean(vf6 && vf7));
 
 // Compare's live swap chain: colorAwareCarImage falls back to the catalog card
 // once client data lands, so both default columns must expose card art.
-check("vf-7 exposes catalog card art for the live compare image", Boolean(vf7?.cardImage?.trim()), vf7?.cardImage ?? "none");
-check("vf-6 exposes catalog card art for the live compare image", Boolean(vf6?.cardImage?.trim()), vf6?.cardImage ?? "none");
+check("lv-sport-gt exposes catalog card art for the live compare image", Boolean(vf7?.cardImage?.trim()), vf7?.cardImage ?? "none");
+check("lv-5-suv exposes catalog card art for the live compare image", Boolean(vf6?.cardImage?.trim()), vf6?.cardImage ?? "none");
 
 // Swatch picks key off color ids; every compare-eligible color must carry one.
 const vf7Colors = vf7?.trims?.[0]?.colors ?? [];
 check(
-  "vf-7 first-trim colors carry ids, hex, and surcharge for swatch picking",
+  "lv-sport-gt first-trim colors carry ids, hex, and surcharge for swatch picking",
   vf7Colors.length >= 2 && vf7Colors.every((c) => c.id && /^#[0-9a-fA-F]{6}$/.test(c.hex ?? "") && typeof c.surchargeVnd === "string"),
   `${vf7Colors.length} colors`,
 );
@@ -140,9 +140,9 @@ if (perColor.length > 0) {
   check("per-color image file is served", probe?.status === 200, `${perColor[0].urls[0]} status=${probe?.status}`);
 }
 
-// ─── 2. /vehicles/vf-7 — detail stage keyboard operability (Q-2) ───────────
-const detail = await get(`${WEB}/vehicles/vf-7`);
-check("vf-7 detail page renders", detail.status === 200, `status=${detail.status} ${detail.error ?? ""}`);
+// ─── 2. /vehicles/lv-sport-gt — detail stage keyboard operability (Q-2) ───────────
+const detail = await get(`${WEB}/vehicles/lv-sport-gt`);
+check("lv-sport-gt detail page renders", detail.status === 200, `status=${detail.status} ${detail.error ?? ""}`);
 const configurator = sectionMarkup(detail.text, "configurator");
 check("configurator section present", configurator.length > 0);
 
@@ -163,14 +163,14 @@ check(
 
 const detailVisible = visibleCopy(detail.text);
 const legacyInCopy = detailVisible.match(/vinfast/i);
-check("vf-7 visible copy is free of the legacy brand", !legacyInCopy, legacyInCopy ? `found "${legacyInCopy[0]}"` : "");
+check("lv-sport-gt visible copy is free of the legacy brand", !legacyInCopy, legacyInCopy ? `found "${legacyInCopy[0]}"` : "");
 const offBrand = detailVisible.match(/autonova|mample/i);
-check("vf-7 visible copy never says AutoNova or the Mample typo", !offBrand, offBrand ? `found "${offBrand[0]}"` : "");
+check("lv-sport-gt visible copy never says AutoNova or the Mample typo", !offBrand, offBrand ? `found "${offBrand[0]}"` : "");
 
 // ─── 3. Client chunks: keyboard rotate/zoom + camera runtime fixes ─────────
 const detailCorpus = await chunkCorpus(detail.text);
 if (detailCorpus.size === 0) {
-  info("no analyzable client chunks exposed for /vehicles/vf-7 (production-hashed build?) — chunk marker assertions skipped");
+  info("no analyzable client chunks exposed for /vehicles/lv-sport-gt (production-hashed build?) — chunk marker assertions skipped");
 } else {
   info(`detail chunk corpus: ${detailCorpus.size} chunks scanned`);
   // Q-2: arrow-key rotate/zoom handler, ±π/5 rotate step, touch hint wording,
@@ -211,8 +211,8 @@ check("compare page renders", compare.status === 200, `status=${compare.status} 
 
 // Before the client-side catalog fetch resolves, both header images SSR the
 // editorial slug cutout — the documented pre-live fallback.
-const vf6Cutout = getCarImage("vf-6");
-const vf7Cutout = getCarImage("vf-7");
+const vf6Cutout = getCarImage("lv-5-suv");
+const vf7Cutout = getCarImage("lv-sport-gt");
 check(
   "compare header images SSR the editorial slug cutouts",
   compare.text.includes(`src="${vf6Cutout}"`) && compare.text.includes(`src="${vf7Cutout}"`),
@@ -224,22 +224,22 @@ check(
   "live catalog card art differs from the SSR cutout (visible swap)",
   Boolean(vf7?.cardImage && vf6?.cardImage) && vf7.cardImage !== vf7Cutout && vf6.cardImage !== vf6Cutout,
 );
-for (const [label, src] of [["vf-6 cutout", vf6Cutout], ["vf-7 cutout", vf7Cutout]]) {
+for (const [label, src] of [["lv-5-suv cutout", vf6Cutout], ["lv-sport-gt cutout", vf7Cutout]]) {
   const probe = await head(`${WEB}${src}`);
   check(`compare ${label} asset served`, probe?.status === 200, `${src} status=${probe?.status}`);
 }
 if (vf7?.cardImage) {
   const probe = await head(`${WEB}${vf7.cardImage}`);
-  check("vf-7 catalog card asset served", probe?.status === 200, `${vf7.cardImage} status=${probe?.status}`);
+  check("lv-sport-gt catalog card asset served", probe?.status === 200, `${vf7.cardImage} status=${probe?.status}`);
 }
 if (vf6?.cardImage) {
   const probe = await head(`${WEB}${vf6.cardImage}`);
-  check("vf-6 catalog card asset served", probe?.status === 200, `${vf6.cardImage} status=${probe?.status}`);
+  check("lv-5-suv catalog card asset served", probe?.status === 200, `${vf6.cardImage} status=${probe?.status}`);
 }
 
 // Both columns link into the configurator instead of dead-ending in photos.
 const anchorTags = [...compare.text.matchAll(/<a\b[^>]*>/g)].map((m) => m[0]);
-for (const slug of ["vf-6", "vf-7"]) {
+for (const slug of ["lv-5-suv", "lv-sport-gt"]) {
   check(
     `compare column ${slug} links to the 3D configurator`,
     anchorTags.some((tag) => tag.includes(`href="/configurator?model=${slug}"`) && tag.includes('aria-label="Xem mô hình 3D')),
@@ -250,7 +250,7 @@ const compareLegacy = compareVisible.match(/vinfast|autonova/i);
 check("compare visible copy is free of legacy/off-brand strings", !compareLegacy, compareLegacy ? `found "${compareLegacy[0]}"` : "");
 
 // ─── 5. /configurator — auto-spin first-impression parity (Q-3) ────────────
-const cfg = await get(`${WEB}/configurator?model=vf-7`);
+const cfg = await get(`${WEB}/configurator?model=lv-sport-gt`);
 check("configurator page renders", cfg.status === 200, `status=${cfg.status} ${cfg.error ?? ""}`);
 
 const cfgCorpus = await chunkCorpus(cfg.text);

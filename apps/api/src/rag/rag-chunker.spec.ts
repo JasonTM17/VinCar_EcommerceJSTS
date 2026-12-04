@@ -15,20 +15,20 @@ const hero: CmsBlock = {
   title: 'Chính sách bảo hành',
   subtitle: 'Cam kết dài hạn',
   description: 'Bảo hành 10 năm hoặc 200.000 km.',
-  vehicleSlug: 'vf-7',
-  image: '/assets/cars/hero-transparent/vf-7.webp',
+  vehicleSlug: 'lv-sport-gt',
+  image: '/assets/cars/hero-transparent/lv-sport-gt.webp',
   primaryCta: { label: 'Xem dòng xe', href: '/vehicles' },
 };
 
 const richText: CmsBlock = { type: 'rich-text', heading: 'Bảo hành pin', text: 'Pin được bảo hành 10 năm. Suy giảm vượt ngưỡng được thay miễn phí.' };
 const image: CmsBlock = { type: 'image', url: '/img.webp', alt: 'Trạm sạc V-GREEN', caption: 'Cổng sạc 360 kW' };
 const cta: CmsBlock = { type: 'cta', title: 'Đặt cọc ngay', text: 'Giữ xe 48 giờ sau khi đặt cọc thành công.', cta: { label: 'Đặt cọc', href: '/configurator' } };
-const grid: CmsBlock = { type: 'vehicle-grid', heading: 'Dòng xe nổi bật', subheading: 'Đang mở bán', vehicles: [{ slug: 'vf-7', label: 'VF 7' }, { slug: 'vf-9' }] };
+const grid: CmsBlock = { type: 'vehicle-grid', heading: 'Dòng xe nổi bật', subheading: 'Đang mở bán', vehicles: [{ slug: 'lv-sport-gt', label: 'LV-Sport GT' }, { slug: 'lv-7-mpv' }] };
 
 const vehicle: CatalogVehicle = {
   id: 'model-1',
-  name: 'VF 7',
-  slug: 'vf-7',
+  name: 'LV-Sport GT',
+  slug: 'lv-sport-gt',
   category: 'C-SUV',
   seats: 5,
   powertrain: 'ELECTRIC',
@@ -47,7 +47,7 @@ describe('cmsBlockParagraphs', () => {
     expect(paragraphs[1]).toContain('Pin được bảo hành');
     expect(paragraphs[2]).toContain('Cổng sạc 360 kW');
     expect(paragraphs[3]).toContain('Giữ xe 48 giờ');
-    expect(paragraphs[4]).toContain('VF 7');
+    expect(paragraphs[4]).toContain('LV-Sport GT');
   });
 
   it('drops blocks that carry no indexable text', () => {
@@ -59,7 +59,7 @@ describe('cmsBlockParagraphs', () => {
 describe('vehicleFactSheet', () => {
   it('renders Vietnamese facts with VND grouping from catalog rows', () => {
     const sheet = vehicleFactSheet(vehicle);
-    expect(sheet).toContain('VF 7 — phân khúc C-SUV, 5 chỗ');
+    expect(sheet).toContain('LV-Sport GT — phân khúc C-SUV, 5 chỗ');
     expect(sheet).toContain('Eco giá từ 850.000.000 ₫, tầm di chuyển 431 km');
     expect(sheet).toContain('Plus giá từ 999.000.000 ₫');
   });
@@ -88,7 +88,7 @@ describe('chunkText', () => {
   });
 
   it('splits an oversized single sentence at a word boundary', () => {
-    const text = `VF ${'5 '.repeat(120)}Plus`;
+    const text = `LV ${'5 '.repeat(120)}Plus`;
     const chunks = chunkText(text, 100);
     expect(chunks.length).toBeGreaterThan(1);
     for (const chunk of chunks) {

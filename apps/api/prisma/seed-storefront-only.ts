@@ -4,7 +4,7 @@ import { seedStorefrontCatalog } from './storefront-catalog';
 async function main() {
   const prisma = new PrismaClient();
   const brand =
-    (await prisma.brand.findUnique({ where: { slug: 'vinfast' } })) ?? (await prisma.brand.findFirst());
+    (await prisma.brand.findUnique({ where: { slug: 'lac-viet-ev' } })) ?? (await prisma.brand.findFirst());
   if (!brand) throw new Error('no brand');
   await seedStorefrontCatalog(prisma, brand.id);
   const count = await prisma.vehicleModel.count({

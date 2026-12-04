@@ -93,13 +93,13 @@ check("campaign list includes the new campaign", campaignsList.status === 200 &&
 
 // 4. quote + coupon preview
 const catalog = await call("/vehicles?limit=100");
-const vehicle = catalog.json.data.find((v) => v.slug === "nova-v8");
+const vehicle = catalog.json.data.find((v) => v.slug === "lv-sedan-s8");
 const trim = vehicle.trims[0];
 const quote = await call("/quotes", { method: "POST", token, body: { trimId: trim.id, province: "Ho Chi Minh" } });
-check("quote created", [200, 201].includes(quote.status) && quote.json.totalVnd === "675550000", JSON.stringify(quote.json).slice(0, 300));
+check("quote created", [200, 201].includes(quote.status) && quote.json.totalVnd === "1040500000", JSON.stringify(quote.json).slice(0, 300));
 
 const preview = await call("/marketing/coupons/validate", { method: "POST", token, body: { code: "WELCOME500", quoteId: quote.json.id } });
-check("coupon preview computes the discount", [200, 201].includes(preview.status) && preview.json.discountVnd === "5000000" && preview.json.netAmountVnd === "670550000", JSON.stringify(preview.json).slice(0, 300));
+check("coupon preview computes the discount", [200, 201].includes(preview.status) && preview.json.discountVnd === "5000000" && preview.json.netAmountVnd === "1035500000", JSON.stringify(preview.json).slice(0, 300));
 const previewExpired = await call("/marketing/coupons/validate", { method: "POST", token, body: { code: "EXPIREDCOUPON", quoteId: quote.json.id } });
 check("expired coupon is rejected", previewExpired.status === 400, String(previewExpired.status));
 
@@ -113,26 +113,26 @@ const delta = (after, before) => (big(after) - big(before)).toString();
 // 6. order with coupon + attribution; deposit follows the discounted amount
 const orderA = await call("/orders", { method: "POST", token, body: { quoteId: quote.json.id, dealerId: DEALER, idempotencyKey: `e2e-mkt-a-${runId}`, couponCode: "WELCOME500", campaignCode: "TET-2026" } });
 check("order created with coupon", [200, 201].includes(orderA.status) && orderA.json.discountVnd === "5000000", JSON.stringify(orderA.json).slice(0, 300));
-check("deposit is 10% of the net amount", orderA.json.depositVnd === "67055000", orderA.json.depositVnd);
+check("deposit is 10% of the net amount", orderA.json.depositVnd === "103550000", orderA.json.depositVnd);
 check("campaign attribution stored", orderA.json.campaignCode === "TET-2026", orderA.json.campaignCode);
 
 // 7. pay -> commission accrual. The dealer-specific ALL rule (250bps) beats the
-// global SUV rule for this dealer: 670,550,000 x 250bps = 16,763,750.
+// global SUV rule for this dealer: 1,035,500,000 x 250bps = 25,887,500.
 const payA = await call(`/payments/${orderA.json.payments[0].id}/mock-pay`, { method: "POST", token });
 check("mock payment completes", [200, 201].includes(payA.status) && payA.json.orderStatus === "DEPOSIT_PAID", JSON.stringify(payA.json).slice(0, 200));
 
 const myOrders = await call("/orders", { token });
 const paidOrder = myOrders.json.find((o) => o.id === orderA.json.id);
-check("commission snapshot on order", paidOrder?.commissionVnd === "16763750" && paidOrder?.commissionRateBps === 250, JSON.stringify({ c: paidOrder?.commissionVnd, b: paidOrder?.commissionRateBps }));
+check("commission snapshot on order", paidOrder?.commissionVnd === "25887500" && paidOrder?.commissionRateBps === 250, JSON.stringify({ c: paidOrder?.commissionVnd, b: paidOrder?.commissionRateBps }));
 
 const ledgerA = await call(`/admin/ledger?dealerId=${DEALER}`, { token: admin });
 const accrual = Array.isArray(ledgerA.json) && ledgerA.json.find((e) => e.type === "COMMISSION_ACCRUAL" && e.orderId === orderA.json.id);
-check("ledger credits the dealer earning", !!accrual && accrual.amountVnd === "653786250" && accrual.direction === "CREDIT", JSON.stringify(accrual).slice(0, 200));
+check("ledger credits the dealer earning", !!accrual && accrual.amountVnd === "1009612500" && accrual.direction === "CREDIT", JSON.stringify(accrual).slice(0, 200));
 
 // 8. seller portal sees exactly this dealer's economics (deltas vs baseline)
 const sellingOverview = await call("/selling/overview", { token: sellerToken });
 const money = sellingOverview.json?.money ?? {};
-check("seller money deltas match the coupon order", delta(money.gmvVnd, baseMoney.gmvVnd) === "675550000" && delta(money.netRevenueVnd, baseMoney.netRevenueVnd) === "670550000" && delta(money.commissionVnd, baseMoney.commissionVnd) === "16763750" && delta(money.balanceVnd, baseMoney.balanceVnd) === "653786250", JSON.stringify(money).slice(0, 300));
+check("seller money deltas match the coupon order", delta(money.gmvVnd, baseMoney.gmvVnd) === "1040500000" && delta(money.netRevenueVnd, baseMoney.netRevenueVnd) === "1035500000" && delta(money.commissionVnd, baseMoney.commissionVnd) === "25887500" && delta(money.balanceVnd, baseMoney.balanceVnd) === "1009612500", JSON.stringify(money).slice(0, 300));
 const sellerOrders = await call("/selling/orders", { token: sellerToken });
 check("seller sees their dealer order", sellerOrders.status === 200 && sellerOrders.json.some((o) => o.id === orderA.json.id), String(sellerOrders.status));
 const sellerRevenue = await call("/selling/revenue?months=6", { token: sellerToken });
@@ -145,7 +145,7 @@ const quote2 = await call("/quotes", { method: "POST", token, body: { trimId: tr
 const reuse = await call("/orders", { method: "POST", token, body: { quoteId: quote2.json.id, dealerId: DEALER, idempotencyKey: `e2e-mkt-reuse-${runId}`, couponCode: "WELCOME500" } });
 check("per-user coupon limit enforced", reuse.status === 400, `${reuse.status} ${JSON.stringify(reuse.json).slice(0, 120)}`);
 
-// 10. pay-then-cancel reverses the accrual (250bps on 675,550,000 => earning 658,661,250)
+// 10. pay-then-cancel reverses the accrual (250bps on 1,040,500,000 => earning 1,014,487,500)
 const orderB = await call("/orders", { method: "POST", token, body: { quoteId: quote2.json.id, dealerId: DEALER, idempotencyKey: `e2e-mkt-b-${runId}` } });
 const payB = await call(`/payments/${orderB.json.payments[0].id}/mock-pay`, { method: "POST", token });
 check("second order paid", [200, 201].includes(payB.status) && payB.json.orderStatus === "DEPOSIT_PAID", JSON.stringify(payB.json).slice(0, 200));
@@ -153,9 +153,9 @@ const cancelB = await call(`/orders/${orderB.json.id}/cancel`, { method: "POST",
 check("paid order cancelled", [200, 201].includes(cancelB.status) && cancelB.json.status === "CANCELLED", JSON.stringify(cancelB.json).slice(0, 200));
 const ledgerB = await call(`/admin/ledger?dealerId=${DEALER}`, { token: admin });
 const reversal = ledgerB.json.find((e) => e.type === "ADJUSTMENT" && e.orderId === orderB.json.id && e.direction === "DEBIT");
-check("cancellation reverses the dealer accrual", !!reversal && reversal.amountVnd === "658661250", JSON.stringify(reversal).slice(0, 200));
+check("cancellation reverses the dealer accrual", !!reversal && reversal.amountVnd === "1014487500", JSON.stringify(reversal).slice(0, 200));
 const overviewAfterReversal = await call("/selling/overview", { token: sellerToken });
-check("seller balance delta unchanged by the cancelled order", delta(overviewAfterReversal.json?.money?.balanceVnd, baseMoney.balanceVnd) === "653786250", JSON.stringify(overviewAfterReversal.json?.money).slice(0, 120));
+check("seller balance delta unchanged by the cancelled order", delta(overviewAfterReversal.json?.money?.balanceVnd, baseMoney.balanceVnd) === "1009612500", JSON.stringify(overviewAfterReversal.json?.money).slice(0, 120));
 
 // 11. payout lifecycle drains the available balance exactly once
 const availableBalance = overviewAfterReversal.json?.money?.balanceVnd;
@@ -215,14 +215,14 @@ check("seller stats require the seller role", sellerStatsForbidden.status === 40
 // 12b. customer-facing financial summary (fresh buyer of this run: order A paid with coupon, order B paid then cancelled)
 const myFinance = await call("/me/finance", { token });
 check("customer finance summary loads", myFinance.status === 200 && !!myFinance.json?.totals && Array.isArray(myFinance.json.recentPayments), JSON.stringify(myFinance.json).slice(0, 200));
-check("customer finance totals match this run's economics", myFinance.json?.totals?.totalOrderValueVnd === "675550000" && myFinance.json.totals.couponSavingsVnd === "5000000" && myFinance.json.totals.totalDepositsPaidVnd === "67055000" && myFinance.json.totals.pendingRefundsVnd === "67555000", JSON.stringify(myFinance.json?.totals).slice(0, 300));
+check("customer finance totals match this run's economics", myFinance.json?.totals?.totalOrderValueVnd === "1040500000" && myFinance.json.totals.couponSavingsVnd === "5000000" && myFinance.json.totals.totalDepositsPaidVnd === "103550000" && myFinance.json.totals.pendingRefundsVnd === "104050000", JSON.stringify(myFinance.json?.totals).slice(0, 300));
 check("customer finance status split is exact", myFinance.json?.totals?.orders === 2 && myFinance.json.totals.cancelledOrders === 1 && myFinance.json.totals.activeOrders === 1, JSON.stringify(myFinance.json?.totals).slice(0, 300));
 check("customer finance recent payments include order status", myFinance.json.recentPayments.length === 2 && myFinance.json.recentPayments.every((p) => typeof p.orderStatus === "string"), JSON.stringify(myFinance.json?.recentPayments).slice(0, 200));
 
 // 12c. refund lifecycle: the cancelled paid order's REQUESTED refund is reviewed by staff
 const refundQueue = await call("/admin/refunds?status=REQUESTED", { token: admin });
 const bRefund = Array.isArray(refundQueue.json) && refundQueue.json.find((r) => r.orderId === orderB.json.id);
-check("refund queue lists the cancelled order's deposit", !!bRefund && bRefund.amountVnd === "67555000", JSON.stringify(refundQueue.json).slice(0, 300));
+check("refund queue lists the cancelled order's deposit", !!bRefund && bRefund.amountVnd === "104050000", JSON.stringify(refundQueue.json).slice(0, 300));
 const refundApprove = await call(`/admin/refunds/${bRefund.id}/approve`, { method: "POST", token: admin, body: { note: "e2e refund approval" } });
 check("refund approval marks it PROCESSED", [200, 201].includes(refundApprove.status) && refundApprove.json.status === "PROCESSED", JSON.stringify(refundApprove.json).slice(0, 200));
 const refundApproveAgain = await call(`/admin/refunds/${bRefund.id}/approve`, { method: "POST", token: admin, body: {} });

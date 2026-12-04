@@ -10,7 +10,7 @@ const DAY = 24 * 60 * 60 * 1000;
 async function main() {
   // 0. Clean up any transient models created during test runs (e.g. e2e-presales)
   const testModels = await prisma.vehicleModel.findMany({
-    where: { slug: { startsWith: 'nova-test' } },
+    where: { OR: [{ slug: { startsWith: 'e2e-test' } }, { slug: { startsWith: 'nova-test' } }] },
     select: { id: true },
   });
   if (testModels.length > 0) {
@@ -30,7 +30,7 @@ async function main() {
 
   const admin = await prisma.user.upsert({
     where: { email: 'admin@autonova.local' },
-    update: {},
+    update: { name: 'Admin Lạc Việt EV' },
     create: {
       email: 'admin@autonova.local',
       passwordHash: await bcrypt.hash('Admin123!', 12),
@@ -49,78 +49,48 @@ async function main() {
     },
   });
 
-  // 1. Brands (slug stays stable; display name follows the Lạc Việt EV rebrand)
-  const vinfast = await prisma.brand.upsert({
-    where: { slug: 'vinfast' },
+  // 1. Brand (single Lạc Việt EV marque; the pre-rebrand fixture brand and its
+  // nova-v8 test model are never seeded — existing rows are archived below).
+  const lacViet = await prisma.brand.upsert({
+    where: { slug: 'lac-viet-ev' },
     update: { name: 'Lạc Việt EV' },
-    create: { name: 'Lạc Việt EV', slug: 'vinfast' },
+    create: { name: 'Lạc Việt EV', slug: 'lac-viet-ev' },
   });
 
-  const brand = await prisma.brand.upsert({
-    where: { slug: 'autonova' },
-    update: {},
-    create: { name: 'AutoNova', slug: 'autonova' },
-  });
+  // Archive the legacy pre-rebrand fixture rows wherever they still exist
+  // (dev databases seeded before the rebrand). The public catalog only serves
+  // PUBLISHED models, so archived rows vanish from every surface while their
+  // historical quotes and test drives keep resolving.
+  await prisma.vehicleModel.updateMany({ where: { slug: 'nova-v8' }, data: { status: 'ARCHIVED' } });
 
-  // Preserve Nova V8 for existing e2e test suite compatibility
-  const model = await prisma.vehicleModel.upsert({
-    where: { slug: 'nova-v8' },
-    update: {},
-    create: {
-      brandId: brand.id,
-      name: 'Nova V8',
-      slug: 'nova-v8',
-      category: 'SUV',
-      seats: 7,
-      powertrain: 'Electric',
-      status: 'PUBLISHED',
-      trims: {
-        create: [
-          {
-            name: 'Eco',
-            basePriceVnd: 699_000_000n,
-            rangeKm: 420,
-            batteryKwh: '75.00',
-            colors: {
-              create: [
-                { name: 'Pearl White', hex: '#f5f5f5', surchargeVnd: 0n },
-                { name: 'Midnight Navy', hex: '#0a1633', surchargeVnd: 10_000_000n },
-              ],
-            },
-            options: {
-              create: [
-                { name: 'Sunroof', priceVnd: 20_000_000n },
-                { name: 'Driver Assist', priceVnd: 35_000_000n },
-              ],
-            },
-          },
-          {
-            name: 'Plus',
-            basePriceVnd: 849_000_000n,
-            rangeKm: 500,
-            batteryKwh: '90.00',
-            colors: {
-              create: [{ name: 'Graphite Black', hex: '#1a1a1a', surchargeVnd: 15_000_000n }],
-            },
-            options: {
-              create: [{ name: 'Premium Audio', priceVnd: 25_000_000n }],
-            },
-          },
-        ],
-      },
-    },
-    include: { trims: true },
-  });
-
-  const ecoTrim = model.trims.find((trim) => trim.name === 'Eco')!;
+  // Self-healing slug migration: rename pre-rebrand vf-* rows in place so
+  // existing trims, units, quotes and test drives keep their identity links
+  // even in databases where the SQL migration has not run yet.
+  const LEGACY_SLUG_RENAMES: Array<[string, string]> = [
+    ['vf-3', 'lv-mini-m4'],
+    ['vf-5-plus', 'lv-urban-c5'],
+    ['vf-6', 'lv-5-suv'],
+    ['vf-7', 'lv-sport-gt'],
+    ['vf-8', 'lv-sedan-s8'],
+    ['vf-9', 'lv-7-mpv'],
+    ['vf-cargo', 'lv-cargo-v9'],
+  ];
+  for (const [oldSlug, newSlug] of LEGACY_SLUG_RENAMES) {
+    const legacy = await prisma.vehicleModel.findUnique({ where: { slug: oldSlug } });
+    if (!legacy) continue;
+    const target = await prisma.vehicleModel.findUnique({ where: { slug: newSlug } });
+    if (!target) {
+      await prisma.vehicleModel.update({ where: { id: legacy.id }, data: { slug: newSlug } });
+    }
+  }
 
   // 2. Lạc Việt EV complete electric vehicle lineup (canonical slugs preserved)
   const createdLvModelIds: string[] = [];
   const seededModelsBySlug = new Map<string, { modelId: string; trimIds: string[] }>();
-  const vinfastCars = [
+  const lacVietCars = [
     {
       name: 'LV-Mini M4',
-      slug: 'vf-3',
+      slug: 'lv-mini-m4',
       category: 'Mini',
       seats: 4,
       powertrain: 'Electric',
@@ -161,7 +131,7 @@ async function main() {
     },
     {
       name: 'LV-Urban C5',
-      slug: 'vf-5-plus',
+      slug: 'lv-urban-c5',
       category: 'Sedan',
       seats: 5,
       powertrain: 'Electric',
@@ -201,7 +171,7 @@ async function main() {
     },
     {
       name: 'LV-5 SUV',
-      slug: 'vf-6',
+      slug: 'lv-5-suv',
       category: 'SUV',
       seats: 5,
       powertrain: 'Electric',
@@ -241,7 +211,7 @@ async function main() {
     },
     {
       name: 'LV-Sport GT',
-      slug: 'vf-7',
+      slug: 'lv-sport-gt',
       category: 'Coupe',
       seats: 2,
       powertrain: 'Electric',
@@ -281,8 +251,8 @@ async function main() {
       ],
     },
     {
-      name: 'VF 8',
-      slug: 'vf-8',
+      name: 'LV-Sedan S8',
+      slug: 'lv-sedan-s8',
       category: 'SUV',
       seats: 5,
       powertrain: 'Electric',
@@ -322,7 +292,7 @@ async function main() {
     },
     {
       name: 'LV-7 MPV',
-      slug: 'vf-9',
+      slug: 'lv-7-mpv',
       category: 'MPV',
       seats: 7,
       powertrain: 'Electric',
@@ -362,7 +332,7 @@ async function main() {
     },
     {
       name: 'LV-Cargo V9',
-      slug: 'vf-cargo',
+      slug: 'lv-cargo-v9',
       category: 'Van',
       seats: 2,
       powertrain: 'Electric',
@@ -415,7 +385,7 @@ async function main() {
     }
   }
 
-  for (const car of vinfastCars) {
+  for (const car of lacVietCars) {
     const vModel = await prisma.vehicleModel.upsert({
       where: { slug: car.slug },
       update: {
@@ -426,7 +396,7 @@ async function main() {
         status: 'PUBLISHED',
       },
       create: {
-        brandId: vinfast.id,
+        brandId: lacViet.id,
         name: car.name,
         slug: car.slug,
         category: car.category,
@@ -438,8 +408,8 @@ async function main() {
 
     createdLvModelIds.push(vModel.id);
 
-    // Rename legacy vf-7 trim in-place so existing quotes/units stay linked
-    if (car.slug === 'vf-7') {
+    // Rename legacy LV-Sport GT trim in-place so existing quotes/units stay linked
+    if (car.slug === 'lv-sport-gt') {
       const legacyTrim = await prisma.vehicleTrim.findUnique({
         where: { modelId_name: { modelId: vModel.id, name: 'Plus AWD (349 HP)' } },
       });
@@ -515,7 +485,7 @@ async function main() {
     seededModelsBySlug.set(car.slug, { modelId: vModel.id, trimIds });
   }
 
-  await seedStorefrontCatalog(prisma, vinfast.id);
+  await seedStorefrontCatalog(prisma, lacViet.id);
 
   // 3. Dealers across Vietnam
   const dealer = await prisma.dealer.upsert({
@@ -596,21 +566,21 @@ async function main() {
 
   // 3b. Showroom vehicle units across all 6 Lạc Việt EV models
   const unitSpecs: Array<{ slug: string; trimIndex: 0 | 1; dealerId: string; vin: string; status: string }> = [
-    { slug: 'vf-3', trimIndex: 0, dealerId: 'dealer-hcm', vin: 'LV-M4-HCM-001', status: 'IN_STOCK' },
-    { slug: 'vf-3', trimIndex: 1, dealerId: 'dealer-timescity', vin: 'LV-M4-HN-001', status: 'IN_STOCK' },
-    { slug: 'vf-5-plus', trimIndex: 0, dealerId: 'dealer-hcm', vin: 'LV-C5-HCM-001', status: 'IN_STOCK' },
-    { slug: 'vf-5-plus', trimIndex: 1, dealerId: 'dealer-timescity', vin: 'LV-C5-HN-001', status: 'IN_STOCK' },
-    { slug: 'vf-5-plus', trimIndex: 0, dealerId: 'dealer-danang', vin: 'LV-C5-DN-001', status: 'IN_TRANSIT' },
-    { slug: 'vf-6', trimIndex: 0, dealerId: 'dealer-hcm', vin: 'LV-5S-HCM-001', status: 'IN_STOCK' },
-    { slug: 'vf-6', trimIndex: 1, dealerId: 'dealer-smartcity', vin: 'LV-5S-HN-001', status: 'IN_STOCK' },
-    { slug: 'vf-6', trimIndex: 0, dealerId: 'dealer-cantho', vin: 'LV-5S-CT-001', status: 'IN_STOCK' },
-    { slug: 'vf-7', trimIndex: 1, dealerId: 'dealer-hcm', vin: 'LV-GT-HCM-001', status: 'IN_STOCK' },
-    { slug: 'vf-7', trimIndex: 0, dealerId: 'dealer-thaodien', vin: 'LV-GT-TD-001', status: 'IN_STOCK' },
-    { slug: 'vf-7', trimIndex: 1, dealerId: 'dealer-timescity', vin: 'LV-GT-HN-001', status: 'IN_TRANSIT' },
-    { slug: 'vf-9', trimIndex: 1, dealerId: 'dealer-hcm', vin: 'LV-7M-HCM-001', status: 'IN_STOCK' },
-    { slug: 'vf-9', trimIndex: 0, dealerId: 'dealer-timescity', vin: 'LV-7M-HN-001', status: 'IN_STOCK' },
-    { slug: 'vf-cargo', trimIndex: 0, dealerId: 'dealer-hcm', vin: 'LV-V9-HCM-001', status: 'IN_STOCK' },
-    { slug: 'vf-cargo', trimIndex: 1, dealerId: 'dealer-haiphong', vin: 'LV-V9-HP-001', status: 'IN_STOCK' },
+    { slug: 'lv-mini-m4', trimIndex: 0, dealerId: 'dealer-hcm', vin: 'LV-M4-HCM-001', status: 'IN_STOCK' },
+    { slug: 'lv-mini-m4', trimIndex: 1, dealerId: 'dealer-timescity', vin: 'LV-M4-HN-001', status: 'IN_STOCK' },
+    { slug: 'lv-urban-c5', trimIndex: 0, dealerId: 'dealer-hcm', vin: 'LV-C5-HCM-001', status: 'IN_STOCK' },
+    { slug: 'lv-urban-c5', trimIndex: 1, dealerId: 'dealer-timescity', vin: 'LV-C5-HN-001', status: 'IN_STOCK' },
+    { slug: 'lv-urban-c5', trimIndex: 0, dealerId: 'dealer-danang', vin: 'LV-C5-DN-001', status: 'IN_TRANSIT' },
+    { slug: 'lv-5-suv', trimIndex: 0, dealerId: 'dealer-hcm', vin: 'LV-5S-HCM-001', status: 'IN_STOCK' },
+    { slug: 'lv-5-suv', trimIndex: 1, dealerId: 'dealer-smartcity', vin: 'LV-5S-HN-001', status: 'IN_STOCK' },
+    { slug: 'lv-5-suv', trimIndex: 0, dealerId: 'dealer-cantho', vin: 'LV-5S-CT-001', status: 'IN_STOCK' },
+    { slug: 'lv-sport-gt', trimIndex: 1, dealerId: 'dealer-hcm', vin: 'LV-GT-HCM-001', status: 'IN_STOCK' },
+    { slug: 'lv-sport-gt', trimIndex: 0, dealerId: 'dealer-thaodien', vin: 'LV-GT-TD-001', status: 'IN_STOCK' },
+    { slug: 'lv-sport-gt', trimIndex: 1, dealerId: 'dealer-timescity', vin: 'LV-GT-HN-001', status: 'IN_TRANSIT' },
+    { slug: 'lv-7-mpv', trimIndex: 1, dealerId: 'dealer-hcm', vin: 'LV-7M-HCM-001', status: 'IN_STOCK' },
+    { slug: 'lv-7-mpv', trimIndex: 0, dealerId: 'dealer-timescity', vin: 'LV-7M-HN-001', status: 'IN_STOCK' },
+    { slug: 'lv-cargo-v9', trimIndex: 0, dealerId: 'dealer-hcm', vin: 'LV-V9-HCM-001', status: 'IN_STOCK' },
+    { slug: 'lv-cargo-v9', trimIndex: 1, dealerId: 'dealer-haiphong', vin: 'LV-V9-HP-001', status: 'IN_STOCK' },
   ];
 
   for (const unit of unitSpecs) {
@@ -736,7 +706,7 @@ async function main() {
     },
   });
 
-  // Attach MANHLIETVN specifically to the Lạc Việt EV models so it does not collide with Nova V8 test fixtures
+  // Attach MANHLIETVN specifically to the Lạc Việt EV lineup models.
   for (const mId of createdLvModelIds) {
     await prisma.promotionModel.upsert({
       where: {
@@ -753,16 +723,27 @@ async function main() {
     });
   }
 
-  await prisma.promotion.upsert({
-    where: { code: 'NOVA5' },
+  // Promotion rule fixtures exercised by the e2e suite. They attach to
+  // lv-sedan-s8 — the legacy-alias model already hidden from showroom
+  // listings — so the showcase lineup keeps clean pricing while the rules
+  // (best-exclusive, expiry window, excluded trim) stay covered end to end.
+  const fixtureModelId = seededModelsBySlug.get('lv-sedan-s8')?.modelId;
+  if (!fixtureModelId) throw new Error('lv-sedan-s8 must be seeded before promotion fixtures');
+  const fixtureEcoTrim = await prisma.vehicleTrim.findFirst({
+    where: { modelId: fixtureModelId, name: 'Eco' },
+  });
+  if (!fixtureEcoTrim) throw new Error('lv-sedan-s8 Eco trim must be seeded before promotion fixtures');
+
+  const lacViet5 = await prisma.promotion.upsert({
+    where: { code: 'LACVIET5' },
     update: {
       status: 'ACTIVE',
       startsAt: new Date(Date.now() - DAY),
       endsAt: new Date(Date.now() + 30 * DAY),
     },
     create: {
-      code: 'NOVA5',
-      name: 'Nova V8 5% off',
+      code: 'LACVIET5',
+      name: 'Ưu đãi Lạc Việt EV 5%',
       description: 'Demo campaign: 5% off, capped at 50,000,000 VND.',
       discountType: 'PERCENTAGE',
       discountValue: 500n,
@@ -771,11 +752,10 @@ async function main() {
       startsAt: new Date(Date.now() - DAY),
       endsAt: new Date(Date.now() + 30 * DAY),
       stacking: 'EXCLUSIVE',
-      models: { create: [{ modelId: model.id }] },
     },
   });
 
-  await prisma.promotion.upsert({
+  const expired10 = await prisma.promotion.upsert({
     where: { code: 'EXPIRED10' },
     update: {},
     create: {
@@ -788,13 +768,15 @@ async function main() {
       startsAt: new Date(Date.now() - 30 * DAY),
       endsAt: new Date(Date.now() - DAY),
       stacking: 'EXCLUSIVE',
-      models: { create: [{ modelId: model.id }] },
     },
   });
 
-  await prisma.promotion.upsert({
+  const ecoExtra = await prisma.promotion.upsert({
     where: { code: 'ECOEXTRA' },
-    update: {},
+    update: {
+      startsAt: new Date(Date.now() - DAY),
+      endsAt: new Date(Date.now() + 30 * DAY),
+    },
     create: {
       code: 'ECOEXTRA',
       name: 'Eco trim excluded',
@@ -805,9 +787,22 @@ async function main() {
       startsAt: new Date(Date.now() - DAY),
       endsAt: new Date(Date.now() + 30 * DAY),
       stacking: 'STACKABLE',
-      models: { create: [{ modelId: model.id }] },
-      excludedTrims: { create: [{ trimId: ecoTrim.id }] },
     },
+  });
+
+  // Attachments are upserted explicitly (instead of nested creates) so
+  // reseeding a database that predates the rebrand converges on lv-sedan-s8.
+  for (const promo of [lacViet5, expired10, ecoExtra]) {
+    await prisma.promotionModel.upsert({
+      where: { promotionId_modelId: { promotionId: promo.id, modelId: fixtureModelId } },
+      update: {},
+      create: { promotionId: promo.id, modelId: fixtureModelId },
+    });
+  }
+  await prisma.promotionExcludedTrim.upsert({
+    where: { promotionId_trimId: { promotionId: ecoExtra.id, trimId: fixtureEcoTrim.id } },
+    update: {},
+    create: { promotionId: ecoExtra.id, trimId: fixtureEcoTrim.id },
   });
 
   // 10. Seller and Dealer Manager accounts bound to the flagship dealer
@@ -1013,8 +1008,8 @@ async function main() {
           title: 'Chính sách bảo hành & hậu mãi',
           subtitle: 'Cam kết dài hạn cho mọi dòng xe điện',
           description: 'Mọi xe điện được bảo hành 10 năm hoặc 200.000 km, tùy điều kiện nào đến trước.',
-          vehicleSlug: 'vf-7',
-          image: '/assets/cars/hero-transparent/vf-7.webp',
+          vehicleSlug: 'lv-sport-gt',
+          image: '/assets/cars/hero-transparent/lv-sport-gt.webp',
           primaryCta: { label: 'Xem dòng xe', href: '/vehicles' },
         },
         {
@@ -1039,8 +1034,8 @@ async function main() {
           title: 'Hướng dẫn đặt cọc & thanh toán',
           subtitle: 'Đặt cọc online trong 4 bước',
           description: 'Chọn mẫu xe và phiên bản, dự toán chi phí lăn bánh, chọn showroom bàn giao rồi thanh toán tiền cọc 10% tổng báo giá.',
-          vehicleSlug: 'vf-6',
-          image: '/assets/cars/hero-transparent/vf-6.webp',
+          vehicleSlug: 'lv-5-suv',
+          image: '/assets/cars/hero-transparent/lv-5-suv.webp',
           primaryCta: { label: 'Cấu hình xe', href: '/configurator' },
         },
         {

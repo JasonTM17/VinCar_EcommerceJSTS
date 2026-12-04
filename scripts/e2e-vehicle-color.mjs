@@ -14,7 +14,7 @@ async function get(url) {
   return { status: res.status, text, json };
 }
 
-const SHOWROOM_SLUGS = ["vf-7", "vf-5-plus", "vf-3", "vf-6", "vf-9", "vf-cargo"];
+const SHOWROOM_SLUGS = ["lv-sport-gt", "lv-urban-c5", "lv-mini-m4", "lv-5-suv", "lv-7-mpv", "lv-cargo-v9"];
 const HEX_RE = /^#[0-9a-fA-F]{6}$/;
 
 // 1. Every showroom trim color carries a valid hex — the paint pipeline's only data input.
@@ -39,7 +39,7 @@ for (const vehicle of vehicles) {
 check("every showroom trim color has a #rrggbb hex", hexOk && colorCount > 0, `${colorCount} colors checked`);
 
 // 2. Detail page SSR: configurator section renders swatches + the static paint-stage fallback.
-for (const slug of ["vf-7", "vf-9"]) {
+for (const slug of ["lv-sport-gt", "lv-7-mpv"]) {
   const page = await get(`${WEB}/vehicles/${slug}`);
   check(`${slug} detail page renders`, page.status === 200, `status=${page.status}`);
   check(`${slug} configurator section present`, page.text.includes('id="configurator"'));

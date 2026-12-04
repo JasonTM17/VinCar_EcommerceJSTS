@@ -1,13 +1,13 @@
 import { cosineSimilarity, embedText, fnv1a } from './rag-embedding';
 
-const A4 = embedText('VF 7 giá bao nhiêu?');
+const A4 = embedText('LV-Sport GT giá bao nhiêu?');
 
 describe('fnv1a', () => {
   it('is deterministic and unsigned', () => {
     expect(fnv1a('bảo hành')).toBe(fnv1a('bảo hành'));
     expect(fnv1a('')).toBe(0x811c9dc5);
-    expect(fnv1a('vf-7')).toBeGreaterThan(0);
-    expect(fnv1a('vf-8')).not.toBe(fnv1a('vf-7'));
+    expect(fnv1a('lv-sport-gt')).toBeGreaterThan(0);
+    expect(fnv1a('lv-sedan-s8')).not.toBe(fnv1a('lv-sport-gt'));
   });
 });
 

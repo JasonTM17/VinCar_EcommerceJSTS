@@ -64,14 +64,14 @@ export function HomeCampaignSection() {
             </p>
             <div className="flex flex-wrap items-center gap-3 pt-2">
               <Link
-                href="/vehicles/vf-7"
+                href="/vehicles/lv-sport-gt"
                 className="px-6 py-3.5 rounded-full bg-slate-950 hover:bg-[#0066CC] text-white text-xs font-semibold tracking-wider transition inline-flex items-center space-x-2"
               >
                 <span>Trải nghiệm mô hình 3D xoay 360°</span>
                 <ArrowRight className="w-4 h-4" />
               </Link>
               <Link
-                href="/test-drive?model=vf-7"
+                href="/test-drive?model=lv-sport-gt"
                 className="px-6 py-3.5 rounded-full border border-slate-300 hover:border-slate-950 text-slate-800 text-xs font-semibold tracking-wider transition inline-flex items-center space-x-2"
               >
                 <Calendar className="w-4 h-4 text-[#0066CC]" />
@@ -82,7 +82,7 @@ export function HomeCampaignSection() {
 
           <div className="lg:col-span-6">
             <Link
-              href="/vehicles/vf-7"
+              href="/vehicles/lv-sport-gt"
               className="group block bg-white rounded-3xl border border-slate-200 p-6 shadow-sm hover:shadow-xl transition"
             >
               <div className="aspect-[16/9] flex items-center justify-center overflow-hidden bg-white">

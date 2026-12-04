@@ -2,7 +2,7 @@
 // Database slugs remain stable across API/E2E contracts while storefront views render
 // local .webp studio cards, transparent hero posters, dark 360 turntable views, and story frames.
 
-export type VehicleAssetSlug = "vf-7" | "vf-5-plus" | "vf-3" | "vf-6" | "vf-9" | "vf-cargo";
+export type VehicleAssetSlug = "lv-sport-gt" | "lv-urban-c5" | "lv-mini-m4" | "lv-5-suv" | "lv-7-mpv" | "lv-cargo-v9";
 
 export type ImageAsset = {
   src: string;
@@ -44,11 +44,11 @@ const CAMPAIGN_DIR = "/assets/cars/campaign";
 const REAL_DIR = "/assets/cars/real";
 
 export const EDITORIAL_VEHICLES: Record<VehicleAssetSlug, EditorialMeta> = {
-  "vf-7": {
-    slug: "vf-7",
+  "lv-sport-gt": {
+    slug: "lv-sport-gt",
     displayName: "Lạc Việt LV-Sport GT",
     posterTitle: "SPORT GT",
-    posterCategoryLabel: "Sport Coupe",
+    posterCategoryLabel: "Coupé thể thao",
     posterSummary: "Coupe điện thể thao, tăng tốc dữ dội.",
     bgColor: "#7A1519",
     bgColorDark: "#2A0A0C",
@@ -58,11 +58,11 @@ export const EDITORIAL_VEHICLES: Record<VehicleAssetSlug, EditorialMeta> = {
     powerHp: 450,
     rangeKm: 540,
     cardImage: "/assets/cars/lv-sport-gt.webp",
-    heroTransparent: `${HERO_DIR}/vf-7.webp`,
-    heroDarkBanner: `${REAL_DIR}/vf-7-showroom-1.jpg`,
+    heroTransparent: `${HERO_DIR}/lv-sport-gt.webp`,
+    heroDarkBanner: `${REAL_DIR}/lv-sport-gt-showroom-1.jpg`,
   },
-  "vf-5-plus": {
-    slug: "vf-5-plus",
+  "lv-urban-c5": {
+    slug: "lv-urban-c5",
     displayName: "Lạc Việt LV-Urban C5",
     posterTitle: "URBAN C5",
     posterCategoryLabel: "Sedan đô thị",
@@ -75,11 +75,11 @@ export const EDITORIAL_VEHICLES: Record<VehicleAssetSlug, EditorialMeta> = {
     powerHp: 201,
     rangeKm: 410,
     cardImage: "/assets/cars/lv-urban-c5.webp",
-    heroTransparent: `${HERO_DIR}/vf-5-plus.webp`,
-    heroDarkBanner: `${REAL_DIR}/vf-5-plus-1.jpg`,
+    heroTransparent: `${HERO_DIR}/lv-urban-c5.webp`,
+    heroDarkBanner: `${REAL_DIR}/lv-urban-c5-1.jpg`,
   },
-  "vf-3": {
-    slug: "vf-3",
+  "lv-mini-m4": {
+    slug: "lv-mini-m4",
     displayName: "Lạc Việt LV-Mini M4",
     posterTitle: "MINI M4",
     posterCategoryLabel: "Xe điện đô thị mini",
@@ -92,11 +92,11 @@ export const EDITORIAL_VEHICLES: Record<VehicleAssetSlug, EditorialMeta> = {
     powerHp: 68,
     rangeKm: 235,
     cardImage: "/assets/cars/lv-mini-m4.webp",
-    heroTransparent: `${HERO_DIR}/vf-3.webp`,
-    heroDarkBanner: `${REAL_DIR}/vf-3-1.jpg`,
+    heroTransparent: `${HERO_DIR}/lv-mini-m4.webp`,
+    heroDarkBanner: `${REAL_DIR}/lv-mini-m4-1.jpg`,
   },
-  "vf-6": {
-    slug: "vf-6",
+  "lv-5-suv": {
+    slug: "lv-5-suv",
     displayName: "Lạc Việt LV-5 SUV",
     posterTitle: "5 SUV",
     posterCategoryLabel: "SUV điện 5 chỗ",
@@ -109,11 +109,11 @@ export const EDITORIAL_VEHICLES: Record<VehicleAssetSlug, EditorialMeta> = {
     powerHp: 349,
     rangeKm: 440,
     cardImage: "/assets/cars/lv-5-suv.webp",
-    heroTransparent: `${HERO_DIR}/vf-6.webp`,
-    heroDarkBanner: `${REAL_DIR}/vf-6-1.jpg`,
+    heroTransparent: `${HERO_DIR}/lv-5-suv.webp`,
+    heroDarkBanner: `${REAL_DIR}/lv-5-suv-1.jpg`,
   },
-  "vf-9": {
-    slug: "vf-9",
+  "lv-7-mpv": {
+    slug: "lv-7-mpv",
     displayName: "Lạc Việt LV-7 MPV",
     posterTitle: "7 MPV",
     posterCategoryLabel: "MPV điện 7 chỗ",
@@ -126,11 +126,11 @@ export const EDITORIAL_VEHICLES: Record<VehicleAssetSlug, EditorialMeta> = {
     powerHp: 402,
     rangeKm: 626,
     cardImage: "/assets/cars/lv-7-mpv.webp",
-    heroTransparent: `${HERO_DIR}/vf-9.webp`,
-    heroDarkBanner: `${REAL_DIR}/vf-9-1.jpg`,
+    heroTransparent: `${HERO_DIR}/lv-7-mpv.webp`,
+    heroDarkBanner: `${REAL_DIR}/lv-7-mpv-1.jpg`,
   },
-  "vf-cargo": {
-    slug: "vf-cargo",
+  "lv-cargo-v9": {
+    slug: "lv-cargo-v9",
     displayName: "Lạc Việt LV-Cargo V9",
     posterTitle: "CARGO V9",
     posterCategoryLabel: "Xe tải điện nhẹ",
@@ -143,27 +143,27 @@ export const EDITORIAL_VEHICLES: Record<VehicleAssetSlug, EditorialMeta> = {
     powerHp: 134,
     rangeKm: 300,
     cardImage: "/assets/cars/lv-cargo-v9.webp",
-    heroTransparent: `${HERO_DIR}/vf-cargo.webp`,
-    heroDarkBanner: `${REAL_DIR}/vf-cargo-1.jpg`,
+    heroTransparent: `${HERO_DIR}/lv-cargo-v9.webp`,
+    heroDarkBanner: `${REAL_DIR}/lv-cargo-v9-1.jpg`,
   },
 };
 
 export const FLAGSHIP_SLUGS: VehicleAssetSlug[] = [
-  "vf-7",
-  "vf-5-plus",
-  "vf-3",
-  "vf-6",
-  "vf-9",
-  "vf-cargo",
+  "lv-sport-gt",
+  "lv-urban-c5",
+  "lv-mini-m4",
+  "lv-5-suv",
+  "lv-7-mpv",
+  "lv-cargo-v9",
 ];
 
 export const HERO_IMAGES: Record<VehicleAssetSlug, HeroImage> = {
-  "vf-3": { src: EDITORIAL_VEHICLES["vf-3"].heroTransparent, width: 1206, height: 548, alt: EDITORIAL_VEHICLES["vf-3"].displayName },
-  "vf-5-plus": { src: EDITORIAL_VEHICLES["vf-5-plus"].heroTransparent, width: 1267, height: 473, alt: EDITORIAL_VEHICLES["vf-5-plus"].displayName },
-  "vf-6": { src: EDITORIAL_VEHICLES["vf-6"].heroTransparent, width: 1248, height: 501, alt: EDITORIAL_VEHICLES["vf-6"].displayName },
-  "vf-7": { src: EDITORIAL_VEHICLES["vf-7"].heroTransparent, width: 1280, height: 424, alt: EDITORIAL_VEHICLES["vf-7"].displayName },
-  "vf-9": { src: EDITORIAL_VEHICLES["vf-9"].heroTransparent, width: 1261, height: 491, alt: EDITORIAL_VEHICLES["vf-9"].displayName },
-  "vf-cargo": { src: EDITORIAL_VEHICLES["vf-cargo"].heroTransparent, width: 1280, height: 705, alt: EDITORIAL_VEHICLES["vf-cargo"].displayName },
+  "lv-mini-m4": { src: EDITORIAL_VEHICLES["lv-mini-m4"].heroTransparent, width: 1206, height: 548, alt: EDITORIAL_VEHICLES["lv-mini-m4"].displayName },
+  "lv-urban-c5": { src: EDITORIAL_VEHICLES["lv-urban-c5"].heroTransparent, width: 1248, height: 501, alt: EDITORIAL_VEHICLES["lv-urban-c5"].displayName },
+  "lv-5-suv": { src: EDITORIAL_VEHICLES["lv-5-suv"].heroTransparent, width: 1267, height: 473, alt: EDITORIAL_VEHICLES["lv-5-suv"].displayName },
+  "lv-sport-gt": { src: EDITORIAL_VEHICLES["lv-sport-gt"].heroTransparent, width: 1280, height: 424, alt: EDITORIAL_VEHICLES["lv-sport-gt"].displayName },
+  "lv-7-mpv": { src: EDITORIAL_VEHICLES["lv-7-mpv"].heroTransparent, width: 1261, height: 491, alt: EDITORIAL_VEHICLES["lv-7-mpv"].displayName },
+  "lv-cargo-v9": { src: EDITORIAL_VEHICLES["lv-cargo-v9"].heroTransparent, width: 1280, height: 705, alt: EDITORIAL_VEHICLES["lv-cargo-v9"].displayName },
 };
 
 const SPIN_ANGLES = [
@@ -184,41 +184,41 @@ function buildSpinViews(slug: VehicleAssetSlug): SpinView[] {
 }
 
 export const SPIN_VIEWS: Record<VehicleAssetSlug, SpinView[]> = {
-  "vf-3": buildSpinViews("vf-3"),
-  "vf-5-plus": buildSpinViews("vf-5-plus"),
-  "vf-6": buildSpinViews("vf-6"),
-  "vf-7": buildSpinViews("vf-7"),
-  "vf-9": buildSpinViews("vf-9"),
-  "vf-cargo": buildSpinViews("vf-cargo"),
+  "lv-mini-m4": buildSpinViews("lv-mini-m4"),
+  "lv-urban-c5": buildSpinViews("lv-urban-c5"),
+  "lv-5-suv": buildSpinViews("lv-5-suv"),
+  "lv-sport-gt": buildSpinViews("lv-sport-gt"),
+  "lv-7-mpv": buildSpinViews("lv-7-mpv"),
+  "lv-cargo-v9": buildSpinViews("lv-cargo-v9"),
 };
 
 export const REAL_GALLERY_VIEWS: Record<VehicleAssetSlug, RealPhotoView[]> = {
-  "vf-7": [
-    { id: "exterior-34", src: `${REAL_DIR}/vf-7-showroom-1.jpg`, width: 1280, height: 853, label: "Showroom Đỏ Crimson", category: "Ảnh Lạc Việt" },
-    { id: "exterior-blue", src: `${REAL_DIR}/vf-7-showroom-2.jpg`, width: 1280, height: 853, label: "Xanh Sapphire Đô Thị", category: "Ảnh Lạc Việt" },
-    { id: "interior", src: `${REAL_DIR}/vf-7-interior.jpg`, width: 1280, height: 853, label: "Khoang lái Alcantara OLED", category: "Nội thất" },
+  "lv-sport-gt": [
+    { id: "exterior-34", src: `${REAL_DIR}/lv-sport-gt-showroom-1.jpg`, width: 1280, height: 853, label: "Showroom Đỏ Crimson", category: "Ảnh Lạc Việt" },
+    { id: "exterior-blue", src: `${REAL_DIR}/lv-sport-gt-showroom-2.jpg`, width: 1280, height: 853, label: "Xanh Sapphire Đô Thị", category: "Ảnh Lạc Việt" },
+    { id: "interior", src: `${REAL_DIR}/lv-sport-gt-interior.jpg`, width: 1280, height: 853, label: "Khoang lái Alcantara OLED", category: "Nội thất" },
   ],
-  "vf-5-plus": [
-    { id: "exterior-fl", src: `${REAL_DIR}/vf-5-plus-1.jpg`, width: 1280, height: 853, label: "Góc 3/4 Showroom Sáng", category: "Ảnh Lạc Việt" },
-    { id: "exterior-rr", src: `${REAL_DIR}/vf-5-plus-2.jpg`, width: 1280, height: 853, label: "Đuôi xe & Dải LED Hậu", category: "Ảnh Lạc Việt" },
-    { id: "interior", src: `${REAL_DIR}/vf-5-plus-4.jpg`, width: 1280, height: 853, label: "Khoang lái & Nội thất", category: "Nội thất" },
+  "lv-urban-c5": [
+    { id: "exterior-fl", src: `${REAL_DIR}/lv-urban-c5-1.jpg`, width: 1280, height: 853, label: "Góc 3/4 Showroom Sáng", category: "Ảnh Lạc Việt" },
+    { id: "exterior-rr", src: `${REAL_DIR}/lv-urban-c5-2.jpg`, width: 1280, height: 853, label: "Đuôi xe & Dải LED Hậu", category: "Ảnh Lạc Việt" },
+    { id: "interior", src: `${REAL_DIR}/lv-urban-c5-4.jpg`, width: 1280, height: 853, label: "Khoang lái & Nội thất", category: "Nội thất" },
   ],
-  "vf-3": [
-    { id: "turntable", src: `${REAL_DIR}/vf-3-1.jpg`, width: 1280, height: 853, label: "Ngoại thất Vàng Cát", category: "Ảnh Lạc Việt" },
-    { id: "rear-view", src: `${REAL_DIR}/vf-3-2.jpg`, width: 1280, height: 853, label: "Đuôi xe & Đèn Pixel LED", category: "Ảnh Lạc Việt" },
-    { id: "interior", src: `${REAL_DIR}/vf-3-interior.jpg`, width: 1280, height: 853, label: "Khoang lái Tối Giản", category: "Nội thất" },
+  "lv-mini-m4": [
+    { id: "turntable", src: `${REAL_DIR}/lv-mini-m4-1.jpg`, width: 1280, height: 853, label: "Ngoại thất Vàng Cát", category: "Ảnh Lạc Việt" },
+    { id: "rear-view", src: `${REAL_DIR}/lv-mini-m4-2.jpg`, width: 1280, height: 853, label: "Đuôi xe & Đèn Pixel LED", category: "Ảnh Lạc Việt" },
+    { id: "interior", src: `${REAL_DIR}/lv-mini-m4-interior.jpg`, width: 1280, height: 853, label: "Khoang lái Tối Giản", category: "Nội thất" },
   ],
-  "vf-6": [
-    { id: "show-front", src: `${REAL_DIR}/vf-6-1.jpg`, width: 1280, height: 853, label: "Showroom Xanh Hải Quân", category: "Ảnh Lạc Việt" },
-    { id: "show-side", src: `${REAL_DIR}/vf-6-2.jpg`, width: 1280, height: 853, label: "Góc Nghiêng Đèn LED", category: "Ảnh Lạc Việt" },
+  "lv-5-suv": [
+    { id: "show-front", src: `${REAL_DIR}/lv-5-suv-1.jpg`, width: 1280, height: 853, label: "Showroom Xanh Hải Quân", category: "Ảnh Lạc Việt" },
+    { id: "show-side", src: `${REAL_DIR}/lv-5-suv-2.jpg`, width: 1280, height: 853, label: "Góc Nghiêng Đèn LED", category: "Ảnh Lạc Việt" },
   ],
-  "vf-9": [
-    { id: "showroom-side", src: `${REAL_DIR}/vf-9-1.jpg`, width: 1280, height: 853, label: "Showroom Xám Titan", category: "Ảnh Lạc Việt" },
-    { id: "showroom-rear", src: `${REAL_DIR}/vf-9-2.jpg`, width: 1280, height: 853, label: "Góc Sau Cỡ Lớn 7 Chỗ", category: "Ảnh Lạc Việt" },
+  "lv-7-mpv": [
+    { id: "showroom-side", src: `${REAL_DIR}/lv-7-mpv-1.jpg`, width: 1280, height: 853, label: "Showroom Xám Titan", category: "Ảnh Lạc Việt" },
+    { id: "showroom-rear", src: `${REAL_DIR}/lv-7-mpv-2.jpg`, width: 1280, height: 853, label: "Góc Sau Cỡ Lớn 7 Chỗ", category: "Ảnh Lạc Việt" },
   ],
-  "vf-cargo": [
-    { id: "silver-showroom", src: `${REAL_DIR}/vf-cargo-1.jpg`, width: 1280, height: 853, label: "Van Điện Bạc Showroom", category: "Ảnh Lạc Việt" },
-    { id: "white-panel", src: `${REAL_DIR}/vf-cargo-2.jpg`, width: 1280, height: 853, label: "Khoang Hàng Thùng Kín", category: "Ảnh Lạc Việt" },
+  "lv-cargo-v9": [
+    { id: "silver-showroom", src: `${REAL_DIR}/lv-cargo-v9-1.jpg`, width: 1280, height: 853, label: "Van Điện Bạc Showroom", category: "Ảnh Lạc Việt" },
+    { id: "white-panel", src: `${REAL_DIR}/lv-cargo-v9-2.jpg`, width: 1280, height: 853, label: "Khoang Hàng Thùng Kín", category: "Ảnh Lạc Việt" },
   ],
 };
 
@@ -231,17 +231,17 @@ export const CAMPAIGN_ASSETS = {
   video: { src: "/assets/videos/ev-intro.mp4", poster: `${CAMPAIGN_DIR}/story-motion.webp` },
 };
 
-export const HERO_VF7_IMAGE = `${REAL_DIR}/vf-7-showroom-1.jpg`;
+export const HERO_SPORT_GT_IMAGE = `${REAL_DIR}/lv-sport-gt-showroom-1.jpg`;
 export const BRAND_MARK_IMAGE = "/assets/cars/ev-brand-mark.webp";
-export const VGREEN_MAP_IMAGE = `${CAMPAIGN_DIR}/story-charging.webp`;
+export const CHARGING_MAP_IMAGE = `${CAMPAIGN_DIR}/story-charging.webp`;
 
 export function isVehicleAssetSlug(slug: string): slug is VehicleAssetSlug {
   return slug in EDITORIAL_VEHICLES;
 }
 
-/** Excludes test fixture / legacy aliases from showroom editorial listings while keeping routes usable. */
+/** Excludes the legacy-alias sedan from showroom editorial listings while keeping its route usable. */
 export function isShowroomVehicle(slug: string): boolean {
-  return slug !== "nova-v8" && slug !== "vf-8";
+  return slug !== "lv-sedan-s8";
 }
 
 export function getEditorialVehicle(slug: string): EditorialMeta | null {
@@ -274,5 +274,5 @@ export function getCarImage(slug: string): string {
 }
 
 export function getHeroBannerImage(slug: string): string {
-  return getEditorialVehicle(slug)?.heroDarkBanner ?? HERO_VF7_IMAGE;
+  return getEditorialVehicle(slug)?.heroDarkBanner ?? HERO_SPORT_GT_IMAGE;
 }

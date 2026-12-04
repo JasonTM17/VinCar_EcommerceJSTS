@@ -71,7 +71,7 @@ export function builtinSupportFacts(): string {
 /**
  * Packs whole sentences into chunks of at most `maxChars`. An oversized
  * sentence splits at word boundaries instead of mid-word so names like
- * "VF 5 Plus" never get cut inside a citation snippet.
+ * "LV-Urban C5" never get cut inside a citation snippet.
  */
 export function chunkText(text: string, maxChars: number = RAG_CHUNK_MAX_CHARS): string[] {
   const normalized = text.replace(/\s+/g, ' ').trim();

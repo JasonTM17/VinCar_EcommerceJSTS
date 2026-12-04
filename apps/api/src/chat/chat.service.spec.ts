@@ -79,8 +79,8 @@ describe('ChatService RAG hybrid (feature-flagged)', () => {
     mock.vehicleModel.findMany.mockResolvedValue([
       {
         id: 'model-vf7',
-        name: 'VF 7',
-        slug: 'vf-7',
+        name: 'LV-Sport GT',
+        slug: 'lv-sport-gt',
         category: 'C-SUV',
         seats: 5,
         powertrain: 'ELECTRIC',
@@ -90,8 +90,8 @@ describe('ChatService RAG hybrid (feature-flagged)', () => {
     ]);
 
     const [first, second] = await Promise.all([
-      service.postMessage({ message: 'VF 7 giá bao nhiêu?' }),
-      service.postMessage({ message: 'VF 7 giá bao nhiêu?' }),
+      service.postMessage({ message: 'LV-Sport GT giá bao nhiêu?' }),
+      service.postMessage({ message: 'LV-Sport GT giá bao nhiêu?' }),
     ]);
 
     expect(mock.vehicleModel.findMany).toHaveBeenCalledTimes(1);
@@ -140,15 +140,46 @@ describe('ChatService RAG hybrid (feature-flagged)', () => {
     expect(rag.answer).toHaveBeenCalledWith('Xe dưới 700 triệu', RAG_CHAT_OVERRIDE_SCORE);
   });
 
-  it('holds unknown and greeting intents to the strict bar so off-topic text keeps the rule reply', async () => {
+  it('routes genuine knowledge questions without a rule cue to RAG at the base bar', async () => {
     const { service, rag } = makeService({ flag: true, rag: 'answer' });
-    await service.postMessage({ message: 'thời tiết hôm nay thế nào' });
+    // No intent cue in "pin có bị chai không" — it lands on FALLBACK, which is
+    // exactly where grounded knowledge must engage hardest. Noise control is
+    // retrieval-side (frame-word filtering), so the strict bar is no longer
+    // needed to protect this intent.
+    await service.postMessage({ message: 'pin có bị chai không' });
+
+    expect(rag.answer).toHaveBeenCalledWith('pin có bị chai không', RAG_MIN_HYBRID_SCORE);
+  });
+
+  it('lets a confident RAG answer replace the fallback line for a knowledge question', async () => {
+    const { service } = makeService({ flag: true, rag: 'answer' });
+    const result = await service.postMessage({ message: 'pin có bị chai không' });
+
+    expect(result.message.content).toBe('Pin được bảo hành 10 năm theo chính sách công bố. [1]');
+    expect(result.message.content).not.toContain('Tôi chưa hiểu đủ ý');
+    expect(result.citations).toEqual([
+      { sourceType: 'cms', sourceKey: 'chinh-sach-bao-hanh', title: 'Chính sách bảo hành', href: '/cms/chinh-sach-bao-hanh' },
+    ]);
+  });
+
+  it('keeps the deterministic fallback reply for off-topic noise when retrieval is not confident', async () => {
+    // Off-topic noise is filtered retrieval-side, so rag.answer returns null
+    // and the exact legacy fallback line survives — no nonsense citations.
+    const { service, rag } = makeService({ flag: true, rag: 'null' });
+    const result = await service.postMessage({ message: 'thời tiết hôm nay thế nào' });
+
+    expect(rag.answer).toHaveBeenCalledWith('thời tiết hôm nay thế nào', RAG_MIN_HYBRID_SCORE);
+    expect(result.message.content).toContain('Tôi chưa hiểu đủ ý anh/chị');
+    expect('citations' in result).toBe(false);
+  });
+
+  it('holds greeting smalltalk to the strict bar so thanks never earn citations', async () => {
+    const { service, rag } = makeService({ flag: true, rag: 'answer' });
     await service.postMessage({ message: 'cảm ơn bạn' });
 
-    // A weak match on a question the rule engine does not understand must not
-    // become a cited but unrelated answer.
-    expect(rag.answer).toHaveBeenNthCalledWith(1, 'thời tiết hôm nay thế nào', RAG_CHAT_OVERRIDE_SCORE);
-    expect(rag.answer).toHaveBeenNthCalledWith(2, 'cảm ơn bạn', RAG_CHAT_OVERRIDE_SCORE);
+    // GREETING already has a complete rule answer; a loosely grounded chunk
+    // must never replace it, so the strict override bar still applies.
+    expect(rag.answer).toHaveBeenCalledWith('cảm ơn bạn', RAG_CHAT_OVERRIDE_SCORE);
   });
 
   it('falls back to the legacy reply when retrieval is not confident', async () => {
@@ -272,8 +303,8 @@ describe('ChatService RAG hybrid (feature-flagged)', () => {
     mock.vehicleModel.findMany.mockResolvedValue([
       {
         id: 'model-vf7',
-        name: 'VF 7',
-        slug: 'vf-7',
+        name: 'LV-Sport GT',
+        slug: 'lv-sport-gt',
         category: 'C-SUV',
         seats: 5,
         powertrain: 'ELECTRIC',
@@ -285,21 +316,21 @@ describe('ChatService RAG hybrid (feature-flagged)', () => {
     const rag = { answer: jest.fn().mockResolvedValue(null) } as unknown as RagAnswerService;
     const service = new ChatService(prisma, flags, rag);
 
-    const result = await service.postMessage({ message: 'VF 7 giá bao nhiêu?' });
+    const result = await service.postMessage({ message: 'LV-Sport GT giá bao nhiêu?' });
 
-    // Test fixtures / legacy aliases (nova-v8, vf-8) stay out of the chat catalog.
+    // Test fixtures / legacy aliases (lv-sedan-s8) stay out of the chat catalog.
     expect(mock.vehicleModel.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: expect.objectContaining({ slug: { notIn: expect.arrayContaining(['nova-v8', 'vf-8']) } }),
+        where: expect.objectContaining({ slug: { notIn: expect.arrayContaining(['lv-sedan-s8']) } }),
       }),
     );
     expect(result.vehicles).toHaveLength(1);
     const assistantCreate = mock.chatMessage.create.mock.calls.find((call) => call[0].data.role === 'ASSISTANT');
     expect(assistantCreate[0].data.metadata.vehicles[0]).toMatchObject({
       id: 'model-vf7',
-      slug: 'vf-7',
-      name: 'VF 7',
-      href: '/vehicles/vf-7',
+      slug: 'lv-sport-gt',
+      name: 'LV-Sport GT',
+      href: '/vehicles/lv-sport-gt',
       priceFromVnd: '850000000',
     });
   });

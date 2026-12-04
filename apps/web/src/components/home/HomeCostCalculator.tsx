@@ -30,7 +30,7 @@ function lowestTrimPriceVnd(trims: VehicleTrim[]): bigint | null {
 }
 
 export function HomeCostCalculator() {
-  const [selectedSlug, setSelectedSlug] = useState("vf-7");
+  const [selectedSlug, setSelectedSlug] = useState("lv-sport-gt");
   const [cityId, setCityId] = useState("HCM");
   const [prepaidPercent, setPrepaidPercent] = useState(30);
   const [years, setYears] = useState(5);
@@ -55,7 +55,7 @@ export function HomeCostCalculator() {
       .catch(() => setPriceError(true));
   }, []);
 
-  const selectedModel = EDITORIAL_VEHICLES[selectedSlug as keyof typeof EDITORIAL_VEHICLES] ?? EDITORIAL_VEHICLES["vf-7"];
+  const selectedModel = EDITORIAL_VEHICLES[selectedSlug as keyof typeof EDITORIAL_VEHICLES] ?? EDITORIAL_VEHICLES["lv-sport-gt"];
   const effectivePrice = livePrices?.get(selectedSlug) ?? null;
   const selectedCity = CITY_FEES.find((c) => c.id === cityId) ?? CITY_FEES[0];
 

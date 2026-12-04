@@ -45,7 +45,7 @@ async function sweepE2ePages() {
 await sweepE2ePages();
 
 // Chatbot ownership, persistence and deterministic catalog answer
-const chat = await call("/chat/messages", { method: "POST", token: customerA, body: { message: "VF 7 giá bao nhiêu và chạy được bao xa?", pageContext: "/vehicles/vf-7" } });
+const chat = await call("/chat/messages", { method: "POST", token: customerA, body: { message: "LV-Sport GT giá bao nhiêu và chạy được bao xa?", pageContext: "/vehicles/lv-sport-gt" } });
 check("chat answer is grounded in VF 7 catalog", chat.status === 201 && /(LV-Sport GT|VF 7)/i.test(chat.json.message?.content ?? "") && Array.isArray(chat.json.actions), JSON.stringify(chat.json).slice(0, 300));
 const sessionId = chat.json.sessionId;
 const messages = await call(`/chat/sessions/${sessionId}/messages`, { token: customerA });
@@ -62,7 +62,7 @@ const forbidden = await call("/admin/cms/pages", { token: customerA });
 check("customer cannot access CMS admin", forbidden.status === 403, String(forbidden.status));
 const slug = `e2e-${Date.now()}`;
 const initialBlocks = [
-  { type: "hero", eyebrow: "E2E", title: "Trang kiểm thử", subtitle: "Bản một", description: "Nội dung publish đầu tiên", vehicleSlug: "vf-7", image: "/assets/cars/hero-transparent/vf-7.webp", primaryCta: { label: "Xem xe", href: "/vehicles/vf-7" } },
+  { type: "hero", eyebrow: "E2E", title: "Trang kiểm thử", subtitle: "Bản một", description: "Nội dung publish đầu tiên", vehicleSlug: "lv-sport-gt", image: "/assets/cars/hero-transparent/lv-sport-gt.webp", primaryCta: { label: "Xem xe", href: "/vehicles/lv-sport-gt" } },
   { type: "rich-text", heading: "An toàn", text: "Nội dung đã kiểm soát" },
 ];
 const created = await call("/admin/cms/pages", { method: "POST", token: admin, body: { slug, title: "Trang E2E", seoTitle: "SEO v1", seoDescription: "Mô tả v1", blocks: initialBlocks } });

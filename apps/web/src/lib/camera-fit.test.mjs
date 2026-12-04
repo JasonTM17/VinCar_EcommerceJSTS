@@ -6,7 +6,7 @@ const fit = await import("./camera-fit.ts");
 const FOV_DEG = 36;
 const PORTRAIT_ASPECT = 1.03; // 360px-wide phone stage: about 328x320 once padding is applied.
 const LANDSCAPE_ASPECT = 16 / 9;
-const VF9_HALF_LENGTH = 4.7 / 2;
+const MODEL_HALF_LENGTH = 4.7 / 2;
 const LEGACY_HERO_DISTANCE = Math.hypot(4.35, 1.85, 4.15); // Fixed pre-fit hero34 camera position.
 
 function horizontalHalfWidth(distance, fovDeg, aspect) {
@@ -24,31 +24,31 @@ function assertClose(actual, expected, message, epsilon = 1e-9) {
   assert.ok(Math.abs(actual - expected) <= epsilon, `${message}: expected ${expected}, got ${actual}`);
 }
 
-test("portrait phone aspect clips vf-9 at the old fixed hero distance", () => {
+test("portrait phone aspect clips lv-7-mpv at the old fixed hero distance", () => {
   const fixedVisibleHalfWidth = horizontalHalfWidth(LEGACY_HERO_DISTANCE, FOV_DEG, PORTRAIT_ASPECT);
   assert.ok(
-    fixedVisibleHalfWidth < VF9_HALF_LENGTH,
-    `legacy framing must reproduce the clip: visible half-width ${fixedVisibleHalfWidth}, model half-length ${VF9_HALF_LENGTH}`,
+    fixedVisibleHalfWidth < MODEL_HALF_LENGTH,
+    `legacy framing must reproduce the clip: visible half-width ${fixedVisibleHalfWidth}, model half-length ${MODEL_HALF_LENGTH}`,
   );
 
-  const fitted = fit.fitDistance(VF9_HALF_LENGTH, FOV_DEG, PORTRAIT_ASPECT);
+  const fitted = fit.fitDistance(MODEL_HALF_LENGTH, FOV_DEG, PORTRAIT_ASPECT);
   assert.ok(fitted > LEGACY_HERO_DISTANCE, `portrait fit must move the camera back beyond ${LEGACY_HERO_DISTANCE}, got ${fitted}`);
   assertClose(
     horizontalHalfWidth(fitted, FOV_DEG, PORTRAIT_ASPECT),
-    VF9_HALF_LENGTH * 1.12,
+    MODEL_HALF_LENGTH * 1.12,
     "portrait fit includes the default safety padding",
   );
 });
 
 test("landscape aspect fits the same model with a shorter horizontal-fit distance", () => {
-  const portrait = fit.fitDistance(VF9_HALF_LENGTH, FOV_DEG, PORTRAIT_ASPECT);
-  const landscape = fit.fitDistance(VF9_HALF_LENGTH, FOV_DEG, LANDSCAPE_ASPECT);
+  const portrait = fit.fitDistance(MODEL_HALF_LENGTH, FOV_DEG, PORTRAIT_ASPECT);
+  const landscape = fit.fitDistance(MODEL_HALF_LENGTH, FOV_DEG, LANDSCAPE_ASPECT);
 
   assert.ok(landscape < portrait, `landscape fit ${landscape} must be closer than portrait fit ${portrait}`);
   assert.ok(landscape < LEGACY_HERO_DISTANCE, `wide-viewport fit should not back off beyond the legacy desktop framing: ${landscape}`);
   assertClose(
     horizontalHalfWidth(landscape, FOV_DEG, LANDSCAPE_ASPECT),
-    VF9_HALF_LENGTH * 1.12,
+    MODEL_HALF_LENGTH * 1.12,
     "landscape fit still includes the default safety padding",
   );
 });
@@ -73,7 +73,7 @@ test("fit distance scales linearly with per-model length", () => {
   const vf3 = fit.fitDistance(3.95 / 2, FOV_DEG, PORTRAIT_ASPECT);
   const vf9 = fit.fitDistance(4.7 / 2, FOV_DEG, PORTRAIT_ASPECT);
 
-  assert.ok(vf9 > vf3, `vf-9 fit ${vf9} must be farther than vf-3 fit ${vf3}`);
+  assert.ok(vf9 > vf3, `lv-7-mpv fit ${vf9} must be farther than lv-mini-m4 fit ${vf3}`);
   assertClose(vf9 / vf3, 4.7 / 3.95, "fit-distance ratio matches the target-length ratio");
 });
 

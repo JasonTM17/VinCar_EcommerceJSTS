@@ -1,6 +1,6 @@
 import * as THREE from "three";
 
-// The VF-9 is a long-roof seven-seat MPV, not a low sports car. These are
+// The LV-7 MPV is a long-roof seven-seat MPV, not a low sports car. These are
 // real-world metres; Vehicle3DCanvas still renormalizes the finished group to
 // the configured showroom length, so the ratios matter more than the raw scale.
 const HALF_LENGTH = 2.375;
@@ -17,7 +17,7 @@ const FRONT_AXLE_X = 1.42;
 const REAR_AXLE_X = FRONT_AXLE_X - WHEELBASE;
 const TRACK_HALF = 0.79;
 
-// VF-3 / LV-Mini M4 is a tall-boy city car: short overhangs, a near-upright
+// LV-Mini M4 is a tall-boy city car: short overhangs, a near-upright
 // face, a large friendly glasshouse, and small wheels pushed to the corners.
 // These dimensions deliberately avoid the high bonnet, thick cladding, large
 // tires and long upright wagon body that make the legacy GLB read as an SUV.
@@ -414,7 +414,7 @@ function createWheelAssembly(
 
 export function buildMpvCar(): THREE.Group {
   const root = new THREE.Group();
-  root.name = "VF-9 parametric MPV";
+  root.name = "LV-7 MPV parametric MPV";
 
   const bodyPaint = named(
     new THREE.MeshPhysicalMaterial({
@@ -768,7 +768,7 @@ export function buildMpvCar(): THREE.Group {
 
 export function buildMiniCar(): THREE.Group {
   const root = new THREE.Group();
-  root.name = "VF-3 parametric Mini city car";
+  root.name = "LV-Mini M4 parametric Mini city car";
 
   // Material names intentionally reproduce the lv-mini-m4 repaint contract:
   // every exterior painted surface begins with "bodypaint", while the outer

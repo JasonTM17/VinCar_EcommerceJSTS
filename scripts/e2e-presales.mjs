@@ -36,7 +36,7 @@ const token = login.json.token;
 check("login", [200, 201].includes(login.status) && !!token);
 
 const catalog = await call("/vehicles?limit=100");
-const vehicle = catalog.json.data.find((v) => v.slug === "nova-v8");
+const vehicle = catalog.json.data.find((v) => v.slug === "lv-sedan-s8");
 const trim = vehicle.trims[0];
 const color = trim.colors[0];
 const option = trim.options[0];
@@ -49,11 +49,11 @@ const invalid = await call("/configurations/validate", { method: "POST", body: {
 check("invalid configuration rejected", [200, 201].includes(invalid.status) && invalid.json.valid === false, JSON.stringify(invalid.json));
 
 // --- on-road cost ---
-// 699,000,000 base + 0 color + 20,000,000 option = 719,000,000 vehicle price.
-// NOVA5 auto-applies 5% (35,950,000), then fees 10,000,000 + 500,000 + 1,000,000
-// => 719,000,000 - 35,950,000 + 11,500,000 = 694,550,000.
+// lv-sedan-s8 Eco: 1,079,000,000 base + 0 color (first swatch) + 45,000,000 ADAS option
+// = 1,124,000,000 vehicle price. LACVIET5 5% (56,200,000) caps at 50,000,000, then fees
+// 10,000,000 + 500,000 + 1,000,000 => 1,124,000,000 - 50,000,000 + 11,500,000 = 1,085,500,000.
 const onRoad = await call("/on-road/simulate", { method: "POST", body: { trimId: trim.id, colorId: color.id, optionIds: [option.id], province: "Ho Chi Minh" } });
-check("on-road total computed", [200, 201].includes(onRoad.status) && onRoad.json.breakdown.onRoadTotalVnd === "694550000", JSON.stringify(onRoad.json).slice(0, 300));
+check("on-road total computed", [200, 201].includes(onRoad.status) && onRoad.json.breakdown.onRoadTotalVnd === "1085500000", JSON.stringify(onRoad.json).slice(0, 300));
 check("on-road fees come from rules", onRoad.json?.fees?.ruleCount === 3, JSON.stringify(onRoad.json?.fees));
 
 const onRoadNoRules = await call("/on-road/simulate", { method: "POST", body: { trimId: trim.id, province: "Da Nang" } });
@@ -61,12 +61,12 @@ check("province without fee rules rejected", onRoadNoRules.status === 400, Strin
 
 // --- promotions (rules enforced server-side) ---
 const promoAuto = await call("/on-road/simulate", { method: "POST", body: { trimId: trim.id, colorId: color.id, optionIds: [option.id], province: "Ho Chi Minh" } });
-check("best eligible promotion auto-applied", [200, 201].includes(promoAuto.status) && promoAuto.json.promotions?.some((p) => p.code === "NOVA5"), JSON.stringify(promoAuto.json.promotions));
-check("promotion discount computed server-side", promoAuto.json?.promotions?.[0]?.discountVnd === "35950000", JSON.stringify(promoAuto.json?.promotions));
+check("best eligible promotion auto-applied", [200, 201].includes(promoAuto.status) && promoAuto.json.promotions?.some((p) => p.code === "LACVIET5"), JSON.stringify(promoAuto.json.promotions));
+check("promotion discount computed server-side", promoAuto.json?.promotions?.[0]?.discountVnd === "50000000", JSON.stringify(promoAuto.json?.promotions));
 
-const promoExplicit = await call("/on-road/simulate", { method: "POST", body: { trimId: trim.id, colorId: color.id, optionIds: [option.id], province: "Ho Chi Minh", promotionCode: "NOVA5" } });
+const promoExplicit = await call("/on-road/simulate", { method: "POST", body: { trimId: trim.id, colorId: color.id, optionIds: [option.id], province: "Ho Chi Minh", promotionCode: "LACVIET5" } });
 check("explicit promotion applied", [200, 201].includes(promoExplicit.status) && promoExplicit.json.promotions?.length === 1, JSON.stringify(promoExplicit.json.promotions));
-check("promotion reduces on-road total", promoExplicit.json?.breakdown?.onRoadTotalVnd === "694550000", promoExplicit.json?.breakdown?.onRoadTotalVnd);
+check("promotion reduces on-road total", promoExplicit.json?.breakdown?.onRoadTotalVnd === "1085500000", promoExplicit.json?.breakdown?.onRoadTotalVnd);
 
 const promoExpired = await call("/on-road/simulate", { method: "POST", body: { trimId: trim.id, colorId: color.id, optionIds: [option.id], province: "Ho Chi Minh", promotionCode: "EXPIRED10" } });
 check("expired promotion rejected", promoExpired.status === 400, String(promoExpired.status));
@@ -112,10 +112,10 @@ const slots = await call(`/test-drive-slots?dealerId=dealer-hcm`);
 check("slots listed", slots.status === 200 && slots.json.length >= 2, JSON.stringify(slots.json).slice(0, 200));
 const slot = slotA.json;
 
-const booking = await call("/test-drives", { method: "POST", token, body: { dealerId: "dealer-hcm", slotId: slot.id, modelSlug: "nova-v8" } });
+const booking = await call("/test-drives", { method: "POST", token, body: { dealerId: "dealer-hcm", slotId: slot.id, modelSlug: "lv-sedan-s8" } });
 check("test drive booked", [200, 201].includes(booking.status) && booking.json.status === "CONFIRMED", JSON.stringify(booking.json).slice(0, 300));
 
-const duplicate = await call("/test-drives", { method: "POST", token, body: { dealerId: "dealer-hcm", slotId: slot.id, modelSlug: "nova-v8" } });
+const duplicate = await call("/test-drives", { method: "POST", token, body: { dealerId: "dealer-hcm", slotId: slot.id, modelSlug: "lv-sedan-s8" } });
 check("same user cannot double-book slot", duplicate.status === 409, String(duplicate.status));
 
 const mine = await call("/me/test-drives", { token });
@@ -139,7 +139,7 @@ check("5 racing users registered", users.every((u) => [200, 201].includes(u.stat
 const raceSlot = slotB.json;
 const results = await Promise.all(
   users.map((u, i) =>
-    call("/test-drives", { method: "POST", token: u.json.token, body: { dealerId: "dealer-hcm", slotId: raceSlot.id, modelSlug: "nova-v8" } }),
+    call("/test-drives", { method: "POST", token: u.json.token, body: { dealerId: "dealer-hcm", slotId: raceSlot.id, modelSlug: "lv-sedan-s8" } }),
   ),
 );
 const succeeded = results.filter((r) => [200, 201].includes(r.status));

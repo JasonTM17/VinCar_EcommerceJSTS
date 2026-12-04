@@ -77,7 +77,7 @@ describe('AdminCatalogController', () => {
   });
 
   it('lists draft and published vehicles for ADMIN with a bounded take', async () => {
-    const findMany = jest.fn().mockResolvedValue([{ id: 'm1', status: 'DRAFT', brand: { name: 'VinFast' }, trims: [] }]);
+    const findMany = jest.fn().mockResolvedValue([{ id: 'm1', status: 'DRAFT', brand: { name: 'Lạc Việt EV' }, trims: [] }]);
     const count = jest.fn().mockResolvedValue(1);
     (prisma as unknown as { vehicleModel: { findMany: jest.Mock; count: jest.Mock } }).vehicleModel.findMany = findMany;
     (prisma as unknown as { vehicleModel: { findMany: jest.Mock; count: jest.Mock } }).vehicleModel.count = count;

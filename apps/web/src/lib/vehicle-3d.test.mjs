@@ -12,19 +12,19 @@ test("vehicle-3d module exists and exposes the pure paint-data API", () => {
 });
 
 test("hasGlbModel covers exactly the six showroom slugs", () => {
-  for (const slug of ["vf-7", "vf-5-plus", "vf-3", "vf-6", "vf-9", "vf-cargo"]) {
+  for (const slug of ["lv-sport-gt", "lv-urban-c5", "lv-mini-m4", "lv-5-suv", "lv-7-mpv", "lv-cargo-v9"]) {
     assert.equal(mod.hasGlbModel(slug), true, `${slug} must have a GLB model`);
   }
-  for (const slug of ["vf-8", "nova-v8", "unknown", ""]) {
+  for (const slug of ["lv-sedan-s8", "lv-nonexistent-x9", "unknown", ""]) {
     assert.equal(mod.hasGlbModel(slug), false, `${slug} must not claim a GLB`);
   }
 });
 
 test("resolvePaintHex prefers the color hex, then the per-slug default, then the global fallback", () => {
-  assert.equal(mod.resolvePaintHex("#123456", "vf-7"), "#123456");
-  assert.equal(mod.resolvePaintHex(null, "vf-7"), mod.DEFAULT_PAINT["vf-7"]);
-  assert.equal(mod.resolvePaintHex(undefined, "vf-9"), mod.DEFAULT_PAINT["vf-9"]);
-  assert.equal(mod.resolvePaintHex(null, "vf-8"), "#B91C1C");
+  assert.equal(mod.resolvePaintHex("#123456", "lv-sport-gt"), "#123456");
+  assert.equal(mod.resolvePaintHex(null, "lv-sport-gt"), mod.DEFAULT_PAINT["lv-sport-gt"]);
+  assert.equal(mod.resolvePaintHex(undefined, "lv-7-mpv"), mod.DEFAULT_PAINT["lv-7-mpv"]);
+  assert.equal(mod.resolvePaintHex(null, "lv-sedan-s8"), "#B91C1C");
 });
 
 test("every showroom slug has both a GLB entry and a DEFAULT_PAINT entry", () => {
@@ -34,8 +34,8 @@ test("every showroom slug has both a GLB entry and a DEFAULT_PAINT entry", () =>
   }
 });
 
-test("vf-9 matcher repaints both paint tones but never interior Pearl/Graphite variants", () => {
-  const matchers = mod.GLB_MODEL_CONFIG["vf-9"].bodyMatMatchers;
+test("lv-7-mpv matcher repaints both paint tones but never interior Pearl/Graphite variants", () => {
+  const matchers = mod.GLB_MODEL_CONFIG["lv-7-mpv"].bodyMatMatchers;
   const hit = (name) => matchers.some((re) => re.test(name));
   assert.equal(hit("Paint 1 Carmine"), true);
   assert.equal(hit("Paint 2 Carmine"), true, "roof/mirror/grill meshes must repaint too");
@@ -43,8 +43,8 @@ test("vf-9 matcher repaints both paint tones but never interior Pearl/Graphite v
   assert.equal(hit("Interior 2"), false);
 });
 
-test("vf-6 matcher repaints exterior only — interior and door panels keep their material", () => {
-  const matchers = mod.GLB_MODEL_CONFIG["vf-6"].bodyMatMatchers;
+test("lv-5-suv matcher repaints exterior only — interior and door panels keep their material", () => {
+  const matchers = mod.GLB_MODEL_CONFIG["lv-5-suv"].bodyMatMatchers;
   const hit = (name) => matchers.some((re) => re.test(name));
   assert.equal(hit("AO_CarPaint"), true);
   assert.equal(hit("AO_CarPaint_Int"), false, "cabin paint must not follow exterior color");
@@ -85,8 +85,8 @@ function usedMaterialNames(glb) {
 
 const modelsDir = join(import.meta.dirname, "../../public/assets/models");
 
-test("vf-3 uses the parametric Mini body while keeping the city-car repaint contract", () => {
-  const cfg = mod.GLB_MODEL_CONFIG["vf-3"];
+test("lv-mini-m4 uses the parametric Mini body while keeping the city-car repaint contract", () => {
+  const cfg = mod.GLB_MODEL_CONFIG["lv-mini-m4"];
   assert.equal(cfg.useParametric, true);
   assert.equal(cfg.url, "/assets/models/lv-mini-m4.glb");
   assert.equal(cfg.targetLength, 3.3);
@@ -98,8 +98,8 @@ test("vf-3 uses the parametric Mini body while keeping the city-car repaint cont
   assert.equal(cfg.tailLightMatchers.length, 0);
 });
 
-test("vf-9 uses the parametric MPV body while keeping the two-tone repaint contract", () => {
-  const cfg = mod.GLB_MODEL_CONFIG["vf-9"];
+test("lv-7-mpv uses the parametric MPV body while keeping the two-tone repaint contract", () => {
+  const cfg = mod.GLB_MODEL_CONFIG["lv-7-mpv"];
   assert.equal(cfg.useParametric, true);
   assert.equal(cfg.url, "/assets/models/lv-7-mpv.glb");
   assert.equal(cfg.bodyMatMatchers.some((re) => re.test("Paint 1 Body")), true);

@@ -39,7 +39,7 @@ export function buildDf(chunks: readonly RankableChunk[]): Map<string, number> {
 
 /**
  * Hybrid retrieval: 0.65 * embedding cosine + 0.35 * IDF-weighted lexical
- * overlap. Lexical keeps exact names ("VF 7") from being drowned by long
+ * overlap. Lexical keeps exact names ("LV-Sport GT") from being drowned by long
  * paraphrases; embeddings cover the paraphrases. Ties break deterministically
  * by document id then ordinal, and one document contributes at most
  * `maxPerDoc` chunks so a single page cannot monopolize the context.

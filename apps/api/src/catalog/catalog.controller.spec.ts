@@ -95,7 +95,7 @@ describe('CatalogController', () => {
       name: 'LV-Sedan S3',
       slug: 'lv-sedan-s3',
       status: 'PUBLISHED',
-      brand: { id: 'brand-1', name: 'Lạc Việt EV', slug: 'vinfast' },
+      brand: { id: 'brand-1', name: 'Lạc Việt EV', slug: 'lac-viet-ev' },
       gallery: [{ src: '/assets/cars/studio-4k/lv-sedan-s3-pearl.webp', label: 'Studio' }],
       specGroups: [{ title: 'Phiên bản', rows: [{ label: 'Standard', value: '430 km' }] }],
       trims: [
