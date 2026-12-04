@@ -1,3 +1,4 @@
+import { UnauthorizedException } from '@nestjs/common';
 import { PaymentsService } from './payments.service';
 
 function makeService(tx: Record<string, any>) {
@@ -6,7 +7,7 @@ function makeService(tx: Record<string, any>) {
   const settlement = { accrueForOrder: jest.fn().mockResolvedValue(undefined), reverseForOrder: jest.fn() };
   const prisma = { $transaction: jest.fn(async (cb: (tx: unknown) => unknown) => cb(tx)) };
   const svc = new PaymentsService(prisma as never, notifications as never, audit as never, settlement as never);
-  return { svc, notifications, audit, settlement };
+  return { svc, notifications, audit, settlement, prisma };
 }
 
 describe('PaymentsService', () => {
@@ -72,5 +73,69 @@ describe('PaymentsService', () => {
       data: { orderId: 'ord-1', amountVnd: 100000n, reason: 'Captured after order cancellation', status: 'REQUESTED' },
     });
     expect(notificationsMock.publish).toHaveBeenCalledWith(tx, 'REFUND_REQUESTED', expect.objectContaining({ orderId: 'ord-1' }));
+  });
+
+  it('treats a provider-event unique conflict as an idempotent duplicate', async () => {
+    const evt = { id: 'evt-race', type: 'payment.succeeded', paymentId: 'pay-1', amountVnd: '100000' };
+    const body = JSON.stringify(evt);
+    const payment = {
+      id: 'pay-1',
+      orderId: 'ord-1',
+      amountVnd: 100000n,
+      status: 'SUCCEEDED',
+      order: { id: 'ord-1', userId: 'u1', status: 'DEPOSIT_PAID', dealerId: 'dealer-1', amountVnd: 1000000n, discountVnd: 0n },
+    };
+    const conflict = Object.assign(new Error('Unique constraint failed'), {
+      code: 'P2002',
+      meta: { target: ['providerEventId'] },
+    });
+    const tx = {
+      paymentEvent: {
+        findUnique: jest.fn().mockResolvedValue(null),
+        create: jest.fn().mockRejectedValue(conflict),
+      },
+      payment: {
+        findUnique: jest.fn().mockResolvedValue(payment),
+        updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+      },
+      order: { updateMany: jest.fn() },
+    };
+    const { svc: service } = makeService(tx);
+    const logger = (service as unknown as { logger: { warn: (message: string) => void } }).logger;
+    const warnSpy = jest.spyOn(logger, 'warn').mockImplementation(() => undefined);
+
+    await expect(service.handleWebhook(body, service.sign(body))).resolves.toEqual({ duplicate: true });
+    expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('evt-race'));
+  });
+
+  it('does not touch payment or order state for a second identical webhook', async () => {
+    const evt = { id: 'evt-duplicate', type: 'payment.succeeded', paymentId: 'pay-1', amountVnd: '100000' };
+    const body = JSON.stringify(evt);
+    const tx = {
+      paymentEvent: {
+        findUnique: jest.fn().mockResolvedValue({ providerEventId: evt.id }),
+        create: jest.fn(),
+      },
+      payment: { findUnique: jest.fn(), updateMany: jest.fn() },
+      order: { updateMany: jest.fn() },
+    };
+    const { svc: service } = makeService(tx);
+
+    await expect(service.handleWebhook(body, service.sign(body))).resolves.toEqual({ duplicate: true });
+    expect(tx.payment.findUnique).not.toHaveBeenCalled();
+    expect(tx.payment.updateMany).not.toHaveBeenCalled();
+    expect(tx.order.updateMany).not.toHaveBeenCalled();
+    expect(tx.paymentEvent.create).not.toHaveBeenCalled();
+  });
+
+  it('rejects an invalid webhook signature with 401 before opening a transaction', async () => {
+    const body = JSON.stringify({ id: 'evt-unauthorized', type: 'payment.succeeded', paymentId: 'pay-1', amountVnd: '100000' });
+    const { svc: service, prisma } = makeService({});
+    const signature = service.sign(body);
+    const badSignature = `${signature.startsWith('0') ? '1' : '0'}${signature.slice(1)}`;
+
+    await expect(service.handleWebhook(body, badSignature)).rejects.toMatchObject({ status: 401 });
+    await expect(service.handleWebhook(body, badSignature)).rejects.toBeInstanceOf(UnauthorizedException);
+    expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 });
