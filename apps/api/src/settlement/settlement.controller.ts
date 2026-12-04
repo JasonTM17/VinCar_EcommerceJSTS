@@ -40,7 +40,7 @@ export class SettlementController {
   @Post('admin/commission-rules')
   createCommissionRule(@CurrentUser() user: AdminUser, @Body() dto: CreateCommissionRuleDto) {
     this.requireAdmin(user);
-    return this.settlement.createCommissionRule(dto);
+    return this.settlement.createCommissionRule(dto, user.sub);
   }
 
   @Patch('admin/commission-rules/:id/status')
@@ -50,7 +50,7 @@ export class SettlementController {
     @Body() body: UpdateCommissionRuleStatusDto,
   ) {
     this.requireAdmin(user);
-    return this.settlement.setCommissionRuleStatus(id, body.status);
+    return this.settlement.setCommissionRuleStatus(id, body.status, user.sub);
   }
 
   @Get('admin/payouts')
@@ -62,7 +62,7 @@ export class SettlementController {
   @Post('admin/payouts')
   createPayout(@CurrentUser() user: AdminUser, @Body() dto: CreatePayoutDto) {
     this.requireAdmin(user);
-    return this.settlement.createPayout(dto);
+    return this.settlement.createPayout(dto, user.sub);
   }
 
   @Post('admin/payouts/:id/approve')
@@ -86,7 +86,7 @@ export class SettlementController {
   @Post('admin/ledger/adjust')
   adjustLedger(@CurrentUser() user: AdminUser, @Body() dto: AdjustLedgerDto) {
     this.requireAdmin(user);
-    return this.settlement.adjustLedger(dto);
+    return this.settlement.adjustLedger(dto, user.sub);
   }
 
   @Get('admin/ledger')

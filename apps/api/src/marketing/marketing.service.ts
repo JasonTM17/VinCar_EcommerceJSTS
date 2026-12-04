@@ -1,5 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import type { Coupon, Prisma } from '@prisma/client';
+import { AuditService } from '../audit/audit.service';
 import { PrismaService } from '../prisma/prisma.service';
 import type { CreateBannerDto, CreateCampaignDto, CreateCouponDto, UpdateBannerDto } from './dto';
 import { selectPublicBanners } from './public-banners';
@@ -27,7 +28,10 @@ export interface CampaignStats {
 
 @Injectable()
 export class MarketingService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly audit: AuditService,
+  ) {}
 
   // ---------- Storefront ----------
 
@@ -110,11 +114,21 @@ export class MarketingService {
     tx: Prisma.TransactionClient,
     input: { code: string; userId: string; grossAmountVnd: bigint },
   ): Promise<{ coupon: Coupon; discountVnd: bigint }> {
+    // Codes are upper-cased at creation time, so redemption is case-insensitive:
+    // normalise before every lookup. Rows written before normalisation existed
+    // can still be lowercase — those fall back to the raw form exactly once, so a
+    // legacy code keeps validating until it is retired. When both forms exist the
+    // normalised (canonical) row wins.
+    const code = input.code.trim().toUpperCase();
     // Serialize concurrent redemptions of the same coupon: the row lock is
     // held until the caller's transaction commits, so two racing orders can
     // never both pass the usage-limit probes below and over-issue discounts.
-    await tx.$queryRaw`SELECT "id" FROM "Coupon" WHERE "code" = ${input.code} FOR UPDATE`;
-    const coupon = await tx.coupon.findUnique({ where: { code: input.code } });
+    await tx.$queryRaw`SELECT "id" FROM "Coupon" WHERE "code" = ${code} FOR UPDATE`;
+    let coupon = await tx.coupon.findUnique({ where: { code } });
+    if (!coupon && code !== input.code.trim()) {
+      await tx.$queryRaw`SELECT "id" FROM "Coupon" WHERE "code" = ${input.code.trim()} FOR UPDATE`;
+      coupon = await tx.coupon.findUnique({ where: { code: input.code.trim() } });
+    }
     if (!coupon) throw new BadRequestException(`Unknown coupon code "${input.code}"`);
     if (coupon.status !== 'ACTIVE') throw new BadRequestException(`Coupon "${coupon.code}" is disabled`);
     const now = new Date();
@@ -242,33 +256,56 @@ export class MarketingService {
     if (dto.discountType === 'FIXED' && discountValue <= 0n) {
       throw new BadRequestException('Fixed discounts must be greater than 0');
     }
-    return this.prisma.coupon.create({
-      data: {
-        code: dto.code,
-        name: dto.name,
-        description: dto.description,
-        discountType: dto.discountType,
-        discountValue,
-        maxDiscountVnd: dto.maxDiscountVnd === undefined ? null : BigInt(dto.maxDiscountVnd),
-        minOrderVnd: dto.minOrderVnd === undefined ? 0n : BigInt(dto.minOrderVnd),
-        startsAt,
-        endsAt,
-        usageLimit: dto.usageLimit ?? null,
-        perUserLimit: dto.perUserLimit ?? 1,
-        createdById: createdById ?? null,
-      },
+    return this.prisma.$transaction(async (tx) => {
+      const coupon = await tx.coupon.create({
+        data: {
+          code: dto.code,
+          name: dto.name,
+          description: dto.description,
+          discountType: dto.discountType,
+          discountValue,
+          maxDiscountVnd: dto.maxDiscountVnd === undefined ? null : BigInt(dto.maxDiscountVnd),
+          minOrderVnd: dto.minOrderVnd === undefined ? 0n : BigInt(dto.minOrderVnd),
+          startsAt,
+          endsAt,
+          usageLimit: dto.usageLimit ?? null,
+          perUserLimit: dto.perUserLimit ?? 1,
+          createdById: createdById ?? null,
+        },
+      });
+      await this.audit.record(tx, {
+        actorId: createdById ?? null,
+        action: 'COUPON_CREATED',
+        resource: 'Coupon',
+        resourceId: coupon.id,
+        meta: {
+          code: coupon.code,
+          discountType: coupon.discountType,
+          discountValue: coupon.discountValue.toString(),
+          maxDiscountVnd: coupon.maxDiscountVnd?.toString() ?? null,
+          minOrderVnd: coupon.minOrderVnd.toString(),
+          startsAt: coupon.startsAt.toISOString(),
+          endsAt: coupon.endsAt.toISOString(),
+        },
+      });
+      return coupon;
     });
   }
 
-  async setCouponStatus(id: string, status: 'ACTIVE' | 'DISABLED') {
-    await this.ensureCoupon(id);
-    return this.prisma.coupon.update({ where: { id }, data: { status } });
-  }
-
-  private async ensureCoupon(id: string) {
-    const coupon = await this.prisma.coupon.findUnique({ where: { id } });
-    if (!coupon) throw new NotFoundException('Coupon not found');
-    return coupon;
+  async setCouponStatus(id: string, status: 'ACTIVE' | 'DISABLED', actorId?: string) {
+    return this.prisma.$transaction(async (tx) => {
+      const existing = await tx.coupon.findUnique({ where: { id } });
+      if (!existing) throw new NotFoundException('Coupon not found');
+      const coupon = await tx.coupon.update({ where: { id }, data: { status } });
+      await this.audit.record(tx, {
+        actorId: actorId ?? null,
+        action: 'COUPON_STATUS_UPDATED',
+        resource: 'Coupon',
+        resourceId: coupon.id,
+        meta: { code: coupon.code, status },
+      });
+      return coupon;
+    });
   }
 
   // ---------- Admin: campaigns ----------
@@ -333,10 +370,21 @@ export class MarketingService {
    * derivable from the event log. `note` is accepted for API compatibility but
    * not persisted: MarketingEvent has no free-text column.
    */
-  async addCampaignSpend(id: string, dto: { amountVnd: string; note?: string }) {
-    const campaign = await this.ensureCampaign(id);
-    return this.prisma.marketingEvent.create({
-      data: { campaignId: campaign.id, type: 'SPEND', valueVnd: BigInt(dto.amountVnd) },
+  async addCampaignSpend(id: string, dto: { amountVnd: string; note?: string }, actorId?: string) {
+    return this.prisma.$transaction(async (tx) => {
+      const campaign = await tx.marketingCampaign.findUnique({ where: { id } });
+      if (!campaign) throw new NotFoundException('Campaign not found');
+      const event = await tx.marketingEvent.create({
+        data: { campaignId: campaign.id, type: 'SPEND', valueVnd: BigInt(dto.amountVnd) },
+      });
+      await this.audit.record(tx, {
+        actorId: actorId ?? null,
+        action: 'CAMPAIGN_SPEND_RECORDED',
+        resource: 'MarketingCampaign',
+        resourceId: campaign.id,
+        meta: { code: campaign.code, amountVnd: dto.amountVnd, eventId: event.id },
+      });
+      return event;
     });
   }
 

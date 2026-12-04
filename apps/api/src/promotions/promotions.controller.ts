@@ -44,15 +44,15 @@ export class PromotionsController {
 
   @Post('admin/promotions')
   @UseGuards(AuthGuard)
-  create(@CurrentUser() user: { role: string }, @Body() dto: CreatePromotionDto) {
+  create(@CurrentUser() user: { sub: string; role: string }, @Body() dto: CreatePromotionDto) {
     this.requireAdmin(user);
-    return this.promotions.create(dto);
+    return this.promotions.create(dto, user.sub);
   }
 
   @Patch('admin/promotions/:id')
   @UseGuards(AuthGuard)
-  setStatus(@CurrentUser() user: { role: string }, @Param('id') id: string, @Body() body: UpdatePromotionStatusDto) {
+  setStatus(@CurrentUser() user: { sub: string; role: string }, @Param('id') id: string, @Body() body: UpdatePromotionStatusDto) {
     this.requireAdmin(user);
-    return this.promotions.setStatus(id, body.status);
+    return this.promotions.setStatus(id, body.status, user.sub);
   }
 }

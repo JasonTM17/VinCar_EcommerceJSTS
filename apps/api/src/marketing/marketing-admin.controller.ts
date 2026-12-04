@@ -36,9 +36,9 @@ export class MarketingAdminController {
   }
 
   @Patch('admin/coupons/:id/status')
-  setCouponStatus(@CurrentUser() user: { role: string }, @Param('id') id: string, @Body() dto: UpdateCouponStatusDto) {
+  setCouponStatus(@CurrentUser() user: { sub: string; role: string }, @Param('id') id: string, @Body() dto: UpdateCouponStatusDto) {
     this.requireAdmin(user);
-    return this.marketing.setCouponStatus(id, dto.status);
+    return this.marketing.setCouponStatus(id, dto.status, user.sub);
   }
 
   @Get('admin/campaigns')
@@ -67,9 +67,9 @@ export class MarketingAdminController {
   }
 
   @Post('admin/campaigns/:id/spend')
-  addSpend(@CurrentUser() user: { role: string }, @Param('id') id: string, @Body() dto: AddCampaignSpendDto) {
+  addSpend(@CurrentUser() user: { sub: string; role: string }, @Param('id') id: string, @Body() dto: AddCampaignSpendDto) {
     this.requireAdmin(user);
-    return this.marketing.addCampaignSpend(id, dto);
+    return this.marketing.addCampaignSpend(id, dto, user.sub);
   }
 
   @Post('admin/campaigns/:id/events')

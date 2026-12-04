@@ -26,7 +26,8 @@ function promo(id: string, code: string, stacking: string, discountType: string,
 function makeService(promotions: unknown[]) {
   const findMany = jest.fn().mockResolvedValue(promotions);
   const prisma = { promotion: { findMany } } as unknown as PrismaService;
-  return { service: new PromotionsService(prisma), findMany };
+  const audit = { record: jest.fn().mockResolvedValue(undefined) };
+  return { service: new PromotionsService(prisma, audit as never), findMany, audit };
 }
 
 describe('PromotionsService.resolveDiscounts stacking rules', () => {

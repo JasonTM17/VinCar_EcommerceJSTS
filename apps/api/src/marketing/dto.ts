@@ -20,6 +20,7 @@ export class CreateCouponDto {
   @IsString()
   @MinLength(3)
   @MaxLength(32)
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim().toUpperCase() : value))
   @Matches(CODE_PATTERN, { message: 'code may only contain uppercase letters, digits, "_" and "-"' })
   code!: string;
 
@@ -77,6 +78,7 @@ export class CreateCampaignDto {
   @IsString()
   @MinLength(3)
   @MaxLength(32)
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim().toUpperCase() : value))
   @Matches(CODE_PATTERN, { message: 'code may only contain uppercase letters, digits, "_" and "-"' })
   code!: string;
 
@@ -240,6 +242,7 @@ export class UpdateBannerStatusDto {
 }
 
 export class ValidateCouponDto {
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim().toUpperCase() : value))
   @IsString()
   code!: string;
 

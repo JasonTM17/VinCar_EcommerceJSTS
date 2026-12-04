@@ -1,5 +1,6 @@
 import { Body, Controller, ForbiddenException, Param, Patch, Post, UseGuards } from '@nestjs/common';
 import { IsInt, IsOptional, IsString, Matches, Min } from 'class-validator';
+import { AuditService } from '../audit/audit.service';
 import { AuthGuard } from '../auth/auth.guard';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { PrismaService } from '../prisma/prisma.service';
@@ -83,61 +84,114 @@ export class CreateOptionDto {
 @Controller('admin/catalog')
 @UseGuards(AuthGuard)
 export class AdminCatalogController {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly audit: AuditService,
+  ) {}
 
   private requireAdmin(user: { role: string }) {
     if (user.role !== 'ADMIN') throw new ForbiddenException('Admin only');
   }
 
   @Post('vehicle-models')
-  createModel(@CurrentUser() user: { role: string }, @Body() dto: CreateModelDto) {
+  createModel(@CurrentUser() user: { sub: string; role: string }, @Body() dto: CreateModelDto) {
     this.requireAdmin(user);
-    return this.prisma.vehicleModel.create({
-      data: {
-        brandId: dto.brandId,
-        name: dto.name,
-        slug: dto.slug,
-        category: dto.category,
-        seats: dto.seats,
-        powertrain: dto.powertrain,
-      },
-      include: { brand: true },
+    return this.prisma.$transaction(async (tx) => {
+      const model = await tx.vehicleModel.create({
+        data: {
+          brandId: dto.brandId,
+          name: dto.name,
+          slug: dto.slug,
+          category: dto.category,
+          seats: dto.seats,
+          powertrain: dto.powertrain,
+        },
+        include: { brand: true },
+      });
+      await this.audit.record(tx, {
+        actorId: user.sub,
+        action: 'CATALOG_MODEL_CREATED',
+        resource: 'VehicleModel',
+        resourceId: model.id,
+        meta: { name: model.name, slug: model.slug, category: model.category },
+      });
+      return model;
     });
   }
 
   @Patch('vehicle-models/:id')
-  updateModel(@CurrentUser() user: { role: string }, @Param('id') id: string, @Body() dto: UpdateModelDto) {
+  updateModel(@CurrentUser() user: { sub: string; role: string }, @Param('id') id: string, @Body() dto: UpdateModelDto) {
     this.requireAdmin(user);
-    return this.prisma.vehicleModel.update({ where: { id }, data: dto });
+    return this.prisma.$transaction(async (tx) => {
+      const model = await tx.vehicleModel.update({ where: { id }, data: dto });
+      await this.audit.record(tx, {
+        actorId: user.sub,
+        action: 'CATALOG_MODEL_UPDATED',
+        resource: 'VehicleModel',
+        resourceId: model.id,
+        meta: { status: model.status, name: model.name, category: model.category },
+      });
+      return model;
+    });
   }
 
   @Post('vehicle-models/:id/trims')
-  createTrim(@CurrentUser() user: { role: string }, @Param('id') id: string, @Body() dto: CreateTrimDto) {
+  createTrim(@CurrentUser() user: { sub: string; role: string }, @Param('id') id: string, @Body() dto: CreateTrimDto) {
     this.requireAdmin(user);
-    return this.prisma.vehicleTrim.create({
-      data: {
-        modelId: id,
-        name: dto.name,
-        basePriceVnd: BigInt(dto.basePriceVnd),
-        rangeKm: dto.rangeKm,
-        batteryKwh: dto.batteryKwh ?? null,
-      },
+    return this.prisma.$transaction(async (tx) => {
+      const trim = await tx.vehicleTrim.create({
+        data: {
+          modelId: id,
+          name: dto.name,
+          basePriceVnd: BigInt(dto.basePriceVnd),
+          rangeKm: dto.rangeKm,
+          batteryKwh: dto.batteryKwh ?? null,
+        },
+      });
+      await this.audit.record(tx, {
+        actorId: user.sub,
+        action: 'CATALOG_TRIM_CREATED',
+        resource: 'VehicleTrim',
+        resourceId: trim.id,
+        meta: { modelId: id, name: trim.name, basePriceVnd: trim.basePriceVnd.toString() },
+      });
+      return trim;
     });
   }
 
   @Post('trims/:id/colors')
-  createColor(@CurrentUser() user: { role: string }, @Param('id') id: string, @Body() dto: CreateColorDto) {
+  createColor(@CurrentUser() user: { sub: string; role: string }, @Param('id') id: string, @Body() dto: CreateColorDto) {
     this.requireAdmin(user);
-    return this.prisma.exteriorColor.create({
-      data: { trimId: id, name: dto.name, hex: dto.hex, surchargeVnd: BigInt(dto.surchargeVnd) },
+    return this.prisma.$transaction(async (tx) => {
+      const color = await tx.exteriorColor.create({
+        data: { trimId: id, name: dto.name, hex: dto.hex, surchargeVnd: BigInt(dto.surchargeVnd) },
+      });
+      await this.audit.record(tx, {
+        actorId: user.sub,
+        action: 'CATALOG_COLOR_CREATED',
+        resource: 'ExteriorColor',
+        resourceId: color.id,
+        meta: { trimId: id, name: color.name, surchargeVnd: color.surchargeVnd.toString() },
+      });
+      return color;
     });
   }
 
   @Post('trims/:id/options')
-  createOption(@CurrentUser() user: { role: string }, @Param('id') id: string, @Body() dto: CreateOptionDto) {
+  createOption(@CurrentUser() user: { sub: string; role: string }, @Param('id') id: string, @Body() dto: CreateOptionDto) {
     this.requireAdmin(user);
-    return this.prisma.trimOption.create({
-      data: { trimId: id, name: dto.name, priceVnd: BigInt(dto.priceVnd) },
+    return this.prisma.$transaction(async (tx) => {
+      const option = await tx.trimOption.create({
+        data: { trimId: id, name: dto.name, priceVnd: BigInt(dto.priceVnd) },
+      });
+      await this.audit.record(tx, {
+        actorId: user.sub,
+        action: 'CATALOG_OPTION_CREATED',
+        resource: 'TrimOption',
+        resourceId: option.id,
+        meta: { trimId: id, name: option.name, priceVnd: option.priceVnd.toString() },
+      });
+      return option;
     });
   }
 }

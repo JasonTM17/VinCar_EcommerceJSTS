@@ -12,25 +12,37 @@ describe('AdminCatalogController', () => {
   const trimCreate = jest.fn();
   const colorCreate = jest.fn();
   const optionCreate = jest.fn();
-  const prisma = {
+  const txApi = {
     vehicleModel: { create, update },
     vehicleTrim: { create: trimCreate },
     exteriorColor: { create: colorCreate },
     trimOption: { create: optionCreate },
+  };
+  const prisma = {
+    ...txApi,
+    $transaction: jest.fn(async (fn: (tx: unknown) => unknown) => fn(txApi)),
   } as unknown as PrismaService;
-  const controller = new AdminCatalogController(prisma);
+  const audit = { record: jest.fn().mockResolvedValue(undefined) };
+  const controller = new AdminCatalogController(prisma, audit as never);
 
-  beforeEach(() => jest.clearAllMocks());
+  beforeEach(() => {
+    jest.clearAllMocks();
+    create.mockResolvedValue({ id: 'm-new', name: 'LV-9', slug: 'lv-9', category: 'SUV', status: 'DRAFT' });
+    update.mockResolvedValue({ id: 'm1', name: 'LV-9', category: 'SUV', status: 'PUBLISHED' });
+    trimCreate.mockResolvedValue({ id: 'tr-new', name: 'Plus', basePriceVnd: 900_000_000n });
+    colorCreate.mockResolvedValue({ id: 'c-new', name: 'Đỏ', surchargeVnd: 5_000_000n });
+    optionCreate.mockResolvedValue({ id: 'o-new', name: 'Sunroof', priceVnd: 20_000_000n });
+  });
 
   const modelDto = { brandId: 'b1', name: 'LV-9', slug: 'lv-9', category: 'SUV', seats: 5, powertrain: 'BEV' };
 
   it('denies non-ADMIN roles on every mutation and writes nothing', () => {
     for (const role of ['CUSTOMER', 'SELLER', 'DEALER_MANAGER']) {
-      expect(() => controller.createModel({ role }, modelDto)).toThrow(ForbiddenException);
-      expect(() => controller.updateModel({ role }, 'm1', { name: 'x' })).toThrow(ForbiddenException);
-      expect(() => controller.createTrim({ role }, 'm1', { name: 't', basePriceVnd: '1', rangeKm: 400 })).toThrow(ForbiddenException);
-      expect(() => controller.createColor({ role }, 't1', { name: 'Đỏ', hex: '#f00', surchargeVnd: '0' })).toThrow(ForbiddenException);
-      expect(() => controller.createOption({ role }, 't1', { name: 'Sunroof', priceVnd: '0' })).toThrow(ForbiddenException);
+      expect(() => controller.createModel({ sub: 'x', role }, modelDto)).toThrow(ForbiddenException);
+      expect(() => controller.updateModel({ sub: 'x', role }, 'm1', { name: 'x' })).toThrow(ForbiddenException);
+      expect(() => controller.createTrim({ sub: 'x', role }, 'm1', { name: 't', basePriceVnd: '1', rangeKm: 400 })).toThrow(ForbiddenException);
+      expect(() => controller.createColor({ sub: 'x', role }, 't1', { name: 'Đỏ', hex: '#f00', surchargeVnd: '0' })).toThrow(ForbiddenException);
+      expect(() => controller.createOption({ sub: 'x', role }, 't1', { name: 'Sunroof', priceVnd: '0' })).toThrow(ForbiddenException);
     }
     expect(create).not.toHaveBeenCalled();
     expect(update).not.toHaveBeenCalled();
@@ -40,24 +52,49 @@ describe('AdminCatalogController', () => {
   });
 
   it('creates a model for ADMIN', () => {
-    create.mockReturnValue({ id: 'm1' });
-    controller.createModel({ role: 'ADMIN' }, modelDto);
+    create.mockResolvedValue({ id: 'm1', name: 'LV-9', slug: 'lv-9', category: 'SUV', status: 'DRAFT' });
+    controller.createModel({ sub: 'admin-1', role: 'ADMIN' }, modelDto);
     expect(create).toHaveBeenCalledWith({ data: modelDto, include: { brand: true } });
   });
 
   it('converts trim/colour/option money to BigInt for ADMIN', () => {
-    trimCreate.mockReturnValue({});
-    colorCreate.mockReturnValue({});
-    optionCreate.mockReturnValue({});
-    controller.createTrim({ role: 'ADMIN' }, 'm1', { name: 'Plus', basePriceVnd: '900000000', rangeKm: 420 });
-    controller.createColor({ role: 'ADMIN' }, 't1', { name: 'Đỏ', hex: '#f00', surchargeVnd: '5000000' });
-    controller.createOption({ role: 'ADMIN' }, 't1', { name: 'Sunroof', priceVnd: '20000000' });
+    trimCreate.mockResolvedValue({ id: 'tr1', name: 'Plus', basePriceVnd: 900_000_000n });
+    colorCreate.mockResolvedValue({ id: 'c1', name: 'Đỏ', surchargeVnd: 5_000_000n });
+    optionCreate.mockResolvedValue({ id: 'o1', name: 'Sunroof', priceVnd: 20_000_000n });
+    controller.createTrim({ sub: 'admin-1', role: 'ADMIN' }, 'm1', { name: 'Plus', basePriceVnd: '900000000', rangeKm: 420 });
+    controller.createColor({ sub: 'admin-1', role: 'ADMIN' }, 't1', { name: 'Đỏ', hex: '#f00', surchargeVnd: '5000000' });
+    controller.createOption({ sub: 'admin-1', role: 'ADMIN' }, 't1', { name: 'Sunroof', priceVnd: '20000000' });
     expect(trimCreate).toHaveBeenCalledWith({
       data: { modelId: 'm1', name: 'Plus', basePriceVnd: 900_000_000n, rangeKm: 420, batteryKwh: null },
     });
     expect(colorCreate).toHaveBeenCalledWith({ data: { trimId: 't1', name: 'Đỏ', hex: '#f00', surchargeVnd: 5_000_000n } });
     expect(optionCreate).toHaveBeenCalledWith({ data: { trimId: 't1', name: 'Sunroof', priceVnd: 20_000_000n } });
   });
+  it('writes CATALOG_* audits with the admin actor inside the mutation transaction', async () => {
+    create.mockResolvedValue({ id: 'm-new', name: 'LV-9', slug: 'lv-9', category: 'SUV' });
+    trimCreate.mockResolvedValue({ id: 'tr-new', name: 'Plus', basePriceVnd: 900_000_000n });
+    colorCreate.mockResolvedValue({ id: 'c-new', name: 'Đỏ', surchargeVnd: 5_000_000n });
+    optionCreate.mockResolvedValue({ id: 'o-new', name: 'Sunroof', priceVnd: 0n });
+    audit.record.mockClear();
+
+    await controller.createModel({ sub: 'admin-1', role: 'ADMIN' }, modelDto);
+    await controller.createTrim({ sub: 'admin-1', role: 'ADMIN' }, 'm1', { name: 'Plus', basePriceVnd: '900000000', rangeKm: 420 });
+    await controller.createColor({ sub: 'admin-1', role: 'ADMIN' }, 't1', { name: 'Đỏ', hex: '#f00', surchargeVnd: '5000000' });
+    await controller.createOption({ sub: 'admin-1', role: 'ADMIN' }, 't1', { name: 'Sunroof', priceVnd: '0' });
+
+    const actions = audit.record.mock.calls.map(([, input]) => (input as { action: string }).action);
+    expect(actions).toEqual(['CATALOG_MODEL_CREATED', 'CATALOG_TRIM_CREATED', 'CATALOG_COLOR_CREATED', 'CATALOG_OPTION_CREATED']);
+    for (const call of audit.record.mock.calls) {
+      expect((call[1] as { actorId: string }).actorId).toBe('admin-1');
+    }
+    expect(audit.record).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+      action: 'CATALOG_TRIM_CREATED', meta: expect.objectContaining({ basePriceVnd: '900000000' }),
+    }));
+    expect(audit.record).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+      action: 'CATALOG_COLOR_CREATED', meta: expect.objectContaining({ surchargeVnd: '5000000' }),
+    }));
+  });
+
 });
 
 describe('AdminCatalogController money-string DTO validation', () => {
@@ -94,4 +131,5 @@ describe('AdminCatalogController money-string DTO validation', () => {
     expect(await validate(Object.assign(new CreateColorDto(), { name: 'Đỏ', hex: '#f00', surchargeVnd: '0' }))).toHaveLength(0);
     expect(await validate(Object.assign(new CreateOptionDto(), { name: 'Sunroof', priceVnd: '20000000' }))).toHaveLength(0);
   });
+
 });

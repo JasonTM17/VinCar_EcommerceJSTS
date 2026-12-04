@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { AuditModule } from '../audit/audit.module';
 import { AuthModule } from '../auth/auth.module';
 import { PrismaService } from '../prisma/prisma.service';
 import { SettlementController } from './settlement.controller';
@@ -7,7 +8,7 @@ import { SettlementStatsController } from './stats.controller';
 import { SettlementStatsService } from './stats.service';
 
 @Module({
-  imports: [AuthModule],
+  imports: [AuthModule, AuditModule],
   controllers: [SettlementController, SettlementStatsController],
   providers: [SettlementService, SettlementStatsService, PrismaService],
   // PaymentsService/OrdersService import this module to accrue/reverse

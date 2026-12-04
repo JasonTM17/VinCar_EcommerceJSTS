@@ -1,5 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { AuditService } from '../audit/audit.service';
 import { PrismaService } from '../prisma/prisma.service';
 import type { AdjustLedgerDto, CreateCommissionRuleDto, CreatePayoutDto } from './dto';
 
@@ -41,7 +42,10 @@ function monthsBefore(date: Date, months: number): Date {
 
 @Injectable()
 export class SettlementService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly audit: AuditService,
+  ) {}
 
   // ---------------------------------------------------------------------------
   // Commerce-economics core — called by OrdersService/PaymentsService inside
@@ -341,26 +345,45 @@ export class SettlementService {
     });
   }
 
-  async createCommissionRule(dto: CreateCommissionRuleDto) {
+  async createCommissionRule(dto: CreateCommissionRuleDto, actorId?: string) {
     if (dto.dealerId) {
       const dealer = await this.prisma.dealer.findUnique({ where: { id: dto.dealerId } });
       if (!dealer) throw new BadRequestException('Dealer not found');
     }
-    return this.prisma.commissionRule.create({
-      data: {
-        dealerId: dto.dealerId ?? null,
-        category: dto.category ?? 'ALL',
-        rateBps: dto.rateBps,
-        status: 'ACTIVE',
-      },
-      include: { dealer: DEALER_INCLUDE },
+    return this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+      const rule = await tx.commissionRule.create({
+        data: {
+          dealerId: dto.dealerId ?? null,
+          category: dto.category ?? 'ALL',
+          rateBps: dto.rateBps,
+          status: 'ACTIVE',
+        },
+        include: { dealer: DEALER_INCLUDE },
+      });
+      await this.audit.record(tx, {
+        actorId: actorId ?? null,
+        action: 'COMMISSION_RULE_CREATED',
+        resource: 'CommissionRule',
+        resourceId: rule.id,
+        meta: { dealerId: rule.dealerId, category: rule.category, rateBps: rule.rateBps, status: rule.status },
+      });
+      return rule;
     });
   }
 
-  async setCommissionRuleStatus(id: string, status: string) {
-    const claimed = await this.prisma.commissionRule.updateMany({ where: { id }, data: { status } });
-    if (claimed.count === 0) throw new NotFoundException('Commission rule not found');
-    return this.prisma.commissionRule.findUnique({ where: { id }, include: { dealer: DEALER_INCLUDE } });
+  async setCommissionRuleStatus(id: string, status: string, actorId?: string) {
+    return this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+      const claimed = await tx.commissionRule.updateMany({ where: { id }, data: { status } });
+      if (claimed.count === 0) throw new NotFoundException('Commission rule not found');
+      await this.audit.record(tx, {
+        actorId: actorId ?? null,
+        action: 'COMMISSION_RULE_STATUS_UPDATED',
+        resource: 'CommissionRule',
+        resourceId: id,
+        meta: { status },
+      });
+      return tx.commissionRule.findUnique({ where: { id }, include: { dealer: DEALER_INCLUDE } });
+    });
   }
 
   // ---------------------------------------------------------------------------
@@ -382,7 +405,7 @@ export class SettlementService {
    * lock serializes concurrent creates, so two payouts can never reserve the
    * same money.
    */
-  async createPayout(dto: CreatePayoutDto) {
+  async createPayout(dto: CreatePayoutDto, actorId?: string) {
     const periodStart = new Date(dto.periodStart);
     const periodEnd = new Date(dto.periodEnd);
     if (periodStart > periodEnd) throw new BadRequestException('periodStart must be before periodEnd');
@@ -395,7 +418,7 @@ export class SettlementService {
       const amountVnd = await this.availableBalanceOf(tx, dto.dealerId);
       if (amountVnd <= 0n) throw new BadRequestException('No balance available for payout');
 
-      return tx.payout.create({
+      const payout = await tx.payout.create({
         data: {
           dealerId: dto.dealerId,
           periodStart,
@@ -406,6 +429,14 @@ export class SettlementService {
         },
         include: PAYOUT_INCLUDE,
       });
+      await this.audit.record(tx, {
+        actorId: actorId ?? null,
+        action: 'PAYOUT_CREATED',
+        resource: 'Payout',
+        resourceId: payout.id,
+        meta: { dealerId: payout.dealerId, amountVnd: payout.amountVnd.toString(), periodStart: periodStart.toISOString(), periodEnd: periodEnd.toISOString() },
+      });
+      return payout;
     });
   }
 
@@ -430,6 +461,13 @@ export class SettlementService {
         data: { status: 'APPROVED', reviewedById: adminId, reviewedAt: new Date() },
       });
       if (claimed.count === 0) throw new BadRequestException('Payout is not PENDING');
+      await this.audit.record(tx, {
+        actorId: adminId,
+        action: 'PAYOUT_APPROVED',
+        resource: 'Payout',
+        resourceId: id,
+        meta: { dealerId: payout.dealerId, amountVnd: payout.amountVnd.toString() },
+      });
       return tx.payout.findUnique({ where: { id }, include: PAYOUT_INCLUDE });
     });
   }
@@ -469,23 +507,40 @@ export class SettlementService {
           note: `Payout ${payout.id}`,
         },
       });
+      await this.audit.record(tx, {
+        actorId: adminId,
+        action: 'PAYOUT_PAID',
+        resource: 'Payout',
+        resourceId: id,
+        meta: { dealerId: payout.dealerId, amountVnd: payout.amountVnd.toString() },
+      });
       return tx.payout.findUnique({ where: { id }, include: PAYOUT_INCLUDE });
     });
   }
 
   /** PENDING or APPROVED -> REJECTED. A rejected payout never touches the ledger. */
   async rejectPayout(adminId: string, id: string, note?: string) {
-    const claimed = await this.prisma.payout.updateMany({
-      where: { id, status: { in: ['PENDING', 'APPROVED'] } },
-      data: {
-        status: 'REJECTED',
-        reviewedById: adminId,
-        reviewedAt: new Date(),
-        ...(note !== undefined ? { note } : {}),
-      },
+    return this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+      const payout = await tx.payout.findUnique({ where: { id } });
+      const claimed = await tx.payout.updateMany({
+        where: { id, status: { in: ['PENDING', 'APPROVED'] } },
+        data: {
+          status: 'REJECTED',
+          reviewedById: adminId,
+          reviewedAt: new Date(),
+          ...(note !== undefined ? { note } : {}),
+        },
+      });
+      if (claimed.count === 0) throw new BadRequestException('Payout cannot be rejected');
+      await this.audit.record(tx, {
+        actorId: adminId,
+        action: 'PAYOUT_REJECTED',
+        resource: 'Payout',
+        resourceId: id,
+        meta: { dealerId: payout?.dealerId ?? null, note: note ?? null },
+      });
+      return tx.payout.findUnique({ where: { id }, include: PAYOUT_INCLUDE });
     });
-    if (claimed.count === 0) throw new BadRequestException('Payout cannot be rejected');
-    return this.prisma.payout.findUnique({ where: { id }, include: PAYOUT_INCLUDE });
   }
 
   // ---------------------------------------------------------------------------
@@ -493,18 +548,28 @@ export class SettlementService {
   // ---------------------------------------------------------------------------
 
   /** Admin-only manual correction, e.g. goodwill credit or chargeback. */
-  async adjustLedger(dto: AdjustLedgerDto) {
-    const dealer = await this.prisma.dealer.findUnique({ where: { id: dto.dealerId } });
-    if (!dealer) throw new NotFoundException('Dealer not found');
-    return this.prisma.ledgerEntry.create({
-      data: {
-        dealerId: dto.dealerId,
-        type: 'ADJUSTMENT',
-        direction: dto.direction,
-        amountVnd: BigInt(dto.amountVnd),
-        note: dto.note,
-      },
-      include: { dealer: DEALER_INCLUDE },
+  async adjustLedger(dto: AdjustLedgerDto, actorId?: string) {
+    return this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+      const dealer = await tx.dealer.findUnique({ where: { id: dto.dealerId } });
+      if (!dealer) throw new NotFoundException('Dealer not found');
+      const entry = await tx.ledgerEntry.create({
+        data: {
+          dealerId: dto.dealerId,
+          type: 'ADJUSTMENT',
+          direction: dto.direction,
+          amountVnd: BigInt(dto.amountVnd),
+          note: dto.note,
+        },
+        include: { dealer: DEALER_INCLUDE },
+      });
+      await this.audit.record(tx, {
+        actorId: actorId ?? null,
+        action: 'LEDGER_ADJUSTED',
+        resource: 'LedgerEntry',
+        resourceId: entry.id,
+        meta: { dealerId: dto.dealerId, direction: dto.direction, amountVnd: dto.amountVnd, note: dto.note ?? null },
+      });
+      return entry;
     });
   }
 

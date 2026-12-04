@@ -22,7 +22,7 @@ describe('SettlementService.resolveRateBps specificity', () => {
   function serviceWith(rules: unknown[]) {
     const findMany = jest.fn().mockResolvedValue(rules);
     const tx = { commissionRule: { findMany } } as never as Tx;
-    return { service: new SettlementService({} as unknown as PrismaService), tx, findMany };
+    return { service: new SettlementService({} as unknown as PrismaService, { record: jest.fn().mockResolvedValue(undefined) } as never), tx, findMany };
   }
 
   it('prefers dealer+category over dealer+ALL over global+category over global+ALL', async () => {
@@ -82,7 +82,7 @@ describe('SettlementService.accrueForOrder', () => {
       config: { trimId: 't1' },
       trim: { model: { category: 'SUV' } },
     });
-    const service = new SettlementService({} as unknown as PrismaService);
+    const service = new SettlementService({} as unknown as PrismaService, { record: jest.fn().mockResolvedValue(undefined) } as never);
 
     const result = await service.accrueForOrder(tx, { orderId: 'o1', dealerId: 'd1', netAmountVnd: 999n });
 
@@ -106,7 +106,7 @@ describe('SettlementService.accrueForOrder', () => {
       config: { trimId: 't1' },
       trim: { model: { category: 'SUV' } },
     });
-    const service = new SettlementService({} as unknown as PrismaService);
+    const service = new SettlementService({} as unknown as PrismaService, { record: jest.fn().mockResolvedValue(undefined) } as never);
 
     const result = await service.accrueForOrder(tx, { orderId: 'o1', dealerId: 'd1', netAmountVnd: 10_000n });
 
@@ -119,7 +119,7 @@ describe('SettlementService.accrueForOrder', () => {
       rules: [rule('r1', 'd1', 'ALL', 500)],
       config: {},
     });
-    const service = new SettlementService({} as unknown as PrismaService);
+    const service = new SettlementService({} as unknown as PrismaService, { record: jest.fn().mockResolvedValue(undefined) } as never);
 
     const result = await service.accrueForOrder(tx, { orderId: 'o1', dealerId: 'd1', netAmountVnd: 10_000n });
 
@@ -146,7 +146,7 @@ describe('SettlementService.accrueForOrder', () => {
         update: orderUpdate,
       },
     } as never as Tx;
-    const service = new SettlementService({} as unknown as PrismaService);
+    const service = new SettlementService({} as unknown as PrismaService, { record: jest.fn().mockResolvedValue(undefined) } as never);
 
     const result = await service.accrueForOrder(tx, { orderId: 'o1', dealerId: 'd1', netAmountVnd: 999n });
 
@@ -176,21 +176,21 @@ describe('SettlementService.reverseForOrder', () => {
 
   it('is a no-op when the order has no accrual to reverse', async () => {
     const { tx, ledgerCreate } = makeTx(false, false);
-    const service = new SettlementService({} as unknown as PrismaService);
+    const service = new SettlementService({} as unknown as PrismaService, { record: jest.fn().mockResolvedValue(undefined) } as never);
     await service.reverseForOrder(tx, 'o1');
     expect(ledgerCreate).not.toHaveBeenCalled();
   });
 
   it('is idempotent: an existing reversal marker prevents a second debit', async () => {
     const { tx, ledgerCreate } = makeTx(true, true);
-    const service = new SettlementService({} as unknown as PrismaService);
+    const service = new SettlementService({} as unknown as PrismaService, { record: jest.fn().mockResolvedValue(undefined) } as never);
     await service.reverseForOrder(tx, 'o1');
     expect(ledgerCreate).not.toHaveBeenCalled();
   });
 
   it('debits back the exact accrual amount with the canonical marker note', async () => {
     const { tx, ledgerCreate } = makeTx(true, false);
-    const service = new SettlementService({} as unknown as PrismaService);
+    const service = new SettlementService({} as unknown as PrismaService, { record: jest.fn().mockResolvedValue(undefined) } as never);
     await service.reverseForOrder(tx, 'o1', 'customer cancelled');
     expect(ledgerCreate).toHaveBeenCalledWith({
       data: {
@@ -212,14 +212,14 @@ describe('SettlementService.dealerBalance', () => {
       { direction: 'DEBIT', _sum: { amountVnd: 100_000n } },
     ]);
     const prisma = { ledgerEntry: { groupBy } } as unknown as PrismaService;
-    const service = new SettlementService(prisma);
+    const service = new SettlementService(prisma, { record: jest.fn().mockResolvedValue(undefined) } as never);
     await expect(service.dealerBalance('d1')).resolves.toBe(900_000n);
   });
 });
 
 describe('SettlementService.createPayout', () => {
   function makePrisma(creditVnd: bigint, debitVnd: bigint, reserved: bigint[]) {
-    const payoutCreate = jest.fn().mockResolvedValue({ id: 'po1', status: 'PENDING' });
+    const payoutCreate = jest.fn().mockResolvedValue({ id: 'po1', status: 'PENDING', dealerId: 'd1', amountVnd: 500_000n });
     const tx = {
       $queryRaw: jest.fn().mockResolvedValue([]),
       dealer: { findUnique: jest.fn().mockResolvedValue({ id: 'd1', name: 'Ha Noi EV' }) },
@@ -237,7 +237,7 @@ describe('SettlementService.createPayout', () => {
     const prisma = {
       $transaction: jest.fn().mockImplementation(async (fn: (tx: unknown) => unknown) => fn(tx)),
     } as unknown as PrismaService;
-    return { service: new SettlementService(prisma), payoutCreate };
+    return { service: new SettlementService(prisma, { record: jest.fn().mockResolvedValue(undefined) } as never), payoutCreate };
   }
 
   it('pays out the ledger balance minus payouts already PENDING or APPROVED', async () => {
@@ -288,7 +288,7 @@ describe('SettlementService payout transition claims', () => {
     const prisma = {
       $transaction: jest.fn().mockImplementation(async (fn: (tx: unknown) => unknown) => fn(tx)),
     } as unknown as PrismaService;
-    return new SettlementService(prisma);
+    return new SettlementService(prisma, { record: jest.fn().mockResolvedValue(undefined) } as never);
   }
 
   it('approve claims PENDING -> APPROVED and stamps the reviewer', async () => {
@@ -350,8 +350,9 @@ describe('SettlementService payout transition claims', () => {
 
   it('reject claims PENDING or APPROVED -> REJECTED and never creates a ledger entry', async () => {
     const updateMany = jest.fn().mockResolvedValue({ count: 1 });
-    const prisma = { payout: { updateMany, findUnique: jest.fn().mockResolvedValue({ ...payout, status: 'REJECTED' }) } } as unknown as PrismaService;
-    const service = new SettlementService(prisma);
+    const payoutApi = { updateMany, findUnique: jest.fn().mockResolvedValue({ ...payout, status: 'REJECTED' }) };
+    const prisma = { payout: payoutApi, $transaction: jest.fn(async (fn: (tx: unknown) => unknown) => fn({ payout: payoutApi })) } as unknown as PrismaService;
+    const service = new SettlementService(prisma, { record: jest.fn().mockResolvedValue(undefined) } as never);
 
     await service.rejectPayout('admin-1', 'po1', 'duplicate request');
 
@@ -363,8 +364,9 @@ describe('SettlementService payout transition claims', () => {
 
   it('refuses to reject a payout that is already PAID or REJECTED', async () => {
     const updateMany = jest.fn().mockResolvedValue({ count: 0 });
-    const prisma = { payout: { updateMany, findUnique: jest.fn() } } as unknown as PrismaService;
-    const service = new SettlementService(prisma);
+    const payoutApi = { updateMany, findUnique: jest.fn() };
+    const prisma = { payout: payoutApi, $transaction: jest.fn(async (fn: (tx: unknown) => unknown) => fn({ payout: payoutApi })) } as unknown as PrismaService;
+    const service = new SettlementService(prisma, { record: jest.fn().mockResolvedValue(undefined) } as never);
 
     await expect(service.rejectPayout('admin-1', 'po1')).rejects.toThrow(BadRequestException);
     await expect(service.rejectPayout('admin-1', 'po1')).rejects.toThrow('Payout cannot be rejected');
@@ -403,7 +405,7 @@ describe('SettlementService.revenue', () => {
         ]),
       },
     } as unknown as PrismaService;
-    const service = new SettlementService(prisma);
+    const service = new SettlementService(prisma, { record: jest.fn().mockResolvedValue(undefined) } as never);
 
     const report = await service.revenue({ from: '2025-01-01T00:00:00.000Z', to: '2025-03-01T00:00:00.000Z' });
 
@@ -437,7 +439,7 @@ describe('SettlementService.revenue', () => {
       refund: { findMany: jest.fn().mockResolvedValue([]) },
       ledgerEntry: { findMany: jest.fn().mockResolvedValue([]), groupBy: jest.fn().mockResolvedValue([]) },
     } as unknown as PrismaService;
-    const service = new SettlementService(prisma);
+    const service = new SettlementService(prisma, { record: jest.fn().mockResolvedValue(undefined) } as never);
 
     const report = await service.revenue({ from: '2020-01-01T00:00:00.000Z', to: '2025-01-01T00:00:00.000Z' });
 

@@ -45,7 +45,8 @@ function campaign(overrides: Record<string, unknown> = {}) {
 }
 
 function makeService(prisma: Record<string, unknown>) {
-  return new MarketingService(prisma as unknown as PrismaService);
+  const audit = { record: jest.fn().mockResolvedValue(undefined) };
+  return { service: new MarketingService(prisma as unknown as PrismaService, audit as never), audit };
 }
 
 /** A transaction client whose redemption counts answer based on the where clause. */
@@ -70,7 +71,7 @@ function conversionTx(row: unknown) {
 }
 
 describe('MarketingService.validateCoupon', () => {
-  const service = makeService({});
+  const { service } = makeService({});
 
   it('computes a percentage discount from basis points', async () => {
     const row = coupon();
@@ -141,7 +142,7 @@ describe('MarketingService.validateCoupon', () => {
 
 describe('MarketingService.recordRedemption', () => {
   it('creates exactly one redemption row per order', async () => {
-    const service = makeService({});
+    const { service } = makeService({});
     const create = jest.fn().mockResolvedValue({ id: 'red-1' });
     const tx = { couponRedemption: { create } } as unknown as Prisma.TransactionClient;
     await service.recordRedemption(tx, { couponId: 'cpn-1', orderId: 'ord-1', userId: 'u1', discountVnd: 100_000n });
@@ -150,7 +151,7 @@ describe('MarketingService.recordRedemption', () => {
 });
 
 describe('MarketingService.recordConversion', () => {
-  const service = makeService({});
+  const { service } = makeService({});
 
   it('records a CONVERTED event with the order value for a running, in-window campaign', async () => {
     const tx = conversionTx(campaign());
@@ -187,7 +188,7 @@ describe('MarketingService.recordConversion', () => {
 });
 
 describe('MarketingService.buildCampaignStats', () => {
-  const service = makeService({});
+  const { service } = makeService({});
 
   it('multiplies batched funnel rows by metadata.batchCount', () => {
     const stats = service.buildCampaignStats([
@@ -250,7 +251,7 @@ describe('MarketingService.recordCampaignEvents', () => {
 
   it('creates one real row per event for counts up to 50', async () => {
     const prisma = eventPrisma(campaign());
-    const service = makeService(prisma);
+    const { service } = makeService(prisma);
     const result = await service.recordCampaignEvents('camp-1', { type: 'SENT', count: 3 });
     expect(result).toEqual({ recorded: 3, batched: false });
     expect(prisma.marketingEvent.createMany).toHaveBeenCalledWith({
@@ -265,14 +266,14 @@ describe('MarketingService.recordCampaignEvents', () => {
 
   it('defaults to a single event when count is omitted', async () => {
     const prisma = eventPrisma(campaign());
-    const service = makeService(prisma);
+    const { service } = makeService(prisma);
     await service.recordCampaignEvents('camp-1', { type: 'OPENED' });
     expect(prisma.marketingEvent.createMany).toHaveBeenCalledWith({ data: [{ campaignId: 'camp-1', type: 'OPENED' }] });
   });
 
   it('collapses counts above 50 into one row with metadata.batchCount and no money', async () => {
     const prisma = eventPrisma(campaign());
-    const service = makeService(prisma);
+    const { service } = makeService(prisma);
     const result = await service.recordCampaignEvents('camp-1', { type: 'SENT', count: 5000 });
     expect(result).toEqual({ recorded: 5000, batched: true });
     expect(prisma.marketingEvent.create).toHaveBeenCalledWith({
@@ -282,13 +283,13 @@ describe('MarketingService.recordCampaignEvents', () => {
   });
 
   it('rejects an unknown campaign', async () => {
-    const service = makeService(eventPrisma(null));
+    const { service } = makeService(eventPrisma(null));
     await expect(service.recordCampaignEvents('camp-404', { type: 'CLICKED', count: 10 })).rejects.toThrow(NotFoundException);
   });
 
   it('records a funnel batch above 50 and counts a malformed batch as one', async () => {
     const prisma = eventPrisma(campaign());
-    const service = makeService(prisma);
+    const { service } = makeService(prisma);
     const recorded = await service.recordCampaignEvents('camp-1', { type: 'OPENED', count: 51 });
     expect(recorded).toEqual({ recorded: 51, batched: true });
     const created = prisma.marketingEvent.create.mock.calls[0][0].data as {
@@ -346,7 +347,7 @@ describe('MarketingService.listBanners', () => {
       { id: 'other', title: 'Khác vị trí', status: 'ACTIVE', placement: 'CHECKOUT', priority: 99, startsAt: null, endsAt: null },
     ];
     const prisma = { banner: { findMany: jest.fn().mockResolvedValue(banners) } };
-    const service = makeService(prisma);
+    const { service } = makeService(prisma);
 
     const visible = await service.listBanners('HOME_HERO');
 
@@ -376,7 +377,7 @@ describe('MarketingService banner writes', () => {
         update: jest.fn().mockResolvedValue({ id: 'banner-1' }),
       },
     };
-    const service = makeService(prisma);
+    const { service } = makeService(prisma);
     await service.createBanner({
       title: ' Ra mắt ',
       imageUrl: ' /hero.jpg ',
@@ -422,7 +423,7 @@ describe('MarketingService banner writes', () => {
         update: jest.fn().mockResolvedValue({ ...stored, status: 'HIDDEN' }),
       },
     };
-    const service = makeService(prisma);
+    const { service } = makeService(prisma);
     await service.setBannerStatus('banner-1', 'HIDDEN');
     expect(prisma.banner.update).toHaveBeenCalledWith({ where: { id: 'banner-1' }, data: { status: 'HIDDEN' } });
   });
@@ -446,7 +447,7 @@ describe('MarketingService.overview', () => {
       },
       newsletterSubscriber: { count: jest.fn().mockResolvedValue(2) },
     };
-    const service = makeService(prisma);
+    const { service } = makeService(prisma);
 
     const overview = await service.overview();
 
@@ -483,7 +484,7 @@ describe('MarketingService.previewCoupon', () => {
 
   it('returns every money amount as a string without recording a redemption', async () => {
     const prisma = prismaFor(quote());
-    const service = makeService(prisma);
+    const { service } = makeService(prisma);
     const result = await service.previewCoupon('u1', { code: 'SAVE10', quoteId: 'q-1' });
     expect(result).toEqual({
       code: 'SAVE10',
@@ -497,14 +498,14 @@ describe('MarketingService.previewCoupon', () => {
   });
 
   it('rejects a quote that belongs to another user or has expired', async () => {
-    const foreign = makeService(prismaFor(quote({ userId: 'someone-else' })));
-    const expired = makeService(prismaFor(quote({ expiresAt: new Date(Date.now() - 60_000) })));
+    const { service: foreign } = makeService(prismaFor(quote({ userId: 'someone-else' })));
+    const { service: expired } = makeService(prismaFor(quote({ expiresAt: new Date(Date.now() - 60_000) })));
     await expect(foreign.previewCoupon('u1', { code: 'SAVE10', quoteId: 'q-1' })).rejects.toThrow(BadRequestException);
     await expect(expired.previewCoupon('u1', { code: 'SAVE10', quoteId: 'q-1' })).rejects.toThrow(BadRequestException);
   });
 
   it('rejects an unknown quote', async () => {
-    const service = makeService(prismaFor(null));
+    const { service } = makeService(prismaFor(null));
     await expect(service.previewCoupon('u1', { code: 'SAVE10', quoteId: 'q-404' })).rejects.toThrow(NotFoundException);
   });
 });
@@ -512,7 +513,7 @@ describe('MarketingService.previewCoupon', () => {
 describe('MarketingService.trackEvent', () => {
   it('records an anonymous OPENED/CLICKED event for a running campaign', async () => {
     const create = jest.fn().mockResolvedValue({});
-    const service = makeService({
+    const { service } = makeService({
       marketingCampaign: { findUnique: jest.fn().mockResolvedValue(campaign()) },
       marketingEvent: { create },
     });
@@ -522,8 +523,8 @@ describe('MarketingService.trackEvent', () => {
   });
 
   it('rejects unknown or non-running campaigns', async () => {
-    const unknown = makeService({ marketingCampaign: { findUnique: jest.fn().mockResolvedValue(null) }, marketingEvent: { create: jest.fn() } });
-    const draft = makeService({
+    const { service: unknown } = makeService({ marketingCampaign: { findUnique: jest.fn().mockResolvedValue(null) }, marketingEvent: { create: jest.fn() } });
+    const { service: draft } = makeService({
       marketingCampaign: { findUnique: jest.fn().mockResolvedValue(campaign({ status: 'DRAFT' })) },
       marketingEvent: { create: jest.fn() },
     });
@@ -535,7 +536,7 @@ describe('MarketingService.trackEvent', () => {
 describe('MarketingService.subscribeNewsletter', () => {
   it('normalizes the email, attributes the campaign and re-subscribes', async () => {
     const upsert = jest.fn().mockResolvedValue({ email: 'a@b.com', status: 'SUBSCRIBED' });
-    const service = makeService({
+    const { service } = makeService({
       marketingCampaign: { findUnique: jest.fn().mockResolvedValue(campaign({ id: 'camp-9' })) },
       newsletterSubscriber: { upsert },
     });
@@ -585,7 +586,7 @@ describe('MarketingService.campaignStats', () => {
 
   it('returns the funnel, money as strings, ROAS and coupon redemptions for the campaign', async () => {
     const prisma = statsPrisma();
-    const service = makeService(prisma);
+    const { service } = makeService(prisma);
 
     const stats = await service.campaignStats('camp-1');
 
@@ -605,7 +606,7 @@ describe('MarketingService.campaignStats', () => {
 
   it('zero-fills a 30-day daily series and buckets batched funnel rows per day', async () => {
     const prisma = statsPrisma();
-    const service = makeService(prisma);
+    const { service } = makeService(prisma);
 
     const stats = await service.campaignStats('camp-1');
 
@@ -629,7 +630,7 @@ describe('MarketingService.campaignStats', () => {
       },
       couponRedemption: { aggregate: jest.fn().mockResolvedValue({ _count: { _all: 0 }, _sum: { discountVnd: null } }) },
     });
-    const service = makeService(prisma);
+    const { service } = makeService(prisma);
 
     const stats = await service.campaignStats('camp-1');
 
@@ -643,9 +644,96 @@ describe('MarketingService.campaignStats', () => {
 
   it('rejects an unknown campaign before reading events', async () => {
     const prisma = statsPrisma({ marketingCampaign: { findUnique: jest.fn().mockResolvedValue(null) } });
-    const service = makeService(prisma);
+    const { service } = makeService(prisma);
 
     await expect(service.campaignStats('camp-404')).rejects.toThrow(NotFoundException);
     expect(prisma.marketingEvent.findMany).not.toHaveBeenCalled();
+  });
+});
+
+describe('MarketingService coupon audit + normalisation', () => {
+  const validDto = {
+    code: 'SUMMER2026',
+    name: 'Summer',
+    discountType: 'PERCENTAGE' as const,
+    discountValue: '1000',
+    startsAt: new Date().toISOString(),
+    endsAt: new Date(Date.now() + 86_400_000).toISOString(),
+  };
+
+  function txCapture() {
+    const auditLogCreate = jest.fn().mockResolvedValue({});
+    const tx = {
+      coupon: {
+        create: jest.fn().mockResolvedValue({
+          id: 'cpn-new', code: 'SUMMER2026', discountType: 'PERCENTAGE', discountValue: 1000n,
+          maxDiscountVnd: null, minOrderVnd: 0n, startsAt: new Date(), endsAt: new Date(),
+        }),
+        update: jest.fn().mockResolvedValue({ id: 'cpn-1', code: 'SUMMER2026', status: 'DISABLED' }),
+        findUnique: jest.fn().mockResolvedValue({ id: 'cpn-1' }),
+      },
+      marketingCampaign: { findUnique: jest.fn().mockResolvedValue({ id: 'camp-1', code: 'LAUNCH' }) },
+      marketingEvent: { create: jest.fn().mockResolvedValue({ id: 'evt-1' }) },
+      auditLog: { create: auditLogCreate },
+    };
+    return tx;
+  }
+
+  it('createCoupon writes COUPON_CREATED inside one transaction with the creator as actor', async () => {
+    const tx = txCapture();
+    const prisma = { $transaction: jest.fn(async (cb: (t: unknown) => unknown) => cb(tx)) };
+    const { service, audit } = makeService(prisma);
+    await service.createCoupon(validDto, 'admin-1');
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+    expect(audit.record).toHaveBeenCalledWith(tx, expect.objectContaining({
+      actorId: 'admin-1', action: 'COUPON_CREATED', resource: 'Coupon', resourceId: 'cpn-new',
+    }));
+  });
+
+  it('setCouponStatus writes COUPON_STATUS_UPDATED with the admin actor and 404s unknown ids', async () => {
+    const tx = txCapture();
+    const prisma = { $transaction: jest.fn(async (cb: (t: unknown) => unknown) => cb(tx)) };
+    const { service, audit } = makeService(prisma);
+    await service.setCouponStatus('cpn-1', 'DISABLED', 'admin-1');
+    expect(audit.record).toHaveBeenCalledWith(tx, expect.objectContaining({
+      actorId: 'admin-1', action: 'COUPON_STATUS_UPDATED', meta: expect.objectContaining({ status: 'DISABLED' }),
+    }));
+
+    tx.coupon.findUnique.mockResolvedValue(null);
+    await expect(service.setCouponStatus('missing', 'DISABLED', 'admin-1')).rejects.toThrow(NotFoundException);
+  });
+
+  it('addCampaignSpend writes CAMPAIGN_SPEND_RECORDED inside the same transaction', async () => {
+    const tx = txCapture();
+    const prisma = { $transaction: jest.fn(async (cb: (t: unknown) => unknown) => cb(tx)) };
+    const { service, audit } = makeService(prisma);
+    await service.addCampaignSpend('camp-1', { amountVnd: '5000' }, 'admin-1');
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+    expect(audit.record).toHaveBeenCalledWith(tx, expect.objectContaining({
+      actorId: 'admin-1', action: 'CAMPAIGN_SPEND_RECORDED', resourceId: 'camp-1',
+    }));
+  });
+
+  it('validateCoupon resolves a lowercase input against the uppercase canonical row', async () => {
+    const { tx } = couponTx(coupon({ code: 'SAVE10' }));
+    const { service } = makeService({});
+    const result = await service.validateCoupon(tx, { code: 'save10', userId: 'u1', grossAmountVnd: GROSS });
+    expect(result.coupon.code).toBe('SAVE10');
+    expect(tx.coupon.findUnique).toHaveBeenCalledWith({ where: { code: 'SAVE10' } });
+  });
+
+  it('validateCoupon falls back to the raw form for a legacy lowercase row', async () => {
+    const legacyRow = coupon({ code: 'legacy25' });
+    const findUnique = jest.fn(async (args: { where: { code: string } }) => (args.where.code === 'legacy25' ? legacyRow : null));
+    const tx = {
+      $queryRaw: jest.fn().mockResolvedValue([]),
+      coupon: { findUnique },
+      couponRedemption: { count: jest.fn().mockResolvedValue(0) },
+    } as never;
+    const { service } = makeService({});
+    const result = await service.validateCoupon(tx, { code: 'legacy25', userId: 'u1', grossAmountVnd: GROSS });
+    expect(result.coupon.code).toBe('legacy25');
+    expect(findUnique).toHaveBeenCalledWith({ where: { code: 'LEGACY25' } });
+    expect(findUnique).toHaveBeenLastCalledWith({ where: { code: 'legacy25' } });
   });
 });
