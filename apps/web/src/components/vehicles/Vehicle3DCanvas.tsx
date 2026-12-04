@@ -8,77 +8,7 @@ import { DRACOLoader } from "three/examples/jsm/loaders/DRACOLoader.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
 import { CAMERA_PRESETS, type CameraPresetId } from "./camera-presets";
-
-type GlbModelConfig = {
-  url: string;
-  targetLength: number;
-  rotationY: number;
-  bodyMatMatchers: RegExp[];
-  glassMatMatchers: RegExp[];
-  headLightMatchers: RegExp[];
-  tailLightMatchers: RegExp[];
-  wheelNames?: string[];
-  wheelAxis?: "x" | "z";
-};
-
-const GLB_MODEL_CONFIG: Record<string, GlbModelConfig> = {
-  "vf-7": {
-    url: "/assets/models/lv-sport-gt.glb",
-    targetLength: 4.5,
-    rotationY: -Math.PI / 2,
-    bodyMatMatchers: [/^Body_Color$/i],
-    glassMatMatchers: [/^Glass_Gray$/i],
-    headLightMatchers: [/^Projector_Glass$/i],
-    tailLightMatchers: [/^Taillight_Glass$/i, /^Turn_Signal_LED$/i],
-    wheelNames: ["wheel_fl", "wheel_fr", "wheel_rl", "wheel_rr"],
-    wheelAxis: "x",
-  },
-  "vf-5-plus": {
-    url: "/assets/models/lv-urban-c5.glb",
-    targetLength: 4.45,
-    rotationY: -Math.PI / 2,
-    bodyMatMatchers: [/^PaletteMaterial002$/i, /^primary(\.\d+)?$/i],
-    glassMatMatchers: [/^glass\.\d+$/i],
-    headLightMatchers: [/pantulan/i],
-    tailLightMatchers: [/rear_light/i, /breaklight/i, /tembus_red/i],
-  },
-  "vf-3": {
-    url: "/assets/models/lv-mini-m4.glb",
-    targetLength: 3.95,
-    rotationY: Math.PI / 2,
-    bodyMatMatchers: [/^bodypaint/i],
-    glassMatMatchers: [/WindowsGlass/i, /IntWindows/i],
-    headLightMatchers: [],
-    tailLightMatchers: [],
-  },
-  "vf-6": {
-    url: "/assets/models/lv-5-suv.glb",
-    targetLength: 4.55,
-    rotationY: Math.PI / 2,
-    bodyMatMatchers: [/^AO_CarPaint/i],
-    glassMatMatchers: [/^D_glass$/i],
-    headLightMatchers: [/^q3Hl_Cover/i, /^Lamp$/i],
-    tailLightMatchers: [/^q3Tail_Cover/i, /^Emiss$/i],
-  },
-  "vf-9": {
-    url: "/assets/models/lv-7-mpv.glb",
-    targetLength: 4.7,
-    rotationY: Math.PI / 2,
-    bodyMatMatchers: [/^Paint 1/i],
-    glassMatMatchers: [/^Glass$/i],
-    headLightMatchers: [/^Headlight$/i],
-    tailLightMatchers: [/^Brakelight$/i, /^Signallight$/i],
-  },
-  "vf-cargo": {
-    url: "/assets/models/lv-cargo-v9.glb",
-    targetLength: 4.45,
-    rotationY: 0,
-    bodyMatMatchers: [/^Body_MT$/i],
-    glassMatMatchers: [/^ftc_glass/i],
-    headLightMatchers: [],
-    tailLightMatchers: [],
-  },
-};
+import { DEFAULT_PAINT, GLB_MODEL_CONFIG } from "@/lib/vehicle-3d";
 
 type CarProfile = {
   halfLen: number;
@@ -200,15 +130,6 @@ const CAR_PROFILES: Record<string, CarProfile> = {
     caliperHex: 0x3b82f6,
     isCargo: true,
   },
-};
-
-const DEFAULT_PAINT: Record<string, string> = {
-  "vf-7": "#B91C1C",
-  "vf-5-plus": "#2F4A3A",
-  "vf-3": "#D4C5A9",
-  "vf-6": "#1E3A5F",
-  "vf-9": "#3E5560",
-  "vf-cargo": "#64686B",
 };
 
 function applyPaintStyle(mat: THREE.MeshPhysicalMaterial, hex: string): number {
@@ -433,6 +354,9 @@ export interface Vehicle3DCanvasProps {
   rotateTrigger?: { deltaRad: number; seq: number };
   resetSeq: number;
   onWebglFallback?: () => void;
+  // "low" caps pixel ratio and disables shadow mapping for constrained
+  // devices (the PaintStage3D wrapper decides; the turntable stays "high").
+  quality?: "high" | "low";
 }
 
 export function Vehicle3DCanvas({
@@ -447,6 +371,7 @@ export function Vehicle3DCanvas({
   rotateTrigger,
   resetSeq,
   onWebglFallback,
+  quality = "high",
 }: Vehicle3DCanvasProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const [webglReady, setWebglReady] = useState(true);
@@ -469,7 +394,6 @@ export function Vehicle3DCanvas({
   const runtimeRef = useRef<{
     paintMat?: THREE.MeshPhysicalMaterial;
     glassMat?: THREE.MeshPhysicalMaterial;
-    extraPaintMats?: THREE.MeshStandardMaterial[];
     extraGlassMats?: THREE.MeshStandardMaterial[];
     chassisGroup?: THREE.Group;
     headLightMat?: THREE.MeshStandardMaterial;
@@ -510,6 +434,16 @@ export function Vehicle3DCanvas({
       return;
     }
 
+    // Context loss is fatal for this canvas: the parent swaps in a static
+    // image. preventDefault() still lets the browser restore the context in
+    // theory, but we never re-initialize after losing it.
+    const handleContextLost = (event: Event) => {
+      event.preventDefault();
+      setWebglReady(false);
+      onWebglFallbackRef.current?.();
+    };
+    renderer.domElement.addEventListener("webglcontextlost", handleContextLost);
+
     setWebglReady(true);
     const glbConfig = GLB_MODEL_CONFIG[slug] ?? GLB_MODEL_CONFIG["vf-6"];
     setModelLoading(true);
@@ -517,12 +451,12 @@ export function Vehicle3DCanvas({
 
     const width = Math.max(container.clientWidth, 320);
     const height = Math.max(container.clientHeight, 260);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setPixelRatio(quality === "low" ? 1.25 : Math.min(window.devicePixelRatio || 1, 2));
     renderer.setSize(width, height);
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 0.98;
-    renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.shadowMap.enabled = quality !== "low";
+    renderer.shadowMap.type = THREE.PCFShadowMap;
     container.innerHTML = "";
     container.appendChild(renderer.domElement);
 
@@ -567,7 +501,7 @@ export function Vehicle3DCanvas({
 
     const keyLight = new THREE.DirectionalLight(0xffffff, isLight ? 1.95 : 1.85);
     keyLight.position.set(5, 8, 5);
-    keyLight.castShadow = true;
+    keyLight.castShadow = quality !== "low";
     keyLight.shadow.mapSize.set(1024, 1024);
     keyLight.shadow.camera.near = 1;
     keyLight.shadow.camera.far = 24;
@@ -951,7 +885,6 @@ export function Vehicle3DCanvas({
 
     const extraHeadMats: THREE.MeshStandardMaterial[] = [];
     const extraTailMats: THREE.MeshStandardMaterial[] = [];
-    const extraPaintMats: THREE.MeshStandardMaterial[] = [];
     const extraGlassMats: THREE.MeshStandardMaterial[] = [];
 
     const matchesAny = (name: string, patterns: RegExp[]) =>
@@ -1066,7 +999,6 @@ export function Vehicle3DCanvas({
     runtimeRef.current = {
       paintMat,
       glassMat,
-      extraPaintMats,
       extraGlassMats,
       chassisGroup,
       headLightMat,
@@ -1135,6 +1067,7 @@ export function Vehicle3DCanvas({
       cancelAnimationFrame(animId);
       resizeObserver.disconnect();
       controls.removeEventListener("start", clearCamTarget);
+      renderer.domElement.removeEventListener("webglcontextlost", handleContextLost);
       controls.dispose();
       shadowTex.dispose();
       envTarget.dispose();
@@ -1157,7 +1090,7 @@ export function Vehicle3DCanvas({
       container.innerHTML = "";
       runtimeRef.current = {};
     };
-  }, [slug]);
+  }, [slug, quality]);
 
   // Live update paint color without recreating WebGL context
   useEffect(() => {
@@ -1166,9 +1099,6 @@ export function Vehicle3DCanvas({
     let lum = 0.3;
     if (rt.paintMat) {
       lum = applyPaintStyle(rt.paintMat, targetHex);
-    }
-    for (const m of rt.extraPaintMats ?? []) {
-      m.color.set(targetHex);
     }
     if (rt.ringMat) {
       const isLight = studioTheme === "light";
@@ -1228,12 +1158,6 @@ export function Vehicle3DCanvas({
       rt.paintMat.depthWrite = !xrayMode;
       rt.paintMat.opacity = xrayMode ? 0.2 : 1;
       rt.paintMat.needsUpdate = true;
-    }
-    for (const m of rt.extraPaintMats ?? []) {
-      m.transparent = xrayMode;
-      m.depthWrite = !xrayMode;
-      m.opacity = xrayMode ? 0.2 : 1;
-      m.needsUpdate = true;
     }
     if (rt.glassMat) {
       rt.glassMat.opacity = xrayMode ? 0.14 : 0.84;

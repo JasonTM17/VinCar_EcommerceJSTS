@@ -1,0 +1,106 @@
+// Pure paint/3D-model data for the showroom vehicles. No three.js import on
+// purpose: pages use this to branch on model availability without pulling the
+// WebGL bundle into their chunk (the canvas dynamic-imports three itself).
+
+export type GlbModelConfig = {
+  url: string;
+  targetLength: number;
+  rotationY: number;
+  bodyMatMatchers: RegExp[];
+  glassMatMatchers: RegExp[];
+  headLightMatchers: RegExp[];
+  tailLightMatchers: RegExp[];
+  wheelNames?: string[];
+  wheelAxis?: "x" | "z";
+};
+
+// Material names verified against the binary GLB chunks (see
+// plans/vibe-teamlead/PLAN-COLOR.md B.1). Two corrections vs the original
+// in-canvas table: vf-9 must repaint both paint tones (the roof/mirror/grill
+// meshes use "Paint 2 Carmine"), and vf-6 must NOT repaint the cabin/door
+// interior materials that share the AO_CarPaint prefix.
+export const GLB_MODEL_CONFIG: Record<string, GlbModelConfig> = {
+  "vf-7": {
+    url: "/assets/models/lv-sport-gt.glb",
+    targetLength: 4.5,
+    rotationY: -Math.PI / 2,
+    bodyMatMatchers: [/^Body_Color$/i],
+    glassMatMatchers: [/^Glass_Gray$/i],
+    headLightMatchers: [/^Projector_Glass$/i],
+    tailLightMatchers: [/^Taillight_Glass$/i, /^Turn_Signal_LED$/i],
+    wheelNames: ["wheel_fl", "wheel_fr", "wheel_rl", "wheel_rr"],
+    wheelAxis: "x",
+  },
+  "vf-5-plus": {
+    url: "/assets/models/lv-urban-c5.glb",
+    targetLength: 4.45,
+    rotationY: -Math.PI / 2,
+    bodyMatMatchers: [/^PaletteMaterial002$/i, /^primary(\.\d+)?$/i],
+    glassMatMatchers: [/^glass\.\d+$/i],
+    headLightMatchers: [/pantulan/i],
+    tailLightMatchers: [/rear_light/i, /breaklight/i, /tembus_red/i],
+  },
+  "vf-3": {
+    url: "/assets/models/lv-mini-m4.glb",
+    targetLength: 3.95,
+    rotationY: Math.PI / 2,
+    bodyMatMatchers: [/^bodypaint/i],
+    glassMatMatchers: [/WindowsGlass/i, /IntWindows/i],
+    headLightMatchers: [],
+    tailLightMatchers: [],
+  },
+  "vf-6": {
+    url: "/assets/models/lv-5-suv.glb",
+    targetLength: 4.55,
+    rotationY: Math.PI / 2,
+    // Exact match only: AO_CarPaint_Int (cabin) and AO_Carpaint_Door (13
+    // interior door panels) keep their original material so the interior
+    // does not turn body color in the X-ray view.
+    bodyMatMatchers: [/^AO_CarPaint$/i],
+    glassMatMatchers: [/^D_glass$/i],
+    headLightMatchers: [/^q3Hl_Cover/i, /^Lamp$/i],
+    tailLightMatchers: [/^q3Tail_Cover/i, /^Emiss$/i],
+  },
+  "vf-9": {
+    url: "/assets/models/lv-7-mpv.glb",
+    targetLength: 4.7,
+    rotationY: Math.PI / 2,
+    // Both tones: Paint 1 is the main body, Paint 2 covers the roof panel,
+    // handles, mirror caps and grill — leaving it dark grey while the body
+    // repaints reads as a mismatch. The unused Pearl/Graphite variant
+    // materials match too but no mesh references them, so they are inert.
+    bodyMatMatchers: [/^Paint [12]/i],
+    glassMatMatchers: [/^Glass$/i],
+    headLightMatchers: [/^Headlight$/i],
+    tailLightMatchers: [/^Brakelight$/i, /^Signallight$/i],
+  },
+  "vf-cargo": {
+    url: "/assets/models/lv-cargo-v9.glb",
+    targetLength: 4.45,
+    rotationY: 0,
+    bodyMatMatchers: [/^Body_MT$/i],
+    glassMatMatchers: [/^ftc_glass/i],
+    headLightMatchers: [],
+    tailLightMatchers: [],
+  },
+};
+
+// Fallback paint when no color is selected yet (pre-hydration or a slug
+// outside the catalog). Mirrors the editorial poster tones, and pages always
+// initialize the first trim color anyway, so these rarely fire.
+export const DEFAULT_PAINT: Record<string, string> = {
+  "vf-7": "#B91C1C",
+  "vf-5-plus": "#2F4A3A",
+  "vf-3": "#D4C5A9",
+  "vf-6": "#1E3A5F",
+  "vf-9": "#3E5560",
+  "vf-cargo": "#64686B",
+};
+
+export function hasGlbModel(slug: string): boolean {
+  return Object.prototype.hasOwnProperty.call(GLB_MODEL_CONFIG, slug);
+}
+
+export function resolvePaintHex(colorHex: string | null | undefined, slug: string): string {
+  return colorHex ?? DEFAULT_PAINT[slug] ?? "#B91C1C";
+}
