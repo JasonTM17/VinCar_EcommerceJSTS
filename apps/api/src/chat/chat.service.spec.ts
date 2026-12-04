@@ -126,6 +126,16 @@ describe('ChatService RAG hybrid (feature-flagged)', () => {
     expect(result.message.content).toContain('Hiện chưa có mẫu xe đang mở bán');
   });
 
+  it('resolves with the fallback intent for an astronomic budget input instead of rejecting', async () => {
+    const { service, mock } = makeService({ flag: false, rag: 'null' });
+    const result = await service.postMessage({ message: `${'9'.repeat(300)} ty` });
+
+    expect(result.message).toEqual(expect.objectContaining({ role: 'ASSISTANT' }));
+    expect(result.message.content).toContain('Tôi chưa hiểu đủ ý');
+    const assistantCreate = mock.chatMessage.create.mock.calls.find((call) => call[0].data.role === 'ASSISTANT');
+    expect(assistantCreate[0].data.metadata.intent).toBe('FALLBACK');
+  });
+
   it('grounds retrieval on the published vehicle opened in the page, without lowering the score bar', async () => {
     const { service, mock, rag } = makeService({ flag: true, rag: 'answer' });
     mock.vehicleModel.findMany.mockResolvedValue([

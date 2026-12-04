@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import {
@@ -59,6 +59,8 @@ const STRICT_RAG_INTENTS: ReadonlySet<ChatIntent> = new Set<ChatIntent>([
 
 @Injectable()
 export class ChatService {
+  private readonly logger = new Logger(ChatService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly flags: FeatureFlagService,
@@ -69,7 +71,23 @@ export class ChatService {
     const message = stripControlCharacters(input.message).trim().slice(0, MAX_MESSAGE_LENGTH);
     const pageContext = input.pageContext ? stripControlCharacters(input.pageContext).trim() : undefined;
     const catalog = await this.loadCatalog();
-    const understanding = analyzeMessage(message, catalog);
+    let understanding: ChatUnderstanding;
+    try {
+      understanding = analyzeMessage(message, catalog);
+    } catch (error) {
+      // The deterministic parser must never 500 the chat: any parser bug
+      // degrades to the fallback reply instead of escaping postMessage.
+      this.logger.warn('analyzeMessage failed; using the fallback understanding', error instanceof Error ? error.stack : String(error));
+      understanding = {
+        intent: 'FALLBACK',
+        maxBudgetVnd: undefined,
+        minBudgetVnd: undefined,
+        minSeats: undefined,
+        minRangeKm: undefined,
+        maxRangeKm: undefined,
+        referencedModels: [],
+      };
+    }
     const pageVehicle = this.applyPageContext(pageContext, understanding, catalog);
 
     const dealerSummaries = understanding.intent === 'DEALERS' ? await this.loadDealers() : [];

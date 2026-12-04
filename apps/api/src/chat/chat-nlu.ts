@@ -306,7 +306,9 @@ export function parseBudget(rawText: string): { minVnd?: bigint; maxVnd?: bigint
     const parsed = Number.parseFloat(match[1]);
     if (!Number.isFinite(parsed)) continue;
     const scale = match[2] === 'ty' || match[2] === 'ti' ? 'ty' : 'trieu';
-    const value = BigInt(Math.round(parsed * (scale === 'ty' ? 1e9 : 1e6)));
+    const scaled = parsed * (scale === 'ty' ? 1e9 : 1e6);
+    if (!Number.isFinite(scaled)) continue;
+    const value = BigInt(Math.round(scaled));
     const index = match.index ?? 0;
     if (value > 0n && value <= MAX_BUDGET_VND) {
       unitAmounts.push({ value, index, end: index + match[0].length, scale });
@@ -343,7 +345,9 @@ export function parseBudget(rawText: string): { minVnd?: bigint; maxVnd?: bigint
     const base = Number.parseFloat(match[1]);
     if (!Number.isFinite(base)) continue;
     const fraction = Number.parseInt(match[2], 10) / 10 ** match[2].length;
-    const value = BigInt(Math.round((base + fraction) * 1e9));
+    const scaled = (base + fraction) * 1e9;
+    if (!Number.isFinite(scaled)) continue;
+    const value = BigInt(Math.round(scaled));
     if (value > 0n && value <= MAX_BUDGET_VND) {
       // The fraction already includes the "2 tỷ" part it starts on.
       for (let position = amounts.length - 1; position >= 0; position -= 1) {

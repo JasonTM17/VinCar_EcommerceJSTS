@@ -123,6 +123,13 @@ describe('chat NLU', () => {
     expect(analyzeMessage('xe từ 800 triệu', catalog)).toMatchObject({ minBudgetVnd: 800_000_000n });
   });
 
+  it('ignores astronomic budget amounts instead of throwing', () => {
+    expect(parseBudget(`${'9'.repeat(300)} ty`)).toEqual({});
+    expect(parseBudget(`${'9'.repeat(20)} trieu`)).toEqual({});
+    expect(parseBudget('2 tỷ')).toEqual({ maxVnd: 2_000_000_000n });
+    expect(parseBudget('800 triệu')).toEqual({ maxVnd: 800_000_000n });
+  });
+
   it('reads compound amounts as one figure instead of the first half', () => {
     expect(parseBudget('khoảng 2 tỷ 500 triệu')).toEqual({ maxVnd: 2_500_000_000n });
     expect(parseBudget('1 tỷ 5')).toEqual({ maxVnd: 1_500_000_000n });
