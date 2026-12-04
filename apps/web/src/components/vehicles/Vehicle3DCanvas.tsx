@@ -986,7 +986,9 @@ export function Vehicle3DCanvas({
           setLoadProgress(Math.min(99, Math.round((progress.loaded / progress.total) * 100)));
         }
       },
-      () => {
+      (loadError) => {
+        // eslint-disable-next-line no-console
+        console.error("[Vehicle3DCanvas] GLB load failed", loadError);
         if (!cancelled) {
           carGroup.add(shellGroup);
           setModelLoading(false);
