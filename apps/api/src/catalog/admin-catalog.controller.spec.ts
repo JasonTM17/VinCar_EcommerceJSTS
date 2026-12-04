@@ -94,6 +94,14 @@ describe('AdminCatalogController', () => {
     expect(result.meta.total).toBe(1);
   });
 
+  it('maps a Prisma P2025 on updateModel to a 404', async () => {
+    const { Prisma } = await import('@prisma/client');
+    update.mockRejectedValue(new Prisma.PrismaClientKnownRequestError('Record not found', { code: 'P2025', clientVersion: 'test' }));
+    await expect(controller.updateModel({ sub: 'admin-1', role: 'ADMIN' }, 'missing', { name: 'x' })).rejects.toThrow('Vehicle not found');
+    const { NotFoundException } = await import('@nestjs/common');
+    await expect(controller.updateModel({ sub: 'admin-1', role: 'ADMIN' }, 'missing', { name: 'x' })).rejects.toBeInstanceOf(NotFoundException);
+  });
+
   it('writes CATALOG_* audits with the admin actor inside the mutation transaction', async () => {
     create.mockResolvedValue({ id: 'm-new', name: 'LV-9', slug: 'lv-9', category: 'SUV' });
     trimCreate.mockResolvedValue({ id: 'tr-new', name: 'Plus', basePriceVnd: 900_000_000n });
