@@ -14,6 +14,14 @@ export type GlbModelConfig = {
   glassMatMatchers: RegExp[];
   headLightMatchers: RegExp[];
   tailLightMatchers: RegExp[];
+  // Audited rim/caliper material contracts for the binary GLB assets. Rim
+  // matchers intentionally target the bright/machined faces only; black
+  // inset materials stay dark so two-tone wheels keep their contrast.
+  wheelMatMatchers?: RegExp[];
+  caliperMatMatchers?: RegExp[];
+  // Feature flag for the glass-opacity cabin peek. True only for production
+  // GLB paths with an audited cabin; parametric/fallback shells stay false.
+  supportsInteriorPeek?: boolean;
   wheelNames?: string[];
   wheelAxis?: "x" | "z";
   // True when the slug intentionally bypasses its legacy GLB URL and builds a
@@ -36,6 +44,12 @@ export const GLB_MODEL_CONFIG: Record<string, GlbModelConfig> = {
     glassMatMatchers: [/^Glass_Gray$/i],
     headLightMatchers: [/^Projector_Glass$/i],
     tailLightMatchers: [/^Taillight_Glass$/i, /^Turn_Signal_LED$/i],
+    // metal_gray is shared with a little interior metalwork; the canvas only
+    // applies it inside wheel/rim/brake nodes. Ferrari_Yellow is the visible
+    // wheel-centre/caliper accent in the same subtrees.
+    wheelMatMatchers: [/^metal_gray$/i],
+    caliperMatMatchers: [/^Ferrari_Yellow$/i],
+    supportsInteriorPeek: true,
     wheelNames: ["wheel_fl", "wheel_fr", "wheel_rl", "wheel_rr"],
     wheelAxis: "x",
   },
@@ -47,6 +61,10 @@ export const GLB_MODEL_CONFIG: Record<string, GlbModelConfig> = {
     glassMatMatchers: [/^glass\.\d+$/i],
     headLightMatchers: [/pantulan/i],
     tailLightMatchers: [/rear_light/i, /breaklight/i, /tembus_red/i],
+    // In the embedded texture atlas, wheels.6 is the machined alloy face;
+    // wheels.0/.2/.3 are tyre or brake-disc surfaces and must not be tinted.
+    wheelMatMatchers: [/^wheels\.6(?:\.\d+)?$/i],
+    supportsInteriorPeek: true,
   },
   "vf-3": {
     url: "/assets/models/lv-mini-m4.glb",
@@ -58,6 +76,10 @@ export const GLB_MODEL_CONFIG: Record<string, GlbModelConfig> = {
     useParametric: true,
     bodyMatMatchers: [/^bodypaint/i],
     glassMatMatchers: [/WindowsGlass/i, /IntWindows/i],
+    // diamondcutrim in the legacy binary uses right_wheel_3.001; the other
+    // right_wheel* materials are tyre, spare-wheel or trim surfaces.
+    wheelMatMatchers: [/^right_wheel_3(?:\.\d+)?$/i],
+    supportsInteriorPeek: false,
     headLightMatchers: [],
     tailLightMatchers: [],
   },
@@ -72,6 +94,10 @@ export const GLB_MODEL_CONFIG: Record<string, GlbModelConfig> = {
     glassMatMatchers: [/^D_glass$/i],
     headLightMatchers: [/^q3Hl_Cover/i, /^Lamp$/i],
     tailLightMatchers: [/^q3Tail_Cover/i, /^Emiss$/i],
+    // AO_Black_Rim is deliberately excluded: it is the black inset/mouth of a
+    // two-tone wheel, not a bright face that should flash silver.
+    wheelMatMatchers: [/^AO_CHrome_Rim$/i, /^AO_METAL_rim$/i],
+    supportsInteriorPeek: true,
   },
   "vf-9": {
     url: "/assets/models/lv-7-mpv.glb",
@@ -89,6 +115,14 @@ export const GLB_MODEL_CONFIG: Record<string, GlbModelConfig> = {
     glassMatMatchers: [/^Glass$/i],
     headLightMatchers: [/^Headlight$/i],
     tailLightMatchers: [/^Brakelight$/i, /^Signallight$/i],
+    // Legacy GLB contract (the superseded sports-car-shaped binary): Rim2 is
+    // the bright/machined face; Rim1 is the black inset and stays untouched.
+    // Brake is the red caliper/pad material.
+    wheelMatMatchers: [/^Rim2$/i],
+    caliperMatMatchers: [/^Brake$/i],
+    // The sports-car GLB cabin is no longer representative and the active
+    // parametric body is not an audited GLB interior, so the peek stays off.
+    supportsInteriorPeek: false,
   },
   "vf-cargo": {
     url: "/assets/models/lv-cargo-v9.glb",
@@ -96,6 +130,7 @@ export const GLB_MODEL_CONFIG: Record<string, GlbModelConfig> = {
     rotationY: 0,
     bodyMatMatchers: [/^Body_MT$/i],
     glassMatMatchers: [/^ftc_glass/i],
+    supportsInteriorPeek: false,
     headLightMatchers: [],
     tailLightMatchers: [],
   },
@@ -121,6 +156,10 @@ export const PREFERRED_CAMERA_PRESET: Partial<Record<string, CameraPresetId>> = 
 
 export function hasGlbModel(slug: string): boolean {
   return Object.prototype.hasOwnProperty.call(GLB_MODEL_CONFIG, slug);
+}
+
+export function supportsInteriorPeek(slug: string): boolean {
+  return GLB_MODEL_CONFIG[slug]?.supportsInteriorPeek === true;
 }
 
 export function preferredCameraPreset(slug: string): CameraPresetId {

@@ -146,6 +146,9 @@ type PaintParams = {
   envMapIntensity: number;
 };
 
+export type StudioTheme = "dark" | "light" | "sunset";
+export type RimStyle = "silver" | "black";
+
 type PaintTween = {
   t0: number;
   duration: number;
@@ -157,6 +160,19 @@ type PaintTween = {
   toRingColor?: THREE.Color;
   fromRingEmissive?: THREE.Color;
   toRingEmissive?: THREE.Color;
+  fromCaliperColor?: THREE.Color;
+  toCaliperColor?: THREE.Color;
+};
+
+type RimTween = {
+  t0: number;
+  duration: number;
+  fromColor: THREE.Color;
+  toColor: THREE.Color;
+  fromMetalness: number;
+  toMetalness: number;
+  fromRoughness: number;
+  toRoughness: number;
 };
 
 function paintTargetForHex(hex: string): PaintParams & { color: THREE.Color; lum: number } {
@@ -191,10 +207,97 @@ function resolveRingColor(hex: string, lum: number, isLightStage: boolean): THRE
   return new THREE.Color(hex).lerp(new THREE.Color(0x38bdf8), 0.35);
 }
 
+function resolveCaliperColor(hex: string, lum: number): THREE.Color {
+  // Caliper accents are always stage-independent: the light-stage neutral
+  // ring color would make the brake hardware disappear inside the wheel.
+  return resolveRingColor(hex, lum, false);
+}
+
+const RIM_STYLE_TARGETS: Record<RimStyle, { color: number; metalness: number; roughness: number }> = {
+  silver: { color: 0xe5e7eb, metalness: 0.9, roughness: 0.18 },
+  black: { color: 0x111827, metalness: 0.6, roughness: 0.34 },
+};
+
+type StudioLook = {
+  floorColor: number;
+  floorMetalness: number;
+  floorRoughness: number;
+  vignetteColor: number;
+  ringEmissiveIntensity: number;
+  hemiSkyColor: number;
+  hemiGroundColor: number;
+  hemiIntensity: number;
+  keyColor: number;
+  keyIntensity: number;
+  fillColor: number;
+  fillIntensity: number;
+  rimColor: number;
+  rimIntensity: number;
+  envIntensity: number;
+};
+
+// Code-only ambience presets: instead of building extra PMREM environments,
+// the existing RoomEnvironment is attenuated per scene while the key/fill/rim
+// rig carries the color mood. This keeps switching instant and inexpensive.
+const STUDIO_LOOKS: Record<StudioTheme, StudioLook> = {
+  light: {
+    floorColor: 0xe5e7eb,
+    floorMetalness: 0.25,
+    floorRoughness: 0.55,
+    vignetteColor: 0xcbd5e1,
+    ringEmissiveIntensity: 0.35,
+    hemiSkyColor: 0xf8fafc,
+    hemiGroundColor: 0xcbd5e1,
+    hemiIntensity: 1.15,
+    keyColor: 0xffffff,
+    keyIntensity: 1.95,
+    fillColor: 0xe2e8f0,
+    fillIntensity: 0.95,
+    rimColor: 0x93c5fd,
+    rimIntensity: 1.25,
+    envIntensity: 1.05,
+  },
+  sunset: {
+    floorColor: 0x241817,
+    floorMetalness: 0.5,
+    floorRoughness: 0.4,
+    vignetteColor: 0x120b0e,
+    ringEmissiveIntensity: 0.95,
+    hemiSkyColor: 0xffd7a8,
+    hemiGroundColor: 0x2a1712,
+    hemiIntensity: 0.86,
+    keyColor: 0xffb26b,
+    keyIntensity: 1.65,
+    fillColor: 0x7c8fc4,
+    fillIntensity: 0.52,
+    rimColor: 0xff8a5c,
+    rimIntensity: 1.55,
+    envIntensity: 0.68,
+  },
+  dark: {
+    floorColor: 0x16161a,
+    floorMetalness: 0.72,
+    floorRoughness: 0.34,
+    vignetteColor: 0x09090b,
+    ringEmissiveIntensity: 1.15,
+    hemiSkyColor: 0xf8fafc,
+    hemiGroundColor: 0x0b0b0c,
+    hemiIntensity: 0.72,
+    keyColor: 0xffffff,
+    keyIntensity: 1.85,
+    fillColor: 0xe2e8f0,
+    fillIntensity: 0.65,
+    rimColor: 0x93c5fd,
+    rimIntensity: 1.25,
+    envIntensity: 0.88,
+  },
+};
+
 function positionForPreset(
   preset: (typeof CAMERA_PRESETS)[number],
   distance: number,
 ): THREE.Vector3 {
+  if (preset.absolute) return new THREE.Vector3(...preset.position);
   const target = new THREE.Vector3(...preset.target);
   const direction = new THREE.Vector3(...preset.position).normalize();
   return target.add(direction.multiplyScalar(distance));
@@ -238,6 +341,28 @@ function fittedDistanceForPreset(
     camera.aspect,
     padding,
   );
+}
+
+function applyOrbitConstraintsForPreset(
+  controls: OrbitControls,
+  preset: (typeof CAMERA_PRESETS)[number],
+  fittedDistance: number,
+  boundingRadius: number,
+): void {
+  if (preset.absolute) {
+    // The cabin camera is only ~1.5 m from its look target. Keeping the
+    // exterior min-distance or the below-horizontal polar clamp would make
+    // OrbitControls snap it back outside the greenhouse on the next update.
+    controls.minDistance = 0.35;
+    controls.maxDistance = 3.0;
+    controls.minPolarAngle = 0.08;
+    controls.maxPolarAngle = Math.PI / 2 + 0.22;
+    return;
+  }
+  controls.minDistance = Math.max(fittedDistance * 0.55, boundingRadius * 1.15);
+  controls.maxDistance = fittedDistance * 1.6;
+  controls.minPolarAngle = 0.16;
+  controls.maxPolarAngle = Math.PI / 2 - 0.05;
 }
 
 function createFloorShadowTexture(): THREE.CanvasTexture {
@@ -532,7 +657,9 @@ export interface Vehicle3DCanvasProps {
   lightsOn: boolean;
   xrayMode: boolean;
   autoSpin: boolean;
-  studioTheme?: "dark" | "light";
+  studioTheme?: StudioTheme;
+  rimStyle?: RimStyle;
+  interiorPeek?: boolean;
   preset: CameraPresetId;
   zoomTrigger: { delta: number; seq: number };
   rotateTrigger?: { deltaRad: number; seq: number };
@@ -557,6 +684,8 @@ export function Vehicle3DCanvas({
   xrayMode,
   autoSpin,
   studioTheme = "dark",
+  rimStyle = "silver",
+  interiorPeek = false,
   preset,
   zoomTrigger,
   rotateTrigger,
@@ -583,11 +712,13 @@ export function Vehicle3DCanvas({
     xrayMode,
     autoSpin,
     studioTheme,
+    rimStyle,
+    interiorPeek,
     accentHex,
     slug,
     preset,
   });
-  stateRef.current = { lightsOn, xrayMode, autoSpin, studioTheme, accentHex, slug, preset };
+  stateRef.current = { lightsOn, xrayMode, autoSpin, studioTheme, rimStyle, interiorPeek, accentHex, slug, preset };
 
   // Sticky "the user positioned the camera" flag, shared between the scene
   // effect (set in clearCamTarget, read by the resize policy) and the
@@ -616,11 +747,15 @@ export function Vehicle3DCanvas({
     backdropMat?: THREE.MeshStandardMaterial;
     backdropVignetteColor?: THREE.Color;
     ringMat?: THREE.MeshStandardMaterial;
+    rimMats?: THREE.MeshStandardMaterial[];
+    caliperMats?: THREE.MeshStandardMaterial[];
     hemiLight?: THREE.HemisphereLight;
     keyLight?: THREE.DirectionalLight;
     fillLight?: THREE.DirectionalLight;
+    rimLight?: THREE.DirectionalLight;
     headBeamLeft?: THREE.SpotLight;
     headBeamRight?: THREE.SpotLight;
+    scene?: THREE.Scene;
     camera?: THREE.PerspectiveCamera;
     controls?: OrbitControls;
     targetCamPos?: THREE.Vector3;
@@ -630,6 +765,7 @@ export function Vehicle3DCanvas({
     modelSize?: THREE.Vector3;
     fitDistance?: number;
     paintTween?: PaintTween;
+    rimTween?: RimTween;
   }>({});
 
   // Build Three.js scene whenever vehicle silhouette slug changes
@@ -679,11 +815,13 @@ export function Vehicle3DCanvas({
     container.innerHTML = "";
     container.appendChild(renderer.domElement);
 
+    const initialStudioLook = STUDIO_LOOKS[stateRef.current.studioTheme] ?? STUDIO_LOOKS.dark;
     const scene = new THREE.Scene();
     const pmrem = new THREE.PMREMGenerator(renderer);
     const roomEnv = new RoomEnvironment();
     const envTarget = pmrem.fromScene(roomEnv, 0.04);
     scene.environment = envTarget.texture;
+    scene.environmentIntensity = initialStudioLook.envIntensity;
     roomEnv.dispose();
 
     const camera = new THREE.PerspectiveCamera(36, width / height, 0.1, 60);
@@ -697,10 +835,7 @@ export function Vehicle3DCanvas({
     controls.dampingFactor = 0.065;
     controls.rotateSpeed = 0.85;
     controls.enablePan = false;
-    controls.minDistance = Math.max(initialFitDistance * 0.55, fallbackRadius * 1.15);
-    controls.maxDistance = initialFitDistance * 1.6;
-    controls.minPolarAngle = 0.16;
-    controls.maxPolarAngle = Math.PI / 2 - 0.05;
+    applyOrbitConstraintsForPreset(controls, defaultPreset, initialFitDistance, fallbackRadius);
     controls.target.set(...defaultPreset.target);
     controls.update();
 
@@ -721,13 +856,13 @@ export function Vehicle3DCanvas({
 
     // Studio Lighting (balanced exposure & soft overhead fill)
     const hemiLight = new THREE.HemisphereLight(
-      0xf8fafc,
-      isLight ? 0xcbd5e1 : 0x0b0b0c,
-      isLight ? 1.15 : 0.72,
+      initialStudioLook.hemiSkyColor,
+      initialStudioLook.hemiGroundColor,
+      initialStudioLook.hemiIntensity,
     );
     scene.add(hemiLight);
 
-    const keyLight = new THREE.DirectionalLight(0xffffff, isLight ? 1.95 : 1.85);
+    const keyLight = new THREE.DirectionalLight(initialStudioLook.keyColor, initialStudioLook.keyIntensity);
     keyLight.position.set(5, 8, 5);
     keyLight.castShadow = quality !== "low";
     const shadowMapSize = quality === "high" ? 2048 : 1024;
@@ -742,20 +877,20 @@ export function Vehicle3DCanvas({
     keyLight.shadow.camera.bottom = -4;
     scene.add(keyLight);
 
-    const fillLight = new THREE.DirectionalLight(0xe2e8f0, isLight ? 0.95 : 0.65);
+    const fillLight = new THREE.DirectionalLight(initialStudioLook.fillColor, initialStudioLook.fillIntensity);
     fillLight.position.set(0, 7.5, -3.5);
     scene.add(fillLight);
 
-    const rimLight = new THREE.DirectionalLight(0x93c5fd, 1.25);
+    const rimLight = new THREE.DirectionalLight(initialStudioLook.rimColor, initialStudioLook.rimIntensity);
     rimLight.position.set(-6, 4.5, -5);
     scene.add(rimLight);
 
     // Showroom Turntable Platform
     const stageGroup = new THREE.Group();
     const floorDiscMat = new THREE.MeshStandardMaterial({
-      color: isLight ? 0xe5e7eb : 0x16161a,
-      metalness: isLight ? 0.25 : 0.72,
-      roughness: isLight ? 0.55 : 0.34,
+      color: initialStudioLook.floorColor,
+      metalness: initialStudioLook.floorMetalness,
+      roughness: initialStudioLook.floorRoughness,
     });
     const floorDisc = new THREE.Mesh(
       new THREE.CylinderGeometry(3.35, 3.45, 0.08, 64),
@@ -768,7 +903,7 @@ export function Vehicle3DCanvas({
     const ringMat = new THREE.MeshStandardMaterial({
       color: isLight ? 0x64748b : 0x0066cc,
       emissive: isLight ? 0x94a3b8 : 0x0066cc,
-      emissiveIntensity: isLight ? 0.35 : 1.15,
+      emissiveIntensity: initialStudioLook.ringEmissiveIntensity,
       roughness: 0.2,
     });
     const glowingRing = new THREE.Mesh(
@@ -797,14 +932,14 @@ export function Vehicle3DCanvas({
     // (PaintStage3D / VehicleTurntable, dark bottom #09090B / light #CBD5E1).
     const backdropFadeTex = createBackdropFadeTexture();
     const backdropMat = new THREE.MeshStandardMaterial({
-      color: isLight ? 0xe5e7eb : 0x16161a,
-      metalness: isLight ? 0.25 : 0.72,
-      roughness: isLight ? 0.55 : 0.34,
+      color: initialStudioLook.floorColor,
+      metalness: initialStudioLook.floorMetalness,
+      roughness: initialStudioLook.floorRoughness,
       alphaMap: backdropFadeTex,
       transparent: true,
       depthWrite: false,
     });
-    const backdropVignetteColor = new THREE.Color(isLight ? 0xcbd5e1 : 0x09090b);
+    const backdropVignetteColor = new THREE.Color(initialStudioLook.vignetteColor);
     injectBackdropVignette(backdropMat, backdropVignetteColor);
     const backdrop = new THREE.Mesh(new THREE.PlaneGeometry(28, 28), backdropMat);
     backdrop.rotation.x = -Math.PI / 2;
@@ -867,13 +1002,22 @@ export function Vehicle3DCanvas({
       metalness: 0.22,
       roughness: 0.04,
       transparent: true,
-      opacity: stateRef.current.xrayMode ? 0.16 : 0.84,
+      opacity: stateRef.current.xrayMode ? 0.16 : stateRef.current.interiorPeek ? 0.25 : 0.84,
       clearcoat: 1.0,
       clearcoatRoughness: 0.03,
       envMapIntensity: 2.1,
     });
 
+    const initialRimTarget = RIM_STYLE_TARGETS[stateRef.current.rimStyle] ?? RIM_STYLE_TARGETS.silver;
     const alloyRimMat = new THREE.MeshStandardMaterial({
+      color: initialRimTarget.color,
+      metalness: initialRimTarget.metalness,
+      roughness: initialRimTarget.roughness,
+    });
+
+    // Bright exterior trim shares the silver look but intentionally does not
+    // follow the wheel-style toggle; only the wheel material above is a rim.
+    const brightTrimMat = new THREE.MeshStandardMaterial({
       color: 0xe5e7eb,
       metalness: 0.9,
       roughness: 0.18,
@@ -892,7 +1036,7 @@ export function Vehicle3DCanvas({
     });
 
     const caliperMat = new THREE.MeshStandardMaterial({
-      color: p.caliperHex,
+      color: resolveCaliperColor(initialPaintHex, initLum),
       metalness: 0.4,
       roughness: 0.3,
     });
@@ -977,11 +1121,11 @@ export function Vehicle3DCanvas({
 
       for (const side of [-1, 1]) {
         const sillStripLen = Math.max(0.9, p.hoodX - p.tailX - 0.34);
-        const sillStrip = new THREE.Mesh(new THREE.BoxGeometry(sillStripLen, 0.022, 0.025), alloyRimMat);
+        const sillStrip = new THREE.Mesh(new THREE.BoxGeometry(sillStripLen, 0.022, 0.025), brightTrimMat);
         sillStrip.position.set((p.hoodX + p.tailX) / 2 + 0.04, p.beltY + 0.03, side * (p.halfWidth * 0.87));
         shellGroup.add(sillStrip);
 
-        const handle = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.024, 0.022), alloyRimMat);
+        const handle = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.024, 0.022), brightTrimMat);
         handle.position.set(-0.08, p.beltY - 0.08, side * (p.halfWidth * 0.94));
         shellGroup.add(handle);
       }
@@ -1043,7 +1187,7 @@ export function Vehicle3DCanvas({
       projector.position.set(frontSurfaceX + 0.004, p.noseY - 0.048, side * (p.halfWidth * 0.62));
       shellGroup.add(projector);
 
-      const vEmblemArm = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.082, 0.018), alloyRimMat);
+      const vEmblemArm = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.082, 0.018), brightTrimMat);
       vEmblemArm.position.set(frontSurfaceX + 0.014, p.noseY - 0.015, side * 0.026);
       vEmblemArm.rotation.x = -side * 0.42;
       shellGroup.add(vEmblemArm);
@@ -1164,9 +1308,64 @@ export function Vehicle3DCanvas({
     const extraHeadMats: THREE.MeshStandardMaterial[] = [];
     const extraTailMats: THREE.MeshStandardMaterial[] = [];
     const extraGlassMats: THREE.MeshStandardMaterial[] = [];
+    const rimMats: THREE.MeshStandardMaterial[] = [alloyRimMat];
+    const caliperMats: THREE.MeshStandardMaterial[] = [caliperMat];
+    const rimMaterialCache = new Map<THREE.MeshStandardMaterial, THREE.MeshStandardMaterial>();
+    const caliperMaterialCache = new Map<THREE.MeshStandardMaterial, THREE.MeshStandardMaterial>();
 
     const matchesAny = (name: string, patterns: RegExp[]) =>
       patterns.some((re) => re.test(name));
+
+    // Some GLB wheel materials are shared with interior metal or exterior
+    // trim (vf-7's metal_gray is the worst offender). Material matchers are
+    // therefore applied only inside a wheel/rim/brake node subtree.
+    const wheelContextPattern = /wheel|rim|tyre|tire|brake|caliper|alloy|hub/i;
+    const hasWheelContext = (obj: THREE.Object3D): boolean => {
+      let current: THREE.Object3D | null = obj;
+      while (current) {
+        if (wheelContextPattern.test(current.name)) return true;
+        current = current.parent;
+      }
+      return false;
+    };
+
+    const cloneMaterialForRole = (
+      mat: THREE.MeshStandardMaterial,
+      cache: Map<THREE.MeshStandardMaterial, THREE.MeshStandardMaterial>,
+      collection: THREE.MeshStandardMaterial[],
+    ): THREE.MeshStandardMaterial => {
+      const existing = cache.get(mat);
+      if (existing) return existing;
+      const cloned = mat.clone() as THREE.MeshStandardMaterial;
+      cache.set(mat, cloned);
+      collection.push(cloned);
+      return cloned;
+    };
+
+    // createWheelAssembly in parametric-car.ts uses these stable mesh names
+    // for both the Mini and MPV shells. Matching object names (rather than
+    // the shared "Bright alloy" material name) keeps door handles, rails and
+    // brightwork out of the rim repaint.
+    const isParametricRimMesh = (obj: THREE.Object3D) =>
+      /^Wheel (machined lip|hub|aero spoke)$/i.test(obj.name);
+    const isParametricCaliperMesh = (obj: THREE.Object3D) => /^Brake caliper$/i.test(obj.name);
+
+    const applyRimStyleNow = (style: RimStyle) => {
+      const target = RIM_STYLE_TARGETS[style];
+      for (const mat of rimMats) {
+        mat.color.setHex(target.color);
+        mat.metalness = target.metalness;
+        mat.roughness = target.roughness;
+        mat.needsUpdate = true;
+      }
+    };
+
+    const applyCaliperColorNow = (color: THREE.Color) => {
+      for (const mat of caliperMats) {
+        mat.color.copy(color);
+        mat.needsUpdate = true;
+      }
+    };
 
     const updateShadowPlane = (box: THREE.Box3) => {
       const size = new THREE.Vector3();
@@ -1215,8 +1414,7 @@ export function Vehicle3DCanvas({
       );
       rt.fitDistance = nextFitDistance;
       const boundingRadius = rt.modelRadius ?? fallbackRadius;
-      controls.minDistance = Math.max(nextFitDistance * 0.55, boundingRadius * 1.15);
-      controls.maxDistance = nextFitDistance * 1.6;
+      applyOrbitConstraintsForPreset(controls, activePreset, nextFitDistance, boundingRadius);
       if (!reframe) return;
       rt.targetCamPos = positionForPreset(activePreset, nextFitDistance);
       rt.targetLookAt = new THREE.Vector3(...activePreset.target);
@@ -1278,6 +1476,7 @@ export function Vehicle3DCanvas({
       const curPaintHex =
         stateRef.current.accentHex || DEFAULT_PAINT[stateRef.current.slug] || "#B91C1C";
       const curXray = stateRef.current.xrayMode;
+      const curInteriorPeek = stateRef.current.interiorPeek;
       const curLights = stateRef.current.lightsOn;
       if (!runtimeRef.current.paintTween) {
         applyPaintStyle(paintMat, curPaintHex);
@@ -1300,13 +1499,34 @@ export function Vehicle3DCanvas({
               if (mat instanceof THREE.MeshStandardMaterial && (mat.map || glbConfig.useParametric)) {
                 mat.transparent = true;
                 mat.depthWrite = !curXray;
-                mat.opacity = curXray ? 0.14 : 0.78;
+                mat.opacity = curXray ? 0.14 : curInteriorPeek ? 0.12 : 0.78;
                 mat.needsUpdate = true;
                 if (!extraGlassMats.includes(mat)) extraGlassMats.push(mat);
                 return mat;
               }
               mat.dispose();
               return glassMat;
+            }
+
+            if (mat instanceof THREE.MeshStandardMaterial) {
+              // Parametric shells use stable mesh names because their alloy
+              // materials are shared with bright trim. GLB assets use the
+              // audited material contract, constrained to wheel subtrees so
+              // shared interior metalwork is never tinted.
+              if (glbConfig.useParametric && isParametricCaliperMesh(child)) {
+                return cloneMaterialForRole(mat, caliperMaterialCache, caliperMats);
+              }
+              if (glbConfig.useParametric && isParametricRimMesh(child)) {
+                return cloneMaterialForRole(mat, rimMaterialCache, rimMats);
+              }
+              if (hasWheelContext(child)) {
+                if (matchesAny(matName, glbConfig.caliperMatMatchers ?? [])) {
+                  return cloneMaterialForRole(mat, caliperMaterialCache, caliperMats);
+                }
+                if (matchesAny(matName, glbConfig.wheelMatMatchers ?? [])) {
+                  return cloneMaterialForRole(mat, rimMaterialCache, rimMats);
+                }
+              }
             }
 
             if (
@@ -1330,6 +1550,12 @@ export function Vehicle3DCanvas({
           child.material = Array.isArray(child.material) ? mapped : mapped[0];
         }
       });
+
+      // Newly cloned wheel materials must enter at the currently selected
+      // style even when the model finishes loading after the user toggled it.
+      applyRimStyleNow(stateRef.current.rimStyle);
+      const curPaintTarget = paintTargetForHex(curPaintHex);
+      applyCaliperColorNow(resolveCaliperColor(curPaintHex, curPaintTarget.lum));
 
       const maxAnisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
       modelRoot.traverse((child) => {
@@ -1421,11 +1647,15 @@ export function Vehicle3DCanvas({
       backdropMat,
       backdropVignetteColor,
       ringMat,
+      rimMats,
+      caliperMats,
       hemiLight,
       keyLight,
       fillLight,
+      rimLight,
       headBeamLeft,
       headBeamRight,
+      scene,
       camera,
       controls,
       fitDistance: initialFitDistance,
@@ -1473,6 +1703,8 @@ export function Vehicle3DCanvas({
         hiddenAt = null;
         const tween = runtimeRef.current.paintTween;
         if (tween) tween.t0 += pausedFor;
+        const rimTween = runtimeRef.current.rimTween;
+        if (rimTween) rimTween.t0 += pausedFor;
       }
     };
     const intersectionObserver = new IntersectionObserver((entries) => {
@@ -1544,7 +1776,27 @@ export function Vehicle3DCanvas({
         if (rt.ringMat && tween.fromRingEmissive && tween.toRingEmissive) {
           rt.ringMat.emissive.copy(tween.fromRingEmissive).lerp(tween.toRingEmissive, eased);
         }
+        if (rt.caliperMats && tween.fromCaliperColor && tween.toCaliperColor) {
+          for (const mat of rt.caliperMats) {
+            mat.color.copy(tween.fromCaliperColor).lerp(tween.toCaliperColor, eased);
+          }
+        }
         if (k >= 1) rt.paintTween = undefined;
+      }
+
+      const rimTween = rt.rimTween;
+      if (rimTween && rt.rimMats?.length) {
+        dirty = true;
+        const k = Math.min(1, (performance.now() - rimTween.t0) / rimTween.duration);
+        const eased = 1 - Math.pow(1 - k, 3);
+        const metalness = THREE.MathUtils.lerp(rimTween.fromMetalness, rimTween.toMetalness, eased);
+        const roughness = THREE.MathUtils.lerp(rimTween.fromRoughness, rimTween.toRoughness, eased);
+        for (const mat of rt.rimMats) {
+          mat.color.copy(rimTween.fromColor).lerp(rimTween.toColor, eased);
+          mat.metalness = metalness;
+          mat.roughness = roughness;
+        }
+        if (k >= 1) rt.rimTween = undefined;
       }
 
       if (rt.targetCamPos && rt.targetLookAt) {
@@ -1602,6 +1854,7 @@ export function Vehicle3DCanvas({
     const nextRing = resolveRingColor(targetHex, target.lum, isLight);
     const ringColor = isLight ? new THREE.Color(0x64748b) : nextRing;
     const ringEmissive = isLight ? new THREE.Color(0x94a3b8) : nextRing;
+    const caliperColor = resolveCaliperColor(targetHex, target.lum);
     if (!rt.paintMat) return;
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
       rt.paintTween = undefined;
@@ -1609,6 +1862,9 @@ export function Vehicle3DCanvas({
       if (rt.ringMat) {
         rt.ringMat.color.copy(ringColor);
         rt.ringMat.emissive.copy(ringEmissive);
+      }
+      for (const mat of rt.caliperMats ?? []) {
+        mat.color.copy(caliperColor);
       }
       return;
     }
@@ -1633,8 +1889,49 @@ export function Vehicle3DCanvas({
       toRingColor: ringColor,
       fromRingEmissive: rt.ringMat?.emissive.clone(),
       toRingEmissive: ringEmissive,
+      fromCaliperColor: rt.caliperMats?.[0]?.color.clone(),
+      toCaliperColor: caliperColor,
     };
   }, [accentHex, slug, studioTheme]);
+
+  // Live update wheel/rim style without touching paint, glazing, or trim.
+  useEffect(() => {
+    const rt = runtimeRef.current;
+    renderSignalRef.current = true;
+    const target = RIM_STYLE_TARGETS[rimStyle];
+    const first = rt.rimMats?.[0];
+    if (!first || !rt.rimMats) return;
+
+    const applyTarget = () => {
+      for (const mat of rt.rimMats ?? []) {
+        mat.color.setHex(target.color);
+        mat.metalness = target.metalness;
+        mat.roughness = target.roughness;
+        mat.needsUpdate = true;
+      }
+    };
+
+    const alreadyAtTarget =
+      first.color.getHex() === target.color &&
+      Math.abs(first.metalness - target.metalness) < 0.0001 &&
+      Math.abs(first.roughness - target.roughness) < 0.0001;
+    if (alreadyAtTarget || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      rt.rimTween = undefined;
+      applyTarget();
+      return;
+    }
+
+    rt.rimTween = {
+      t0: performance.now(),
+      duration: 350,
+      fromColor: first.color.clone(),
+      toColor: new THREE.Color(target.color),
+      fromMetalness: first.metalness,
+      toMetalness: target.metalness,
+      fromRoughness: first.roughness,
+      toRoughness: target.roughness,
+    };
+  }, [rimStyle]);
 
   // Live update headlights & taillights
   useEffect(() => {
@@ -1652,33 +1949,47 @@ export function Vehicle3DCanvas({
     if (rt.headBeamRight) rt.headBeamRight.intensity = lightsOn ? 9 : 0;
   }, [lightsOn]);
 
-  // Live update studio lighting theme (Dark Obsidian vs Light Pearl Showroom)
+  // Live update studio ambience (Sáng / Hoàng hôn / Đêm). Values are assigned
+  // directly rather than interpolated, so rapid cycling can never accumulate
+  // incomplete color math or NaNs.
   useEffect(() => {
     const rt = runtimeRef.current;
     renderSignalRef.current = true;
-    const isLight = studioTheme === "light";
+    const look = STUDIO_LOOKS[studioTheme] ?? STUDIO_LOOKS.dark;
     if (rt.floorDiscMat) {
-      rt.floorDiscMat.color.setHex(isLight ? 0xe5e7eb : 0x16161a);
-      rt.floorDiscMat.metalness = isLight ? 0.25 : 0.72;
-      rt.floorDiscMat.roughness = isLight ? 0.55 : 0.34;
+      rt.floorDiscMat.color.setHex(look.floorColor);
+      rt.floorDiscMat.metalness = look.floorMetalness;
+      rt.floorDiscMat.roughness = look.floorRoughness;
     }
     if (rt.backdropMat) {
-      rt.backdropMat.color.setHex(isLight ? 0xe5e7eb : 0x16161a);
-      rt.backdropMat.metalness = isLight ? 0.25 : 0.72;
-      rt.backdropMat.roughness = isLight ? 0.55 : 0.34;
+      rt.backdropMat.color.setHex(look.floorColor);
+      rt.backdropMat.metalness = look.floorMetalness;
+      rt.backdropMat.roughness = look.floorRoughness;
     }
     if (rt.backdropVignetteColor) {
-      rt.backdropVignetteColor.setHex(isLight ? 0xcbd5e1 : 0x09090b);
+      rt.backdropVignetteColor.setHex(look.vignetteColor);
     }
     if (rt.ringMat) {
-      rt.ringMat.emissiveIntensity = isLight ? 0.35 : 1.15;
+      rt.ringMat.emissiveIntensity = look.ringEmissiveIntensity;
     }
     if (rt.hemiLight) {
-      rt.hemiLight.groundColor.setHex(isLight ? 0xcbd5e1 : 0x0b0b0c);
-      rt.hemiLight.intensity = isLight ? 1.15 : 0.72;
+      rt.hemiLight.color.setHex(look.hemiSkyColor);
+      rt.hemiLight.groundColor.setHex(look.hemiGroundColor);
+      rt.hemiLight.intensity = look.hemiIntensity;
     }
-    if (rt.keyLight) rt.keyLight.intensity = isLight ? 1.95 : 1.85;
-    if (rt.fillLight) rt.fillLight.intensity = isLight ? 0.95 : 0.65;
+    if (rt.keyLight) {
+      rt.keyLight.color.setHex(look.keyColor);
+      rt.keyLight.intensity = look.keyIntensity;
+    }
+    if (rt.fillLight) {
+      rt.fillLight.color.setHex(look.fillColor);
+      rt.fillLight.intensity = look.fillIntensity;
+    }
+    if (rt.rimLight) {
+      rt.rimLight.color.setHex(look.rimColor);
+      rt.rimLight.intensity = look.rimIntensity;
+    }
+    if (rt.scene) rt.scene.environmentIntensity = look.envIntensity;
   }, [studioTheme]);
 
   // Live update EV Chassis / Battery X-Ray mode
@@ -1693,12 +2004,12 @@ export function Vehicle3DCanvas({
       rt.paintMat.needsUpdate = true;
     }
     if (rt.glassMat) {
-      rt.glassMat.opacity = xrayMode ? 0.14 : 0.84;
+      rt.glassMat.opacity = xrayMode ? 0.14 : interiorPeek ? 0.25 : 0.84;
       rt.glassMat.depthWrite = !xrayMode;
       rt.glassMat.needsUpdate = true;
     }
     for (const m of rt.extraGlassMats ?? []) {
-      m.opacity = xrayMode ? 0.14 : 0.84;
+      m.opacity = xrayMode ? 0.14 : interiorPeek ? 0.12 : 0.84;
       m.depthWrite = !xrayMode;
       m.needsUpdate = true;
     }
@@ -1706,7 +2017,7 @@ export function Vehicle3DCanvas({
     if (rt.hvCableMat) {
       rt.hvCableMat.emissiveIntensity = xrayMode ? 1.45 : 0.12;
     }
-  }, [xrayMode]);
+  }, [xrayMode, interiorPeek]);
 
   // Smooth camera preset transition
   useEffect(() => {
@@ -1718,6 +2029,13 @@ export function Vehicle3DCanvas({
     // framing the user just asked for, so prior manual positioning is no
     // longer protected from aspect-class refits.
     userMovedCamRef.current = false;
+    if (p.absolute) {
+      applyOrbitConstraintsForPreset(rt.controls, p, rt.fitDistance ?? 0, rt.modelRadius ?? 0);
+      rt.targetCamPos = positionForPreset(p, 0);
+      rt.targetLookAt = new THREE.Vector3(...p.target);
+      return;
+    }
+
     let distance = rt.fitDistance;
     if (rt.modelSize && rt.modelFitRadius !== undefined) {
       distance = fittedDistanceForPreset(
@@ -1729,11 +2047,11 @@ export function Vehicle3DCanvas({
         GLB_MODEL_CONFIG[slug]?.useParametric ? 1.19 : 1.12,
       );
       rt.fitDistance = distance;
-      const boundingRadius = rt.modelRadius ?? rt.modelFitRadius;
-      rt.controls.minDistance = Math.max(distance * 0.55, boundingRadius * 1.15);
-      rt.controls.maxDistance = distance * 1.6;
     }
     if (!distance) return;
+    const boundingRadius =
+      rt.modelRadius ?? rt.modelFitRadius ?? (GLB_MODEL_CONFIG[slug]?.targetLength ?? 4.5) / 2;
+    applyOrbitConstraintsForPreset(rt.controls, p, distance, boundingRadius);
     rt.targetCamPos = positionForPreset(p, distance);
     rt.targetLookAt = new THREE.Vector3(...p.target);
   }, [preset, resetSeq]);

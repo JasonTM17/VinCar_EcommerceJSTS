@@ -3,11 +3,13 @@
 import dynamic from "next/dynamic";
 import { useEffect, useRef, useState } from "react";
 import {
+  Armchair,
   Box,
   Camera,
   ChevronLeft,
   ChevronRight,
   Cpu,
+  Disc3,
   Image as ImageIcon,
   Info,
   Lightbulb,
@@ -19,6 +21,7 @@ import {
   RotateCcw,
   RotateCw,
   Sun,
+  Sunset,
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
@@ -30,8 +33,9 @@ import {
 } from "@/lib/car-assets";
 import { ColorStage } from "@/components/vehicles/ColorStage";
 import { detailTurntableMode } from "@/lib/storefront-ui";
-import { hasGlbModel, preferredCameraPreset } from "@/lib/vehicle-3d";
+import { hasGlbModel, preferredCameraPreset, supportsInteriorPeek } from "@/lib/vehicle-3d";
 import { CAMERA_PRESETS, type CameraPresetId } from "./camera-presets";
+import type { RimStyle, StudioTheme } from "./Vehicle3DCanvas";
 
 const Vehicle3DCanvas = dynamic(
   () => import("./Vehicle3DCanvas").then((mod) => mod.Vehicle3DCanvas),
@@ -59,6 +63,18 @@ function detectCanvasQuality(): "high" | "low" {
 function detectMotionOK(): boolean {
   if (typeof window === "undefined" || typeof window.matchMedia !== "function") return true;
   return !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
+const AMBIENCE_ORDER: StudioTheme[] = ["dark", "light", "sunset"];
+const AMBIENCE_LABEL: Record<StudioTheme, string> = {
+  dark: "Đêm",
+  light: "Sáng",
+  sunset: "Hoàng hôn",
+};
+
+function nextAmbience(theme: StudioTheme): StudioTheme {
+  const index = AMBIENCE_ORDER.indexOf(theme);
+  return AMBIENCE_ORDER[(index + 1) % AMBIENCE_ORDER.length] ?? "dark";
 }
 
 export type VehicleTurntableProps = {
@@ -109,7 +125,10 @@ export function VehicleTurntable({
   const [zoomTrigger, setZoomTrigger] = useState({ delta: 0, seq: 0 });
   const [rotateTrigger, setRotateTrigger] = useState({ deltaRad: 0, seq: 0 });
   const [xrayMode, setXrayMode] = useState(false);
-  const [studioTheme, setStudioTheme] = useState<"dark" | "light">("dark");
+  const [studioTheme, setStudioTheme] = useState<StudioTheme>("dark");
+  const [rimStyle, setRimStyle] = useState<RimStyle>("silver");
+  const [interiorPeek, setInteriorPeek] = useState(false);
+  const [shellFallback, setShellFallback] = useState(false);
   const [showHotspots, setShowHotspots] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
 
@@ -129,6 +148,11 @@ export function VehicleTurntable({
   const lastSeqRef = useRef(0);
   const swipeDoneRef = useRef(false);
   const autoSpinDefaultAppliedRef = useRef(false);
+  const interiorReturnPresetRef = useRef<CameraPresetId | null>(null);
+
+  const interiorAvailable = supportsInteriorPeek(slug) && !shellFallback;
+  const effectiveInteriorPeek = interiorPeek && interiorAvailable;
+  const visibleCameraPresets = CAMERA_PRESETS.filter((item) => item.id !== "cabin" || interiorAvailable);
 
   useEffect(() => {
     // Only auto-switch when the swatch itself changed for THIS vehicle —
@@ -161,6 +185,10 @@ export function VehicleTurntable({
     setTiltDeg(0);
     setZoom(1);
     setPan({ x: 0, y: 0 });
+    setRimStyle("silver");
+    setInteriorPeek(false);
+    setShellFallback(false);
+    interiorReturnPresetRef.current = null;
     setPreset(preferredCameraPreset(slug));
     setResetSeq((s) => s + 1);
   }, [slug]);
@@ -267,6 +295,20 @@ export function VehicleTurntable({
     setRotateTrigger((prev) => ({ deltaRad, seq: prev.seq + 1 }));
   };
 
+  const toggleInteriorPeek = () => {
+    if (!interiorAvailable) return;
+    const next = !effectiveInteriorPeek;
+    setInteriorPeek(next);
+    if (next) {
+      interiorReturnPresetRef.current = preset === "cabin" ? preferredCameraPreset(slug) : preset;
+      setPreset("cabin");
+    } else if (preset === "cabin") {
+      setPreset(interiorReturnPresetRef.current ?? preferredCameraPreset(slug));
+      interiorReturnPresetRef.current = null;
+    }
+    setResetSeq((s) => s + 1);
+  };
+
   const stepStudio = (delta: number) => {
     if (!spinViews?.length) return;
     setAutoSpin(false);
@@ -300,6 +342,8 @@ export function VehicleTurntable({
       }
     }
   };
+
+  const upcomingAmbience = nextAmbience(studioTheme);
 
   return (
     <figure
@@ -369,14 +413,51 @@ export function VehicleTurntable({
             <>
               <button
                 type="button"
-                aria-pressed={studioTheme === "light"}
-                onClick={() => setStudioTheme((prev) => (prev === "dark" ? "light" : "dark"))}
+                aria-pressed={studioTheme === "sunset" ? "mixed" : studioTheme === "light"}
+                aria-label={`Ánh sáng ${AMBIENCE_LABEL[studioTheme]}. Chuyển sang ${AMBIENCE_LABEL[upcomingAmbience]}`}
+                onClick={() => setStudioTheme((prev) => nextAmbience(prev))}
                 className="inline-flex items-center gap-1 rounded-full border border-[#C9C5BD]/20 px-2.5 py-1 text-[11px] font-semibold text-[#C9C5BD] hover:border-[#C9C5BD]/50 transition cursor-pointer"
-                title="Đổi nền Showroom Sáng / Tối"
+                title={`Ánh sáng: ${AMBIENCE_LABEL[studioTheme]}`}
               >
-                {studioTheme === "dark" ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
-                <span>{studioTheme === "dark" ? "Nền sáng" : "Nền tối"}</span>
+                {studioTheme === "light" ? (
+                  <Sun className="w-3.5 h-3.5" />
+                ) : studioTheme === "sunset" ? (
+                  <Sunset className="w-3.5 h-3.5" />
+                ) : (
+                  <Moon className="w-3.5 h-3.5" />
+                )}
+                <span>{AMBIENCE_LABEL[studioTheme]}</span>
               </button>
+              <button
+                type="button"
+                aria-pressed={rimStyle === "black"}
+                onClick={() => setRimStyle((prev) => (prev === "silver" ? "black" : "silver"))}
+                className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition cursor-pointer ${
+                  rimStyle === "black"
+                    ? "border-slate-300/80 bg-slate-500/20 text-slate-100"
+                    : "border-[#C9C5BD]/20 text-[#C9C5BD] hover:border-[#C9C5BD]/50"
+                }`}
+                title="Đổi màu mâm xe Bạc / Đen"
+              >
+                <Disc3 className="w-3.5 h-3.5" />
+                <span>Mâm xe: {rimStyle === "silver" ? "Bạc" : "Đen"}</span>
+              </button>
+              {interiorAvailable ? (
+                <button
+                  type="button"
+                  aria-pressed={effectiveInteriorPeek}
+                  onClick={toggleInteriorPeek}
+                  className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition cursor-pointer ${
+                    effectiveInteriorPeek
+                      ? "border-emerald-400/70 bg-emerald-500/15 text-emerald-200"
+                      : "border-[#C9C5BD]/20 text-[#C9C5BD] hover:border-[#C9C5BD]/50"
+                  }`}
+                  title="Xem nội thất qua kính và góc khoang lái"
+                >
+                  <Armchair className="w-3.5 h-3.5" />
+                  <span>Nội thất</span>
+                </button>
+              ) : null}
               <button
                 type="button"
                 aria-pressed={showHotspots}
@@ -425,7 +506,9 @@ export function VehicleTurntable({
             } overflow-hidden transition-colors duration-300 ${
               studioTheme === "light"
                 ? "bg-gradient-to-b from-[#F1F5F9] via-[#E2E8F0] to-[#CBD5E1]"
-                : "bg-gradient-to-b from-[#171920] via-[#111216] to-[#09090B]"
+                : studioTheme === "sunset"
+                  ? "bg-gradient-to-b from-[#352033] via-[#231820] to-[#120B0E]"
+                  : "bg-gradient-to-b from-[#171920] via-[#111216] to-[#09090B]"
             }`}
           >
             {accentHex && (
@@ -442,11 +525,17 @@ export function VehicleTurntable({
               xrayMode={xrayMode}
               autoSpin={autoSpin}
               studioTheme={studioTheme}
+              rimStyle={rimStyle}
+              interiorPeek={effectiveInteriorPeek}
               preset={preset}
               zoomTrigger={zoomTrigger}
               rotateTrigger={rotateTrigger}
               resetSeq={resetSeq}
               onWebglFallback={() => setViewMode(realViews ? "real" : "studio")}
+              onModelError={() => {
+                setShellFallback(true);
+                setInteriorPeek(false);
+              }}
             />
             {colorName && accentHex && (
               <div
@@ -779,11 +868,12 @@ export function VehicleTurntable({
               </button>
             ))
           : viewMode === "3d"
-            ? CAMERA_PRESETS.map((item) => (
+            ? visibleCameraPresets.map((item) => (
                 <button
                   key={item.id}
                   type="button"
                   onClick={() => {
+                    if (item.id === "cabin") setInteriorPeek(true);
                     setPreset(item.id);
                     setResetSeq((s) => s + 1);
                   }}
