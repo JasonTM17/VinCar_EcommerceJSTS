@@ -112,6 +112,20 @@ describe('CmsService.listPublishedPages', () => {
   });
 });
 
+describe('CmsService.getPageDetail', () => {
+  it('bounds revision metadata to the newest 50 versions', async () => {
+    const { service, tx } = makeService();
+    tx.cmsPage.findUnique.mockResolvedValue({ ...pageRow, revisions: [] });
+
+    const result = await service.getPageDetail('p1');
+
+    expect(result.revisions).toEqual([]);
+    expect(tx.cmsPage.findUnique).toHaveBeenCalledWith(expect.objectContaining({
+      include: { revisions: expect.objectContaining({ orderBy: { version: 'desc' }, take: 50 }) },
+    }));
+  });
+});
+
 describe('CmsService.createPage', () => {
   it('creates the page plus initial revision v1 and an audit record in one transaction', async () => {
     const { service, tx, audit } = makeService();
@@ -246,6 +260,39 @@ describe('CmsService.restore', () => {
     expect(audit.record).toHaveBeenCalledWith(tx, expect.objectContaining({ action: 'CMS_REVISION_RESTORED', meta: { restoredFromVersion: 1, newVersion: 5 } }));
     expect(events.emit).toHaveBeenCalledWith(expect.objectContaining({ action: 'restored', slug: 'home' }));
     expect(result.revision.version).toBe(5);
+  });
+
+  it('preserves SEO fields when a restored revision is published', async () => {
+    const { service, tx } = makeService();
+    const source = { id: 'r1', pageId: 'p1', version: 1, title: 'Old title', blocks: [{ type: 'rich-text', text: 'old' }], seoTitle: 'Old SEO', seoDescription: 'Old SEO description' };
+    const restoredRevision = { ...source, id: 'r5', version: 5 };
+    const restoredPage = { ...pageRow, title: source.title, blocks: source.blocks, seoTitle: source.seoTitle, seoDescription: source.seoDescription };
+    const publishedPage = { ...restoredPage, status: 'PUBLISHED', publishedVersion: 5, publishedAt: new Date('2026-04-04') };
+    tx.cmsPage.findUnique
+      .mockResolvedValueOnce(pageRow)
+      .mockResolvedValueOnce(restoredPage)
+      .mockResolvedValueOnce(publishedPage);
+    tx.cmsRevision.findFirst
+      .mockResolvedValueOnce(source)
+      .mockResolvedValueOnce({ id: 'r4', version: 4 })
+      .mockResolvedValueOnce(restoredRevision);
+    tx.cmsRevision.create.mockResolvedValue(restoredRevision);
+    tx.cmsPage.update
+      .mockResolvedValueOnce(restoredPage)
+      .mockResolvedValueOnce(publishedPage);
+    tx.cmsRevision.findUnique.mockResolvedValue(restoredRevision);
+
+    await service.restore('u1', 'p1', 'r1');
+    await service.publish('u1', 'p1');
+    const result = await service.getPublishedPageBySlug('home');
+
+    expect(tx.cmsRevision.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ seoTitle: 'Old SEO', seoDescription: 'Old SEO description' }),
+    }));
+    expect(tx.cmsPage.update).toHaveBeenNthCalledWith(1, expect.objectContaining({
+      data: expect.objectContaining({ seoTitle: 'Old SEO', seoDescription: 'Old SEO description' }),
+    }));
+    expect(result).toEqual(expect.objectContaining({ seoTitle: 'Old SEO', seoDescription: 'Old SEO description', publishedVersion: 5 }));
   });
 
   it('404s when the revision belongs to another page', async () => {

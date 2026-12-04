@@ -80,7 +80,7 @@ export class CmsService {
   async getPageDetail(id: string) {
     const page = await this.prisma.cmsPage.findUnique({
       where: { id },
-      include: { revisions: { orderBy: { version: 'desc' }, select: REVISION_META_SELECT } },
+      include: { revisions: { orderBy: { version: 'desc' }, take: 50, select: REVISION_META_SELECT } },
     });
     if (!page) throw new NotFoundException('Page not found');
     return page;
@@ -266,13 +266,15 @@ export class CmsService {
           version,
           title: source.title,
           blocks: source.blocks as unknown as Prisma.InputJsonValue,
+          seoTitle: source.seoTitle,
+          seoDescription: source.seoDescription,
           note: `Restored from version ${source.version}`,
           createdById: actorId ?? null,
         },
       });
       const updated = await tx.cmsPage.update({
         where: { id },
-        data: { title: source.title, blocks: source.blocks as unknown as Prisma.InputJsonValue, updatedById: actorId ?? null },
+        data: { title: source.title, blocks: source.blocks as unknown as Prisma.InputJsonValue, seoTitle: source.seoTitle, seoDescription: source.seoDescription, updatedById: actorId ?? null },
       });
       await this.audit.record(tx, {
         actorId: actorId ?? null,
