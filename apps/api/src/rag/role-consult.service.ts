@@ -62,13 +62,13 @@ export class RoleConsultService {
     const question = cleanQuestion(rawQuestion);
     await this.assertEnabled();
     const brief = await this.sellerBrief(dealerId);
-    const generation = await this.answer(question, SELLER_PROMPT, formatBrief(brief), sellerConsultText(brief));
+    const generation = await this.answer(question, SELLER_PROMPT, formatBrief(labelRecentOrders(brief)), sellerConsultText(brief));
     return { audience: 'seller' as const, question, brief, ...generation };
   }
 
   private async assertEnabled() {
     const enabled = await this.flags
-      .isEnabled(RAG_ROLE_CONSULT_FLAG, process.env.RAG_ROLE_CONSULT_ENABLED !== 'false')
+      .isEnabled(RAG_ROLE_CONSULT_FLAG, process.env.RAG_ROLE_CONSULT_ENABLED === 'true')
       .catch(() => false);
     if (!enabled) throw new ServiceUnavailableException(ROLE_CONSULT_DISABLED_MESSAGE);
   }
@@ -98,11 +98,14 @@ export class RoleConsultService {
   }
 
   private async sellerBrief(dealerId: string): Promise<SellerBrief> {
-    const [dealer, orders, units, upcomingTestDrives, payouts] = await Promise.all([
+    const [dealer, recentOrders, units, upcomingTestDrives, payouts] = await Promise.all([
       this.prisma.dealer.findUnique({ where: { id: dealerId }, select: { name: true } }),
+      // Newest first so the sample is deterministic. These are gross figures
+      // over recent orders, not the revenue math of /selling/revenue.
       this.prisma.order.findMany({
         where: { dealerId },
         select: { status: true, amountVnd: true },
+        orderBy: { createdAt: 'desc' },
         take: 5_000,
       }),
       this.prisma.vehicleUnit.count({ where: { dealerId, status: 'IN_STOCK' } }),
@@ -112,13 +115,13 @@ export class RoleConsultService {
         _sum: { amountVnd: true },
       }),
     ]);
-    const active = orders.filter((order) => order.status !== 'CANCELLED');
+    const active = recentOrders.filter((order) => order.status !== 'CANCELLED');
     const gmv = active.reduce((sum, order) => sum + order.amountVnd, 0n);
     return {
       audience: 'seller',
       dealerName: dealer?.name ?? 'Showroom',
-      orderCount: orders.length,
-      openOrderCount: orders.filter((order) => OPEN_ORDER_STATUSES.includes(order.status as (typeof OPEN_ORDER_STATUSES)[number])).length,
+      orderCount: recentOrders.length,
+      openOrderCount: recentOrders.filter((order) => OPEN_ORDER_STATUSES.includes(order.status as (typeof OPEN_ORDER_STATUSES)[number])).length,
       gmvVnd: gmv.toString(),
       inStockUnits: units,
       upcomingTestDrives,
@@ -160,10 +163,26 @@ function cleanQuestion(raw: string): string {
   return question;
 }
 
-function formatBrief(brief: BuyerBrief | SellerBrief): string {
+function formatBrief(brief: Record<string, unknown>): string {
   return Object.entries(brief)
     .map(([key, value]) => `${key}: ${value}`)
     .join('\n');
+}
+
+/** Prompt-facing keys only: the order figures sample recent orders, so the
+ * model must frame them as such instead of quoting them as revenue truth.
+ * The API-facing brief keeps its SellerBrief shape. */
+function labelRecentOrders(brief: SellerBrief): Record<string, unknown> {
+  return {
+    audience: brief.audience,
+    dealerName: brief.dealerName,
+    recentOrderCount: brief.orderCount,
+    recentOpenOrderCount: brief.openOrderCount,
+    recentOrdersGmvVnd: brief.gmvVnd,
+    inStockUnits: brief.inStockUnits,
+    upcomingTestDrives: brief.upcomingTestDrives,
+    pendingPayoutVnd: brief.pendingPayoutVnd,
+  };
 }
 
 function fallbackWithSources(

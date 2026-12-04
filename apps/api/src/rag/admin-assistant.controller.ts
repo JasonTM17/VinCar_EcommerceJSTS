@@ -1,4 +1,4 @@
-import { Body, Controller, ForbiddenException, Get, Post, ServiceUnavailableException, UseGuards } from '@nestjs/common';
+import { Body, Controller, ForbiddenException, Get, NotFoundException, Post, ServiceUnavailableException, UseGuards } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { AuthGuard } from '../auth/auth.guard';
 import { CurrentUser } from '../auth/current-user.decorator';
@@ -35,6 +35,16 @@ export class AdminAssistantController {
   @Get('consults')
   history(@CurrentUser() user: { role?: string }) {
     this.requireAdmin(user);
+    return this.historyWhenEnabled();
+  }
+
+  /** 404 rather than 503: while the assistant is disabled its history simply
+   * does not exist. Stays behind the guard so role rejection remains synchronous. */
+  private async historyWhenEnabled() {
+    const enabled = await this.flags
+      .isEnabled(RAG_ASSISTANT_FLAG, process.env.RAG_ADMIN_ASSISTANT_ENABLED === 'true')
+      .catch(() => false);
+    if (!enabled) throw new NotFoundException();
     return this.assistant.history();
   }
 

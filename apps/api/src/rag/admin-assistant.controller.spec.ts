@@ -1,4 +1,4 @@
-import { ForbiddenException, ServiceUnavailableException } from '@nestjs/common';
+import { ForbiddenException, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { AdminAssistantController } from './admin-assistant.controller';
 import type { AssistantService } from './assistant.service';
 import type { FeatureFlagService } from './feature-flag.service';
@@ -61,5 +61,31 @@ describe('AdminAssistantController', () => {
 
     await expect(controller.snapshot(user)).rejects.toBeInstanceOf(ServiceUnavailableException);
     expect(assistant.buildSnapshot).not.toHaveBeenCalled();
+  });
+
+  it('answers 404 for consult history while the assistant flag is off, without reading it', async () => {
+    const { controller, assistant, flags } = makeController({ flagEnabled: false });
+    const user = { sub: 'admin-1', role: 'ADMIN' };
+
+    await expect(controller.history(user)).rejects.toBeInstanceOf(NotFoundException);
+    expect(flags.isEnabled).toHaveBeenCalledWith('RAG_ADMIN_ASSISTANT_ENABLED', expect.any(Boolean));
+    expect(assistant.history).not.toHaveBeenCalled();
+  });
+
+  it('fails the consult history closed when the flag read itself fails', async () => {
+    const { controller, assistant, flags } = makeController();
+    (flags.isEnabled as jest.Mock).mockRejectedValue(new Error('flag db down'));
+    const user = { sub: 'admin-1', role: 'ADMIN' };
+
+    await expect(controller.history(user)).rejects.toBeInstanceOf(NotFoundException);
+    expect(assistant.history).not.toHaveBeenCalled();
+  });
+
+  it('serves the consult history while the assistant flag is on', async () => {
+    const { controller, assistant } = makeController({ flagEnabled: true });
+    const user = { sub: 'admin-1', role: 'ADMIN' };
+
+    await controller.history(user);
+    expect(assistant.history).toHaveBeenCalled();
   });
 });

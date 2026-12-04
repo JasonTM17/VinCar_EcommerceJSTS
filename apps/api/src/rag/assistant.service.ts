@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, ServiceUnavailableException } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { AuditService } from '../audit/audit.service';
 import { stripControlCharacters } from '../chat/chat-nlu';
@@ -38,6 +38,8 @@ const ASSISTANT_SYSTEM_PROMPT = [
  */
 @Injectable()
 export class AssistantService {
+  private readonly logger = new Logger(AssistantService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
@@ -125,35 +127,64 @@ export class AssistantService {
    */
   async buildSnapshot() {
     const since = new Date(Date.now() - ASSISTANT_SNAPSHOT_DAYS * 24 * 60 * 60 * 1000);
-    const [ordersByStatus, orderTotals, inventoryByStatus, outOfStockModels, refundsRequested, activeCoupons, runningCampaigns, marketingEvents, testDriveBookings, chatMessages, chatRows, consultRows] =
-      await Promise.all([
-        this.prisma.order.groupBy({ by: ['status'], where: { createdAt: { gte: since } }, _count: { _all: true } }),
-        this.prisma.order.aggregate({ where: { createdAt: { gte: since } }, _sum: { amountVnd: true, depositVnd: true } }),
-        this.prisma.vehicleUnit.groupBy({ by: ['status'], _count: { _all: true } }),
-        this.prisma.vehicleModel.findMany({
-          where: { status: 'PUBLISHED', units: { none: { status: 'IN_STOCK' } } },
-          select: { name: true, slug: true },
-          take: 10,
-          orderBy: { slug: 'asc' },
-        }),
-        this.prisma.refund.count({ where: { status: 'REQUESTED' } }),
-        this.prisma.coupon.count({ where: { status: 'ACTIVE', startsAt: { lte: new Date() }, endsAt: { gte: new Date() } } }),
-        this.prisma.marketingCampaign.count({ where: { status: 'RUNNING' } }),
-        this.prisma.marketingEvent.findMany({
-          where: { type: { in: ['SPEND', 'CONVERTED'] }, createdAt: { gte: since } },
-          select: { type: true, valueVnd: true, createdAt: true },
-        }),
-        this.prisma.testDrive.count({ where: { createdAt: { gte: since } } }),
-        this.prisma.chatMessage.count({ where: { createdAt: { gte: since } } }),
-        this.prisma.chatMessage.findMany({
-          where: { createdAt: { gte: since } },
-          select: { sessionId: true, role: true, metadata: true, createdAt: true },
-        }),
-        this.prisma.assistantConsult.findMany({
-          where: { createdAt: { gte: since } },
-          select: { mode: true, createdAt: true },
-        }),
-      ]);
+    const [
+      ordersByStatusResult,
+      orderTotalsResult,
+      inventoryByStatusResult,
+      outOfStockModelsResult,
+      refundsRequestedResult,
+      activeCouponsResult,
+      runningCampaignsResult,
+      marketingEventsResult,
+      testDriveBookingsResult,
+      chatMessagesResult,
+      chatRowsResult,
+      consultRowsResult,
+    ] = await Promise.allSettled([
+      this.prisma.order.groupBy({ by: ['status'], where: { createdAt: { gte: since } }, _count: { _all: true } }),
+      this.prisma.order.aggregate({ where: { createdAt: { gte: since } }, _sum: { amountVnd: true, depositVnd: true } }),
+      this.prisma.vehicleUnit.groupBy({ by: ['status'], _count: { _all: true } }),
+      this.prisma.vehicleModel.findMany({
+        where: { status: 'PUBLISHED', units: { none: { status: 'IN_STOCK' } } },
+        select: { name: true, slug: true },
+        take: 10,
+        orderBy: { slug: 'asc' },
+      }),
+      this.prisma.refund.count({ where: { status: 'REQUESTED' } }),
+      this.prisma.coupon.count({ where: { status: 'ACTIVE', startsAt: { lte: new Date() }, endsAt: { gte: new Date() } } }),
+      this.prisma.marketingCampaign.count({ where: { status: 'RUNNING' } }),
+      this.prisma.marketingEvent.findMany({
+        where: { type: { in: ['SPEND', 'CONVERTED'] }, createdAt: { gte: since } },
+        select: { type: true, valueVnd: true, createdAt: true },
+      }),
+      this.prisma.testDrive.count({ where: { createdAt: { gte: since } } }),
+      this.prisma.chatMessage.count({ where: { createdAt: { gte: since } } }),
+      this.prisma.chatMessage.findMany({
+        where: { createdAt: { gte: since } },
+        select: { sessionId: true, role: true, metadata: true, createdAt: true },
+        orderBy: { createdAt: 'desc' },
+        take: 200,
+      }),
+      this.prisma.assistantConsult.findMany({
+        where: { createdAt: { gte: since } },
+        select: { mode: true, createdAt: true },
+      }),
+    ]);
+
+    // A failed branch degrades to its empty fallback instead of rejecting the
+    // whole consult; the desc-bounded chat read is flipped back to ascending.
+    const ordersByStatus = this.settleBranch(ordersByStatusResult, 'ordersByStatus', []);
+    const orderTotals = this.settleBranch(orderTotalsResult, 'orderTotals', { _sum: { amountVnd: null, depositVnd: null } });
+    const inventoryByStatus = this.settleBranch(inventoryByStatusResult, 'inventoryByStatus', []);
+    const outOfStockModels = this.settleBranch(outOfStockModelsResult, 'outOfStockModels', []);
+    const refundsRequested = this.settleBranch(refundsRequestedResult, 'refundsRequested', 0);
+    const activeCoupons = this.settleBranch(activeCouponsResult, 'activeCoupons', 0);
+    const runningCampaigns = this.settleBranch(runningCampaignsResult, 'runningCampaigns', 0);
+    const marketingEvents = this.settleBranch(marketingEventsResult, 'marketingEvents', []);
+    const testDriveBookings = this.settleBranch(testDriveBookingsResult, 'testDriveBookings', 0);
+    const chatMessages = this.settleBranch(chatMessagesResult, 'chatMessages', 0);
+    const chatRows = this.settleBranch(chatRowsResult, 'chatRows', []).reverse();
+    const consultRows = this.settleBranch(consultRowsResult, 'consultRows', []);
 
     const marketing = windowedMarketingTotals(marketingEvents, since);
     const chatbotUsage = chatbotUsageAggregate(chatRows, consultRows, since);
@@ -176,6 +207,17 @@ export class AssistantService {
       chatMessages,
       chatbotUsage,
     };
+  }
+
+  /** One rejected snapshot branch logs a warning and degrades to its empty
+   * fallback so the consult still answers from the branches that succeeded. */
+  private settleBranch<T>(result: PromiseSettledResult<T>, label: string, fallback: T): T {
+    if (result.status === 'fulfilled') return result.value;
+    this.logger.warn(
+      `assistant snapshot branch "${label}" failed; using the empty fallback`,
+      result.reason instanceof Error ? result.reason.stack : String(result.reason),
+    );
+    return fallback;
   }
 
   private async generate(

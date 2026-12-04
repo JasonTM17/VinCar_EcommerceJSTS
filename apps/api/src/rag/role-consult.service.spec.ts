@@ -65,6 +65,47 @@ describe('RoleConsultService', () => {
     expect(index.retrieve).not.toHaveBeenCalled();
   });
 
+  describe('env bootstrap default', () => {
+    const ENV_KEY = 'RAG_ROLE_CONSULT_ENABLED';
+    const original = process.env[ENV_KEY];
+
+    afterEach(() => {
+      if (original === undefined) delete process.env[ENV_KEY];
+      else process.env[ENV_KEY] = original;
+    });
+
+    function envDefaultService() {
+      const llm = jest.fn().mockResolvedValue('Trả lời.');
+      const made = makeService({ llm });
+      // No DB row: isEnabled falls back to the env bootstrap default.
+      (made.flags as unknown as { isEnabled: jest.Mock }).isEnabled.mockImplementation(
+        (_key: string, envDefault: boolean) => Promise.resolve(envDefault),
+      );
+      return { ...made, llm };
+    }
+
+    it.each([['unset', undefined], ['0', '0'], ['false ', 'false '], ['false', 'false']])(
+      'stays disabled and never calls the provider when RAG_ROLE_CONSULT_ENABLED is %s',
+      async (_label, value) => {
+        if (value === undefined) delete process.env[ENV_KEY];
+        else process.env[ENV_KEY] = value;
+        const { service, prisma, llm, index } = envDefaultService();
+
+        await expect(service.buyer('user-1', 'Đơn của tôi thế nào?')).rejects.toBeInstanceOf(ServiceUnavailableException);
+        expect(llm).not.toHaveBeenCalled();
+        expect(prisma.order.findMany).not.toHaveBeenCalled();
+        expect(index.retrieve).not.toHaveBeenCalled();
+      },
+    );
+
+    it('enables the consult when RAG_ROLE_CONSULT_ENABLED is exactly true', async () => {
+      process.env[ENV_KEY] = 'true';
+      const { service } = envDefaultService();
+      const result = await service.buyer('user-1', 'Đơn của tôi thế nào?');
+      expect(result.audience).toBe('buyer');
+    });
+  });
+
   it('scopes a seller consult to requireSeller and never selects a customer', async () => {
     const { service, prisma, selling } = makeService();
     const result = await service.seller({ sub: 'seller-1', email: 's@e.test', role: 'SELLER' }, 'Tồn kho thế nào?');
@@ -79,6 +120,17 @@ describe('RoleConsultService', () => {
     expect(result.brief.dealerName).toBe('Lạc Việt Quận 1');
     expect(result.answer).toContain('Lạc Việt Quận 1');
     expect(result.mode).toBe('extractive');
+  });
+
+  it('samples the seller orders newest-first so the brief is deterministic', async () => {
+    const { service, prisma } = makeService();
+    await service.seller({ sub: 'seller-1', email: 's@e.test', role: 'SELLER' }, 'Tồn kho thế nào?');
+    expect(prisma.order.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { dealerId: 'd-own' },
+        orderBy: { createdAt: 'desc' },
+      }),
+    );
   });
 
   it('rejects a caller who is not allowed into a dealer before reading data', async () => {

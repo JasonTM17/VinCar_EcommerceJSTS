@@ -5,6 +5,7 @@ import type { FeatureFlagService } from './feature-flag.service';
 import type { RagIndexService } from './rag-index.service';
 import type { RagLlmClient } from './rag-llm.client';
 import { AssistantService } from './assistant.service';
+import { ASSISTANT_HISTORY_TAKE } from './rag.constants';
 
 function snapshotResult() {
   return {
@@ -137,6 +138,54 @@ describe('AssistantService', () => {
     expect(result.mode).toBe('extractive');
     expect(result.citations).toEqual([]);
     expect(result.answer).toContain('Nhận định 30 ngày');
+  });
+
+  it('bounds the history read with a take and newest-first ordering', async () => {
+    const { service, prisma } = makeService({ flagEnabled: true, llm: 'ok' });
+
+    await service.history();
+
+    expect((prisma as unknown as { assistantConsult: { findMany: jest.Mock } }).assistantConsult.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ take: ASSISTANT_HISTORY_TAKE, orderBy: { createdAt: 'desc' } }),
+    );
+  });
+
+  it('bounds the chat message read to the newest rows in descending order', async () => {
+    const { service, prisma } = makeService({ flagEnabled: true, llm: 'ok' });
+
+    await service.buildSnapshot();
+
+    expect((prisma as unknown as { chatMessage: { findMany: jest.Mock } }).chatMessage.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ orderBy: { createdAt: 'desc' }, take: 200 }),
+    );
+  });
+
+  it('resolves the snapshot with the empty fallback when one branch rejects, logging the failure', async () => {
+    const { service, prisma } = makeService({ flagEnabled: true, llm: 'ok' });
+    (prisma as unknown as { refund: { count: jest.Mock } }).refund.count.mockRejectedValue(new Error('refund table down'));
+    const logger = (service as unknown as { logger: { warn: (...args: unknown[]) => void } }).logger;
+    const warn = jest.spyOn(logger, 'warn').mockImplementation(() => undefined);
+
+    const snapshot = await service.buildSnapshot();
+
+    expect(snapshot.refundsRequested).toBe(0);
+    expect(snapshot.orderCount).toBe(2);
+    expect(snapshot.grossValueVnd).toBe('2000000000');
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('refundsRequested'), expect.anything());
+  });
+
+  it('still completes and persists a consult when one snapshot branch rejects', async () => {
+    const { service, prisma, tx } = makeService({ flagEnabled: true, llm: 'ok' });
+    (prisma as unknown as { order: { groupBy: jest.Mock } }).order.groupBy.mockRejectedValue(new Error('order table down'));
+    const logger = (service as unknown as { logger: { warn: (...args: unknown[]) => void } }).logger;
+    jest.spyOn(logger, 'warn').mockImplementation(() => undefined);
+
+    const result = await service.consult('admin-1', 'Tồn kho thế nào?');
+
+    expect(result.snapshot.orderCount).toBe(0);
+    expect(result.snapshot.ordersByStatus).toEqual([]);
+    expect(result.snapshot.testDriveBookings).toBe(4);
+    expect(tx.assistantConsult.create).toHaveBeenCalled();
   });
 
   it('numbers internal citations by source, not by chunk', async () => {
