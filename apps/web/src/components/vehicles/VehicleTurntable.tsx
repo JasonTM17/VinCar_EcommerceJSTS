@@ -259,7 +259,7 @@ export function VehicleTurntable({
       ref={figureRef}
       onKeyDown={handleKeyDown}
       tabIndex={0}
-      className={`overflow-hidden rounded-2xl border border-[#C9C5BD]/20 bg-[#111113] text-[#F5F3EE] shadow-xl focus:outline-none ${className}`}
+      className={`overflow-hidden rounded-2xl border border-[#C9C5BD]/20 bg-[#111113] text-[#F5F3EE] shadow-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-[#C9C5BD] focus-visible:ring-inset ${className}`}
     >
       {/* Top Mode Selector Bar */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#C9C5BD]/15 bg-[#0E0E10] px-4 py-2.5">
@@ -267,6 +267,7 @@ export function VehicleTurntable({
           {hasGlbModel(slug) ? (
           <button
             type="button"
+            aria-pressed={viewMode === "3d"}
             onClick={() => setViewMode("3d")}
             className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-semibold transition cursor-pointer ${
               viewMode === "3d"
@@ -281,6 +282,7 @@ export function VehicleTurntable({
           {realViews && (
             <button
               type="button"
+              aria-pressed={viewMode === "real"}
               onClick={() => {
                 setViewMode("real");
                 setZoom(1);
@@ -298,6 +300,7 @@ export function VehicleTurntable({
           )}
           <button
             type="button"
+            aria-pressed={viewMode === "studio"}
             onClick={() => {
               setViewMode("studio");
               setZoom(1);
@@ -319,6 +322,7 @@ export function VehicleTurntable({
             <>
               <button
                 type="button"
+                aria-pressed={studioTheme === "light"}
                 onClick={() => setStudioTheme((prev) => (prev === "dark" ? "light" : "dark"))}
                 className="inline-flex items-center gap-1 rounded-full border border-[#C9C5BD]/20 px-2.5 py-1 text-[11px] font-semibold text-[#C9C5BD] hover:border-[#C9C5BD]/50 transition cursor-pointer"
                 title="Đổi nền Showroom Sáng / Tối"
@@ -328,6 +332,7 @@ export function VehicleTurntable({
               </button>
               <button
                 type="button"
+                aria-pressed={showHotspots}
                 onClick={() => setShowHotspots((prev) => !prev)}
                 className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition cursor-pointer ${
                   showHotspots
@@ -341,6 +346,7 @@ export function VehicleTurntable({
               </button>
               <button
                 type="button"
+                aria-pressed={xrayMode}
                 onClick={() => setXrayMode((prev) => !prev)}
                 className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-semibold transition cursor-pointer ${
                   xrayMode
@@ -600,6 +606,7 @@ export function VehicleTurntable({
 
           <button
             type="button"
+            aria-pressed={autoSpin}
             onClick={() => setAutoSpin((p) => !p)}
             className={`w-8 h-8 rounded-[2px] flex items-center justify-center transition cursor-pointer ${
               autoSpin ? "bg-[#C9C5BD] text-[#0B0B0C]" : "text-[#F5F3EE] hover:bg-white/10"
@@ -668,6 +675,7 @@ export function VehicleTurntable({
               <div className="w-5 h-px bg-[#C9C5BD]/20 my-0.5" />
               <button
                 type="button"
+                aria-pressed={lightsOn}
                 onClick={() => setLightsOn((prev) => !prev)}
                 className={`w-8 h-8 rounded-[2px] flex items-center justify-center transition cursor-pointer ${
                   lightsOn ? "bg-[#C9C5BD] text-[#0B0B0C]" : "text-[#F5F3EE] hover:bg-white/10"
@@ -694,7 +702,7 @@ export function VehicleTurntable({
       </div>
 
       {/* Bottom Photo Thumbnails / Camera / Angle Selector Strip */}
-      <figcaption className="flex flex-wrap items-center gap-2 border-t border-[#C9C5BD]/15 bg-[#0E0E10] p-3">
+      <figcaption className="flex flex-nowrap items-center gap-2 overflow-x-auto whitespace-nowrap [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden border-t border-[#C9C5BD]/15 bg-[#0E0E10] p-3">
         {viewMode === "real" && realViews
           ? realViews.map((photo, idx) => (
               <button
@@ -705,7 +713,7 @@ export function VehicleTurntable({
                   setRealIdx(idx);
                 }}
                 aria-current={idx === realIdx ? "true" : undefined}
-                className={`inline-flex items-center gap-2 pr-3 pl-1 py-1 rounded-full text-[11px] font-medium transition cursor-pointer ${
+                className={`inline-flex shrink-0 items-center gap-2 pr-3 pl-1 py-1 rounded-full text-[11px] font-medium transition cursor-pointer ${
                   idx === realIdx
                     ? "bg-[#C9C5BD] text-[#0B0B0C]"
                     : "border border-[#C9C5BD]/20 text-[#C9C5BD] hover:bg-white/5"
@@ -729,7 +737,8 @@ export function VehicleTurntable({
                     setResetSeq((s) => s + 1);
                   }}
                   aria-current={preset === item.id ? "true" : undefined}
-                  className={`px-3 py-1.5 rounded-full text-[11px] font-medium transition cursor-pointer ${
+                  aria-label={item.label}
+                  className={`shrink-0 px-3 py-1.5 rounded-full text-[11px] font-medium transition cursor-pointer ${
                     preset === item.id
                       ? "bg-[#C9C5BD] text-[#0B0B0C]"
                       : "border border-[#C9C5BD]/20 text-[#C9C5BD] hover:bg-white/5"
@@ -747,7 +756,7 @@ export function VehicleTurntable({
                     setAngleIdx(idx);
                   }}
                   aria-current={idx === angleIdx ? "true" : undefined}
-                  className={`px-3 py-1.5 rounded-full text-[11px] font-medium transition cursor-pointer ${
+                  className={`shrink-0 px-3 py-1.5 rounded-full text-[11px] font-medium transition cursor-pointer ${
                     idx === angleIdx
                       ? "bg-[#C9C5BD] text-[#0B0B0C]"
                       : "border border-[#C9C5BD]/20 text-[#C9C5BD] hover:bg-white/5"
@@ -757,7 +766,7 @@ export function VehicleTurntable({
                 </button>
               ))}
 
-        <span className="ml-auto text-[11px] uppercase tracking-[0.14em] text-[#C9C5BD]/80" aria-live="polite">
+        <span className="ml-auto shrink-0 text-[11px] uppercase tracking-[0.14em] text-[#C9C5BD]/80" aria-live="polite">
           {viewMode === "3d"
             ? (CAMERA_PRESETS.find((c) => c.id === preset)?.label ?? "3D")
             : (activePhoto?.label ?? "Studio")}
