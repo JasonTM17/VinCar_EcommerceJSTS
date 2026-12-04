@@ -5,7 +5,7 @@ import type { FeatureFlagService } from './feature-flag.service';
 import type { RagIndexService } from './rag-index.service';
 import type { RagLlmClient } from './rag-llm.client';
 import { AssistantService } from './assistant.service';
-import { ASSISTANT_HISTORY_TAKE } from './rag.constants';
+import { ASSISTANT_HISTORY_TAKE, ASSISTANT_SNAPSHOT_DAYS } from './rag.constants';
 
 function snapshotResult() {
   return {
@@ -32,15 +32,20 @@ function makePrisma() {
     coupon: { count: jest.fn().mockResolvedValue(2) },
     marketingCampaign: { count: jest.fn().mockResolvedValue(1) },
     marketingEvent: {
-      aggregate: jest.fn().mockResolvedValue({ _sum: { valueVnd: 500_000_000n } }),
-      findMany: jest.fn().mockResolvedValue([]),
+      // No findMany on purpose: the snapshot must aggregate server-side, so a
+      // row-scanning implementation has nothing to call here.
+      groupBy: jest.fn().mockResolvedValue([]),
     },
     testDrive: { count: jest.fn().mockResolvedValue(4) },
     chatMessage: {
       count: jest.fn().mockResolvedValue(30),
       findMany: jest.fn().mockResolvedValue([]),
     },
-    assistantConsult: { findMany: jest.fn().mockResolvedValue([]) },
+    assistantConsult: {
+      // findMany serves history() only; the snapshot must use groupBy.
+      groupBy: jest.fn().mockResolvedValue([]),
+      findMany: jest.fn().mockResolvedValue([]),
+    },
     $transaction: jest.fn(async (fn: (client: unknown) => Promise<unknown>) => fn(tx)),
   };
   return { prisma: prisma as unknown as PrismaService, tx };
@@ -140,13 +145,13 @@ describe('AssistantService', () => {
     expect(result.answer).toContain('Nhận định 30 ngày');
   });
 
-  it('bounds the history read with a take and newest-first ordering', async () => {
+  it('bounds the history read with a take and a deterministic newest-first ordering', async () => {
     const { service, prisma } = makeService({ flagEnabled: true, llm: 'ok' });
 
     await service.history();
 
     expect((prisma as unknown as { assistantConsult: { findMany: jest.Mock } }).assistantConsult.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({ take: ASSISTANT_HISTORY_TAKE, orderBy: { createdAt: 'desc' } }),
+      expect.objectContaining({ take: ASSISTANT_HISTORY_TAKE, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }] }),
     );
   });
 
@@ -216,33 +221,38 @@ describe('AssistantService', () => {
     expect(String(result.answer).match(/\[\d+\]/g)?.every((label) => label === '[1]')).toBe(true);
   });
 
-  it('counts in-window SPEND and CONVERTED only and leaves out-of-window rows out of the snapshot', async () => {
+  it('aggregates in-window SPEND and CONVERTED sums server-side instead of scanning event rows', async () => {
     const { service, prisma } = makeService({ flagEnabled: true, llm: 'ok' });
-    const inside = new Date(Date.now() - 24 * 60 * 60 * 1000);
-    const outside = new Date(Date.now() - 40 * 24 * 60 * 60 * 1000);
-    (prisma as unknown as { marketingEvent: { findMany: jest.Mock } }).marketingEvent.findMany.mockResolvedValue([
-      { type: 'SPEND', valueVnd: 100n, createdAt: inside },
-      { type: 'SPEND', valueVnd: 999n, createdAt: outside },
-      { type: 'CONVERTED', valueVnd: 250n, createdAt: inside },
-      { type: 'CONVERTED', valueVnd: 1n, createdAt: outside },
-      { type: 'SENT', valueVnd: 5_000n, createdAt: inside },
+    const db = prisma as unknown as { marketingEvent: { groupBy: jest.Mock; findMany?: jest.Mock } };
+    expect(db.marketingEvent.findMany).toBeUndefined();
+    db.marketingEvent.groupBy.mockResolvedValue([
+      { type: 'SPEND', _sum: { valueVnd: 100n } },
+      { type: 'CONVERTED', _sum: { valueVnd: 250n } },
     ]);
 
     const snapshot = await service.buildSnapshot();
 
+    expect(db.marketingEvent.groupBy).toHaveBeenCalledWith({
+      by: ['type'],
+      where: { type: { in: ['SPEND', 'CONVERTED'] }, createdAt: { gte: expect.any(Date) } },
+      _sum: { valueVnd: true },
+    });
+    const since = db.marketingEvent.groupBy.mock.calls[0][0].where.createdAt.gte as Date;
+    const windowMs = Date.now() - since.getTime();
+    expect(windowMs).toBeGreaterThanOrEqual(ASSISTANT_SNAPSHOT_DAYS * 24 * 60 * 60 * 1000 - 5_000);
+    expect(windowMs).toBeLessThan((ASSISTANT_SNAPSHOT_DAYS + 1) * 24 * 60 * 60 * 1000);
     expect(snapshot.marketingSpendVnd).toBe('100');
     expect(snapshot.attributedValueVnd).toBe('250');
     expect(snapshot.marketingRoas).toBe(2.5);
     expect(snapshot.chatMessages).toBe(30);
   });
 
-  it('returns null marketing ROAS when in-window spend is 0', async () => {
+  it('returns null marketing ROAS when in-window spend is 0 or null', async () => {
     const { service, prisma } = makeService({ flagEnabled: true, llm: 'ok' });
-    const inside = new Date(Date.now() - 24 * 60 * 60 * 1000);
-    const outside = new Date(Date.now() - 40 * 24 * 60 * 60 * 1000);
-    (prisma as unknown as { marketingEvent: { findMany: jest.Mock } }).marketingEvent.findMany.mockResolvedValue([
-      { type: 'SPEND', valueVnd: 999n, createdAt: outside },
-      { type: 'CONVERTED', valueVnd: 250n, createdAt: inside },
+    const db = prisma as unknown as { marketingEvent: { groupBy: jest.Mock } };
+    db.marketingEvent.groupBy.mockResolvedValue([
+      { type: 'SPEND', _sum: { valueVnd: null } },
+      { type: 'CONVERTED', _sum: { valueVnd: 250n } },
     ]);
 
     const snapshot = await service.buildSnapshot();
@@ -252,13 +262,46 @@ describe('AssistantService', () => {
     expect(snapshot.marketingRoas).toBeNull();
   });
 
-  it('splits chatbot usage into rule-based, grounded llm with a citation, grounded extractive without a citation, a user question, and both consult modes, excluding out-of-window rows', async () => {
+  it('degrades to zero marketing totals instead of failing the snapshot when the marketing groupBy rejects', async () => {
+    const { service, prisma } = makeService({ flagEnabled: true, llm: 'ok' });
+    (prisma as unknown as { marketingEvent: { groupBy: jest.Mock } }).marketingEvent.groupBy.mockRejectedValue(
+      new Error('events table down'),
+    );
+    const logger = (service as unknown as { logger: { warn: (...args: unknown[]) => void } }).logger;
+    const warn = jest.spyOn(logger, 'warn').mockImplementation(() => undefined);
+
+    const snapshot = await service.buildSnapshot();
+
+    expect(snapshot.marketingSpendVnd).toBe('0');
+    expect(snapshot.attributedValueVnd).toBe('0');
+    expect(snapshot.marketingRoas).toBeNull();
+    expect(snapshot.orderCount).toBe(2);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('marketingByType'), expect.anything());
+  });
+
+  it('degrades to zero consult counts instead of failing the snapshot when the consult groupBy rejects', async () => {
+    const { service, prisma } = makeService({ flagEnabled: true, llm: 'ok' });
+    (prisma as unknown as { assistantConsult: { groupBy: jest.Mock } }).assistantConsult.groupBy.mockRejectedValue(
+      new Error('consult table down'),
+    );
+    const logger = (service as unknown as { logger: { warn: (...args: unknown[]) => void } }).logger;
+    const warn = jest.spyOn(logger, 'warn').mockImplementation(() => undefined);
+
+    const snapshot = await service.buildSnapshot();
+
+    expect(snapshot.chatbotUsage.consultsLlm).toBe(0);
+    expect(snapshot.chatbotUsage.consultsExtractive).toBe(0);
+    expect(snapshot.orderCount).toBe(2);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('consultsByMode'), expect.anything());
+  });
+
+  it('splits chatbot usage into rule-based, grounded llm with a citation, grounded extractive without a citation, a user question, and both consult modes counted server-side, excluding out-of-window rows', async () => {
     const { service, prisma } = makeService({ flagEnabled: true, llm: 'ok' });
     const inside = new Date(Date.now() - 24 * 60 * 60 * 1000);
     const outside = new Date(Date.now() - 40 * 24 * 60 * 60 * 1000);
     const db = prisma as unknown as {
       chatMessage: { findMany: jest.Mock };
-      assistantConsult: { findMany: jest.Mock };
+      assistantConsult: { groupBy: jest.Mock; findMany: jest.Mock };
     };
     db.chatMessage.findMany.mockResolvedValue([
       { sessionId: 's1', role: 'USER', metadata: { pageContext: '/xe' }, createdAt: inside },
@@ -283,10 +326,11 @@ describe('AssistantService', () => {
       },
       { sessionId: 's3', role: 'USER', metadata: null, createdAt: outside },
     ]);
-    db.assistantConsult.findMany.mockResolvedValue([
-      { mode: 'llm', createdAt: inside },
-      { mode: 'extractive', createdAt: inside },
-      { mode: 'llm', createdAt: outside },
+    // Counts deliberately larger than any small row sample: the snapshot must
+    // surface the server-side groupBy counts, not a re-count of scanned rows.
+    db.assistantConsult.groupBy.mockResolvedValue([
+      { mode: 'llm', _count: { _all: 250 } },
+      { mode: 'extractive', _count: { _all: 120 } },
     ]);
 
     const snapshot = await service.buildSnapshot();
@@ -294,9 +338,12 @@ describe('AssistantService', () => {
     expect(db.chatMessage.findMany).toHaveBeenCalledWith(
       expect.objectContaining({ select: { sessionId: true, role: true, metadata: true, createdAt: true } }),
     );
-    expect(db.assistantConsult.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({ select: { mode: true, createdAt: true } }),
-    );
+    expect(db.assistantConsult.findMany).not.toHaveBeenCalled();
+    expect(db.assistantConsult.groupBy).toHaveBeenCalledWith({
+      by: ['mode'],
+      where: { createdAt: { gte: expect.any(Date) } },
+      _count: { _all: true },
+    });
     expect(snapshot.chatMessages).toBe(30);
     expect(snapshot.chatbotUsage).toEqual({
       sessionsTouched: 2,
@@ -306,8 +353,8 @@ describe('AssistantService', () => {
       groundedLlmReplies: 1,
       groundedExtractiveReplies: 1,
       groundedWithCitation: 1,
-      consultsLlm: 1,
-      consultsExtractive: 1,
+      consultsLlm: 250,
+      consultsExtractive: 120,
       groundedRate: 0.6667,
       citationRate: 0.5,
     });

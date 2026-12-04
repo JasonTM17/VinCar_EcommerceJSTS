@@ -96,7 +96,9 @@ export class AssistantService {
 
   history() {
     return this.prisma.assistantConsult.findMany({
-      orderBy: { createdAt: 'desc' },
+      // The id tiebreaker makes the order total: rows sharing a createdAt
+      // timestamp no longer depend on the physical scan order.
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: ASSISTANT_HISTORY_TAKE,
       select: {
         id: true,
@@ -135,11 +137,11 @@ export class AssistantService {
       refundsRequestedResult,
       activeCouponsResult,
       runningCampaignsResult,
-      marketingEventsResult,
+      marketingByTypeResult,
       testDriveBookingsResult,
       chatMessagesResult,
       chatRowsResult,
-      consultRowsResult,
+      consultsByModeResult,
     ] = await Promise.allSettled([
       this.prisma.order.groupBy({ by: ['status'], where: { createdAt: { gte: since } }, _count: { _all: true } }),
       this.prisma.order.aggregate({ where: { createdAt: { gte: since } }, _sum: { amountVnd: true, depositVnd: true } }),
@@ -153,9 +155,13 @@ export class AssistantService {
       this.prisma.refund.count({ where: { status: 'REQUESTED' } }),
       this.prisma.coupon.count({ where: { status: 'ACTIVE', startsAt: { lte: new Date() }, endsAt: { gte: new Date() } } }),
       this.prisma.marketingCampaign.count({ where: { status: 'RUNNING' } }),
-      this.prisma.marketingEvent.findMany({
+      // Server-side sums per type: the windowed totals below only ever summed
+      // valueVnd by type, so scanning every row of the 30-day window was pure
+      // transfer cost and grew without bound.
+      this.prisma.marketingEvent.groupBy({
+        by: ['type'],
         where: { type: { in: ['SPEND', 'CONVERTED'] }, createdAt: { gte: since } },
-        select: { type: true, valueVnd: true, createdAt: true },
+        _sum: { valueVnd: true },
       }),
       this.prisma.testDrive.count({ where: { createdAt: { gte: since } } }),
       this.prisma.chatMessage.count({ where: { createdAt: { gte: since } } }),
@@ -165,9 +171,12 @@ export class AssistantService {
         orderBy: { createdAt: 'desc' },
         take: 200,
       }),
-      this.prisma.assistantConsult.findMany({
+      // Per-mode counts only — the usage aggregate never consumed anything
+      // else from these rows, so the count happens in the database.
+      this.prisma.assistantConsult.groupBy({
+        by: ['mode'],
         where: { createdAt: { gte: since } },
-        select: { mode: true, createdAt: true },
+        _count: { _all: true },
       }),
     ]);
 
@@ -180,14 +189,28 @@ export class AssistantService {
     const refundsRequested = this.settleBranch(refundsRequestedResult, 'refundsRequested', 0);
     const activeCoupons = this.settleBranch(activeCouponsResult, 'activeCoupons', 0);
     const runningCampaigns = this.settleBranch(runningCampaignsResult, 'runningCampaigns', 0);
-    const marketingEvents = this.settleBranch(marketingEventsResult, 'marketingEvents', []);
+    const marketingByType = this.settleBranch(marketingByTypeResult, 'marketingByType', []);
     const testDriveBookings = this.settleBranch(testDriveBookingsResult, 'testDriveBookings', 0);
     const chatMessages = this.settleBranch(chatMessagesResult, 'chatMessages', 0);
     const chatRows = this.settleBranch(chatRowsResult, 'chatRows', []).reverse();
-    const consultRows = this.settleBranch(consultRowsResult, 'consultRows', []);
+    const consultsByMode = this.settleBranch(consultsByModeResult, 'consultsByMode', []);
 
-    const marketing = windowedMarketingTotals(marketingEvents, since);
-    const chatbotUsage = chatbotUsageAggregate(chatRows, consultRows, since);
+    // The groupBy where clause already fixes the window, so one synthetic
+    // in-window row per type carries the exact server-side sum into the
+    // shared totals helper — the money figures are aggregated, never sliced.
+    const marketing = windowedMarketingTotals(
+      marketingByType.map((row) => ({ type: row.type, valueVnd: row._sum.valueVnd ?? 0n, createdAt: since })),
+      since,
+    );
+    // chatbotUsageAggregate derives only per-mode counts from the consult
+    // rows (consultsLlm/consultsExtractive), so the exact groupBy counts
+    // replace that loop directly instead of re-expanding one row per consult.
+    const consultCountByMode = new Map(consultsByMode.map((row) => [row.mode, row._count._all] as const));
+    const chatbotUsage = {
+      ...chatbotUsageAggregate(chatRows, [], since),
+      consultsLlm: consultCountByMode.get('llm') ?? 0,
+      consultsExtractive: consultCountByMode.get('extractive') ?? 0,
+    };
 
     return {
       windowDays: ASSISTANT_SNAPSHOT_DAYS,

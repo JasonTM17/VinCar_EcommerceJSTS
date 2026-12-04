@@ -8,7 +8,12 @@ import type { SellingService } from '../selling/selling.service';
 
 function makeService(options?: { enabled?: boolean; llm?: jest.Mock }) {
   const prisma = {
-    order: { findMany: jest.fn().mockResolvedValue([{ status: 'PENDING_DEPOSIT', depositVnd: 1000n, amountVnd: 5000n }]) },
+    order: {
+      // amountVnd stays on the default rows because the seller brief reduces
+      // it; the buyer sample reads status only.
+      findMany: jest.fn().mockResolvedValue([{ status: 'PENDING_DEPOSIT', amountVnd: 5000n }]),
+      aggregate: jest.fn().mockResolvedValue({ _sum: { depositVnd: 1000n } }),
+    },
     quote: { count: jest.fn().mockResolvedValue(1) },
     testDrive: { count: jest.fn().mockResolvedValue(2) },
     dealer: { findUnique: jest.fn().mockResolvedValue({ name: 'Lạc Việt Quận 1' }) },
@@ -62,6 +67,7 @@ describe('RoleConsultService', () => {
     const { service, prisma, index } = makeService({ enabled: false });
     await expect(service.buyer('user-1', 'Đơn của tôi thế nào?')).rejects.toBeInstanceOf(ServiceUnavailableException);
     expect(prisma.order.findMany).not.toHaveBeenCalled();
+    expect(prisma.order.aggregate).not.toHaveBeenCalled();
     expect(index.retrieve).not.toHaveBeenCalled();
   });
 
@@ -148,5 +154,49 @@ describe('RoleConsultService', () => {
     expect(result.brief.depositDueVnd).toBe('1000');
     expect(result.answer).toContain('1000');
     expect(result.audience).toBe('buyer');
+  });
+
+  it('derives depositDueVnd from the server-side aggregate, never from the bounded sample', async () => {
+    const { service, prisma } = makeService();
+    // The slice sums to 1000n while the server-side aggregate is 47900000n —
+    // an implementation reading money from the bounded slice can only produce
+    // the wrong figure here, which is what makes this test fail before the fix.
+    prisma.order.findMany.mockResolvedValue([
+      { status: 'PENDING_DEPOSIT', depositVnd: 1000n },
+      { status: 'DEPOSIT_PAID', depositVnd: 500n },
+    ]);
+    prisma.order.aggregate.mockResolvedValue({ _sum: { depositVnd: 47_900_000n } });
+
+    const result = await service.buyer('user-1', 'Tôi còn phải cọc bao nhiêu?');
+
+    expect(prisma.order.aggregate).toHaveBeenCalledWith({
+      where: { userId: 'user-1', status: 'PENDING_DEPOSIT' },
+      _sum: { depositVnd: true },
+    });
+    expect(result.brief.depositDueVnd).toBe('47900000');
+    expect(result.answer).toContain('47900000');
+  });
+
+  it('reads a null deposit aggregate as zero instead of crashing the consult', async () => {
+    const { service, prisma } = makeService();
+    prisma.order.findMany.mockResolvedValue([]);
+    prisma.order.aggregate.mockResolvedValue({ _sum: { depositVnd: null } });
+
+    const result = await service.buyer('user-1', 'Tôi còn phải cọc bao nhiêu?');
+
+    expect(result.brief.depositDueVnd).toBe('0');
+  });
+
+  it('bounds the buyer order sample newest-first and selects status only for the counts', async () => {
+    const { service, prisma } = makeService();
+
+    await service.buyer('user-1', 'Đơn của tôi thế nào?');
+
+    expect(prisma.order.findMany).toHaveBeenCalledWith({
+      where: { userId: 'user-1' },
+      select: { status: true },
+      orderBy: { createdAt: 'desc' },
+      take: 200,
+    });
   });
 });

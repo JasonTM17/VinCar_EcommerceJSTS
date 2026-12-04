@@ -74,24 +74,29 @@ export class RoleConsultService {
   }
 
   private async buyerBrief(userId: string): Promise<BuyerBrief> {
-    const [orders, activeQuotes, upcomingTestDrives] = await Promise.all([
+    const [orders, depositDue, activeQuotes, upcomingTestDrives] = await Promise.all([
+      // Counts-only sample, newest first so it is deterministic. Money never
+      // comes from this slice: depositDueVnd is aggregated server-side over
+      // every PENDING_DEPOSIT order, so it stays exact past the 200-row cap.
       this.prisma.order.findMany({
         where: { userId },
-        select: { status: true, depositVnd: true },
+        select: { status: true },
+        orderBy: { createdAt: 'desc' },
         take: 200,
+      }),
+      this.prisma.order.aggregate({
+        where: { userId, status: 'PENDING_DEPOSIT' },
+        _sum: { depositVnd: true },
       }),
       this.prisma.quote.count({ where: { userId, status: 'ACTIVE', expiresAt: { gt: new Date() } } }),
       this.prisma.testDrive.count({ where: { userId, status: 'CONFIRMED' } }),
     ]);
     const open = orders.filter((order) => OPEN_ORDER_STATUSES.includes(order.status as (typeof OPEN_ORDER_STATUSES)[number]));
-    const depositDue = orders
-      .filter((order) => order.status === 'PENDING_DEPOSIT')
-      .reduce((sum, order) => sum + order.depositVnd, 0n);
     return {
       audience: 'buyer',
       orderCount: orders.length,
       openOrderCount: open.length,
-      depositDueVnd: depositDue.toString(),
+      depositDueVnd: (depositDue._sum.depositVnd ?? 0n).toString(),
       upcomingTestDrives,
       activeQuotes,
     };
