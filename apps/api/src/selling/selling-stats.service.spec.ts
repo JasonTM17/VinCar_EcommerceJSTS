@@ -250,13 +250,19 @@ describe('SellingStatsService window validation and scoping', () => {
       expect.objectContaining({ where: expect.objectContaining({ dealerId: 'd-own' }) }),
     );
 
-    // ADMIN and DEALER_MANAGER must name the dealer they are inspecting.
+    // ADMIN must name the dealer; a DEALER_MANAGER defaults to their bound
+    // dealer and can never inspect another one.
     await expect(service.stats(ADMIN)).rejects.toThrow('dealerId required');
-    await expect(service.stats(MANAGER)).rejects.toThrow('dealerId required');
     await service.stats(ADMIN, 'd-picked');
     expect(prisma.order.findMany).toHaveBeenLastCalledWith(
       expect.objectContaining({ where: expect.objectContaining({ dealerId: 'd-picked' }) }),
     );
+
+    await service.stats(MANAGER); // no query: pinned to the bound dealer 'd-own'
+    expect(prisma.order.findMany).toHaveBeenLastCalledWith(
+      expect.objectContaining({ where: expect.objectContaining({ dealerId: 'd-own' }) }),
+    );
+    await expect(service.stats(MANAGER, 'd-other')).rejects.toThrow('Dealer scope mismatch');
 
     await expect(service.stats(CUSTOMER, 'd1')).rejects.toThrow(ForbiddenException);
   });

@@ -113,4 +113,68 @@ describe('OrdersService', () => {
       expect(tx.marketingEvent.deleteMany).toHaveBeenCalledWith({ where: { orderId: 'ord-1', type: 'CONVERTED' } });
     });
   });
+
+  describe('cancel dealer scope', () => {
+    function makeCancelTx(order: unknown, managerRecord: unknown) {
+      return {
+        user: { findUnique: jest.fn().mockResolvedValue(managerRecord) },
+        order: {
+          findUnique: jest.fn().mockResolvedValue(order),
+          updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+          update: jest.fn().mockResolvedValue({ id: 'ord-1', status: 'CANCELLED', payments: [], refunds: [] }),
+        },
+        refund: { findFirst: jest.fn(), create: jest.fn() },
+        inventoryReservation: { findUnique: jest.fn().mockResolvedValue(null) },
+        couponRedemption: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
+        marketingEvent: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
+      };
+    }
+
+    function makeCancelService(tx: unknown) {
+      const prisma = { $transaction: jest.fn(async (cb: (tx2: unknown) => unknown) => cb(tx)) };
+      return makeService(prisma);
+    }
+
+    it('rejects a DEALER_MANAGER cancelling another dealer\'s order before any write', async () => {
+      const order = { id: 'ord-1', userId: 'u-buyer', dealerId: 'd-other', status: 'PENDING_DEPOSIT', payments: [] };
+      const tx = makeCancelTx(order, { dealerId: 'd-own' });
+      const service = makeCancelService(tx);
+      await expect(service.cancel('u-manager', 'DEALER_MANAGER', 'ord-1')).rejects.toThrow('Order belongs to another dealer');
+      expect(tx.order.updateMany).not.toHaveBeenCalled();
+    });
+
+    it('fails closed for an unbound DEALER_MANAGER', async () => {
+      const order = { id: 'ord-1', userId: 'u-buyer', dealerId: 'd-any', status: 'PENDING_DEPOSIT', payments: [] };
+      const tx = makeCancelTx(order, { dealerId: null });
+      const service = makeCancelService(tx);
+      await expect(service.cancel('u-manager', 'DEALER_MANAGER', 'ord-1')).rejects.toThrow('Order belongs to another dealer');
+      expect(tx.order.updateMany).not.toHaveBeenCalled();
+    });
+
+    it('lets a DEALER_MANAGER cancel their own dealer\'s order', async () => {
+      const order = { id: 'ord-1', userId: 'u-buyer', dealerId: 'd-own', status: 'PENDING_DEPOSIT', payments: [] };
+      const tx = makeCancelTx(order, { dealerId: 'd-own' });
+      const service = makeCancelService(tx);
+      await service.cancel('u-manager', 'DEALER_MANAGER', 'ord-1');
+      expect(tx.order.updateMany).toHaveBeenCalledWith({ where: { id: 'ord-1', status: 'PENDING_DEPOSIT' }, data: { status: 'CANCELLED' } });
+    });
+
+    it('never loads the user record when ADMIN cancels (platform-wide)', async () => {
+      const order = { id: 'ord-1', userId: 'u-buyer', dealerId: 'd-any', status: 'PENDING_DEPOSIT', payments: [] };
+      const tx = makeCancelTx(order, null);
+      const service = makeCancelService(tx);
+      await service.cancel('u-admin', 'ADMIN', 'ord-1');
+      expect(tx.user.findUnique).not.toHaveBeenCalled();
+      expect(tx.order.updateMany).toHaveBeenCalled();
+    });
+
+    it('never dealer-scopes a manager cancelling their own purchase', async () => {
+      const order = { id: 'ord-1', userId: 'u-manager', dealerId: 'd-other', status: 'PENDING_DEPOSIT', payments: [] };
+      const tx = makeCancelTx(order, { dealerId: 'd-own' });
+      const service = makeCancelService(tx);
+      await service.cancel('u-manager', 'DEALER_MANAGER', 'ord-1');
+      expect(tx.user.findUnique).not.toHaveBeenCalled();
+      expect(tx.order.updateMany).toHaveBeenCalled();
+    });
+  });
 });

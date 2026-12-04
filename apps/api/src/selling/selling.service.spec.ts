@@ -69,15 +69,35 @@ describe('SellingService.requireSeller', () => {
     await expect(service.requireSeller(SELLER)).rejects.toThrow('Seller has no dealer bound');
   });
 
-  it('requires an explicit dealerId from ADMIN and DEALER_MANAGER', async () => {
+  it('requires an explicit dealerId from ADMIN, resolved without a user lookup', async () => {
     const { service, prisma } = makeService();
     await expect(service.requireSeller(ADMIN)).rejects.toThrow(BadRequestException);
     await expect(service.requireSeller(ADMIN)).rejects.toThrow('dealerId required');
-    await expect(service.requireSeller(MANAGER)).rejects.toThrow('dealerId required');
 
     await expect(service.requireSeller(ADMIN, 'd-admin-pick')).resolves.toBe('d-admin-pick');
-    await expect(service.requireSeller(MANAGER, 'd-manager-pick')).resolves.toBe('d-manager-pick');
-    expect(prisma.user.findUnique).not.toHaveBeenCalled(); // the JWT is trusted for admins, no DB lookup
+    expect(prisma.user.findUnique).not.toHaveBeenCalled(); // platform-wide admins name the dealer, no DB lookup
+  });
+
+  it('pins DEALER_MANAGER to the dealer bound on their user record', async () => {
+    const { service } = makeService({ user: { dealerId: 'd-own' } });
+    // An absent query defaults to the bound dealer; naming it is accepted.
+    await expect(service.requireSeller(MANAGER)).resolves.toBe('d-own');
+    await expect(service.requireSeller(MANAGER, 'd-own')).resolves.toBe('d-own');
+  });
+
+  it('rejects a DEALER_MANAGER naming another dealer, before any data is read', async () => {
+    const { service, prisma } = makeService({ user: { dealerId: 'd-own' } });
+    await expect(service.requireSeller(MANAGER, 'd-other')).rejects.toThrow(ForbiddenException);
+    await expect(service.requireSeller(MANAGER, 'd-other')).rejects.toThrow('Dealer scope mismatch');
+    // The scope resolution is the only lookup allowed: no dealer data may load.
+    expect(prisma.order.findMany).not.toHaveBeenCalled();
+    expect(prisma.payout.findMany).not.toHaveBeenCalled();
+  });
+
+  it('fails closed for an unbound DEALER_MANAGER', async () => {
+    const { service } = makeService({ user: { dealerId: null } });
+    await expect(service.requireSeller(MANAGER)).rejects.toThrow('Dealer scope mismatch');
+    await expect(service.requireSeller(MANAGER, 'd-any')).rejects.toThrow('Dealer scope mismatch');
   });
 
   it('rejects every other role', async () => {
@@ -265,9 +285,11 @@ describe('Selling module and controller wiring', () => {
       expect.objectContaining({ where: { dealerId: 'd-own', status: 'DELIVERED' }, take: 100 }),
     );
 
-    await controller.revenue(MANAGER, { dealerId: 'd-manager-pick', months: 6 });
+    // A DEALER_MANAGER is pinned to their bound dealer exactly like a seller:
+    // the query may name it but can never widen the scope.
+    await controller.revenue(MANAGER, { dealerId: 'd-own', months: 6 });
     expect(prisma.order.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({ where: expect.objectContaining({ dealerId: 'd-manager-pick' }) }),
+      expect.objectContaining({ where: expect.objectContaining({ dealerId: 'd-own' }) }),
     );
   });
 });

@@ -1,5 +1,6 @@
-import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { resolveDealerId } from '../common/dealer-scope';
 
 /** JWT payload attached to the request by AuthGuard; @CurrentUser() returns this. */
 export interface AuthUser {
@@ -24,22 +25,13 @@ export class SellingService {
   constructor(private readonly prisma: PrismaService) {}
 
   /**
-   * Resolves which dealer's data the caller may see. The JWT never carries a
-   * dealerId, so a SELLER's binding is loaded from the user record and any
-   * dealerId query is ignored for them; ADMIN/DEALER_MANAGER must name the
-   * dealer explicitly so scope is never implied.
+   * Resolves which dealer's data the caller may see. The pinning rule lives in
+   * common/dealer-scope.ts: the binding is always loaded server-side from the
+   * user record, so a DEALER_MANAGER is pinned to their own dealer exactly like
+   * a SELLER, while ADMIN stays platform-wide with an explicit dealerId.
    */
   async requireSeller(user: AuthUser, dealerIdQuery?: string): Promise<string> {
-    if (user.role === 'SELLER') {
-      const record = await this.prisma.user.findUnique({ where: { id: user.sub }, select: { dealerId: true } });
-      if (!record?.dealerId) throw new ForbiddenException('Seller has no dealer bound');
-      return record.dealerId;
-    }
-    if (user.role === 'ADMIN' || user.role === 'DEALER_MANAGER') {
-      if (!dealerIdQuery) throw new BadRequestException('dealerId required');
-      return dealerIdQuery;
-    }
-    throw new ForbiddenException('Sellers only');
+    return resolveDealerId(this.prisma, user, dealerIdQuery);
   }
 
   /** Seller dashboard; every figure is derived here from the database with an explicit formula. */

@@ -119,6 +119,14 @@ export class OrdersService {
       const order = await tx.order.findUnique({ where: { id }, include: { payments: true } });
       if (!order) throw new NotFoundException('Order not found');
       if (order.userId !== userId && !ADMIN_ROLES.includes(role)) throw new ForbiddenException('Not your order');
+      // Cancelling someone else's order is a dealer-scoped staff action: a
+      // DEALER_MANAGER may only cancel orders owned by their own bound dealer,
+      // resolved server-side from the user record (never the JWT). An unbound
+      // manager matches no dealer, so the check fails closed.
+      if (order.userId !== userId && role === 'DEALER_MANAGER') {
+        const manager = await tx.user.findUnique({ where: { id: userId }, select: { dealerId: true } });
+        if (!manager?.dealerId || manager.dealerId !== order.dealerId) throw new ForbiddenException('Order belongs to another dealer');
+      }
       if (order.status === 'CANCELLED') throw new BadRequestException('Order already cancelled');
       if (order.status === 'DELIVERED') throw new BadRequestException('Delivered orders cannot be cancelled');
 
