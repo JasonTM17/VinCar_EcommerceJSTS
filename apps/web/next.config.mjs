@@ -1,6 +1,70 @@
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const dirname = path.dirname(fileURLToPath(import.meta.url));
+
+// The API origin the browser connects to — CSP connect-src takes origins
+// only, so the /api/v1 path segment is stripped.
+function apiOrigin() {
+  const raw = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000/api/v1";
+  try {
+    return new URL(raw).origin;
+  } catch {
+    return "http://localhost:4000";
+  }
+}
+
+// Interim hardening while the session token still lives in localStorage
+// (the httpOnly-cookie migration is a documented follow-up). script-src keeps
+// 'unsafe-inline' because Next.js serializes hydration data into inline boot
+// scripts and there is no per-request nonce pipeline yet; style-src keeps it
+// for antd's CSS-in-JS. The meaningful rails here: external script injection
+// is blocked, framing is denied everywhere, and connect-src whitelists the
+// exact API origin a token thief could exfiltrate to.
+function contentSecurityPolicy() {
+  return [
+    "default-src 'self'",
+    "base-uri 'self'",
+    "frame-ancestors 'none'",
+    "form-action 'self'",
+    "object-src 'none'",
+    `connect-src 'self' ${apiOrigin()}`,
+    "img-src 'self' data: https:",
+    "script-src 'self' 'unsafe-inline'",
+    "style-src 'self' 'unsafe-inline'",
+    "font-src 'self' data:",
+  ].join("; ");
+}
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
-  output: "standalone",
+  async headers() {
+    const headers = [
+      { key: "X-Content-Type-Options", value: "nosniff" },
+      { key: "X-Frame-Options", value: "DENY" },
+      { key: "Referrer-Policy", value: "no-referrer" },
+      { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
+      { key: "Content-Security-Policy", value: contentSecurityPolicy() },
+    ];
+    if (process.env.NODE_ENV === "production") {
+      headers.push({ key: "Strict-Transport-Security", value: "max-age=31536000; includeSubDomains" });
+    }
+    // One catch-all source: every storefront/admin/seller route is covered,
+    // including routes added later without a headers update.
+    return [{ source: "/:path*", headers }];
+  },
+  // Standalone output exists for the self-hosted Docker image. On Vercel it
+  // conflicts with the build-output API (the nested monorepo path inside
+  // .next/standalone breaks output collection), so it stays off there —
+  // VERCEL=1 is set for every Vercel build, local prebuilt ones included.
+  output: process.env.VERCEL ? undefined : "standalone",
+  turbopack: {
+    // pnpm monorepo: dependencies resolve through symlinks into the
+    // workspace-root virtual store, so the root must be the repo root —
+    // auto-detection fails in environments that build the app directory
+    // without the lockfile-visible parent chain (e.g. Vercel CLI builds).
+    root: path.join(dirname, "..", ".."),
+  },
   images: {
     // Standalone output serves /public assets directly without the image
     // optimizer, so components use plain <img> with explicit width/height
