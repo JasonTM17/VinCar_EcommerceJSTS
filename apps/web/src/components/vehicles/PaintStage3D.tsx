@@ -4,7 +4,7 @@ import dynamic from "next/dynamic";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Pause, Play } from "lucide-react";
 import { ColorStage } from "@/components/vehicles/ColorStage";
-import { GLB_MODEL_CONFIG, hasGlbModel, resolvePaintHex } from "@/lib/vehicle-3d";
+import { GLB_MODEL_CONFIG, hasGlbModel, preferredCameraPreset, resolvePaintHex } from "@/lib/vehicle-3d";
 
 const Vehicle3DCanvas = dynamic(
   () => import("./Vehicle3DCanvas").then((mod) => mod.Vehicle3DCanvas),
@@ -191,7 +191,7 @@ export function PaintStage3D({
             xrayMode={false}
             autoSpin={quality === "high" && motionOK && !userPaused}
             studioTheme="dark"
-            preset="hero34"
+            preset={preferredCameraPreset(slug)}
             zoomTrigger={ZERO_ZOOM_TRIGGER}
             resetSeq={0}
             quality={quality ?? "high"}

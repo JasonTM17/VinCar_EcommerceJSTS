@@ -2,6 +2,10 @@
 // purpose: pages use this to branch on model availability without pulling the
 // WebGL bundle into their chunk (the canvas dynamic-imports three itself).
 
+// Type-only import: erased at compile time, so this module stays runtime-free
+// of the component tree (camera-presets.ts is itself a pure module).
+import type { CameraPresetId } from "@/components/vehicles/camera-presets";
+
 export type GlbModelConfig = {
   url: string;
   targetLength: number;
@@ -97,8 +101,27 @@ export const DEFAULT_PAINT: Record<string, string> = {
   "vf-cargo": "#64686B",
 };
 
+// Per-slug opening camera preset for the 3D stage/turntable; slugs without
+// an entry fall back to the "hero34" three-quarter showcase angle.
+//
+// P-10 (plans/vibe-teamlead/PLAN-POLISH.md): vf-9 is sold as a 7-seat MPV,
+// but the only GLB asset available for it (lv-7-mpv.glb, above) is sports-car
+// shaped and replacing the asset is out of scope. The presentation
+// mitigation is to open vf-9 on the side profile instead of the 3/4 hero:
+// in profile the low silhouette reads as a sleek sport-wagon design, while
+// the hero34 angle exposes the aggressive sports-car stance that contradicts
+// the MPV positioning. Drop this entry once a true MPV-shaped lv-7 asset
+// lands — do not "fix" it by editing the GLB.
+export const PREFERRED_CAMERA_PRESET: Partial<Record<string, CameraPresetId>> = {
+  "vf-9": "side",
+};
+
 export function hasGlbModel(slug: string): boolean {
   return Object.prototype.hasOwnProperty.call(GLB_MODEL_CONFIG, slug);
+}
+
+export function preferredCameraPreset(slug: string): CameraPresetId {
+  return PREFERRED_CAMERA_PRESET[slug] ?? "hero34";
 }
 
 export function resolvePaintHex(colorHex: string | null | undefined, slug: string): string {

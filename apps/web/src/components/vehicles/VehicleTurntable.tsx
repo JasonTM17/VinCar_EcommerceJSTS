@@ -30,7 +30,7 @@ import {
 } from "@/lib/car-assets";
 import { ColorStage } from "@/components/vehicles/ColorStage";
 import { detailTurntableMode } from "@/lib/storefront-ui";
-import { hasGlbModel } from "@/lib/vehicle-3d";
+import { hasGlbModel, preferredCameraPreset } from "@/lib/vehicle-3d";
 import { CAMERA_PRESETS, type CameraPresetId } from "./camera-presets";
 
 const Vehicle3DCanvas = dynamic(
@@ -77,7 +77,9 @@ export function VehicleTurntable({
       hasReal: Boolean(realViews?.length),
     }),
   );
-  const [preset, setPreset] = useState<CameraPresetId>("hero34");
+  // Opening preset is per-slug (P-10, see lib/vehicle-3d.ts): vf-9 opens on
+  // its side profile, every other slug on the hero34 showcase angle.
+  const [preset, setPreset] = useState<CameraPresetId>(preferredCameraPreset(slug));
   const [resetSeq, setResetSeq] = useState(0);
   const [zoomTrigger, setZoomTrigger] = useState({ delta: 0, seq: 0 });
   const [rotateTrigger, setRotateTrigger] = useState({ deltaRad: 0, seq: 0 });
@@ -114,7 +116,7 @@ export function VehicleTurntable({
     setTiltDeg(0);
     setZoom(1);
     setPan({ x: 0, y: 0 });
-    setPreset("hero34");
+    setPreset(preferredCameraPreset(slug));
     setResetSeq((s) => s + 1);
   }, [slug]);
 
@@ -656,7 +658,9 @@ export function VehicleTurntable({
             onClick={() => {
               setAutoSpin(false);
               if (viewMode === "3d") {
-                setPreset("hero34");
+                // Reset returns to the slug's opening preset (hero34 for
+                // every slug except vf-9, per the P-10 mitigation).
+                setPreset(preferredCameraPreset(slug));
                 setResetSeq((s) => s + 1);
               } else {
                 setZoom(1);
