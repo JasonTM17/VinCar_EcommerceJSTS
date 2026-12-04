@@ -109,14 +109,15 @@ export default function AdminOperations() {
     setBusy(true);
     setError("");
     try {
-      const result = await apiFetch<{ released: number }>("/admin/inventory/release-expired", {
+      const result = await apiFetch<{ released: number; remaining?: number }>("/admin/inventory/release-expired", {
         method: "POST",
         token: token(),
       });
-      void message.success(`Đã giải phóng ${result.released} lượt giữ chỗ hết hạn.`);
+      const backlog = typeof result.remaining === "number" && result.remaining > 0 ? ` Còn ${result.remaining} lượt chờ lượt quét sau.` : "";
+      void message.success(`Đã giải phóng ${result.released} lượt giữ chỗ hết hạn.${backlog}`);
       await load();
     } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e);
+      const msg = apiErrorMessageVi(e);
       setError(msg);
       void message.error(msg);
     } finally {

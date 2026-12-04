@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { AlertCircle, CheckCircle2, Loader2, UserCheck } from "lucide-react";
 import { apiFetch, type Vehicle } from "@/lib/api";
 import { getCarImage, getDisplayVehicleName, isShowroomVehicle } from "@/lib/car-assets";
+import { apiErrorMessageVi } from "@/lib/api-error-vi";
 
 type Dealer = { id: string; name: string; province: string; city: string; address: string; phone: string };
 type Slot = { id: string; date: string; startTime: string; capacity: number; booked: number };
@@ -47,7 +48,7 @@ export default function TestDrive({
       })
       .catch((e) => {
         setDealersError(true);
-        setError(e instanceof Error ? e.message : String(e));
+        setError(apiErrorMessageVi(e));
       });
   }
 
@@ -121,7 +122,7 @@ export default function TestDrive({
       setMessage(`Đăng ký lái thử thành công! Mã lịch hẹn: ${booking.id} (${booking.status})`);
       setSlots((current) => current.map((s) => (s.id === slotId ? { ...s, booked: s.booked + 1 } : s)));
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(apiErrorMessageVi(e));
     } finally {
       setLoading(false);
     }

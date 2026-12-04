@@ -26,6 +26,7 @@ import { formatVND } from "@/lib/formatters";
 import { getCarImage, getDisplayColorName, getDisplayVehicleName } from "@/lib/car-assets";
 import { RoleConsultPanel } from "@/components/consult/RoleConsultPanel";
 import { SavedVehicles } from "@/components/customer/SavedVehicles";
+import { apiErrorMessageVi } from "@/lib/api-error-vi";
 
 interface OrderItem {
   id: string;
@@ -236,7 +237,7 @@ export default function CustomerPortalPage() {
     } catch (e) {
       setBanner({
         type: "error",
-        text: "Không thể hủy lịch hẹn: " + (e instanceof Error ? e.message : String(e)),
+        text: "Không thể hủy lịch hẹn. " + apiErrorMessageVi(e),
       });
     }
   }
@@ -265,7 +266,7 @@ export default function CustomerPortalPage() {
     } catch (e) {
       setBanner({
         type: "error",
-        text: "Không thể hủy đơn hàng: " + (e instanceof Error ? e.message : String(e)),
+        text: "Không thể hủy đơn hàng. " + apiErrorMessageVi(e),
       });
     } finally {
       setCancelBusy(false);

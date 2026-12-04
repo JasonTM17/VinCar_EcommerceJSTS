@@ -6,6 +6,7 @@ import { BadgeCheck, Calculator, Loader2 } from "lucide-react";
 import { apiFetch, type Vehicle } from "@/lib/api";
 import { getCarImage, getDisplayVehicleName, isShowroomVehicle } from "@/lib/car-assets";
 import { formatVND } from "@/lib/formatters";
+import { apiErrorMessageVi } from "@/lib/api-error-vi";
 
 type OnRoadResult = {
   configuration: { trimName: string; modelName: string; colorName: string | null; optionIds: string[] };
@@ -103,7 +104,7 @@ export default function OnRoad({
           }
         }
       })
-      .catch((e) => setError(e instanceof Error ? e.message : String(e)));
+      .catch((e) => setError(apiErrorMessageVi(e)));
   }, [sp?.model, priceParam]);
 
   const trim = vehicle?.trims.find((t) => t.id === trimId) ?? null;
@@ -131,7 +132,7 @@ export default function OnRoad({
       });
       setResult(data);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(apiErrorMessageVi(e));
       setResult(null);
     } finally {
       setLoading(false);

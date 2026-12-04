@@ -4,6 +4,7 @@ import { useMemo, useState, useEffect, use } from "react";
 import Link from "next/link";
 import { Loader2 } from "lucide-react";
 import { apiFetch } from "@/lib/api";
+import { apiErrorMessageVi } from "@/lib/api-error-vi";
 import { loanPrincipalVnd } from "@/lib/commerce";
 import { formatVND } from "@/lib/formatters";
 
@@ -64,7 +65,7 @@ export default function Finance({
       });
       setResult(data);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(apiErrorMessageVi(e));
       setResult(null);
     } finally {
       setLoading(false);
