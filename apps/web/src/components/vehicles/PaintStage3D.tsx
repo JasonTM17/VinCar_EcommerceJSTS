@@ -1,7 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { Pause, Play } from "lucide-react";
 import { ColorStage } from "@/components/vehicles/ColorStage";
 import { GLB_MODEL_CONFIG, hasGlbModel, preferredCameraPreset, resolvePaintHex } from "@/lib/vehicle-3d";
@@ -10,8 +10,6 @@ const Vehicle3DCanvas = dynamic(
   () => import("./Vehicle3DCanvas").then((mod) => mod.Vehicle3DCanvas),
   { ssr: false },
 );
-
-const ZERO_ZOOM_TRIGGER = { delta: 0, seq: 0 };
 
 type NavigatorWithMemory = Navigator & {
   deviceMemory?: number;
@@ -34,6 +32,11 @@ function detectMotionOK(): boolean {
 
 function detectSaveData(): boolean {
   return Boolean((navigator as NavigatorWithMemory).connection?.saveData);
+}
+
+function detectCoarsePointer(): boolean {
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") return false;
+  return window.matchMedia("(pointer: coarse)").matches;
 }
 
 export type PaintStage3DProps = {
@@ -63,13 +66,20 @@ export function PaintStage3D({
   const [userPaused, setUserPaused] = useState(false);
   const [posterMounted, setPosterMounted] = useState(true);
   const [hintDismissed, setHintDismissed] = useState(false);
+  const [coarsePointer, setCoarsePointer] = useState(false);
+  const [zoomTrigger, setZoomTrigger] = useState({ delta: 0, seq: 0 });
+  const [rotateTrigger, setRotateTrigger] = useState({ deltaRad: 0, seq: 0 });
 
   const modelAvailable = hasGlbModel(slug);
   const paintHex = resolvePaintHex(accentHex?.trim() || null, slug);
   const displayColorName = colorName?.trim() || null;
-  const posterAlt = displayColorName ? `Mẫu xe điện màu ${displayColorName}` : "Mẫu xe điện AutoNova";
+  const posterAlt = displayColorName ? `Mẫu xe điện màu ${displayColorName}` : "Mẫu xe điện Lạc Việt EV";
   const stageLabel = displayColorName ? `Mô hình 3D xe, màu ${displayColorName}` : "Mô hình 3D xe";
   const showCanvas = shouldMountCanvas && modelAvailable && !webglFallback && quality !== null;
+  // Preload starts only after client-side detection so saveData visitors on
+  // metered connections never pull the multi-MB GLB (same gate as the idle warm).
+  const glbPreloadUrl =
+    modelAvailable && quality !== null && !saveData && !GLB_MODEL_CONFIG[slug]?.useParametric ? (GLB_MODEL_CONFIG[slug]?.url ?? null) : null;
   let fallbackCaption: string | null = null;
   if (saveData) {
     fallbackCaption = "Mô hình 3D tạm tắt để tiết kiệm dữ liệu — bạn đang xem ảnh tĩnh.";
@@ -80,6 +90,7 @@ export function PaintStage3D({
   useEffect(() => {
     setQuality(detectCanvasQuality());
     setSaveData(detectSaveData());
+    setCoarsePointer(detectCoarsePointer());
     if (typeof window.matchMedia !== "function") {
       setMotionOK(true);
       setUserPaused(false);
@@ -100,6 +111,7 @@ export function PaintStage3D({
   // scrolls into view, so the multi-MB download rarely starts cold.
   useEffect(() => {
     if (!modelAvailable || saveData) return;
+    if (GLB_MODEL_CONFIG[slug]?.useParametric) return;
     const url = GLB_MODEL_CONFIG[slug]?.url;
     if (!url) return;
     const warm = () => {
@@ -172,14 +184,41 @@ export function PaintStage3D({
     setUserPaused((paused) => !paused);
   }, [userPaused]);
 
+  // Keyboard operation mirrors the turntable: arrows orbit the camera by
+  // ±π/5, +/- zoom in/out. Manual orbiting means the visitor took over the
+  // stage, so the idle spin pauses until they resume it. Modifier chords
+  // (Ctrl+'+' browser zoom, Alt+Arrow history nav) stay untouched.
+  const handleStageKeyDown = useCallback(
+    (event: KeyboardEvent<HTMLDivElement>) => {
+      if (!showCanvas) return;
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
+      if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+        event.preventDefault();
+        setUserPaused(true);
+        const deltaRad = event.key === "ArrowLeft" ? -Math.PI / 5 : Math.PI / 5;
+        setRotateTrigger((prev) => ({ deltaRad, seq: prev.seq + 1 }));
+      } else if (event.key === "+") {
+        event.preventDefault();
+        setZoomTrigger((prev) => ({ delta: -0.9, seq: prev.seq + 1 }));
+      } else if (event.key === "-") {
+        event.preventDefault();
+        setZoomTrigger((prev) => ({ delta: 0.9, seq: prev.seq + 1 }));
+      }
+    },
+    [showCanvas],
+  );
+
   return (
     <div
       ref={hostRef}
       role="group"
       aria-label={stageLabel}
+      tabIndex={0}
+      onKeyDown={handleStageKeyDown}
       onPointerDown={handleStagePointerDown}
-      className={`relative min-h-[320px] w-full overflow-hidden rounded-[20px] bg-gradient-to-b from-[#171920] via-[#111216] to-[#09090B] sm:min-h-[420px] ${className}`}
+      className={`relative min-h-[clamp(300px,48dvh,480px)] w-full overflow-hidden rounded-[20px] bg-gradient-to-b from-[#171920] via-[#111216] to-[#09090B] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#FF1B2D] ${className}`}
     >
+      {glbPreloadUrl ? <link rel="preload" as="fetch" href={glbPreloadUrl} crossOrigin="anonymous" /> : null}
       {showCanvas ? (
         <div
           className={`absolute inset-0 transition-opacity duration-500 motion-reduce:transition-none ${modelReady ? "opacity-100" : "opacity-0"}`}
@@ -192,7 +231,8 @@ export function PaintStage3D({
             autoSpin={quality === "high" && motionOK && !userPaused}
             studioTheme="dark"
             preset={preferredCameraPreset(slug)}
-            zoomTrigger={ZERO_ZOOM_TRIGGER}
+            zoomTrigger={zoomTrigger}
+            rotateTrigger={rotateTrigger}
             resetSeq={0}
             quality={quality ?? "high"}
             onWebglFallback={handleWebglFallback}
@@ -229,7 +269,9 @@ export function PaintStage3D({
           aria-hidden={hintDismissed}
           className={`pointer-events-none absolute bottom-12 left-3 z-20 text-[10px] tracking-[0.04em] text-[#C9C5BD]/80 transition-opacity duration-500 motion-reduce:transition-none sm:bottom-3 sm:left-4 ${hintDismissed ? "opacity-0" : "opacity-100"}`}
         >
-          Kéo chuột xoay 360° • Cuộn để thu phóng
+          {coarsePointer
+            ? "Kéo một ngón để xoay 360° • Chụm hai ngón để thu phóng"
+            : "Kéo chuột xoay 360° • Cuộn để thu phóng"}
         </span>
       ) : null}
       {showCanvas && quality === "high" ? (

@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { getDisplayColorName } from "@/lib/car-assets";
 import { useStorefront } from "@/components/storefront/storefront-context";
 import {
   COMPARE_LIMIT,
@@ -234,7 +235,7 @@ export function CatalogShowcase() {
                   {card.colors.map((color) => (
                     <span
                       key={color.hex}
-                      title={color.name}
+                      title={getDisplayColorName(color.name)}
                       className="h-4 w-4 rounded-full ring-1 ring-black/15"
                       style={{ backgroundColor: color.hex }}
                     />
