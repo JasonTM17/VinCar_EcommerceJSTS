@@ -2,6 +2,10 @@ import { Controller, Get, NotFoundException, Param, Query } from '@nestjs/common
 import { PrismaService } from '../prisma/prisma.service';
 import { selectRelatedVehicles } from './related-vehicles';
 import { serializeVehicle } from './serialize-vehicle';
+
+/** Related-vehicle candidates: bounded pool, newest first — the storefront list ordering. */
+const RELATED_CANDIDATE_LIMIT = 100;
+
 @Controller('vehicles')
 export class CatalogController {
   constructor(private readonly prisma: PrismaService) {}
@@ -37,6 +41,8 @@ export class CatalogController {
         segment: true,
         trims: { select: { basePriceVnd: true } },
       },
+      orderBy: { createdAt: 'desc' },
+      take: RELATED_CANDIDATE_LIMIT,
     });
     if (!models.some((model) => model.slug === slug)) throw new NotFoundException('Vehicle not found');
     return {

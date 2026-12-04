@@ -58,6 +58,21 @@ describe('AnalyticsService.dashboard marketing window', () => {
     expect(dashboard.marketing.attributedValueVnd30d).toBe('250');
     expect(dashboard.marketing.roas30d).toBeNull();
   });
+
+  it('bounds the marketing event scan inside its aggregation window', async () => {
+    const prisma = makePrisma([]);
+    const service = new AnalyticsService(prisma as unknown as PrismaService);
+
+    await service.dashboard();
+
+    expect(prisma.marketingEvent.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      take: 100_000,
+      orderBy: { createdAt: 'asc' },
+    }));
+    const where = (prisma.marketingEvent.findMany as jest.Mock).mock.calls[0][0].where;
+    expect(where.type).toEqual({ in: ['SPEND', 'CONVERTED'] });
+    expect(where.createdAt.gte).toBeInstanceOf(Date);
+  });
 });
 
 describe('AnalyticsService.series', () => {

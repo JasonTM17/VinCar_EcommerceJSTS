@@ -4,8 +4,8 @@ import { PrismaService } from '../prisma/prisma.service';
 
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
-/** The series endpoint never scans an unbounded result set. */
-const SERIES_ROW_LIMIT = 100_000;
+/** No analytics read ever scans an unbounded result set. */
+const ROW_LIMIT = 100_000;
 
 /** UTC calendar day key ('YYYY-MM-DD') so buckets never drift with the server timezone. */
 function dayKey(date: Date): string {
@@ -51,6 +51,8 @@ export class AnalyticsService {
       this.prisma.marketingEvent.findMany({
         where: { type: { in: ['SPEND', 'CONVERTED'] }, createdAt: { gte: thirtyDaysAgo } },
         select: { type: true, valueVnd: true, createdAt: true },
+        orderBy: { createdAt: 'asc' },
+        take: ROW_LIMIT,
       }),
     ]);
 
@@ -133,27 +135,27 @@ export class AnalyticsService {
         where: window,
         select: { createdAt: true, status: true, amountVnd: true, dealerId: true, quote: { select: { snapshot: true } } },
         orderBy: { createdAt: 'asc' },
-        take: SERIES_ROW_LIMIT,
+        take: ROW_LIMIT,
       }),
       this.prisma.payment.findMany({
         where: { status: 'SUCCEEDED', createdAt: { gte: from, lte: to } },
         select: { amountVnd: true, createdAt: true },
-        take: SERIES_ROW_LIMIT,
+        take: ROW_LIMIT,
       }),
       this.prisma.testDrive.findMany({
         where: window,
         select: { createdAt: true, status: true, userId: true },
-        take: SERIES_ROW_LIMIT,
+        take: ROW_LIMIT,
       }),
       this.prisma.newsletterSubscriber.findMany({
         where: { ...window, status: 'SUBSCRIBED' },
         select: { createdAt: true },
-        take: SERIES_ROW_LIMIT,
+        take: ROW_LIMIT,
       }),
       this.prisma.marketingEvent.findMany({
         where: window,
         select: { type: true, valueVnd: true, metadata: true, createdAt: true },
-        take: SERIES_ROW_LIMIT,
+        take: ROW_LIMIT,
       }),
     ]);
 

@@ -61,6 +61,34 @@ describe('CatalogController', () => {
     expect(response.meta).toEqual({ page: Number.MAX_SAFE_INTEGER, limit: 50, total: 0, pages: 0 });
   });
 
+  it('reads the public list with a numeric take and a deterministic ordering', async () => {
+    await controller.list();
+
+    expect(findMany).toHaveBeenCalledWith(expect.objectContaining({
+      take: expect.any(Number),
+      orderBy: { createdAt: 'desc' },
+    }));
+  });
+
+  it('clamps an oversized page size to the maximum', async () => {
+    await controller.list(undefined, undefined, '1', '999999');
+
+    expect(findMany).toHaveBeenCalledWith(expect.objectContaining({ skip: 0, take: 50 }));
+  });
+
+  it('bounds the related-vehicle candidate pool with a deterministic ordering', async () => {
+    findMany.mockResolvedValue([
+      { slug: 'lv-sedan-s3', name: 'LV-Sedan S3', status: 'PUBLISHED', category: 'Sedan', segment: null, trims: [{ basePriceVnd: 479000000n }] },
+    ]);
+
+    await controller.related('lv-sedan-s3');
+
+    expect(findMany).toHaveBeenCalledWith(expect.objectContaining({
+      take: 100,
+      orderBy: { createdAt: 'desc' },
+    }));
+  });
+
   it('serializes prices as integer VND strings and keeps gallery and spec groups', () => {
     const payload = serializeVehicle({
       id: 'm1',

@@ -29,6 +29,7 @@ export class ShortlistService {
     const rows = await this.prisma.savedVehicle.findMany({
       where: { userId, model: { status: 'PUBLISHED' } },
       orderBy: { createdAt: 'desc' },
+      take: 100,
       include: {
         model: {
           select: {
