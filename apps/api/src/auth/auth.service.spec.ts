@@ -1,0 +1,108 @@
+import { ConflictException, UnauthorizedException } from '@nestjs/common';
+
+import { JwtService } from '@nestjs/jwt';
+
+import * as bcrypt from 'bcryptjs';
+
+import { PrismaService } from '../prisma/prisma.service';
+
+import { AuthService } from './auth.service';
+
+jest.mock('bcryptjs', () => ({ hash: jest.fn(), compare: jest.fn() }));
+
+describe('AuthService', () => {
+  const findUnique = jest.fn();
+  const create = jest.fn();
+  const prisma = { user: { findUnique, create } } as unknown as PrismaService;
+  const sign = jest.fn().mockReturnValue('signed-jwt');
+  const service = new AuthService(prisma, { sign } as unknown as JwtService);
+
+  const bcryptMock = bcrypt as unknown as { hash: jest.Mock; compare: jest.Mock };
+
+  const storedUser = {
+    id: 'user-1',
+    email: 'ann@example.com',
+    name: 'Ann',
+    role: 'CUSTOMER',
+    passwordHash: '$2a$12$storedhash',
+  };
+
+  beforeEach(() => {
+    findUnique.mockReset();
+    create.mockReset();
+    sign.mockClear();
+    bcryptMock.hash.mockReset();
+    bcryptMock.compare.mockReset();
+  });
+
+  it('returns the user and a signed access token when the password matches', async () => {
+    findUnique.mockResolvedValue(storedUser);
+    bcryptMock.compare.mockResolvedValue(true);
+
+    const result = await service.login('ann@example.com', 'correct-password');
+
+    expect(findUnique).toHaveBeenCalledWith({ where: { email: 'ann@example.com' } });
+    expect(bcryptMock.compare).toHaveBeenCalledWith('correct-password', '$2a$12$storedhash');
+    expect(sign).toHaveBeenCalledWith({ sub: 'user-1', email: 'ann@example.com', role: 'CUSTOMER' });
+    // Deep equality also proves the password hash never leaks into the response.
+    expect(result).toEqual({
+      user: { id: 'user-1', email: 'ann@example.com', name: 'Ann', role: 'CUSTOMER' },
+      token: 'signed-jwt',
+    });
+  });
+
+  it('rejects a wrong password with UnauthorizedException and issues no token', async () => {
+    findUnique.mockResolvedValue(storedUser);
+    bcryptMock.compare.mockResolvedValue(false);
+
+    await expect(service.login('ann@example.com', 'wrong-password')).rejects.toBeInstanceOf(UnauthorizedException);
+    await expect(service.login('ann@example.com', 'wrong-password')).rejects.toThrow('Invalid credentials');
+    expect(sign).not.toHaveBeenCalled();
+  });
+
+  it('rejects an unknown email with the same UnauthorizedException', async () => {
+    findUnique.mockResolvedValue(null);
+
+    await expect(service.login('ghost@example.com', 'whatever123')).rejects.toBeInstanceOf(UnauthorizedException);
+    expect(sign).not.toHaveBeenCalled();
+    // Actual behavior: the `!user ||` short-circuit means bcrypt.compare never
+    // runs for unknown emails, so the two rejection paths are timing-distinguishable.
+    expect(bcryptMock.compare).not.toHaveBeenCalled();
+  });
+
+  it('registers a new user with a bcrypt hash of 12 rounds and never stores plaintext', async () => {
+    findUnique.mockResolvedValue(null);
+    bcryptMock.hash.mockResolvedValue('$2a$12$newhash');
+    create.mockResolvedValue({ ...storedUser, passwordHash: '$2a$12$newhash' });
+
+    const result = await service.register('ann@example.com', 'plaintext-password', 'Ann');
+
+    expect(bcryptMock.hash).toHaveBeenCalledWith('plaintext-password', 12);
+    expect(create).toHaveBeenCalledWith({
+      data: { email: 'ann@example.com', passwordHash: '$2a$12$newhash', name: 'Ann' },
+    });
+    expect(JSON.stringify(create.mock.calls[0][0])).not.toContain('plaintext-password');
+    expect(sign).toHaveBeenCalledWith({ sub: 'user-1', email: 'ann@example.com', role: 'CUSTOMER' });
+    expect(result).toEqual({
+      user: { id: 'user-1', email: 'ann@example.com', name: 'Ann', role: 'CUSTOMER' },
+      token: 'signed-jwt',
+    });
+  });
+
+  it('rejects a duplicate email registration with ConflictException before hashing or creating', async () => {
+    findUnique.mockResolvedValue(storedUser);
+
+    await expect(service.register('ann@example.com', 'whatever123', 'Ann')).rejects.toBeInstanceOf(ConflictException);
+    await expect(service.register('ann@example.com', 'whatever123', 'Ann')).rejects.toThrow('Email already registered');
+    expect(bcryptMock.hash).not.toHaveBeenCalled();
+    expect(create).not.toHaveBeenCalled();
+    expect(sign).not.toHaveBeenCalled();
+  });
+
+  // SKIPPED CASES FROM THE BRIEF — refresh-token rotation does not exist:
+  // AuthService issues a single long-lived JWT (7d per auth.module.ts
+  // signOptions) on login/register and stores no refresh token server-side
+  // (no prisma model is touched beyond `user`). There is no refresh endpoint,
+  // no rotation, and no revocation to test. Cases like "refresh with a valid
+  // stored token rotates it" intentionally omitted rather than invented.
+});
