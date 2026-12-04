@@ -9,7 +9,6 @@ import { AdminController } from './admin.controller';
 function makeController() {
   const orderFindMany = jest.fn().mockResolvedValue([]);
   const orderFindUnique = jest.fn();
-  const auditFindMany = jest.fn().mockResolvedValue([]);
   const slotCreate = jest.fn().mockResolvedValue({});
   const refundFindMany = jest.fn().mockResolvedValue([]);
   const refundFindUnique = jest.fn();
@@ -29,7 +28,6 @@ function makeController() {
   };
   const prisma = {
     order: { findMany: orderFindMany },
-    auditLog: { findMany: auditFindMany },
     testDriveSlot: { create: slotCreate },
     refund: { findMany: refundFindMany },
     user: { findUnique: userFindUnique, findMany: userFindMany, create: userCreate },
@@ -47,7 +45,6 @@ function makeController() {
     mocks: {
       orderFindMany,
       orderFindUnique,
-      auditFindMany,
       slotCreate,
       refundFindMany,
       refundFindUnique,
@@ -75,19 +72,28 @@ describe('AdminController roles', () => {
       await expect(controller.orders(user)).rejects.toBeInstanceOf(ForbiddenException);
       await expect(controller.listRefunds(user)).rejects.toBeInstanceOf(ForbiddenException);
       await expect(controller.listSellers(user)).rejects.toBeInstanceOf(ForbiddenException);
-      expect(() => controller.audit(user)).toThrow(ForbiddenException);
     }
     expect(mocks.orderFindMany).not.toHaveBeenCalled();
-    expect(mocks.auditFindMany).not.toHaveBeenCalled();
     expect(mocks.refundFindMany).not.toHaveBeenCalled();
     expect(mocks.userFindMany).not.toHaveBeenCalled();
   });
+});
 
-  it('keeps the platform audit trail ADMIN-only', () => {
-    const { controller, mocks } = makeController();
-    expect(() => controller.audit(MANAGER)).toThrow(ForbiddenException);
-    expect(mocks.auditFindMany).not.toHaveBeenCalled();
-    expect(controller.audit(ADMIN)).toBeDefined();
+describe('AdminController audit-logs route', () => {
+  it('no longer declares GET /admin/audit-logs — AuditController is the single owner', () => {
+    // Nest stores the @Get()/() path in the 'path' metadata key on each handler.
+    // The duplicate admin controller route made the answer depend on module
+    // registration order, so no method here may carry the audit-logs path.
+    const proto = AdminController.prototype as unknown as Record<string, unknown>;
+    const declaredPaths = Object.getOwnPropertyNames(proto)
+      .filter((name) => name !== 'constructor' && typeof proto[name] === 'function')
+      .map((name) => Reflect.getMetadata('path', proto[name] as object))
+      .filter((path): path is string => typeof path === 'string');
+    // Positive control: the scan must really see the surviving routes,
+    // otherwise the negative assertion below could pass on an empty scan.
+    expect(declaredPaths).toEqual(expect.arrayContaining(['orders', 'sellers', 'refunds']));
+    expect(declaredPaths).not.toContain('audit-logs');
+    expect((AdminController.prototype as { audit?: unknown }).audit).toBeUndefined();
   });
 });
 

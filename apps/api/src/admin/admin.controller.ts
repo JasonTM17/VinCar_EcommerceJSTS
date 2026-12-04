@@ -59,11 +59,6 @@ export class AdminController {
     if (!['ADMIN', 'DEALER_MANAGER'].includes(user.role)) throw new ForbiddenException('Admin only');
   }
 
-  /** Platform-wide surfaces (audit trail) stay ADMIN-only. */
-  private requirePlatformAdmin(user: any) {
-    if (user.role !== 'ADMIN') throw new ForbiddenException('Admin only');
-  }
-
   /**
    * DEALER_MANAGER runs the admin hub scoped to their own showroom; ADMIN is
    * platform-wide. An unbound manager resolves to a dealer id that cannot
@@ -86,12 +81,6 @@ export class AdminController {
       orderBy: { createdAt: 'desc' },
       take: 100,
     });
-  }
-
-  @Get('audit-logs')
-  audit(@CurrentUser() user: any) {
-    this.requirePlatformAdmin(user);
-    return this.prisma.auditLog.findMany({ orderBy: { createdAt: 'desc' }, take: 100 });
   }
 
   @Post('test-drive-slots')

@@ -12,13 +12,25 @@ describe('AuditController role guard', () => {
   beforeEach(() => list.mockClear());
 
   it('rejects non-ADMIN roles with a real 403 instead of a 200 empty body', () => {
-    expect(() => controller.list({ role: 'CUSTOMER' })).toThrow(ForbiddenException);
-    expect(() => controller.list({ role: 'DEALER_MANAGER' })).toThrow(ForbiddenException);
+    for (const role of ['CUSTOMER', 'SELLER', 'DEALER_MANAGER']) {
+      expect(() => controller.list({ role })).toThrow(ForbiddenException);
+    }
     expect(list).not.toHaveBeenCalled();
   });
 
-  it('serves the audit log to ADMIN', () => {
+  it('serves the audit log to ADMIN and passes the service result through', async () => {
+    const rows = [{ id: 'log-1', action: 'REFUND_PROCESSED' }];
+    list.mockResolvedValueOnce(rows);
+    await expect(controller.list({ role: 'ADMIN' })).resolves.toBe(rows);
+    expect(list).toHaveBeenCalledTimes(1);
+  });
+
+  it('forwards no filters — the single surviving handler takes no query params', () => {
+    // The web app has no audit screen (nothing under apps/web/src references
+    // audit-logs), so no caller sends filters; the duplicate admin controller
+    // route this replaces accepted none either. This pins the contract so a
+    // future filter parameter is added deliberately, here and in the UI.
     controller.list({ role: 'ADMIN' });
-    expect(list).toHaveBeenCalled();
+    expect(list).toHaveBeenCalledWith();
   });
 });
