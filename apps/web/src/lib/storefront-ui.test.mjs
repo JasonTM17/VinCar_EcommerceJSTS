@@ -4,7 +4,7 @@ import test from "node:test";
 const ui = await import("./storefront-ui.ts");
 const { serializeVehicle } = await import("../../../api/src/catalog/serialize-vehicle.ts");
 const { formatVND } = await import("./formatters.ts");
-const { getCarImage, getHeroBannerImage, BRAND_MARK_IMAGE } = await import("./car-assets.ts");
+const { getCarImage, getHeroBannerImage, getDisplayColorName, BRAND_MARK_IMAGE } = await import("./car-assets.ts");
 
 test("hero campaigns stay in branch order and point at the cover srcset", () => {
   assert.deepEqual(ui.HERO_CAMPAIGN_IDS, ["offer", "sedan-s3", "prestige", "trail-x7", "warranty"]);
@@ -275,6 +275,83 @@ test("search uses the catalog text query and a missing VR url is unavailable", (
   assert.equal(ui.themeFromStorage("dark"), "dark");
   assert.equal(ui.themeFromStorage("light"), "light");
   assert.equal(ui.themeFromStorage(null), "light");
+});
+
+// Q-4 (polish round 2): compare header images react to the picked color through
+// colorAwareCarImage. The chain is color file → catalog card → catalog hero →
+// editorial slug cutout → neutral brand mark, exactly mirroring the detail
+// turntable helper it delegates to.
+test("compare imagery prefers the picked color file, then catalog art, then the slug cutout", () => {
+  const vehicle = {
+    slug: "vf-7",
+    cardImage: "/assets/cars/studio-4k/lv-sport-gt-pearl.webp",
+    heroImage: "/assets/cars/hero-transparent/lv-sport-gt.webp",
+  };
+  const blue = {
+    name: "Xanh Lạc Việt Blue",
+    hex: "#003F87",
+    surchargeVnd: "0",
+    imageUrl: "/assets/cars/catalog-32/lv-sport-gt-blue.webp",
+  };
+
+  // The picked color's file wins over both catalog images.
+  assert.equal(ui.colorAwareCarImage(vehicle, blue), blue.imageUrl);
+  // Delegation parity: compare must never drift from the detail turntable chain.
+  assert.equal(ui.colorAwareCarImage(vehicle, blue), ui.detailTurntableImage(vehicle, blue));
+  assert.equal(ui.colorAwareCarImage(vehicle, null), ui.detailTurntableImage(vehicle, null));
+
+  // A blank or missing color file falls through to the card, then the hero.
+  assert.equal(ui.colorAwareCarImage(vehicle, { imageUrl: "  " }), vehicle.cardImage);
+  assert.equal(ui.colorAwareCarImage(vehicle, { imageUrl: null }), vehicle.cardImage);
+  assert.equal(ui.colorAwareCarImage(vehicle, null), vehicle.cardImage);
+  assert.equal(ui.colorAwareCarImage(vehicle), vehicle.cardImage);
+  const heroOnly = { slug: vehicle.slug, cardImage: null, heroImage: vehicle.heroImage };
+  assert.equal(ui.colorAwareCarImage(heroOnly, { imageUrl: "" }), vehicle.heroImage);
+  assert.equal(ui.colorAwareCarImage(heroOnly, null), vehicle.heroImage);
+
+  // Without any catalog art the editorial cutout for the slug is the still,
+  // and a picked color file still beats it.
+  assert.equal(ui.colorAwareCarImage({ slug: "vf-7" }, null), getCarImage("vf-7"));
+  assert.equal(ui.colorAwareCarImage({ slug: "vf-7" }, blue), blue.imageUrl);
+
+  // An unknown slug with no art degrades to the neutral brand mark, never another model.
+  assert.equal(ui.colorAwareCarImage({ slug: "not-a-catalog-model" }, null), BRAND_MARK_IMAGE);
+});
+
+test("compare columns SSR the slug cutout, then swap once the live catalog lands", () => {
+  // compare/page.tsx calls colorAwareCarImage(liveBySlug.get(slug) ?? { slug }, color).
+  // Before the client-side fetch resolves the map is empty, so the column only
+  // knows the slug and the header SSRs the editorial cutout...
+  const ssrFallback = ui.colorAwareCarImage({ slug: "vf-6" }, null);
+  assert.equal(ssrFallback, getCarImage("vf-6"));
+
+  // ...and once live data arrives the catalog card art takes over even when the
+  // seeded color carries no file of its own — a visible swap, not a no-op.
+  const liveVehicle = {
+    slug: "vf-6",
+    cardImage: "/assets/cars/studio-4k/lv-5-suv-pearl.webp",
+    heroImage: "/assets/cars/hero-transparent/lv-5-suv.webp",
+  };
+  const seededColor = { name: "Xanh Rêu (Deep Ocean)", hex: "#14532D", surchargeVnd: "0", imageUrl: null };
+  const catalogStill = ui.colorAwareCarImage(liveVehicle, seededColor);
+  assert.equal(catalogStill, liveVehicle.cardImage);
+  assert.notEqual(catalogStill, ssrFallback);
+
+  // A color that does carry a file (studio catalog seeds) wins over the card.
+  const filedColor = { ...seededColor, imageUrl: "/assets/cars/catalog-32/lv-5-suv-sapphire.webp" };
+  assert.equal(ui.colorAwareCarImage(liveVehicle, filedColor), filedColor.imageUrl);
+});
+
+test("compare color names normalize the legacy seed brand for tooltips and labels", () => {
+  // Q-4 acceptance: picking the blue swatch must read "Xanh Lạc Việt Blue",
+  // never the legacy brand string the seed once carried.
+  assert.equal(getDisplayColorName("Xanh VinFast Blue"), "Xanh Lạc Việt Blue");
+  assert.equal(getDisplayColorName("xanh vinfast blue"), "xanh Lạc Việt blue");
+  assert.equal(getDisplayColorName("Đỏ Crimson Red"), "Đỏ Crimson Red");
+  assert.equal(getDisplayColorName(null), "Mặc định");
+  assert.equal(getDisplayColorName(""), "Mặc định");
+  assert.equal(getDisplayColorName(undefined), "Mặc định");
+  assert.doesNotMatch(getDisplayColorName("Xanh VinFast Blue"), /vinfast/i);
 });
 
 test("colorAwareCarImage prefers the picked color image, then catalog fallbacks", () => {
