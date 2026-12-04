@@ -1,0 +1,96 @@
+import { PrismaService } from '../prisma/prisma.service';
+
+import { AdminDealersController } from './admin-dealers.controller';
+import { AuditService } from '../audit/audit.service';
+
+function makeController() {
+  const tx = {
+    dealer: {
+      create: jest.fn().mockResolvedValue({ id: 'dealer-1', name: 'Showroom Test' }),
+      findUnique: jest.fn().mockResolvedValue({ id: 'dealer-1', status: 'ACTIVE', name: 'Showroom Test' }),
+      update: jest.fn().mockResolvedValue({ id: 'dealer-1', status: 'INACTIVE' }),
+    },
+    auditLog: { create: jest.fn().mockResolvedValue({}) },
+  };
+  const prisma = {
+    dealer: { findMany: jest.fn().mockResolvedValue([]) },
+    $transaction: jest.fn(async (cb: (arg: unknown) => unknown) => cb(tx)),
+  } as unknown as PrismaService;
+  const audit = new AuditService(prisma);
+  return { controller: new AdminDealersController(prisma, audit), prisma, tx };
+}
+
+describe('AdminDealersController authorization', () => {
+  const admin = { sub: 'admin-1', role: 'ADMIN' };
+  const body = { name: 'Showroom Test', province: 'Ha Noi', city: 'Ha Noi', address: '1 Test', phone: '0900000000' };
+
+  beforeEach(() => jest.clearAllMocks());
+
+  it.each([{ role: 'CUSTOMER' }, { role: 'SELLER' }, { role: 'DEALER_MANAGER' }, {}])(
+    'rejects create with 403 for role %s',
+    async (user) => {
+      const { controller, prisma } = makeController();
+      await expect(controller.create(user as never, body)).rejects.toThrow('Admin only');
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([{ role: 'CUSTOMER' }, { role: 'SELLER' }, { role: 'DEALER_MANAGER' }, {}])(
+    'rejects setStatus with 403 for role %s',
+    async (user) => {
+      const { controller, prisma } = makeController();
+      await expect(controller.setStatus(user as never, 'dealer-1', { status: 'INACTIVE' })).rejects.toThrow('Admin only');
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+    },
+  );
+
+  it('creates a dealer with the validated fields', async () => {
+    const { controller, tx } = makeController();
+    const result = await controller.create(admin, body);
+    expect(result).toEqual(expect.objectContaining({ id: 'dealer-1' }));
+    expect(tx.dealer.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ name: 'Showroom Test', province: 'Ha Noi', city: 'Ha Noi' }),
+    });
+  });
+
+  it('records DEALER_CREATED with the actor id inside the same transaction', async () => {
+    const { controller, tx } = makeController();
+    await controller.create(admin, body);
+    expect(tx.auditLog.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ actorId: 'admin-1', action: 'DEALER_CREATED', resource: 'dealer', resourceId: 'dealer-1' }),
+      }),
+    );
+  });
+
+  it('flips status with a DEALER_STATUS audit row inside the transaction', async () => {
+    const { controller, tx } = makeController();
+    const result = await controller.setStatus(admin, 'dealer-1', { status: 'INACTIVE' });
+    expect(result).toEqual(expect.objectContaining({ status: 'INACTIVE' }));
+    expect(tx.auditLog.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ actorId: 'admin-1', action: 'DEALER_STATUS', resource: 'dealer', resourceId: 'dealer-1' }),
+      }),
+    );
+  });
+
+  it('404s an unknown dealer without writing anything', async () => {
+    const { controller, tx } = makeController();
+    tx.dealer.findUnique.mockResolvedValueOnce(null);
+    await expect(controller.setStatus(admin, 'missing', { status: 'INACTIVE' })).rejects.toThrow('Dealer not found');
+    expect(tx.dealer.update).not.toHaveBeenCalled();
+    expect(tx.auditLog.create).not.toHaveBeenCalled();
+  });
+
+  it('lists all dealers for admins, capped and ordered', async () => {
+    const { controller, prisma } = makeController();
+    await controller.list(admin);
+    expect(prisma.dealer.findMany).toHaveBeenCalledWith({ orderBy: [{ status: 'asc' }, { name: 'asc' }], take: 500 });
+  });
+
+  it('rejects the list for non-admins before touching the database', async () => {
+    const { controller, prisma } = makeController();
+    expect(() => controller.list({ role: 'DEALER_MANAGER' })).toThrow('Admin only');
+    expect(prisma.dealer.findMany).not.toHaveBeenCalled();
+  });
+});
