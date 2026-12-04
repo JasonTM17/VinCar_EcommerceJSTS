@@ -70,7 +70,7 @@ test("a mapped card price equals the serializer output for the same published mo
     gallery: [{ src: "/assets/cars/studio-4k/lv-sedan-s3-pearl.webp", label: "Studio" }],
     specGroups: [{ title: "Phiên bản", rows: [{ label: "Standard", value: "430 km" }] }],
     listing: { popular: true, fresh: true, offer: false },
-    brand: { name: "Lạc Việt EV", slug: "vinfast" },
+    brand: { name: "Lạc Việt EV", slug: "lac-viet-ev" },
     trims: [
       {
         id: "t-plus",
@@ -161,7 +161,7 @@ test("compare keeps three cars and marks the lower price and longer range", () =
   assert.equal(power.leadIndex, null);
 });
 
-test("the installment label is the simulate payment, and insurance without a premium stays blank", () => {
+test("the installment label is the simulate payment", () => {
   const simulation = {
     principalVnd: "479000000",
     annualRateBps: 750,
@@ -171,9 +171,6 @@ test("the installment label is the simulate payment, and insurance without a pre
   };
   assert.equal(ui.installmentLabel(simulation), formatVND(simulation.monthlyPaymentVnd));
   assert.equal(ui.installmentLabel({ monthlyPaymentVnd: "14900231.5" }), null);
-  assert.equal(ui.insurancePremiumLabel(null), null);
-  assert.equal(ui.insurancePremiumLabel(undefined), null);
-  assert.equal(ui.insurancePremiumLabel("2500000"), formatVND("2500000"));
 });
 
 test("a chat failure still resolves to the deterministic consult reply", () => {
@@ -186,7 +183,7 @@ test("unknown vehicle imagery falls back to the neutral brand mark, never anothe
   assert.equal(getCarImage("not-a-catalog-model"), BRAND_MARK_IMAGE);
 });
 
-test("detail hero and turntable use catalog image urls instead of the VF7 fallback", () => {
+test("detail hero and turntable use catalog image urls instead of the flagship fallback", () => {
   const vehicle = {
     slug: "lv-sedan-s3",
     heroImage: "/assets/cars/covers/cover-sedan-s3-1920w.webp",
@@ -283,7 +280,7 @@ test("search uses the catalog text query and a missing VR url is unavailable", (
 // turntable helper it delegates to.
 test("compare imagery prefers the picked color file, then catalog art, then the slug cutout", () => {
   const vehicle = {
-    slug: "vf-7",
+    slug: "lv-sport-gt",
     cardImage: "/assets/cars/studio-4k/lv-sport-gt-pearl.webp",
     heroImage: "/assets/cars/hero-transparent/lv-sport-gt.webp",
   };
@@ -311,8 +308,8 @@ test("compare imagery prefers the picked color file, then catalog art, then the 
 
   // Without any catalog art the editorial cutout for the slug is the still,
   // and a picked color file still beats it.
-  assert.equal(ui.colorAwareCarImage({ slug: "vf-7" }, null), getCarImage("vf-7"));
-  assert.equal(ui.colorAwareCarImage({ slug: "vf-7" }, blue), blue.imageUrl);
+  assert.equal(ui.colorAwareCarImage({ slug: "lv-sport-gt" }, null), getCarImage("lv-sport-gt"));
+  assert.equal(ui.colorAwareCarImage({ slug: "lv-sport-gt" }, blue), blue.imageUrl);
 
   // An unknown slug with no art degrades to the neutral brand mark, never another model.
   assert.equal(ui.colorAwareCarImage({ slug: "not-a-catalog-model" }, null), BRAND_MARK_IMAGE);
@@ -322,13 +319,13 @@ test("compare columns SSR the slug cutout, then swap once the live catalog lands
   // compare/page.tsx calls colorAwareCarImage(liveBySlug.get(slug) ?? { slug }, color).
   // Before the client-side fetch resolves the map is empty, so the column only
   // knows the slug and the header SSRs the editorial cutout...
-  const ssrFallback = ui.colorAwareCarImage({ slug: "vf-6" }, null);
-  assert.equal(ssrFallback, getCarImage("vf-6"));
+  const ssrFallback = ui.colorAwareCarImage({ slug: "lv-5-suv" }, null);
+  assert.equal(ssrFallback, getCarImage("lv-5-suv"));
 
   // ...and once live data arrives the catalog card art takes over even when the
   // seeded color carries no file of its own — a visible swap, not a no-op.
   const liveVehicle = {
-    slug: "vf-6",
+    slug: "lv-5-suv",
     cardImage: "/assets/cars/studio-4k/lv-5-suv-pearl.webp",
     heroImage: "/assets/cars/hero-transparent/lv-5-suv.webp",
   };
@@ -355,16 +352,16 @@ test("compare color names normalize the legacy seed brand for tooltips and label
 });
 
 test("colorAwareCarImage prefers the picked color image, then catalog fallbacks", () => {
-  const vehicle = { slug: "vf-7", heroImage: "https://cdn.example/hero.webp", cardImage: "https://cdn.example/card.webp" };
+  const vehicle = { slug: "lv-sport-gt", heroImage: "https://cdn.example/hero.webp", cardImage: "https://cdn.example/card.webp" };
   assert.equal(
     ui.colorAwareCarImage(vehicle, { imageUrl: "https://cdn.example/blue.webp" }),
     "https://cdn.example/blue.webp",
   );
   assert.equal(ui.colorAwareCarImage(vehicle, { imageUrl: null }), "https://cdn.example/card.webp");
   assert.equal(ui.colorAwareCarImage(vehicle, null), "https://cdn.example/card.webp");
-  const noCard = { slug: "vf-7", heroImage: "https://cdn.example/hero.webp", cardImage: null };
+  const noCard = { slug: "lv-sport-gt", heroImage: "https://cdn.example/hero.webp", cardImage: null };
   assert.equal(ui.colorAwareCarImage(noCard, null), "https://cdn.example/hero.webp");
-  const bare = { slug: "vf-7", heroImage: null, cardImage: null };
+  const bare = { slug: "lv-sport-gt", heroImage: null, cardImage: null };
   assert.ok(ui.colorAwareCarImage(bare, undefined).length > 0, "slug fallback always returns art");
   assert.equal(
     ui.colorAwareCarImage(vehicle, { imageUrl: "  " }),

@@ -13,7 +13,6 @@ import {
   catalogSearchPath,
   findVehicle,
   installmentLabel,
-  insurancePremiumLabel,
   lowestPriceVnd,
   showcaseCards,
   vrAvailability,
@@ -53,9 +52,9 @@ export function CustomerToolDialogs() {
             <X className="h-5 w-5" />
           </button>
         </div>
-        {dialogId === "vr-showroom" && <VrPanel />}
+        {dialogId === "vr-showroom" && <VrPanel onClose={dismiss} />}
         {dialogId === "compare" && <ComparePanel initialSlugs={tool.compareSlugs} vehicles={vehicles} />}
-        {dialogId === "cost-estimator" && <CostPanel vehicles={vehicles} modelSlug={tool.modelSlug} initialTab={tool.costTab} />}
+        {dialogId === "cost-estimator" && <CostPanel vehicles={vehicles} modelSlug={tool.modelSlug} />}
         {dialogId === "showrooms" && <ShowroomPanel />}
         {dialogId === "test-drive" && <TestDrivePanel vehicles={vehicles} modelSlug={tool.modelSlug} />}
         {dialogId === "search" && <SearchPanel />}
@@ -85,7 +84,7 @@ function useDealers(active: boolean) {
   return dealers;
 }
 
-function VrPanel() {
+function VrPanel({ onClose }: { onClose: () => void }) {
   const dealers = useDealers(true);
   const [dealerId, setDealerId] = useState("");
   const dealer = dealers.find((item) => item.id === dealerId) ?? dealers[0];
@@ -120,10 +119,10 @@ function VrPanel() {
         </div>
       ) : (
         <div className="rounded-2xl bg-slate-950 px-6 py-10 text-white">
-          <p className="text-lg font-extrabold">Sắp ra mắt</p>
-          <p className="mt-2 text-sm text-white/80">
-            Không gian tham quan VR 360° của <strong>{dealer?.name ?? "showroom"}</strong> hiện đang hoàn thiện.
-          </p>
+          <p className="text-lg font-extrabold">Chưa có showroom VR tại {dealer?.name ?? "điểm này"}</p>
+          <Link href="/dealers" onClick={onClose} className="mt-4 inline-flex rounded-full bg-white px-4 py-2 text-sm font-semibold text-slate-950">
+            Xem hệ thống showroom
+          </Link>
         </div>
       )}
     </div>
@@ -226,15 +225,12 @@ function ComparePanel({ vehicles, initialSlugs }: { vehicles: CatalogVehicle[]; 
 function CostPanel({
   vehicles,
   modelSlug,
-  initialTab,
 }: {
   vehicles: CatalogVehicle[];
   modelSlug: string | null;
-  initialTab: "finance" | "insurance";
 }) {
   const vehicle = findVehicle(vehicles, modelSlug) ?? vehicles.find((item) => !item.status || item.status === "PUBLISHED");
   const principalDefault = vehicle ? lowestPriceVnd(vehicle.trims) ?? "500000000" : "500000000";
-  const [tab, setTab] = useState(initialTab);
   const [principal, setPrincipal] = useState(principalDefault);
   const [rateBps, setRateBps] = useState("750");
   const [termMonths, setTermMonths] = useState("36");
@@ -242,7 +238,6 @@ function CostPanel({
   const [result, setResult] = useState<FinanceResult | null>(null);
   const [error, setError] = useState("");
   const payment = installmentLabel(result);
-  const premium = insurancePremiumLabel(null);
 
   async function simulate() {
     setError("");
@@ -268,62 +263,43 @@ function CostPanel({
   }
 
   return (
-    <div className="space-y-4">
-      <div className="flex gap-2">
-        <button type="button" onClick={() => setTab("finance")} className={tab === "finance" ? "rounded-full bg-slate-950 px-3 py-1.5 text-xs text-white" : "rounded-full border px-3 py-1.5 text-xs"}>
-          Trả góp
+    <form
+      className="grid gap-3 sm:grid-cols-2"
+      onSubmit={(event) => {
+        event.preventDefault();
+        void simulate();
+      }}
+    >
+      <label className="text-sm">
+        Số tiền vay (VND)
+        <input value={principal} onChange={(event) => setPrincipal(event.target.value.replace(/[^\d]/g, ""))} inputMode="numeric" className="mt-1 w-full rounded-xl border px-3 py-2" />
+      </label>
+      <label className="text-sm">
+        Lãi suất (bps, 750 = 7,5%/năm)
+        <input value={rateBps} onChange={(event) => setRateBps(event.target.value.replace(/[^\d]/g, ""))} inputMode="numeric" className="mt-1 w-full rounded-xl border px-3 py-2" />
+      </label>
+      <label className="text-sm">
+        Kỳ hạn (tháng)
+        <input value={termMonths} onChange={(event) => setTermMonths(event.target.value.replace(/[^\d]/g, ""))} inputMode="numeric" className="mt-1 w-full rounded-xl border px-3 py-2" />
+      </label>
+      <label className="text-sm">
+        Phương thức
+        <select value={method} onChange={(event) => setMethod(event.target.value as "EQUAL_PAYMENT" | "EQUAL_PRINCIPAL")} className="mt-1 w-full rounded-xl border px-3 py-2">
+          <option value="EQUAL_PAYMENT">Trả đều</option>
+          <option value="EQUAL_PRINCIPAL">Gốc đều</option>
+        </select>
+      </label>
+      <div className="sm:col-span-2 flex flex-wrap items-center gap-3">
+        <button type="submit" className="rounded-full bg-[#0066CC] px-4 py-2 text-sm font-semibold text-white">
+          Tính trả góp
         </button>
-        <button type="button" onClick={() => setTab("insurance")} className={tab === "insurance" ? "rounded-full bg-slate-950 px-3 py-1.5 text-xs text-white" : "rounded-full border px-3 py-1.5 text-xs"}>
-          Bảo hiểm
-        </button>
+        <Link href="/finance" className="text-sm font-semibold text-[#0066CC]">
+          Mở trang trả góp
+        </Link>
       </div>
-      {tab === "finance" ? (
-        <form
-          className="grid gap-3 sm:grid-cols-2"
-          onSubmit={(event) => {
-            event.preventDefault();
-            void simulate();
-          }}
-        >
-          <label className="text-sm">
-            Số tiền vay (VND)
-            <input value={principal} onChange={(event) => setPrincipal(event.target.value.replace(/[^\d]/g, ""))} inputMode="numeric" className="mt-1 w-full rounded-xl border px-3 py-2" />
-          </label>
-          <label className="text-sm">
-            Lãi suất (bps, 750 = 7,5%/năm)
-            <input value={rateBps} onChange={(event) => setRateBps(event.target.value.replace(/[^\d]/g, ""))} inputMode="numeric" className="mt-1 w-full rounded-xl border px-3 py-2" />
-          </label>
-          <label className="text-sm">
-            Kỳ hạn (tháng)
-            <input value={termMonths} onChange={(event) => setTermMonths(event.target.value.replace(/[^\d]/g, ""))} inputMode="numeric" className="mt-1 w-full rounded-xl border px-3 py-2" />
-          </label>
-          <label className="text-sm">
-            Phương thức
-            <select value={method} onChange={(event) => setMethod(event.target.value as "EQUAL_PAYMENT" | "EQUAL_PRINCIPAL")} className="mt-1 w-full rounded-xl border px-3 py-2">
-              <option value="EQUAL_PAYMENT">Trả đều</option>
-              <option value="EQUAL_PRINCIPAL">Gốc đều</option>
-            </select>
-          </label>
-          <div className="sm:col-span-2 flex flex-wrap items-center gap-3">
-            <button type="submit" className="rounded-full bg-[#0066CC] px-4 py-2 text-sm font-semibold text-white">
-              Tính trả góp
-            </button>
-            <Link href="/finance" className="text-sm font-semibold text-[#0066CC]">
-              Mở trang trả góp
-            </Link>
-          </div>
-          {payment && <p className="sm:col-span-2 font-display text-3xl">{payment} / tháng</p>}
-          {error && <p className="sm:col-span-2 text-sm text-red-600">{error}</p>}
-        </form>
-      ) : (
-        <div className="rounded-2xl bg-slate-50 p-5 text-sm leading-6">
-          {premium ? <p>Phí bảo hiểm: {premium}</p> : <p>Chưa có phí bảo hiểm từ hệ thống. Phí lăn bánh nằm ở trang dự toán, không gồm một mức bảo hiểm tự tính.</p>}
-          <Link href="/on-road" className="mt-3 inline-flex font-semibold text-[#0066CC]">
-            Mở dự toán lăn bánh
-          </Link>
-        </div>
-      )}
-    </div>
+      {payment && <p className="sm:col-span-2 font-display text-3xl">{payment} / tháng</p>}
+      {error && <p className="sm:col-span-2 text-sm text-red-600">{error}</p>}
+    </form>
   );
 }
 

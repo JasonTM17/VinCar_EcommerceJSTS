@@ -47,6 +47,19 @@ test("every mapped status renders controlled Vietnamese copy only", () => {
   }
 });
 
+test("the stable payment-unavailable code maps to actionable Vietnamese with zero server words", () => {
+  const serverMessage = "Mock payments are disabled";
+  const err = new ApiError(404, "Not Found", {
+    statusCode: 404,
+    error: "Not Found",
+    code: "PAYMENT_NOT_AVAILABLE",
+    message: serverMessage,
+  });
+  const output = apiErrorMessageVi(err);
+  assert.equal(output, "Thanh toán mô phỏng chưa khả dụng trên môi trường này.");
+  assertNoServerWordsLeaked(output, serverMessage);
+});
+
 test("5xx statuses (500/502/503) all map to the server-error line", () => {
   const expected = "Máy chủ đang tạm thời gặp sự cố. Vui lòng thử lại sau ít phút.";
   for (const status of [500, 502, 503, 599]) {

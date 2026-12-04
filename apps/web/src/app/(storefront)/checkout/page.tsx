@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { CheckCircle2, Loader2, Lock, Mail, QrCode } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Loader2, Lock, Mail, QrCode } from "lucide-react";
 import { apiFetch, type Vehicle } from "@/lib/api";
 import { apiErrorMessageVi } from "@/lib/api-error-vi";
 import { idempotencyKeyForAttempt } from "@/lib/idempotency";
@@ -242,11 +242,11 @@ export default function Checkout() {
       }
 
       const payment = orderRes.payments?.[0];
-      let paymentResult: { orderStatus?: string } | null = null;
+      let paymentResult: { orderStatus?: string; alreadyPaid?: boolean } | null = null;
       let paymentErrorMsg = "";
       if (payment) {
         try {
-          paymentResult = await apiFetch<{ orderStatus?: string }>(`/payments/${payment.id}/mock-pay`, {
+          paymentResult = await apiFetch<{ orderStatus?: string; alreadyPaid?: boolean }>(`/payments/${payment.id}/mock-pay`, {
             method: "POST",
             token,
           });
@@ -264,9 +264,48 @@ export default function Checkout() {
 
       localStorage.removeItem("autonova_quote");
       idempotencyKeyRef.current = null;
-      setOrderSuccess({ ...orderRes, status: paymentResult?.orderStatus ?? orderRes.status });
+      setOrderSuccess({
+        ...orderRes,
+        status: paymentResult?.orderStatus ?? (paymentResult?.alreadyPaid ? "DEPOSIT_PAID" : orderRes.status),
+      });
     } catch (err) {
       setError(apiErrorMessageVi(err));
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function handleRetryMockPayment() {
+    const payment = orderSuccess?.payments?.[0];
+    if (!payment?.id) return;
+
+    setLoading(true);
+    try {
+      const token = localStorage.getItem("autonova_token");
+      if (!token) {
+        router.push("/login?next=/checkout");
+        return;
+      }
+
+      const paymentResult = await apiFetch<{ orderStatus?: string; alreadyPaid?: boolean }>(`/payments/${payment.id}/mock-pay`, {
+        method: "POST",
+        token,
+      });
+      localStorage.removeItem("autonova_quote");
+      idempotencyKeyRef.current = null;
+      setOrderSuccess((current: any) =>
+        current
+          ? {
+              ...current,
+              status: paymentResult.orderStatus ?? (paymentResult.alreadyPaid ? "DEPOSIT_PAID" : current.status),
+              paymentError: "",
+            }
+          : current,
+      );
+    } catch (err) {
+      // The order still exists; only this payment retry failed. Keep the same
+      // payment id available so the next retry does not create another order.
+      setOrderSuccess((current: any) => (current ? { ...current, paymentError: apiErrorMessageVi(err) } : current));
     } finally {
       setLoading(false);
     }
@@ -338,13 +377,13 @@ export default function Checkout() {
           </Link>
         </div>
       ) : orderSuccess ? (
-        <div className="max-w-3xl mx-auto bg-white rounded-3xl border-2 border-emerald-500 p-8 sm:p-12 shadow-2xl text-center space-y-6">
-          <div className="w-20 h-20 bg-emerald-100 text-emerald-600 rounded-full flex items-center justify-center mx-auto shadow-inner">
-            <CheckCircle2 className="w-11 h-11" />
+        <div className={`max-w-3xl mx-auto bg-white rounded-3xl border-2 p-8 sm:p-12 shadow-2xl text-center space-y-6 ${orderSuccess.paymentError ? "border-amber-400" : "border-emerald-500"}`}>
+          <div className={`w-20 h-20 rounded-full flex items-center justify-center mx-auto shadow-inner ${orderSuccess.paymentError ? "bg-amber-100 text-amber-600" : "bg-emerald-100 text-emerald-600"}`}>
+            {orderSuccess.paymentError ? <AlertTriangle className="w-11 h-11" /> : <CheckCircle2 className="w-11 h-11" />}
           </div>
 
           <div>
-            <span className="text-xs font-bold text-emerald-600 uppercase tracking-widest block mb-1">
+            <span className={`text-xs font-bold uppercase tracking-widest block mb-1 ${orderSuccess.paymentError ? "text-amber-700" : "text-emerald-600"}`}>
               {orderSuccess.paymentError ? "ĐƠN HÀNG ĐÃ ĐƯỢC TẠO — CHƯA HOÀN TẤT THANH TOÁN CỌC" : "GIAO DỊCH ĐẶT CỌC THÀNH CÔNG"}
             </span>
             <h2 className="font-display text-3xl font-medium text-slate-950">
@@ -356,10 +395,32 @@ export default function Checkout() {
           </div>
 
           {orderSuccess.paymentError && (
-            <div className="p-4 rounded-2xl bg-amber-50 border border-amber-200 text-xs text-amber-800 text-left">
+            <div role="alert" className="p-4 rounded-2xl bg-amber-50 border border-amber-200 text-xs text-amber-800 text-left">
               Đơn hàng đã được tạo thành công (mã <strong className="font-mono">{orderSuccess.id}</strong>, trạng thái:{" "}
               <strong>{ORDER_STATUS_LABEL[orderSuccess.status] ?? orderSuccess.status}</strong>) nhưng thanh toán cọc
-              chưa hoàn tất: {orderSuccess.paymentError}. Vui lòng thử thanh toán lại trong mục đơn hàng tại Lạc Việt ID.
+              chưa hoàn tất: {orderSuccess.paymentError} Thử lại hoặc liên hệ showroom nhận xe để được hỗ trợ hoàn tất đặt cọc.
+              <div className="mt-3 flex flex-wrap gap-2">
+                {orderSuccess.payments?.[0]?.id && (
+                  <button
+                    type="button"
+                    onClick={handleRetryMockPayment}
+                    disabled={loading}
+                    className="inline-flex items-center gap-2 rounded-full bg-slate-950 px-4 py-2 font-semibold text-white disabled:opacity-50"
+                  >
+                    {loading ? (
+                      <>
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        Đang thử lại...
+                      </>
+                    ) : (
+                      "Thử thanh toán lại"
+                    )}
+                  </button>
+                )}
+                <Link href="/dealers" className="inline-flex items-center rounded-full border border-amber-300 px-4 py-2 font-semibold text-amber-900">
+                  Xem thông tin showroom
+                </Link>
+              </div>
             </div>
           )}
 
@@ -385,7 +446,7 @@ export default function Checkout() {
 
             <div className="flex justify-between border-b border-slate-200 pb-2">
               <span className="text-slate-500">{orderSuccess.paymentError ? "Số tiền cọc cần thanh toán:" : "Số tiền đặt cọc đã thanh toán:"}</span>
-              <strong className="text-emerald-600 font-extrabold text-base">{depositAmount != null ? formatVND(depositAmount) : "Đang cập nhật..."}</strong>
+              <strong className={`font-extrabold text-base ${orderSuccess.paymentError ? "text-amber-700" : "text-emerald-600"}`}>{depositAmount != null ? formatVND(depositAmount) : "Đang cập nhật..."}</strong>
             </div>
 
             <div className="flex justify-between border-b border-slate-200 pb-2">
@@ -397,7 +458,7 @@ export default function Checkout() {
 
             <div className="flex justify-between pt-1">
               <span className="text-slate-500">Trạng thái đơn hàng:</span>
-              <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold text-xs uppercase">
+              <span className={`px-2.5 py-0.5 rounded-full font-bold text-xs uppercase ${orderSuccess.paymentError ? "bg-amber-100 text-amber-800" : "bg-emerald-100 text-emerald-800"}`}>
                 {ORDER_STATUS_LABEL[orderSuccess.status] ?? orderSuccess.status}
               </span>
             </div>
@@ -406,8 +467,12 @@ export default function Checkout() {
           <div className="p-4 rounded-2xl bg-blue-50 border border-blue-200 text-xs text-slate-700 text-left flex items-start gap-3">
             <Mail className="w-5 h-5 text-[#0066CC] shrink-0 mt-0.5" />
             <div>
-              <strong className="text-[#0066CC] block mb-0.5">Xác nhận đơn hàng qua Lạc Việt ID:</strong>
-              Biên lai thanh toán và dự thảo hợp đồng mua bán xe điện đã được lưu trong cổng khách hàng. Chuyên viên tư vấn sẽ liên hệ trong vòng 24h để hoàn tất thủ tục bàn giao.
+              <strong className="text-[#0066CC] block mb-0.5">
+                {orderSuccess.paymentError ? "Đơn hàng đã được lưu trong Lạc Việt ID:" : "Xác nhận đơn hàng qua Lạc Việt ID:"}
+              </strong>
+              {orderSuccess.paymentError
+                ? "Đơn hàng đang chờ thanh toán cọc. Sau khi thanh toán thành công, biên lai và dự thảo hợp đồng sẽ được cập nhật."
+                : "Biên lai thanh toán và dự thảo hợp đồng mua bán xe điện đã được lưu trong cổng khách hàng. Chuyên viên tư vấn sẽ liên hệ trong vòng 24h để hoàn tất thủ tục bàn giao."}
             </div>
           </div>
 
@@ -416,7 +481,7 @@ export default function Checkout() {
               href="/me"
               className="bg-slate-950 hover:bg-[#0066CC] text-white text-xs font-semibold px-7 py-3.5 rounded-full transition-all shadow"
             >
-              Xem hợp đồng tại Lạc Việt ID →
+              {orderSuccess.paymentError ? "Xem đơn hàng tại Lạc Việt ID →" : "Xem hợp đồng tại Lạc Việt ID →"}
             </Link>
 
             <Link
@@ -490,14 +555,9 @@ export default function Checkout() {
                 Xác nhận thanh toán đặt cọc
               </h3>
 
-              <div className="flex items-start gap-3 p-4 rounded-2xl border border-slate-200 bg-slate-50">
-                <QrCode className="w-6 h-6 text-[#0066CC] shrink-0 mt-0.5" />
-                <div>
-                  <span className="text-xs font-bold text-slate-900 block">Thanh toán mô phỏng</span>
-                  <span className="text-[11px] text-slate-500 block mt-1">
-                    Môi trường demo ghi nhận đặt cọc trực tiếp; chưa kết nối VNPAY, Napas hoặc thẻ quốc tế.
-                  </span>
-                </div>
+              <div className="flex items-center gap-3 p-4 rounded-2xl border border-slate-200 bg-slate-50">
+                <QrCode className="w-6 h-6 text-[#0066CC] shrink-0" />
+                <span className="text-xs font-bold text-slate-900">Thanh toán mô phỏng</span>
               </div>
             </div>
           </div>
@@ -641,6 +701,10 @@ export default function Checkout() {
                 <p className="text-xs text-red-600 bg-red-50 p-3 rounded-xl border border-red-200">{error}</p>
               )}
 
+              <p className="text-center text-[11px] text-slate-500">
+                Thanh toán mô phỏng cho mục đích trải nghiệm — không trừ tiền thật.
+              </p>
+
               <button
                 type="button"
                 onClick={handleConfirmOrderAndPay}
@@ -659,11 +723,6 @@ export default function Checkout() {
                   </>
                 )}
               </button>
-
-              <div className="text-center text-[11px] text-slate-400 space-y-1">
-                <p>✓ Cổng thanh toán được mã hóa và bảo mật tuyệt đối</p>
-                <p>✓ Cam kết hoàn tiền cọc minh bạch theo chính sách Lạc Việt EV</p>
-              </div>
             </div>
           </div>
         </div>

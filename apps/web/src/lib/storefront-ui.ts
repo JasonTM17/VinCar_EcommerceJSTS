@@ -53,7 +53,7 @@ export const HERO_CAMPAIGNS = [
   {
     id: "offer",
     tabLabel: "Ưu đãi năm mới",
-    vehicleSlug: "vf-5-plus",
+    vehicleSlug: "lv-urban-c5",
     tone: "dark" as const,
     ...cover("offer"),
     alt: "Lạc Việt EV — Ưu đãi năm mới giảm thẳng 10%",
@@ -105,7 +105,7 @@ export const HERO_CAMPAIGNS = [
   {
     id: "warranty",
     tabLabel: "Bảo vệ hành trình",
-    vehicleSlug: "vf-7",
+    vehicleSlug: "lv-sport-gt",
     tone: "dark" as const,
     ...cover("warranty"),
     alt: "Lạc Việt LV-Sport GT — Bảo vệ mọi hành trình",
@@ -205,7 +205,7 @@ export type ToolContext = {
   modelSlug: string | null;
   techId: string | null;
   compareSlugs: string[];
-  costTab: "finance" | "insurance";
+  costTab: "finance";
 };
 
 export function closedOverlay(): OverlayState {
@@ -409,12 +409,6 @@ export function installmentLabel(simulation: { monthlyPaymentVnd?: string | null
   const value = simulation?.monthlyPaymentVnd;
   if (!value || !/^\d+$/.test(value)) return null;
   return formatVND(value);
-}
-
-/** A premium is shown only when the server returned an integer VND string. */
-export function insurancePremiumLabel(premiumVnd: string | null | undefined): string | null {
-  if (!premiumVnd || !/^\d+$/.test(premiumVnd)) return null;
-  return formatVND(premiumVnd);
 }
 
 export function vrAvailability(vrUrl: string | null | undefined): "embed" | "unavailable" {

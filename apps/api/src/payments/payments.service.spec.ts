@@ -1,4 +1,4 @@
-import { UnauthorizedException } from '@nestjs/common';
+import { NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { PaymentsService } from './payments.service';
 
 function makeService(tx: Record<string, any>) {
@@ -23,6 +23,30 @@ describe('PaymentsService', () => {
     expect(svc.verify(body, sig.slice(0, -1) + '0')).toBe(false);
   });
 
+  it('keeps the production-disabled mock payment contract explicit and stable', async () => {
+    const originalNodeEnv = process.env.NODE_ENV;
+    const originalMockPaymentsEnabled = process.env.MOCK_PAYMENTS_ENABLED;
+    process.env.NODE_ENV = 'production';
+    process.env.MOCK_PAYMENTS_ENABLED = 'false';
+    try {
+      const { svc: service, prisma } = makeService({});
+      const error = await service.completeMockPayment('u1', 'pay-1').catch((caught: unknown) => caught);
+      expect(error).toBeInstanceOf(NotFoundException);
+      expect((error as NotFoundException).getResponse()).toEqual({
+        statusCode: 404,
+        error: 'Not Found',
+        code: 'PAYMENT_NOT_AVAILABLE',
+        message: 'Mock payments are disabled',
+      });
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+    } finally {
+      if (originalNodeEnv === undefined) delete process.env.NODE_ENV;
+      else process.env.NODE_ENV = originalNodeEnv;
+      if (originalMockPaymentsEnabled === undefined) delete process.env.MOCK_PAYMENTS_ENABLED;
+      else process.env.MOCK_PAYMENTS_ENABLED = originalMockPaymentsEnabled;
+    }
+  });
+
   it('mock checkout claims payment and order atomically before accruing settlement', async () => {
     const payment = {
       id: 'pay-1',
@@ -45,6 +69,28 @@ describe('PaymentsService', () => {
     expect(tx.order.updateMany).toHaveBeenCalledWith({ where: { id: 'ord-1', status: 'PENDING_DEPOSIT' }, data: { status: 'DEPOSIT_PAID' } });
     expect(settlementMock.accrueForOrder).toHaveBeenCalled();
     expect(result).toMatchObject({ ok: true, orderStatus: 'DEPOSIT_PAID' });
+  });
+
+  it('mock checkout replay reports the paid order status for client recovery', async () => {
+    const payment = {
+      id: 'pay-1',
+      orderId: 'ord-1',
+      amountVnd: 100000n,
+      status: 'SUCCEEDED',
+      order: { id: 'ord-1', userId: 'u1', status: 'DEPOSIT_PAID', dealerId: 'dealer-1', amountVnd: 1000000n, discountVnd: 0n },
+    };
+    const tx = {
+      payment: { findUnique: jest.fn().mockResolvedValue(payment), updateMany: jest.fn() },
+      order: { updateMany: jest.fn() },
+    };
+    const { svc: service, settlement: settlementMock } = makeService(tx);
+
+    const result = await service.completeMockPayment('u1', 'pay-1');
+
+    expect(result).toMatchObject({ ok: true, alreadyPaid: true, orderStatus: 'DEPOSIT_PAID' });
+    expect(tx.payment.updateMany).not.toHaveBeenCalled();
+    expect(tx.order.updateMany).not.toHaveBeenCalled();
+    expect(settlementMock.accrueForOrder).not.toHaveBeenCalled();
   });
 
   it('mock checkout cannot resurrect a cancelled order and routes the capture to refund review', async () => {

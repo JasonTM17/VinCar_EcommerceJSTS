@@ -165,7 +165,7 @@ function MegaPanel({
   menuId: NavId;
   cards: ReturnType<typeof showcaseCards>;
   onClose: () => void;
-  openTool: (id: (typeof HEADER_TOOLS)[number]["id"], patch?: { modelSlug?: string; techId?: string; costTab?: "finance" | "insurance" }) => void;
+  openTool: (id: (typeof HEADER_TOOLS)[number]["id"], patch?: { modelSlug?: string; techId?: string; costTab?: "finance" }) => void;
 }) {
   return (
     <div className="border-t border-slate-200 bg-white text-slate-900 shadow-2xl">
@@ -194,7 +194,6 @@ function MegaPanel({
             <PanelLink href="/on-road" label="Dự toán lăn bánh" onClick={onClose} />
             <PanelButton label="Đăng ký lái thử" onClick={() => openTool("test-drive")} />
             <PanelButton label="Ước tính trả góp" onClick={() => openTool("cost-estimator", { costTab: "finance" })} />
-            <PanelButton label="Phí bảo hiểm" onClick={() => openTool("cost-estimator", { costTab: "insurance" })} />
             <PanelButton label="So sánh xe" onClick={() => openTool("compare")} />
             <PanelButton label="VR Showroom" onClick={() => openTool("vr-showroom")} />
           </div>

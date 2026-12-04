@@ -6,8 +6,9 @@ import { ApiError } from "./api.ts";
  * reach the vi-VN UI. Every user-facing error setter maps the failure through
  * `apiErrorMessageVi` instead of pasting `err.message`.
  *
- * The mapping is keyed on the HTTP status / failure class only — never on the
- * server message text — so the rendered copy is fully controlled here.
+ * The mapping is keyed on the HTTP status, stable machine error code, or
+ * failure class — never on the server message text — so the rendered copy is
+ * fully controlled here.
  */
 
 const VI_BAD_REQUEST = "Thông tin gửi lên chưa hợp lệ. Vui lòng kiểm tra lại rồi thử lại.";
@@ -29,6 +30,10 @@ const STATUS_MESSAGES: Readonly<Record<number, string>> = {
   404: VI_NOT_FOUND,
   409: VI_CONFLICT,
   429: VI_TOO_MANY_REQUESTS,
+};
+
+const ERROR_CODE_MESSAGES: Readonly<Record<string, string>> = {
+  PAYMENT_NOT_AVAILABLE: "Thanh toán mô phỏng chưa khả dụng trên môi trường này.",
 };
 
 /**
@@ -54,6 +59,15 @@ function apiStatusOf(err: unknown): number | null {
   return null;
 }
 
+/** Reads a stable machine code from the parsed API error body, when present. */
+function apiErrorCodeOf(err: unknown): string | null {
+  if (!err || typeof err !== "object") return null;
+  const details = (err as { details?: unknown }).details;
+  if (!details || typeof details !== "object") return null;
+  const code = (details as { code?: unknown }).code;
+  return typeof code === "string" && code.trim().length > 0 ? code : null;
+}
+
 function isTimeoutMessage(message: string): boolean {
   // createApiFetch throws plain Errors shaped like "API timeout after 15000ms".
   return /timeout|timed out/i.test(message);
@@ -76,6 +90,12 @@ function isNetworkMessage(message: string): boolean {
 export function apiErrorMessageVi(err: unknown, overrides?: ApiErrorViOverrides): string {
   const status = apiStatusOf(err);
   if (status !== null) {
+    // A stable machine code is more specific than the HTTP status bucket.
+    const code = apiErrorCodeOf(err);
+    if (code) {
+      const codeMapped = ERROR_CODE_MESSAGES[code];
+      if (codeMapped) return codeMapped;
+    }
     const override = overrides?.[status];
     if (override) return override;
     const mapped = STATUS_MESSAGES[status];

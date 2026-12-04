@@ -5,6 +5,14 @@ import { NotificationsService } from '../notifications/notifications.service';
 import { AuditService } from '../audit/audit.service';
 import { SettlementService } from '../settlement/settlement.service';
 import { PrismaService } from '../prisma/prisma.service';
+
+const MOCK_PAYMENTS_DISABLED_RESPONSE = {
+  statusCode: 404,
+  error: 'Not Found',
+  code: 'PAYMENT_NOT_AVAILABLE',
+  message: 'Mock payments are disabled',
+} as const;
+
 @Injectable()
 export class PaymentsService {
   private readonly logger = new Logger(PaymentsService.name);
@@ -29,7 +37,7 @@ export class PaymentsService {
    */
   async completeMockPayment(userId: string, paymentId: string) {
     if (process.env.NODE_ENV === 'production' && process.env.MOCK_PAYMENTS_ENABLED !== 'true') {
-      throw new NotFoundException('Mock payments are disabled');
+      throw new NotFoundException(MOCK_PAYMENTS_DISABLED_RESPONSE);
     }
 
     return this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
@@ -38,7 +46,7 @@ export class PaymentsService {
       if (payment.order.userId !== userId) throw new ForbiddenException('Not your payment');
 
       if (payment.status === 'SUCCEEDED' && payment.order.status === 'DEPOSIT_PAID') {
-        return { ok: true, alreadyPaid: true, paymentId: payment.id, orderId: payment.orderId };
+        return { ok: true, alreadyPaid: true, paymentId: payment.id, orderId: payment.orderId, orderStatus: 'DEPOSIT_PAID' };
       }
       if (payment.status !== 'CREATED') {
         throw new BadRequestException(`Payment cannot be completed from status ${payment.status}/${payment.order.status}`);
@@ -51,7 +59,7 @@ export class PaymentsService {
       if (claimed.count === 0) {
         const current = await tx.payment.findUnique({ where: { id: paymentId }, include: { order: true } });
         if (current?.status === 'SUCCEEDED' && current.order.status === 'DEPOSIT_PAID') {
-          return { ok: true, alreadyPaid: true, paymentId: current.id, orderId: current.orderId };
+          return { ok: true, alreadyPaid: true, paymentId: current.id, orderId: current.orderId, orderStatus: 'DEPOSIT_PAID' };
         }
         if (current?.status === 'CREATED' && current.order.status === 'CANCELLED') {
           const refundClaim = await tx.payment.updateMany({ where: { id: current.id, status: 'CREATED' }, data: { status: 'REFUND_PENDING' } });

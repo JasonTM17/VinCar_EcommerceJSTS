@@ -27,7 +27,7 @@ export class OrdersService {
   }
 
   async create(userId: string, input: { quoteId: string; dealerId: string; idempotencyKey: string; couponCode?: string; campaignCode?: string }) {
-    const existing = await this.prisma.order.findUnique({ where: { idempotencyKey: input.idempotencyKey } });
+    const existing = await this.prisma.order.findUnique({ where: { idempotencyKey: input.idempotencyKey }, include: { payments: true } });
     if (existing) {
       if (existing.userId !== userId) throw new BadRequestException('Idempotency key conflict');
       return existing;
