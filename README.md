@@ -175,7 +175,7 @@ Quản trị: `/admin/assistant` (Trợ lý AI) và `/admin/feature-flags` (Feat
 ## ⚙️ Biến Môi Trường Khi Chạy Production
 
 - `DATABASE_URL` — **bắt buộc** (chuỗi kết nối PostgreSQL); API và worker sẽ không khởi động nếu thiếu.
-- `JWT_SECRET` và `PAYMENT_WEBHOOK_SECRET` — ở môi trường production (`NODE_ENV=production`) **bắt buộc đặt giá trị thật, không được dùng giá trị mặc định** (`dev-secret` / `mock-secret`); API kiểm tra bằng `assertRequiredEnv` và từ chối khởi động nếu phát hiện cấu hình không an toàn.
+- `JWT_SECRET` và `PAYMENT_WEBHOOK_SECRET` — giá trị mặc định không an toàn (`dev-secret` / `mock-secret`) chỉ được chấp nhận khi `NODE_ENV` đúng bằng `development` hoặc `test`; mọi giá trị khác (`production`, `prod`, hoặc **không đặt**) đều bị `assertRequiredEnv` từ chối khởi động. Dev local vì vậy cần `NODE_ENV=development` trong `apps/api/.env` (xem `apps/api/.env.example`); production bắt buộc secret thật.
 - `MOCK_PAYMENTS_ENABLED` — chỉ có tác dụng ngoài production (mặc định tắt ở production để không cho phép thanh toán mô phỏng).
 - `WEB_ORIGIN` — danh sách origin storefront được phép qua CORS, phân tách bằng dấu phẩy (mặc định `http://localhost:3000`).
 - `TRUST_PROXY` — cấu hình trusted proxy của Express; mặc định `1` ở production và tắt ngoài production.

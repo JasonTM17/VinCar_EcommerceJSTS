@@ -91,4 +91,72 @@ describe('assertRequiredEnv', () => {
       ),
     ).not.toThrow();
   });
+
+  it.each(['prod', 'Production', 'PRODUCTION', 'staging'])(
+    'rejects the insecure defaults for the non-exact NODE_ENV spelling %s',
+    (nodeEnv) => {
+      expect(() =>
+        assertRequiredEnv(
+          {
+            DATABASE_URL: 'postgres://user:pass@db:5432/autonova',
+            JWT_SECRET: 'dev-secret',
+            PAYMENT_WEBHOOK_SECRET: 'mock-secret',
+          },
+          nodeEnv,
+        ),
+      ).toThrow(/dev-secret/);
+    },
+  );
+
+  it('rejects the insecure defaults when NODE_ENV is unset entirely', () => {
+    expect(() =>
+      assertRequiredEnv({
+        DATABASE_URL: 'postgres://user:pass@db:5432/autonova',
+        JWT_SECRET: 'dev-secret',
+        PAYMENT_WEBHOOK_SECRET: 'mock-secret',
+      }),
+    ).toThrow(/dev-secret/);
+  });
+
+  it('requires real secrets for any non-dev/test NODE_ENV even when the vars exist but are defaults', () => {
+    expect(() =>
+      assertRequiredEnv(
+        {
+          DATABASE_URL: 'postgres://user:pass@db:5432/autonova',
+          JWT_SECRET: 'dev-secret',
+          PAYMENT_WEBHOOK_SECRET: 'a-real-webhook-secret',
+          NODE_ENV: 'prod',
+        },
+        'prod',
+      ),
+    ).toThrow(/JWT_SECRET/);
+  });
+
+  it('still boots with real secrets regardless of the NODE_ENV spelling', () => {
+    for (const nodeEnv of ['prod', 'Production', undefined] as const) {
+      expect(() =>
+        assertRequiredEnv(
+          {
+            DATABASE_URL: 'postgres://user:pass@db:5432/autonova',
+            JWT_SECRET: 'a-real-random-secret',
+            PAYMENT_WEBHOOK_SECRET: 'another-real-random-secret',
+          },
+          nodeEnv,
+        ),
+      ).not.toThrow();
+    }
+  });
+
+  it('allows the insecure defaults in test', () => {
+    expect(() =>
+      assertRequiredEnv(
+        {
+          DATABASE_URL: 'postgres://user:pass@db:5432/autonova',
+          JWT_SECRET: 'dev-secret',
+          PAYMENT_WEBHOOK_SECRET: 'mock-secret',
+        },
+        'test',
+      ),
+    ).not.toThrow();
+  });
 });

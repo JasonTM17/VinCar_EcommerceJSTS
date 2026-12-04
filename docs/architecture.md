@@ -57,7 +57,7 @@ The chunk cache, CMS lifecycle hub and flag cache are in-process state per repli
 ## Production environment variables
 
 - `DATABASE_URL` — required (PostgreSQL connection string); the API and worker refuse to start without it.
-- `JWT_SECRET` and `PAYMENT_WEBHOOK_SECRET` — in production (`NODE_ENV=production`) both must be set to non-default values; `assertRequiredEnv` rejects the development fallbacks (`dev-secret` / `mock-secret`) so a misconfigured deployment fails fast.
+- `JWT_SECRET` and `PAYMENT_WEBHOOK_SECRET` — the development fallbacks (`dev-secret` / `mock-secret`) are accepted only when `NODE_ENV` is exactly `development` or `test`; `assertRequiredEnv` rejects them for `production`, any other spelling, and an unset `NODE_ENV` alike, so a misconfigured deployment fails fast instead of minting forgeable tokens. Local dev opts in with `NODE_ENV=development` in `apps/api/.env`.
 - `MOCK_PAYMENTS_ENABLED` — the mock completion endpoint (`completeMockPayment`) 404s in production unless this is explicitly `'true'`; outside production the endpoint is always available (`apps/api/src/payments/payments.service.ts`). Leave it unset in production unless the deployment still runs the sandbox provider.
 - `WEB_ORIGIN` — comma-separated allowed storefront origins for CORS (default `http://localhost:3000`).
 - `TRUST_PROXY` — Express trusted-proxy setting; defaults to `1` in production, off otherwise.

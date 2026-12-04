@@ -1,11 +1,13 @@
 /**
  * Startup environment validation.
  *
- * DATABASE_URL is always required. In production the JWT and payment
- * webhook secrets must also be set to real values — the development
- * fallback defaults ('dev-secret' / 'mock-secret') are rejected so a
- * misconfigured deployment fails fast instead of running with
- * forgeable tokens.
+ * DATABASE_URL is always required. The JWT and payment webhook secrets
+ * must be set to real values in every environment except an exact
+ * NODE_ENV of 'development' or 'test' — the development fallback
+ * defaults ('dev-secret' / 'mock-secret') are rejected for 'production',
+ * any other spelling, and an unset NODE_ENV alike, so a misconfigured
+ * deployment fails fast instead of minting forgeable tokens. Local dev
+ * opts in explicitly via NODE_ENV=development (see .env.example).
  */
 
 const INSECURE_DEFAULTS: Record<string, string> = {
@@ -20,13 +22,16 @@ export function assertRequiredEnv(env: NodeJS.ProcessEnv, nodeEnv: string | unde
     problems.push('DATABASE_URL is required but not set');
   }
 
-  if (nodeEnv === 'production') {
+  const insecureDefaultsAllowed = nodeEnv === 'development' || nodeEnv === 'test';
+  if (!insecureDefaultsAllowed) {
     for (const [name, insecureDefault] of Object.entries(INSECURE_DEFAULTS)) {
       const value = env[name];
       if (!value) {
-        problems.push(`${name} is required in production but not set`);
+        problems.push(`${name} is required outside development/test but not set (NODE_ENV=${nodeEnv ?? '<unset>'})`);
       } else if (value === insecureDefault) {
-        problems.push(`${name} must not use the insecure default value '${insecureDefault}' in production`);
+        problems.push(
+          `${name} must not use the insecure default value '${insecureDefault}' outside development/test (NODE_ENV=${nodeEnv ?? '<unset>'})`,
+        );
       }
     }
   }
