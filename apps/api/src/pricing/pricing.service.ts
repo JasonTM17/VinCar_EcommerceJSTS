@@ -14,6 +14,14 @@ export interface ResolvedConfiguration {
   options: { id: string; name: string; priceVnd: bigint }[];
 }
 
+/**
+ * vi-VN disclosure served with every estimated figure: the numbers are reference-only
+ * and never a credit commitment. This is the single API-side source for the sentence —
+ * the storefront renders it verbatim and only falls back to a client copy when the field
+ * is absent from a response.
+ */
+export const ESTIMATION_DISCLAIMER_VI = 'Kết quả ước tính chỉ mang tính tham khảo, không cấu thành cam kết tín dụng.';
+
 @Injectable()
 export class PricingService {
   constructor(private readonly prisma: PrismaService, private readonly promotions: PromotionsService) {}
@@ -105,7 +113,7 @@ export class PricingService {
       },
       breakdown: this.serialize(breakdown),
       estimated: true,
-      disclaimer: 'Estimate only. The dealer’s signed quotation is the binding price.',
+      disclaimer: ESTIMATION_DISCLAIMER_VI,
     };
   }
 

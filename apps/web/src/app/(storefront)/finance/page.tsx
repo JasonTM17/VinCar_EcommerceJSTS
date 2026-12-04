@@ -13,8 +13,12 @@ type FinanceResult = {
   totalPaymentVnd: string;
   principalVnd: string;
   schedule: { month: number; paymentVnd: string; interestVnd: string; principalVnd: string; balanceAfterVnd: string }[];
-  disclaimer: string;
+  disclaimer?: string;
 };
+
+// Mirrors the API disclaimer (ESTIMATION_DISCLAIMER_VI in pricing.service.ts); rendered only
+// when the simulator response omits the field — the API stays the single source for the sentence.
+const DISCLAIMER_FALLBACK_VI = "Kết quả ước tính chỉ mang tính tham khảo, không cấu thành cam kết tín dụng.";
 
 export default function Finance({
   searchParams,
@@ -280,7 +284,7 @@ export default function Finance({
                     </table>
                   </div>
                   <span className="text-[11px] text-slate-400 mt-2 block italic">
-                    {result.disclaimer}
+                    {result.disclaimer || DISCLAIMER_FALLBACK_VI}
                   </span>
                 </div>
 
