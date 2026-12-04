@@ -6,6 +6,7 @@ import type { TableProps } from "antd";
 import { SendOutlined } from "@ant-design/icons";
 import Link from "next/link";
 import { apiFetch } from "@/lib/api";
+import { apiErrorMessageVi } from "@/lib/api-error-vi";
 import { TableEmpty } from "@/components/admin/antd/TableEmpty";
 import { FormattedAnswer } from "@/components/common/FormattedAnswer";
 
@@ -132,7 +133,7 @@ export default function AdminAssistantPage() {
       setSnapshot(snap);
       setConsults(Array.isArray(rows) ? rows : []);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(apiErrorMessageVi(e));
     } finally {
       setLoaded(true);
     }
@@ -164,7 +165,7 @@ export default function AdminAssistantPage() {
       const rows = await apiFetch<ConsultRow[]>("/admin/assistant/consults", { token: token() });
       setConsults(Array.isArray(rows) ? rows : []);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(apiErrorMessageVi(e));
     } finally {
       setBusy(false);
     }

@@ -6,6 +6,7 @@ import { usePathname } from "next/navigation";
 import { Button, Card, Space, Spin, Typography } from "antd";
 import { LockOutlined, StopOutlined, WarningOutlined } from "@ant-design/icons";
 import { apiFetch, ApiError } from "@/lib/api";
+import { apiErrorMessageVi } from "@/lib/api-error-vi";
 import { sellerToken } from "@/app/seller/_shared";
 
 type GuardStatus = "checking" | "anonymous" | "forbidden" | "error" | "allowed";
@@ -51,7 +52,7 @@ export function SellerGuard({ children }: { children: ReactNode }) {
         setStatus("forbidden");
         return;
       }
-      setProbeError(err instanceof Error ? err.message : String(err));
+      setProbeError(apiErrorMessageVi(err));
       setStatus("error");
     }
   }, []);

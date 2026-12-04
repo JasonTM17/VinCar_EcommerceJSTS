@@ -5,6 +5,7 @@ import { Alert, App, Button, Card, Space, Switch, Table, Tag, Typography } from 
 import type { TableProps } from "antd";
 import { SyncOutlined } from "@ant-design/icons";
 import { apiFetch } from "@/lib/api";
+import { apiErrorMessageVi } from "@/lib/api-error-vi";
 import { TableEmpty } from "@/components/admin/antd/TableEmpty";
 
 const token = () => localStorage.getItem("autonova_token");
@@ -50,7 +51,7 @@ export default function AdminFeatureFlagsPage() {
       setFlags(Array.isArray(rows) ? rows : []);
       setStatus(rag);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(apiErrorMessageVi(e));
     } finally {
       setLoaded(true);
     }
@@ -77,7 +78,7 @@ export default function AdminFeatureFlagsPage() {
       await load();
       void message.success(`${flag.key} → ${enabled ? "BẬT" : "TẮT"}`);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(apiErrorMessageVi(e));
     } finally {
       setToggling(null);
     }
@@ -91,7 +92,7 @@ export default function AdminFeatureFlagsPage() {
       setStatus(next);
       void message.success("Đã dựng lại chỉ mục kiến thức.");
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(apiErrorMessageVi(e));
     } finally {
       setReindexing(false);
     }

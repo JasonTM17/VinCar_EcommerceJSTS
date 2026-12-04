@@ -1,0 +1,157 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+const { ApiError } = await import("./api.ts");
+const { apiErrorMessageVi } = await import("./api-error-vi.ts");
+
+/**
+ * Extracts ASCII words (3+ letters) from a server message and asserts none of
+ * them survive into the rendered Vietnamese copy — the core F-41 invariant:
+ * raw English API strings must never reach the vi-VN UI.
+ */
+function assertNoServerWordsLeaked(output, serverMessage) {
+  const words = String(serverMessage).match(/[A-Za-z]{3,}/g) ?? [];
+  assert.ok(words.length > 0, "test setup: the server message must contain ASCII words");
+  for (const word of words) {
+    assert.ok(
+      !output.toLowerCase().includes(word.toLowerCase()),
+      `server word "${word}" from "${serverMessage}" leaked into: ${output}`,
+    );
+  }
+  // The historical "API <status>: <message>" envelope must never surface either.
+  assert.ok(!/\bAPI\s?\d{3}\b/.test(output), `API status envelope leaked into: ${output}`);
+}
+
+test("ApiError 401 'Invalid credentials' maps to Vietnamese with zero server words", () => {
+  const err = new ApiError(401, "Unauthorized", { message: "Invalid credentials" });
+  const output = apiErrorMessageVi(err);
+  assert.equal(output, "Phiên đăng nhập không hợp lệ hoặc đã hết hạn. Vui lòng đăng nhập lại.");
+  assertNoServerWordsLeaked(output, "Invalid credentials");
+});
+
+test("every mapped status renders controlled Vietnamese copy only", () => {
+  const expectations = new Map([
+    [400, "Thông tin gửi lên chưa hợp lệ. Vui lòng kiểm tra lại rồi thử lại."],
+    [401, "Phiên đăng nhập không hợp lệ hoặc đã hết hạn. Vui lòng đăng nhập lại."],
+    [403, "Tài khoản hiện tại không có quyền thực hiện thao tác này."],
+    [404, "Không tìm thấy dữ liệu yêu cầu. Vui lòng tải lại trang rồi thử lại."],
+    [409, "Thông tin vừa gửi đã tồn tại hoặc đã thay đổi. Vui lòng tải lại trang rồi thử lại."],
+    [429, "Bạn vừa gửi nhiều yêu cầu. Vui lòng đợi một phút rồi thử lại."],
+  ]);
+  for (const [status, expected] of expectations) {
+    const serverMessage = `Server error message for status ${status} with distinctive words xyzzy${status}`;
+    const err = new ApiError(status, "Whatever", { message: serverMessage });
+    const output = apiErrorMessageVi(err);
+    assert.equal(output, expected, `status ${status} must map to its canonical copy`);
+    assertNoServerWordsLeaked(output, serverMessage);
+  }
+});
+
+test("5xx statuses (500/502/503) all map to the server-error line", () => {
+  const expected = "Máy chủ đang tạm thời gặp sự cố. Vui lòng thử lại sau ít phút.";
+  for (const status of [500, 502, 503, 599]) {
+    const err = new ApiError(status, "Internal Server Error", { message: "upstream database exploded" });
+    const output = apiErrorMessageVi(err);
+    assert.equal(output, expected, `status ${status}`);
+    assertNoServerWordsLeaked(output, "upstream database exploded");
+  }
+});
+
+test("unmapped statuses fall back to the generic Vietnamese line", () => {
+  const expected = "Có lỗi xảy ra khi xử lý yêu cầu. Vui lòng thử lại sau.";
+  for (const status of [402, 418, 422]) {
+    const err = new ApiError(status, "Odd", { message: "some very specific english detail" });
+    assert.equal(apiErrorMessageVi(err), expected, `status ${status}`);
+  }
+});
+
+test("string[] server messages never leak either", () => {
+  const err = new ApiError(400, "Bad Request", {
+    message: ["email must be an email", "password must be longer than 8 characters"],
+  });
+  const output = apiErrorMessageVi(err);
+  assertNoServerWordsLeaked(output, "email must be an email password must be longer than characters");
+});
+
+test("even a Vietnamese-looking server message is never passed through verbatim", () => {
+  // The policy is keyed on status, not on the text: server copy stays a
+  // server-side concern even if someone vi-ifies it later.
+  const serverText = "Thông tin đăng nhập sai hoàn toàn khác";
+  const err = new ApiError(401, "Unauthorized", { message: serverText });
+  const output = apiErrorMessageVi(err);
+  assert.notEqual(output, serverText);
+  assert.equal(output, "Phiên đăng nhập không hợp lệ hoặc đã hết hạn. Vui lòng đăng nhập lại.");
+});
+
+test("timeout errors map to the timeout line", () => {
+  // Exact shape thrown by createApiFetch when the per-request timeout fires.
+  const output = apiErrorMessageVi(new Error("API timeout after 15000ms"));
+  assert.equal(output, "Yêu cầu mất quá nhiều thời gian. Vui lòng thử lại.");
+});
+
+test("network failures across browser engine wordings map to the network line", () => {
+  const expected = "Không kết nối được tới máy chủ. Vui lòng kiểm tra kết nối mạng rồi thử lại.";
+  for (const wording of [
+    "fetch failed", // Node/undici
+    "Failed to fetch", // Chromium
+    "NetworkError when attempting to fetch resource.", // Firefox
+    "Load failed", // WebKit
+  ]) {
+    assert.equal(apiErrorMessageVi(new TypeError(wording)), expected, wording);
+  }
+});
+
+test("a TypeError from client-side code is NOT mislabelled as a network error", () => {
+  const err = new TypeError("Cannot read properties of undefined (reading 'id')");
+  assert.equal(apiErrorMessageVi(err), "Có lỗi xảy ra khi xử lý yêu cầu. Vui lòng thử lại sau.");
+});
+
+test("unknown errors and non-Error values fall back to the generic Vietnamese line", () => {
+  const expected = "Có lỗi xảy ra khi xử lý yêu cầu. Vui lòng thử lại sau.";
+  const cases = [
+    new Error("some random english boom"),
+    "a bare string",
+    null,
+    undefined,
+    42,
+    {},
+    { message: "plain object, not an Error" },
+  ];
+  for (const value of cases) {
+    const output = apiErrorMessageVi(value);
+    assert.equal(output, expected, `case: ${String(value)}`);
+  }
+});
+
+test("generic fallback never echoes the unknown error's own message", () => {
+  const output = apiErrorMessageVi(new Error("xyzzy distinctive english boom"));
+  assert.ok(!output.includes("xyzzy"));
+  assert.ok(!output.includes("boom"));
+});
+
+test("per-status overrides win for the overridden status only", () => {
+  const custom401 = "Email hoặc mật khẩu chưa đúng. Vui lòng kiểm tra lại rồi thử lại.";
+  const overrides = { 401: custom401 };
+  assert.equal(apiErrorMessageVi(new ApiError(401, "Unauthorized", { message: "Invalid credentials" }), overrides), custom401);
+  // Other statuses keep their canonical mapping.
+  assert.equal(
+    apiErrorMessageVi(new ApiError(403, "Forbidden", { message: "nope" }), overrides),
+    "Tài khoản hiện tại không có quyền thực hiện thao tác này.",
+  );
+  // And the timeout/network/generic classes are unaffected by status overrides.
+  assert.equal(apiErrorMessageVi(new Error("API timeout after 15000ms"), overrides), "Yêu cầu mất quá nhiều thời gian. Vui lòng thử lại.");
+});
+
+test("structurally ApiError-shaped objects are mapped even without instanceof", () => {
+  // Guards the policy against duplicated module instances in a bundle: the
+  // status is read structurally, so the English message is still dropped.
+  const foreign = { name: "ApiError", status: 404, message: "API 404: Vehicle not found" };
+  const output = apiErrorMessageVi(foreign);
+  assert.equal(output, "Không tìm thấy dữ liệu yêu cầu. Vui lòng tải lại trang rồi thử lại.");
+  assertNoServerWordsLeaked(output, "Vehicle not found");
+});
+
+test("a plain object with a numeric status but no ApiError name is NOT treated as an API error", () => {
+  const output = apiErrorMessageVi({ status: 500, message: "weird object" });
+  assert.equal(output, "Có lỗi xảy ra khi xử lý yêu cầu. Vui lòng thử lại sau.");
+});

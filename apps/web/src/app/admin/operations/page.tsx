@@ -5,6 +5,7 @@ import { Alert, App, Button, Card, Form, Input, Modal, Popconfirm, Select, Space
 import type { TableProps } from "antd";
 import { PlusOutlined, SendOutlined } from "@ant-design/icons";
 import { apiFetch } from "@/lib/api";
+import { apiErrorMessageVi } from "@/lib/api-error-vi";
 import { StatusTag } from "@/components/admin/antd/StatusTag";
 import { TableEmpty } from "@/components/admin/antd/TableEmpty";
 import { KpiCard } from "@/components/admin/antd/KpiCard";
@@ -94,7 +95,7 @@ export default function AdminOperations() {
         setUnitTrimId(vList[0].trims?.[0]?.id ?? "");
       }
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(apiErrorMessageVi(e));
     } finally {
       setLoaded(true);
     }

@@ -20,6 +20,7 @@ import {
 import type { TableProps } from "antd";
 import { PlusOutlined } from "@ant-design/icons";
 import { apiFetch } from "@/lib/api";
+import { apiErrorMessageVi } from "@/lib/api-error-vi";
 import { CsvDownloadButton } from "@/components/finance/CsvDownloadButton";
 import { RatioChip } from "@/components/finance/RatioChip";
 import { StatDeltaCard } from "@/components/finance/StatDeltaCard";
@@ -278,7 +279,7 @@ export default function AdminFinance() {
       );
       setRevenue(report);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(apiErrorMessageVi(e));
     } finally {
       setRevenueLoaded(true);
     }
@@ -295,7 +296,7 @@ export default function AdminFinance() {
     } catch (e) {
       // Drop stale data (e.g. DAILY over a > 92-day window) and surface the API error in the banner.
       setStats(null);
-      setError(e instanceof Error ? e.message : String(e));
+      setError(apiErrorMessageVi(e));
     } finally {
       setStatsLoaded(true);
     }
@@ -307,7 +308,7 @@ export default function AdminFinance() {
       const list = await apiFetch<CommissionRule[]>("/admin/commission-rules", { token: token() });
       setRules(Array.isArray(list) ? list : []);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(apiErrorMessageVi(e));
     } finally {
       setRulesLoaded(true);
     }
@@ -320,7 +321,7 @@ export default function AdminFinance() {
       const list = await apiFetch<Payout[]>(`/admin/payouts${query}`, { token: token() });
       setPayouts(Array.isArray(list) ? list : []);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(apiErrorMessageVi(e));
     } finally {
       setPayoutsLoaded(true);
     }
@@ -333,7 +334,7 @@ export default function AdminFinance() {
       const list = await apiFetch<LedgerEntry[]>(`/admin/ledger${query}`, { token: token() });
       setLedger(Array.isArray(list) ? list : []);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(apiErrorMessageVi(e));
     } finally {
       setLedgerLoaded(true);
     }
@@ -345,7 +346,7 @@ export default function AdminFinance() {
       const list = await apiFetch<Dealer[]>("/dealers");
       setDealers(Array.isArray(list) ? list : []);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(apiErrorMessageVi(e));
     }
   }, []);
 
@@ -421,7 +422,7 @@ export default function AdminFinance() {
       setShowRuleForm(false);
       await loadRules();
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(apiErrorMessageVi(e));
     } finally {
       setBusy(false);
     }
@@ -441,7 +442,7 @@ export default function AdminFinance() {
       setNotice("Đã cập nhật trạng thái quy tắc hoa hồng.");
       await loadRules();
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(apiErrorMessageVi(e));
     } finally {
       setBusyId("");
     }
@@ -474,7 +475,7 @@ export default function AdminFinance() {
       setShowPayoutForm(false);
       await loadPayouts();
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(apiErrorMessageVi(e));
     } finally {
       setBusy(false);
     }
@@ -494,7 +495,7 @@ export default function AdminFinance() {
       setNotice(action === "approve" ? "Đã duyệt payout." : "Đã xác nhận thanh toán payout.");
       await refreshSettlement();
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(apiErrorMessageVi(e));
     } finally {
       setBusyId("");
       setBusyAction("");
@@ -521,7 +522,7 @@ export default function AdminFinance() {
       setRejectNote("");
       await refreshSettlement();
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(apiErrorMessageVi(e));
     } finally {
       setBusyId("");
       setBusyAction("");
@@ -544,7 +545,7 @@ export default function AdminFinance() {
       setRefundNote("");
       await Promise.allSettled([loadRefunds(), loadRevenue(), loadStats(), loadLedger()]);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(apiErrorMessageVi(e));
     } finally {
       setBusyId("");
       setBusyAction("");

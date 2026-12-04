@@ -6,6 +6,7 @@ import { Alert, App, Button, Card, Col, Form, Input, Modal, Row, Select, Space, 
 import type { TableProps } from "antd";
 import { BarChartOutlined, PlusOutlined } from "@ant-design/icons";
 import { apiFetch } from "@/lib/api";
+import { apiErrorMessageVi } from "@/lib/api-error-vi";
 import { TableEmpty } from "@/components/admin/antd/TableEmpty";
 
 type Seller = {
@@ -49,7 +50,7 @@ export default function AdminSellers() {
       setSellers(Array.isArray(s) ? s : []);
       setDealers(Array.isArray(d) ? d : []);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(apiErrorMessageVi(e));
     } finally {
       setLoaded(true);
     }
@@ -99,7 +100,7 @@ export default function AdminSellers() {
       setShowSellerForm(false);
       await load();
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(apiErrorMessageVi(e));
     } finally {
       setBusy(false);
     }

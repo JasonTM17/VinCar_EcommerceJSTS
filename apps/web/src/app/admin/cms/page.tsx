@@ -7,6 +7,7 @@ import { Alert, App, Button, Card, Form, Input, Modal, Space, Table, Typography 
 import type { TableProps } from "antd";
 import { EditOutlined, EyeOutlined, PlusOutlined } from "@ant-design/icons";
 import { apiFetch } from "@/lib/api";
+import { apiErrorMessageVi } from "@/lib/api-error-vi";
 import type { AdminCmsPageSummary } from "@/lib/cms";
 import { StatusTag } from "@/components/admin/antd/StatusTag";
 import { TableEmpty } from "@/components/admin/antd/TableEmpty";
@@ -48,7 +49,7 @@ export default function AdminCmsPages() {
         pages: Number(response.meta?.pages ?? 1),
       });
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(apiErrorMessageVi(e));
     } finally {
       setLoading(false);
     }

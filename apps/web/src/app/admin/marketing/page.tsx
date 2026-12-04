@@ -5,6 +5,7 @@ import { Alert, App, Button, Card, DatePicker, Form, Input, Modal, Popconfirm, S
 import type { DatePickerProps, TableProps } from "antd";
 import { PlusOutlined } from "@ant-design/icons";
 import { apiFetch } from "@/lib/api";
+import { apiErrorMessageVi } from "@/lib/api-error-vi";
 import { StatusTag } from "@/components/admin/antd/StatusTag";
 import { TableEmpty } from "@/components/admin/antd/TableEmpty";
 import { KpiCard } from "@/components/admin/antd/KpiCard";
@@ -302,7 +303,7 @@ export default function AdminMarketing() {
       setBanners(Array.isArray(b) ? b : []);
       void loadCampaignStats(campaignList);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(apiErrorMessageVi(e));
     } finally {
       setLoaded(true);
     }
@@ -356,7 +357,7 @@ export default function AdminMarketing() {
       setShowCampaignForm(false);
       await load();
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(apiErrorMessageVi(e));
     } finally {
       setBusy(false);
     }
@@ -375,7 +376,7 @@ export default function AdminMarketing() {
       setNotice("Đã cập nhật trạng thái chiến dịch.");
       await load();
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(apiErrorMessageVi(e));
     } finally {
       setBusyId("");
     }
@@ -400,7 +401,7 @@ export default function AdminMarketing() {
       setNotice("Đã ghi nhận chi phí cho chiến dịch.");
       await load();
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(apiErrorMessageVi(e));
     } finally {
       setBusyId("");
     }
@@ -426,7 +427,7 @@ export default function AdminMarketing() {
       setNotice("Đã ghi nhận sự kiện phễu.");
       await load();
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(apiErrorMessageVi(e));
     } finally {
       setBusyId("");
     }
@@ -479,7 +480,7 @@ export default function AdminMarketing() {
       setShowBannerForm(false);
       await load();
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(apiErrorMessageVi(e));
     } finally {
       setBusy(false);
     }
@@ -498,7 +499,7 @@ export default function AdminMarketing() {
       setNotice(status === "HIDDEN" ? "Đã ẩn banner." : "Đã hiện banner.");
       await load();
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(apiErrorMessageVi(e));
     } finally {
       setBusyId("");
     }
@@ -562,7 +563,7 @@ export default function AdminMarketing() {
       setShowCouponForm(false);
       await load();
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(apiErrorMessageVi(e));
     } finally {
       setBusy(false);
     }
@@ -581,7 +582,7 @@ export default function AdminMarketing() {
       setNotice("Đã cập nhật trạng thái coupon.");
       await load();
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(apiErrorMessageVi(e));
     } finally {
       setBusyId("");
     }

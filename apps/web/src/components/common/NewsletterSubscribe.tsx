@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { CheckCircle2, Loader2 } from "lucide-react";
 import { apiFetch } from "@/lib/api";
+import { apiErrorMessageVi } from "@/lib/api-error-vi";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -39,7 +40,7 @@ export function NewsletterSubscribe() {
       setEmail("");
     } catch (err) {
       setState("error");
-      setMessage(err instanceof Error ? err.message : String(err));
+      setMessage(apiErrorMessageVi(err));
     }
   }
 

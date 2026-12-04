@@ -24,6 +24,7 @@ import {
 import type { TableProps } from "antd";
 import { BarChartOutlined, DownloadOutlined, RiseOutlined, ShopOutlined } from "@ant-design/icons";
 import { apiFetch } from "@/lib/api";
+import { apiErrorMessageVi } from "@/lib/api-error-vi";
 import { StatusTag } from "@/components/admin/antd/StatusTag";
 import { TableEmpty } from "@/components/admin/antd/TableEmpty";
 import { KpiCard } from "@/components/admin/antd/KpiCard";
@@ -286,7 +287,7 @@ export default function Admin() {
         setManagerStats(mStats);
       }
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(apiErrorMessageVi(e));
     } finally {
       setLoaded(true);
     }

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Eye, EyeOff } from "lucide-react";
 import { apiFetch } from "@/lib/api";
+import { apiErrorMessageVi } from "@/lib/api-error-vi";
 import { BRAND_MARK_IMAGE } from "@/lib/car-assets";
 
 export default function Login() {
@@ -46,7 +47,16 @@ export default function Login() {
         router.push(next?.startsWith("/") && !next.startsWith("//") ? next : "/");
       }, 450);
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      // Status-keyed Vietnamese copy only — the raw server message stays in
+      // the error object for logs and never reaches the UI (F-41).
+      setError(
+        apiErrorMessageVi(err, {
+          // On this form a 401 is a failed login and a 409 a duplicate
+          // registration email, so both get context-specific copy.
+          401: "Email hoặc mật khẩu chưa đúng. Vui lòng kiểm tra lại rồi thử lại.",
+          409: "Email này đã đăng ký tài khoản Lạc Việt ID. Vui lòng đăng nhập hoặc dùng email khác.",
+        }),
+      );
     } finally {
       setLoading(false);
     }

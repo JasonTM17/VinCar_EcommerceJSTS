@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { CheckCircle2, Loader2, Lock, Mail, QrCode } from "lucide-react";
 import { apiFetch } from "@/lib/api";
+import { apiErrorMessageVi } from "@/lib/api-error-vi";
 import { idempotencyKeyForAttempt } from "@/lib/idempotency";
 
 import { formatVND } from "@/lib/formatters";
@@ -131,7 +132,13 @@ export default function Checkout() {
       setCouponInput(preview.code);
     } catch (err) {
       setCouponResult(null);
-      setCouponError(err instanceof Error ? err.message : String(err));
+      // A 400 here is almost always the coupon itself (unknown, disabled,
+      // expired, over its usage limit or already redeemed by this account).
+      setCouponError(
+        apiErrorMessageVi(err, {
+          400: "Mã ưu đãi không hợp lệ, đã hết hạn hoặc không áp dụng cho đơn hàng này.",
+        }),
+      );
     } finally {
       setValidatingCoupon(false);
     }
@@ -187,7 +194,14 @@ export default function Checkout() {
         });
       } catch (err) {
         // The order was NOT created — report it as an order-creation failure.
-        setError("Tạo đơn hàng thất bại: " + (err instanceof Error ? err.message : String(err)));
+        // Vietnamese copy only; the raw English server string never renders (F-41).
+        setError(
+          "Tạo đơn hàng thất bại. " +
+            apiErrorMessageVi(err, {
+              400: "Báo giá hoặc mã ưu đãi không còn hợp lệ. Vui lòng quay lại trang cấu hình xe để tạo báo giá mới rồi thử lại.",
+              409: "Đơn hàng đã được xử lý hoặc trạng thái báo giá đã thay đổi. Vui lòng kiểm tra lại trong mục đơn hàng tại Lạc Việt ID.",
+            }),
+        );
         return;
       }
 
@@ -203,7 +217,7 @@ export default function Checkout() {
         } catch (err) {
           // The order WAS created; only the (mock) payment failed. Keep the quote and
           // idempotency key so a retry reuses the same order instead of duplicating it.
-          paymentErrorMsg = err instanceof Error ? err.message : String(err);
+          paymentErrorMsg = apiErrorMessageVi(err);
         }
       }
 
@@ -216,7 +230,7 @@ export default function Checkout() {
       idempotencyKeyRef.current = null;
       setOrderSuccess({ ...orderRes, status: paymentResult?.orderStatus ?? orderRes.status });
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setError(apiErrorMessageVi(err));
     } finally {
       setLoading(false);
     }

@@ -2,7 +2,8 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { ApiError, apiFetch } from "@/lib/api";
+import { apiFetch } from "@/lib/api";
+import { apiErrorMessageVi } from "@/lib/api-error-vi";
 
 type Citation = { title: string; href?: string | null };
 
@@ -51,7 +52,7 @@ export function RoleConsultPanel({
     } catch (err) {
       setAnswer("");
       setCitations([]);
-      setError(err instanceof ApiError ? err.message : "Không tư vấn được lúc này.");
+      setError(apiErrorMessageVi(err));
     } finally {
       setPending(false);
     }

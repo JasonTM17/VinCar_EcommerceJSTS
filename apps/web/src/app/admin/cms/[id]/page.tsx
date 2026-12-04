@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Alert, App, Button, Card, Descriptions, Form, Input, Popconfirm, Skeleton, Space, Typography } from "antd";
 import { ArrowLeftOutlined, CloudUploadOutlined, EyeOutlined, HistoryOutlined, SaveOutlined } from "@ant-design/icons";
 import { apiFetch } from "@/lib/api";
+import { apiErrorMessageVi } from "@/lib/api-error-vi";
 import type { AdminCmsPageDetail, CmsBlock } from "@/lib/cms";
 import { CmsBlocksEditor } from "@/components/admin/cms/CmsBlocksEditor";
 import { StatusTag } from "@/components/admin/antd/StatusTag";
@@ -35,7 +36,7 @@ export default function AdminCmsEditor({ params }: { params: Promise<{ id: strin
       setSeoDescription(detail.seoDescription ?? "");
       setBlocks(detail.blocks);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(apiErrorMessageVi(e));
     }
   }, [id]);
 

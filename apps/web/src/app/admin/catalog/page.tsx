@@ -21,6 +21,7 @@ import {
 import type { TableProps } from "antd";
 import { BgColorsOutlined, PlusOutlined } from "@ant-design/icons";
 import { apiFetch } from "@/lib/api";
+import { apiErrorMessageVi } from "@/lib/api-error-vi";
 import { StatusTag } from "@/components/admin/antd/StatusTag";
 import { TableEmpty } from "@/components/admin/antd/TableEmpty";
 
@@ -94,7 +95,7 @@ export default function AdminCatalog() {
       const firstBrand = data.data[0]?.brandId;
       if (firstBrand) setBrandId((prev) => prev || firstBrand);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(apiErrorMessageVi(e));
     } finally {
       setLoaded(true);
     }

@@ -4,6 +4,7 @@ import { use, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowRight, Loader2 } from "lucide-react";
 import { apiFetch, type Vehicle } from "@/lib/api";
+import { apiErrorMessageVi } from "@/lib/api-error-vi";
 import { getDisplayColorName, getDisplayVehicleName, isShowroomVehicle } from "@/lib/car-assets";
 import { detailTurntableImage } from "@/lib/storefront-ui";
 import { formatVND } from "@/lib/formatters";
@@ -53,7 +54,7 @@ export default function Configurator({
           }
         }
       })
-      .catch((e) => setError(e instanceof Error ? e.message : String(e)))
+      .catch((e) => setError(apiErrorMessageVi(e)))
       .finally(() => setLoading(false));
   }, [sp.model, sp.trimId]);
 
@@ -139,7 +140,13 @@ export default function Configurator({
 
       router.push("/checkout");
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setError(
+        apiErrorMessageVi(err, {
+          // Quote creation rejects with 400 when the trim/color/option
+          // selection is no longer valid server-side.
+          400: "Cấu hình xe hiện tại chưa hợp lệ. Vui lòng kiểm tra lại phiên bản, màu sơn và phụ kiện rồi thử lại.",
+        }),
+      );
       setQuoting(false);
     }
   }

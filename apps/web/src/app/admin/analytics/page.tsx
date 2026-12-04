@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Alert, App, Card, Segmented, Skeleton, Table, Typography } from "antd";
 import type { TableProps } from "antd";
 import { apiFetch } from "@/lib/api";
+import { apiErrorMessageVi } from "@/lib/api-error-vi";
 import { formatVND } from "@/lib/formatters";
 import { compactVnd } from "@/components/finance/TrendChart";
 import { KpiCard } from "@/components/admin/antd/KpiCard";
@@ -130,7 +131,7 @@ export default function AdminAnalytics() {
     try {
       setDashboard(await apiFetch<Dashboard>("/admin/analytics", { token: token() }));
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(apiErrorMessageVi(e));
     } finally {
       setLoaded(true);
     }
@@ -141,7 +142,7 @@ export default function AdminAnalytics() {
     try {
       setSeries(await apiFetch<SeriesResponse>(`/admin/analytics/series?days=${windowDays}`, { token: token() }));
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(apiErrorMessageVi(e));
     } finally {
       setSeriesLoaded(true);
     }

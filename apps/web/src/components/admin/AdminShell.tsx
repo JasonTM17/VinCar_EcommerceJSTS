@@ -7,6 +7,7 @@ import { Avatar, Button, Card, Grid, Layout, Menu, Spin, Tag, Typography } from 
 import { LockOutlined, LogoutOutlined, MenuFoldOutlined, MenuUnfoldOutlined, ShopOutlined, WarningOutlined } from "@ant-design/icons";
 import { useAuth } from "@/hooks/useAuth";
 import { apiFetch, ApiError } from "@/lib/api";
+import { apiErrorMessageVi } from "@/lib/api-error-vi";
 import { ADMIN_NAV_ITEMS } from "./admin-nav";
 
 const { Header, Sider, Content } = Layout;
@@ -53,7 +54,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
         return;
       }
       // 5xx / timeout / network: unknown state — fail closed, never render the shell.
-      setProbeError(err instanceof Error ? err.message : String(err));
+      setProbeError(apiErrorMessageVi(err));
       setVerifyState("error");
     }
   }, [token, router, pathname]);
