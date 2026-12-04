@@ -108,6 +108,7 @@ export default function OnRoad({
   }, [sp?.model, priceParam]);
 
   const trim = vehicle?.trims.find((t) => t.id === trimId) ?? null;
+  const activeColor = trim?.colors.find((c) => c.id === colorId) ?? trim?.colors[0] ?? null;
 
   function chooseVehicle(next: Vehicle) {
     setVehicle(next);
@@ -317,11 +318,20 @@ export default function OnRoad({
               <div className="space-y-6">
                 <div className="flex items-center gap-4">
                   {vehicle && (
-                    <img
-                      src={getCarImage(vehicle.slug)}
-                      alt={displayName}
-                      className="w-24 h-16 object-contain bg-white border border-slate-100 rounded-xl p-1"
-                    />
+                    <div className="relative shrink-0">
+                      {activeColor && (
+                        <div
+                          aria-hidden
+                          className="pointer-events-none absolute -inset-1 rounded-2xl blur-md transition-colors duration-200 motion-reduce:transition-none"
+                          style={{ backgroundColor: activeColor.hex, opacity: 0.45 }}
+                        />
+                      )}
+                      <img
+                        src={getCarImage(vehicle.slug)}
+                        alt={displayName}
+                        className="relative w-24 h-16 object-contain bg-white border border-slate-100 rounded-xl p-1"
+                      />
+                    </div>
                   )}
                   <div>
                     <h3 className="font-display text-2xl font-medium text-slate-950">
