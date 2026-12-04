@@ -17,6 +17,24 @@ const FRONT_AXLE_X = 1.42;
 const REAR_AXLE_X = FRONT_AXLE_X - WHEELBASE;
 const TRACK_HALF = 0.79;
 
+// VF-3 / LV-Mini M4 is a tall-boy city car: short overhangs, a near-upright
+// face, a large friendly glasshouse, and small wheels pushed to the corners.
+// These dimensions deliberately avoid the high bonnet, thick cladding, large
+// tires and long upright wagon body that make the legacy GLB read as an SUV.
+const MINI_HALF_LENGTH = 1.65;
+const MINI_BODY_DEPTH = 1.41;
+const MINI_BODY_BEVEL = 0.045;
+const MINI_ROOF_DEPTH = 1.31;
+const MINI_GLASS_DEPTH = 1.3;
+const MINI_HEIGHT = 1.6;
+const MINI_WHEELBASE = 2.2;
+const MINI_WHEEL_RADIUS = 0.275;
+const MINI_WHEEL_WIDTH = 0.2;
+const MINI_CLEARANCE = 0.145;
+const MINI_FRONT_AXLE_X = 1.0;
+const MINI_REAR_AXLE_X = MINI_FRONT_AXLE_X - MINI_WHEELBASE;
+const MINI_TRACK_HALF = 0.615;
+
 function smoothstep(edge0: number, edge1: number, value: number): number {
   const t = Math.min(1, Math.max(0, (value - edge0) / (edge1 - edge0)));
   return t * t * (3 - 2 * t);
@@ -50,11 +68,15 @@ function box(
   return result;
 }
 
-function addWheelArchContour(shape: THREE.Shape, axleX: number): void {
-  const archRadius = WHEEL_RADIUS + 0.09;
-  const archBaseY = CLEARANCE + 0.055;
-  const dy = archBaseY - WHEEL_RADIUS;
-  const halfChord = Math.sqrt(Math.max(archRadius * archRadius - dy * dy, 0.001));
+function addWheelArchContour(
+  shape: THREE.Shape,
+  axleX: number,
+  wheelRadius = WHEEL_RADIUS,
+  clearance = CLEARANCE,
+): void {
+  const archRadius = wheelRadius + 0.09;
+  const archBaseY = clearance + 0.055;
+  const dy = archBaseY - wheelRadius;
   const endAngle = Math.asin(dy / archRadius);
   const startAngle = Math.PI - endAngle;
   const segments = 14;
@@ -63,7 +85,7 @@ function addWheelArchContour(shape: THREE.Shape, axleX: number): void {
     const angle = startAngle + (endAngle - startAngle) * (i / segments);
     shape.lineTo(
       axleX + Math.cos(angle) * archRadius,
-      WHEEL_RADIUS + Math.sin(angle) * archRadius,
+      wheelRadius + Math.sin(angle) * archRadius,
     );
   }
 }
@@ -168,6 +190,87 @@ function buildRoofGeometry(): THREE.ExtrudeGeometry {
   return geometry;
 }
 
+// Mini-specific planform taper: the nose and tail are softly rounded, but the
+// center cabin stays upright and space-efficient. The stronger nose rounding
+// is what keeps the short city car friendly rather than utilitarian.
+function applyMiniPlanformTaper(geometry: THREE.BufferGeometry, strength = 1): void {
+  const position = geometry.getAttribute("position") as THREE.BufferAttribute;
+  for (let i = 0; i < position.count; i++) {
+    const x = position.getX(i);
+    const y = position.getY(i);
+    const noseTaper = smoothstep(0.68, 1.62, x) * 0.105;
+    const tailTaper = smoothstep(1.16, 1.56, -x) * 0.052;
+    const upperTaper = smoothstep(0.94, 1.5, y) * 0.032;
+    const factor = Math.max(0.84, 1 - (noseTaper + tailTaper + upperTaper) * strength);
+    position.setZ(i, position.getZ(i) * factor);
+  }
+  position.needsUpdate = true;
+  geometry.computeVertexNormals();
+}
+
+function buildMiniLowerBodyGeometry(): THREE.ExtrudeGeometry {
+  const shape = new THREE.Shape();
+  const rockerY = MINI_CLEARANCE + 0.055;
+  const beltY = 0.985;
+
+  shape.moveTo(-1.54, 0.22);
+  shape.lineTo(MINI_REAR_AXLE_X - 0.34, rockerY);
+  addWheelArchContour(shape, MINI_REAR_AXLE_X, MINI_WHEEL_RADIUS, MINI_CLEARANCE);
+  shape.lineTo(MINI_FRONT_AXLE_X - 0.36, rockerY);
+  addWheelArchContour(shape, MINI_FRONT_AXLE_X, MINI_WHEEL_RADIUS, MINI_CLEARANCE);
+  shape.lineTo(1.43, rockerY);
+
+  // Short, nearly upright face and a very short hood. Unlike an SUV bonnet,
+  // the top surface is low, rounded and quickly becomes the windshield cowl.
+  shape.quadraticCurveTo(1.61, 0.21, 1.64, 0.43);
+  shape.quadraticCurveTo(1.64, 0.64, 1.55, 0.73);
+  shape.quadraticCurveTo(1.42, 0.81, 1.18, 0.88);
+  shape.quadraticCurveTo(0.98, 0.93, 0.73, beltY);
+  shape.lineTo(-1.28, beltY);
+  shape.quadraticCurveTo(-1.47, 0.98, -1.52, 0.87);
+  shape.lineTo(-1.56, 0.51);
+  shape.quadraticCurveTo(-1.57, 0.31, -1.54, 0.22);
+
+  const geometry = extrudeProfile(shape, MINI_BODY_DEPTH, MINI_BODY_BEVEL, 7);
+  applyMiniPlanformTaper(geometry);
+  return geometry;
+}
+
+function buildMiniGlasshouseGeometry(): THREE.ExtrudeGeometry {
+  const shape = new THREE.Shape();
+
+  // The glasshouse occupies most of the side profile. Its relatively upright
+  // windshield is a kei-car/city-car cue, while the gentle curve keeps it cute
+  // rather than commercial-van harsh.
+  shape.moveTo(0.78, 0.975);
+  shape.lineTo(0.43, 1.44);
+  shape.quadraticCurveTo(0.32, 1.5, 0.1, 1.515);
+  shape.lineTo(-1.13, 1.495);
+  shape.quadraticCurveTo(-1.34, 1.485, -1.38, 1.36);
+  shape.lineTo(-1.42, 0.99);
+  shape.closePath();
+
+  const geometry = extrudeProfile(shape, MINI_GLASS_DEPTH, 0.026, 5);
+  applyMiniPlanformTaper(geometry, 0.9);
+  return geometry;
+}
+
+function buildMiniRoofGeometry(): THREE.ExtrudeGeometry {
+  const shape = new THREE.Shape();
+
+  // Thin crowned roof cap, carrying the tall-boy profile to its 1.60m target.
+  shape.moveTo(0.43, 1.425);
+  shape.lineTo(-1.26, 1.425);
+  shape.lineTo(-1.43, 1.34);
+  shape.lineTo(-1.36, 1.54);
+  shape.quadraticCurveTo(-0.55, 1.62, 0.26, 1.555);
+  shape.quadraticCurveTo(0.44, 1.54, 0.43, 1.425);
+
+  const geometry = extrudeProfile(shape, MINI_ROOF_DEPTH, 0.023, 5);
+  applyMiniPlanformTaper(geometry, 0.82);
+  return geometry;
+}
+
 function beamBetween(
   start: [number, number],
   end: [number, number],
@@ -186,10 +289,18 @@ function beamBetween(
   return result;
 }
 
-function wheelArchTrim(axleX: number, sideSign: number, material: THREE.Material): THREE.Mesh {
-  const archRadius = WHEEL_RADIUS + 0.09;
-  const archBaseY = CLEARANCE + 0.055;
-  const dy = archBaseY - WHEEL_RADIUS;
+function wheelArchTrim(
+  axleX: number,
+  sideSign: number,
+  material: THREE.Material,
+  wheelRadius = WHEEL_RADIUS,
+  clearance = CLEARANCE,
+  z = sideSign * 0.936,
+  tubeRadius = 0.022,
+): THREE.Mesh {
+  const archRadius = wheelRadius + 0.09;
+  const archBaseY = clearance + 0.055;
+  const dy = archBaseY - wheelRadius;
   const endAngle = Math.asin(dy / archRadius);
   const startAngle = Math.PI - endAngle;
   const points: THREE.Vector3[] = [];
@@ -199,14 +310,14 @@ function wheelArchTrim(axleX: number, sideSign: number, material: THREE.Material
     points.push(
       new THREE.Vector3(
         axleX + Math.cos(angle) * archRadius,
-        WHEEL_RADIUS + Math.sin(angle) * archRadius,
-        sideSign * 0.936,
+        wheelRadius + Math.sin(angle) * archRadius,
+        z,
       ),
     );
   }
 
   const curve = new THREE.CatmullRomCurve3(points);
-  return mesh(new THREE.TubeGeometry(curve, 24, 0.022, 8, false), material, "Wheel arch trim");
+  return mesh(new THREE.TubeGeometry(curve, 24, tubeRadius, 8, false), material, "Wheel arch trim");
 }
 
 function createWheelAssembly(
@@ -217,14 +328,17 @@ function createWheelAssembly(
     alloyDark: THREE.Material;
     brake: THREE.Material;
   },
+  wheelRadius = WHEEL_RADIUS,
+  wheelWidth = WHEEL_WIDTH,
+  wheelLabel = "MPV wheel",
 ): { root: THREE.Group; spinner: THREE.Group } {
   const root = new THREE.Group();
-  root.name = "MPV wheel";
+  root.name = wheelLabel;
   const spinner = new THREE.Group();
-  spinner.name = "MPV wheel spinner";
+  spinner.name = `${wheelLabel} spinner`;
 
   const tire = mesh(
-    new THREE.CylinderGeometry(WHEEL_RADIUS, WHEEL_RADIUS, WHEEL_WIDTH, 48),
+    new THREE.CylinderGeometry(wheelRadius, wheelRadius, wheelWidth, 48),
     mats.tire,
     "Tire",
   );
@@ -232,15 +346,15 @@ function createWheelAssembly(
   spinner.add(tire);
 
   const sidewall = mesh(
-    new THREE.TorusGeometry(WHEEL_RADIUS * 0.76, 0.028, 12, 44),
+    new THREE.TorusGeometry(wheelRadius * 0.76, 0.028, 12, 44),
     mats.tire,
     "Tire sidewall",
   );
-  sidewall.position.z = sideSign * (WHEEL_WIDTH / 2 + 0.002);
+  sidewall.position.z = sideSign * (wheelWidth / 2 + 0.002);
   spinner.add(sidewall);
 
   const rimDish = mesh(
-    new THREE.CylinderGeometry(WHEEL_RADIUS * 0.64, WHEEL_RADIUS * 0.64, WHEEL_WIDTH + 0.012, 40),
+    new THREE.CylinderGeometry(wheelRadius * 0.64, wheelRadius * 0.64, wheelWidth + 0.012, 40),
     mats.alloyDark,
     "Wheel rim shadow",
   );
@@ -248,20 +362,20 @@ function createWheelAssembly(
   spinner.add(rimDish);
 
   const lip = mesh(
-    new THREE.TorusGeometry(WHEEL_RADIUS * 0.62, 0.016, 10, 40),
+    new THREE.TorusGeometry(wheelRadius * 0.62, 0.016, 10, 40),
     mats.alloy,
     "Wheel machined lip",
   );
-  lip.position.z = sideSign * (WHEEL_WIDTH / 2 + 0.008);
+  lip.position.z = sideSign * (wheelWidth / 2 + 0.008);
   spinner.add(lip);
 
   const hub = mesh(
-    new THREE.CylinderGeometry(WHEEL_RADIUS * 0.15, WHEEL_RADIUS * 0.15, 0.034, 24),
+    new THREE.CylinderGeometry(wheelRadius * 0.15, wheelRadius * 0.15, 0.034, 24),
     mats.alloy,
     "Wheel hub",
   );
   hub.rotation.x = Math.PI / 2;
-  hub.position.z = sideSign * (WHEEL_WIDTH / 2 + 0.012);
+  hub.position.z = sideSign * (wheelWidth / 2 + 0.012);
   spinner.add(hub);
 
   // Six paired aero spokes: enough detail to read as a premium EV wheel at
@@ -271,14 +385,14 @@ function createWheelAssembly(
     for (const offset of [-0.105, 0.105]) {
       const a = angle + offset;
       const spoke = mesh(
-        new THREE.BoxGeometry(WHEEL_RADIUS * 0.5, 0.026, 0.022),
+        new THREE.BoxGeometry(wheelRadius * 0.5, 0.026, 0.022),
         mats.alloy,
         "Wheel aero spoke",
       );
       spoke.position.set(
-        Math.cos(a) * WHEEL_RADIUS * 0.34,
-        Math.sin(a) * WHEEL_RADIUS * 0.34,
-        sideSign * (WHEEL_WIDTH / 2 + 0.006),
+        Math.cos(a) * wheelRadius * 0.34,
+        Math.sin(a) * wheelRadius * 0.34,
+        sideSign * (wheelWidth / 2 + 0.006),
       );
       spoke.rotation.z = a;
       spinner.add(spoke);
@@ -288,11 +402,11 @@ function createWheelAssembly(
   root.add(spinner);
 
   const caliper = mesh(
-    new THREE.BoxGeometry(WHEEL_RADIUS * 0.24, WHEEL_RADIUS * 0.36, 0.052),
+    new THREE.BoxGeometry(wheelRadius * 0.24, wheelRadius * 0.36, 0.052),
     mats.brake,
     "Brake caliper",
   );
-  caliper.position.set(-WHEEL_RADIUS * 0.27, 0.02, sideSign * (WHEEL_WIDTH * 0.18));
+  caliper.position.set(-wheelRadius * 0.27, 0.02, sideSign * (wheelWidth * 0.18));
   root.add(caliper);
 
   return { root, spinner };
@@ -647,6 +761,325 @@ export function buildMpvCar(): THREE.Group {
     height: HEIGHT,
     wheelbase: WHEELBASE,
     wheelDiameter: WHEEL_RADIUS * 2,
+  };
+
+  return root;
+}
+
+export function buildMiniCar(): THREE.Group {
+  const root = new THREE.Group();
+  root.name = "VF-3 parametric Mini city car";
+
+  // Material names intentionally reproduce the lv-mini-m4 repaint contract:
+  // every exterior painted surface begins with "bodypaint", while the outer
+  // and inner glazing names match WindowsGlass / IntWindows respectively.
+  const bodyPaint = named(
+    new THREE.MeshPhysicalMaterial({
+      color: 0xd4c5a9,
+      metalness: 0.36,
+      roughness: 0.22,
+      clearcoat: 0.9,
+      clearcoatRoughness: 0.08,
+      envMapIntensity: 1.32,
+    }),
+    "bodypaint.001",
+  );
+  const roofPaint = named(
+    new THREE.MeshPhysicalMaterial({
+      color: 0xd4c5a9,
+      metalness: 0.34,
+      roughness: 0.24,
+      clearcoat: 0.85,
+      clearcoatRoughness: 0.09,
+      envMapIntensity: 1.22,
+    }),
+    "bodypaint.002 roof",
+  );
+  const glassMaterial = named(
+    new THREE.MeshPhysicalMaterial({
+      color: 0x08111d,
+      metalness: 0.04,
+      roughness: 0.1,
+      transparent: true,
+      opacity: 0.76,
+      clearcoat: 0.32,
+      clearcoatRoughness: 0.17,
+      envMapIntensity: 0.58,
+    }),
+    "WindowsGlass",
+  );
+  const interiorGlassMaterial = named(glassMaterial.clone(), "IntWindows");
+  const trimMat = new THREE.MeshStandardMaterial({
+    name: "Mini satin black trim",
+    color: 0x11151a,
+    metalness: 0.24,
+    roughness: 0.5,
+  });
+  const interiorMat = new THREE.MeshStandardMaterial({
+    name: "Mini dark cabin interior",
+    color: 0x171a20,
+    metalness: 0.02,
+    roughness: 0.82,
+  });
+  const glossBlackMat = new THREE.MeshStandardMaterial({
+    name: "Mini gloss black trim",
+    color: 0x05070a,
+    metalness: 0.38,
+    roughness: 0.2,
+    envMapIntensity: 1.1,
+  });
+  const alloyMat = new THREE.MeshStandardMaterial({
+    name: "Mini bright alloy",
+    color: 0xe2e7eb,
+    metalness: 0.88,
+    roughness: 0.19,
+  });
+  const alloyDarkMat = new THREE.MeshStandardMaterial({
+    name: "Mini dark alloy",
+    color: 0x1d242b,
+    metalness: 0.7,
+    roughness: 0.29,
+  });
+  const tireMat = new THREE.MeshStandardMaterial({
+    name: "Mini tire rubber",
+    color: 0x111214,
+    metalness: 0.03,
+    roughness: 0.88,
+  });
+  const brakeMat = new THREE.MeshStandardMaterial({
+    name: "Mini brake caliper amber",
+    color: 0xd97706,
+    metalness: 0.38,
+    roughness: 0.32,
+  });
+  const headlightMat = named(
+    new THREE.MeshStandardMaterial({
+      color: 0xf8fbff,
+      emissive: 0xdff4ff,
+      emissiveIntensity: 0.42,
+      metalness: 0.04,
+      roughness: 0.13,
+    }),
+    "Mini headlight LED",
+  );
+  const brakelightMat = named(
+    new THREE.MeshStandardMaterial({
+      color: 0x7f1d1d,
+      emissive: 0xef1111,
+      emissiveIntensity: 0.38,
+      roughness: 0.15,
+    }),
+    "Mini brakelight LED",
+  );
+  const signallightMat = named(
+    new THREE.MeshStandardMaterial({
+      color: 0xb45309,
+      emissive: 0xf59e0b,
+      emissiveIntensity: 0.32,
+      roughness: 0.16,
+    }),
+    "Mini turn signal LED",
+  );
+
+  const lensX = (
+    radius: number,
+    depth: number,
+    material: THREE.Material,
+    name: string,
+    position: [number, number, number],
+  ): THREE.Mesh => {
+    const result = mesh(new THREE.CylinderGeometry(radius, radius, depth, 32), material, name);
+    result.rotation.z = Math.PI / 2;
+    result.position.set(...position);
+    return result;
+  };
+
+  root.add(mesh(buildMiniLowerBodyGeometry(), bodyPaint, "Mini sculpted lower body"));
+  root.add(mesh(buildMiniGlasshouseGeometry(), glassMaterial, "Mini big glasshouse"));
+  root.add(mesh(buildMiniRoofGeometry(), roofPaint, "Mini crowned roof"));
+
+  // Compact two-row cabin massing is visible through the unusually large
+  // glasshouse without distracting from the clean exterior surfaces.
+  root.add(box([2.08, 0.06, 1.12], interiorMat, "Mini cabin floor", [-0.18, 0.86, 0]));
+  root.add(box([0.22, 0.15, 1.02], interiorMat, "Mini dashboard", [0.61, 0.99, 0]));
+  const seatRows = [
+    { x: 0.14, seats: [-0.28, 0.28], backHeight: 0.38 },
+    { x: -0.7, seats: [-0.28, 0.28], backHeight: 0.36 },
+  ];
+  for (const row of seatRows) {
+    for (const z of row.seats) {
+      root.add(box([0.3, 0.09, 0.3], interiorMat, "Mini seat cushion", [row.x + 0.07, 0.94, z]));
+      root.add(box([0.11, row.backHeight, 0.3], interiorMat, "Mini seat back", [row.x - 0.07, 1.1, z]));
+      root.add(box([0.09, 0.1, 0.17], interiorMat, "Mini seat headrest", [row.x - 0.08, 1.1 + row.backHeight / 2 + 0.05, z]));
+    }
+  }
+  const steeringWheel = mesh(
+    new THREE.TorusGeometry(0.095, 0.012, 8, 28),
+    interiorMat,
+    "Mini steering wheel",
+  );
+  steeringWheel.position.set(0.5, 1.1, 0.3);
+  steeringWheel.rotation.y = Math.PI / 2;
+  steeringWheel.rotation.x = -0.22;
+  root.add(steeringWheel);
+  root.add(box([0.012, 0.045, 0.12], interiorGlassMaterial, "Mini rear-view mirror glass", [0.48, 1.29, 0]));
+
+  // Thin protective sill/bumper pieces keep the city car planted without the
+  // tall black cladding or high ground clearance associated with an SUV.
+  root.add(
+    box(
+      [MINI_WHEELBASE - 0.72, 0.052, 1.29],
+      trimMat,
+      "Mini slim rocker sill",
+      [(MINI_FRONT_AXLE_X + MINI_REAR_AXLE_X) / 2, MINI_CLEARANCE + 0.045, 0],
+    ),
+  );
+  root.add(box([0.28, 0.06, 1.12], trimMat, "Mini front lower bumper", [1.52, MINI_CLEARANCE + 0.035, 0]));
+  root.add(box([0.22, 0.07, 1.14], trimMat, "Mini rear lower bumper", [-1.5, MINI_CLEARANCE + 0.04, 0]));
+
+  // Tall-boy cars depend on a large, simple glass band. The pillars divide it
+  // into a long front door window and a compact rear quarter window.
+  for (const sideSign of [-1, 1]) {
+    const zGlass = sideSign * 0.676;
+    root.add(beamBetween([0.76, 0.99], [0.43, 1.45], 0.055, 0.016, zGlass, glossBlackMat, "Mini A pillar"));
+    root.add(beamBetween([-0.3, 0.99], [-0.33, 1.49], 0.052, 0.016, zGlass, glossBlackMat, "Mini B pillar"));
+    root.add(beamBetween([-1.17, 0.99], [-1.3, 1.46], 0.085, 0.016, zGlass, glossBlackMat, "Mini C pillar"));
+    root.add(
+      beamBetween(
+        [0.75, 0.99],
+        [-1.34, 0.995],
+        0.014,
+        0.014,
+        sideSign * 0.684,
+        alloyMat,
+        "Mini window lower brightwork",
+      ),
+    );
+  }
+
+  for (const sideSign of [-1, 1]) {
+    const zBody = sideSign * 0.744;
+
+    // One long door is a classic small-car cue and avoids the wagon/SUV read
+    // of two evenly spaced side doors.
+    root.add(box([0.012, 0.57, 0.016], trimMat, "Mini long door front shut line", [0.5, 0.62, zBody]));
+    const rearDoorSeam = box([0.012, 0.59, 0.016], trimMat, "Mini long door rear shut line", [-0.42, 0.62, zBody]);
+    rearDoorSeam.rotation.z = -0.025;
+    root.add(rearDoorSeam);
+    root.add(box([0.13, 0.021, 0.022], alloyDarkMat, "Mini flush door handle", [-0.16, 0.84, zBody]));
+    root.add(
+      beamBetween(
+        [1.1, 0.77],
+        [-1.28, 0.86],
+        0.009,
+        0.011,
+        sideSign * 0.746,
+        glossBlackMat,
+        "Mini gentle shoulder crease",
+      ),
+    );
+    root.add(
+      beamBetween(
+        [0.9, 0.47],
+        [-1.24, 0.47],
+        0.01,
+        0.011,
+        zBody,
+        alloyMat,
+        "Mini lower door brightwork",
+      ),
+    );
+
+    // Small painted mirrors are cute and urban rather than off-road utilitarian.
+    const arm = box([0.09, 0.02, 0.04], trimMat, "Mini mirror arm", [0.58, 1.06, sideSign * 0.72]);
+    arm.rotation.y = sideSign * 0.15;
+    root.add(arm);
+    const cap = box([0.12, 0.064, 0.076], bodyPaint, "Mini painted mirror cap", [0.56, 1.09, sideSign * 0.775]);
+    cap.rotation.y = sideSign * 0.15;
+    root.add(cap);
+    const mirrorGlass = box([0.01, 0.044, 0.058], glassMaterial, "Mini mirror glass", [0.497, 1.09, sideSign * 0.778]);
+    mirrorGlass.rotation.y = sideSign * 0.15;
+    root.add(mirrorGlass);
+  }
+
+  // Friendly round lamp eyes plus the brand's slim center light bar. The face
+  // is upright but softened, deliberately avoiding a truck-like grille.
+  root.add(box([0.034, 0.068, 1.0], glossBlackMat, "Mini front lamp mask", [1.604, 0.665, 0]));
+  root.add(box([0.024, 0.02, 0.55], headlightMat, "Mini front center LED bar", [1.64, 0.678, 0]));
+  for (const sideSign of [-1, 1]) {
+    root.add(lensX(0.104, 0.03, glossBlackMat, "Mini round headlamp housing", [1.623, 0.66, sideSign * 0.43]));
+    root.add(lensX(0.074, 0.034, headlightMat, "Mini round LED headlamp", [1.642, 0.66, sideSign * 0.43]));
+    root.add(box([0.022, 0.018, 0.15], signallightMat, "Mini front turn signal", [1.646, 0.59, sideSign * 0.48]));
+  }
+  root.add(box([0.04, 0.092, 0.7], trimMat, "Mini front lower intake", [1.63, 0.35, 0]));
+  root.add(box([0.026, 0.015, 0.5], alloyMat, "Mini friendly lower smile", [1.655, 0.385, 0]));
+  root.add(lensX(0.046, 0.018, alloyMat, "Mini front badge", [1.652, 0.75, 0]));
+
+  // Upright tailgate, round-corner lamp eyes and a slim brand light bar.
+  root.add(box([0.034, 0.064, 1.02], glossBlackMat, "Mini rear lamp mask", [-1.602, 0.83, 0]));
+  root.add(box([0.024, 0.022, 0.68], brakelightMat, "Mini rear center LED bar", [-1.638, 0.84, 0]));
+  for (const sideSign of [-1, 1]) {
+    root.add(lensX(0.09, 0.03, glossBlackMat, "Mini rear lamp housing", [-1.622, 0.79, sideSign * 0.47]));
+    root.add(lensX(0.062, 0.034, brakelightMat, "Mini round rear lamp", [-1.641, 0.79, sideSign * 0.47]));
+    root.add(box([0.022, 0.018, 0.13], signallightMat, "Mini rear turn signal", [-1.644, 0.72, sideSign * 0.48]));
+  }
+  root.add(box([0.012, 0.47, 0.01], trimMat, "Mini tailgate left seam", [-1.62, 0.65, -0.56]));
+  root.add(box([0.012, 0.47, 0.01], trimMat, "Mini tailgate right seam", [-1.62, 0.65, 0.56]));
+  root.add(box([0.012, 0.01, 1.1], trimMat, "Mini tailgate lower seam", [-1.62, 0.45, 0]));
+  const rearWiper = box([0.012, 0.016, 0.25], glossBlackMat, "Mini rear wiper", [-1.44, 1.17, 0.11]);
+  rearWiper.rotation.x = 0.18;
+  root.add(rearWiper);
+
+  const wheelSpinners: THREE.Group[] = [];
+  for (const axleX of [MINI_FRONT_AXLE_X, MINI_REAR_AXLE_X]) {
+    for (const sideSign of [-1, 1]) {
+      const wheel = createWheelAssembly(
+        sideSign,
+        {
+          tire: tireMat,
+          alloy: alloyMat,
+          alloyDark: alloyDarkMat,
+          brake: brakeMat,
+        },
+        MINI_WHEEL_RADIUS,
+        MINI_WHEEL_WIDTH,
+        "Mini city wheel",
+      );
+      wheel.root.position.set(axleX, MINI_WHEEL_RADIUS, sideSign * MINI_TRACK_HALF);
+      root.add(wheel.root);
+      wheelSpinners.push(wheel.spinner);
+
+      root.add(
+        wheelArchTrim(
+          axleX,
+          sideSign,
+          trimMat,
+          MINI_WHEEL_RADIUS,
+          MINI_CLEARANCE,
+          sideSign * 0.741,
+          0.014,
+        ),
+      );
+
+      const wheelWellRadius = MINI_WHEEL_RADIUS + 0.052;
+      const wheelWell = mesh(
+        new THREE.CylinderGeometry(wheelWellRadius, wheelWellRadius, 0.03, 36),
+        trimMat,
+        "Mini inner wheel well",
+      );
+      wheelWell.rotation.x = Math.PI / 2;
+      wheelWell.position.set(axleX, wheelWellRadius, sideSign * 0.64);
+      root.add(wheelWell);
+    }
+  }
+
+  root.userData.wheelSpinners = wheelSpinners;
+  root.userData.dimensions = {
+    length: MINI_HALF_LENGTH * 2,
+    width: MINI_BODY_DEPTH + MINI_BODY_BEVEL * 2,
+    height: MINI_HEIGHT,
+    wheelbase: MINI_WHEELBASE,
+    wheelDiameter: MINI_WHEEL_RADIUS * 2,
   };
 
   return root;

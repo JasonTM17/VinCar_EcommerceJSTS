@@ -9,9 +9,14 @@ import { DRACOLoader } from "three/examples/jsm/loaders/DRACOLoader.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
 import { CAMERA_PRESETS, type CameraPresetId } from "./camera-presets";
-import { buildMpvCar } from "./parametric-car";
+import { buildMiniCar, buildMpvCar } from "./parametric-car";
 import { fitDistance, fitProjectedDistance, scaleForLength } from "@/lib/camera-fit";
 import { DEFAULT_PAINT, GLB_MODEL_CONFIG } from "@/lib/vehicle-3d";
+
+const PARAMETRIC_BUILDERS: Partial<Record<string, () => THREE.Group>> = {
+  "vf-3": buildMiniCar,
+  "vf-9": buildMpvCar,
+};
 
 type CarProfile = {
   halfLen: number;
@@ -67,19 +72,19 @@ const CAR_PROFILES: Record<string, CarProfile> = {
     caliperHex: 0x0066cc,
   },
   "vf-3": {
-    halfLen: 1.66,
-    halfWidth: 0.82,
-    wheelBase: 2.08,
-    wheelRadius: 0.32,
-    wheelWidth: 0.21,
-    clearance: 0.19,
+    halfLen: 1.65,
+    halfWidth: 0.75,
+    wheelBase: 2.2,
+    wheelRadius: 0.275,
+    wheelWidth: 0.2,
+    clearance: 0.145,
     hoodX: 0.72,
-    windshieldTopX: 0.26,
-    roofEndX: -1.18,
-    tailX: -1.56,
-    beltY: 0.86,
-    roofY: 1.50,
-    noseY: 0.68,
+    windshieldTopX: 0.34,
+    roofEndX: -1.24,
+    tailX: -1.52,
+    beltY: 0.96,
+    roofY: 1.58,
+    noseY: 0.62,
     caliperHex: 0xd97706,
   },
   "vf-6": {
@@ -1334,8 +1339,9 @@ export function Vehicle3DCanvas({
       onModelReadyRef.current?.();
     };
 
-    if (glbConfig.useParametric) {
-      const parametricModel = buildMpvCar();
+    const buildParametric = glbConfig.useParametric ? PARAMETRIC_BUILDERS[slug] : undefined;
+    if (buildParametric) {
+      const parametricModel = buildParametric();
       const userSpinners = parametricModel.userData.wheelSpinners;
       const parametricWheelSpinners = Array.isArray(userSpinners)
         ? userSpinners.filter((item): item is THREE.Group => item instanceof THREE.Group)

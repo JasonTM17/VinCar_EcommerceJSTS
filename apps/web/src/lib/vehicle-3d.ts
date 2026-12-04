@@ -50,8 +50,12 @@ export const GLB_MODEL_CONFIG: Record<string, GlbModelConfig> = {
   },
   "vf-3": {
     url: "/assets/models/lv-mini-m4.glb",
-    targetLength: 3.95,
+    targetLength: 3.3,
     rotationY: Math.PI / 2,
+    // The binary at this URL is a boxy SUV, while vf-3 is the small tall-boy
+    // city car. Use the parametric Mini body but keep the original matcher
+    // contract unchanged for repaint and glazing.
+    useParametric: true,
     bodyMatMatchers: [/^bodypaint/i],
     glassMatMatchers: [/WindowsGlass/i, /IntWindows/i],
     headLightMatchers: [],

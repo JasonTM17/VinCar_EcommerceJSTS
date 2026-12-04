@@ -85,6 +85,19 @@ function usedMaterialNames(glb) {
 
 const modelsDir = join(import.meta.dirname, "../../public/assets/models");
 
+test("vf-3 uses the parametric Mini body while keeping the city-car repaint contract", () => {
+  const cfg = mod.GLB_MODEL_CONFIG["vf-3"];
+  assert.equal(cfg.useParametric, true);
+  assert.equal(cfg.url, "/assets/models/lv-mini-m4.glb");
+  assert.equal(cfg.targetLength, 3.3);
+  assert.equal(cfg.bodyMatMatchers.some((re) => re.test("bodypaint.001")), true);
+  assert.equal(cfg.bodyMatMatchers.some((re) => re.test("bodypaint.002 roof")), true);
+  assert.equal(cfg.glassMatMatchers.some((re) => re.test("WindowsGlass")), true);
+  assert.equal(cfg.glassMatMatchers.some((re) => re.test("IntWindows")), true);
+  assert.equal(cfg.headLightMatchers.length, 0);
+  assert.equal(cfg.tailLightMatchers.length, 0);
+});
+
 test("vf-9 uses the parametric MPV body while keeping the two-tone repaint contract", () => {
   const cfg = mod.GLB_MODEL_CONFIG["vf-9"];
   assert.equal(cfg.useParametric, true);
