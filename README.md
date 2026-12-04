@@ -203,7 +203,7 @@ curl http://127.0.0.1:4000/api/v1/health && curl http://127.0.0.1:3000/
 
 `docker-compose.prod.yml` bắt buộc (`:?`) các biến `DB_PASSWORD`, `JWT_SECRET`, `PAYMENT_WEBHOOK_SECRET`, `WEB_ORIGIN`, `NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_SITE_URL` — thiếu là fail-fast ngay lúc `config`. `NEXT_PUBLIC_*` phải truyền bằng build arg vì bị inline vào client bundle lúc build. Volume `pgdata` được đặt tên riêng (`autonova_prod_pgdata`) để không reuse volume dev.
 
-**2. Web lên Vercel** — project trỏ Root Directory về `apps/web` (hoặc dùng `vercel.json` ở root với `buildCommand: pnpm --filter @autonova/web build`), set env project: `NEXT_PUBLIC_API_URL` = URL public của API trên Render, `NEXT_PUBLIC_SITE_URL` = URL Vercel của web. Deploy:
+**2. Web lên Vercel** — project kết nối GitHub repo với Root Directory `apps/web` (root `vercel.json` đã bị xoá cố ý vì xung đột với setting này), set env project: `NEXT_PUBLIC_API_URL` = URL public của API trên Render, `NEXT_PUBLIC_SITE_URL` = URL Vercel của web. Deploy:
 
 ```bash
 set -a; . ./.env; set +a   # nạp VERCEL_TOKEN
