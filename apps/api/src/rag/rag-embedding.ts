@@ -27,6 +27,45 @@ export function fnv1a(text: string): number {
 const KIND_WEIGHTS: Record<string, number> = { w: 1, b: 1.5, c: 0.5 };
 const CHAR_GRAM_SIZES = [3, 4, 5] as const;
 
+/**
+ * Vietnamese question-frame and pure function words (diacritic-folded):
+ * "thế nào", "như thế nào", "bao lâu/nhiêu/mấy", "sao", "gì" plus the
+ * auxiliaries "có/không/được/bị/thì/là/của/và/hoặc". They carry the grammar
+ * of a question, never its topic, so a query embedding built with them lights
+ * up every chunk that happens to contain "thế"/"nào" — measured shared
+ * features w:the/w:nao put "thời tiết hôm nay thế nào" at ~0.25 hybrid
+ * against the warranty page, and the leftover auxiliaries dilute the lexical
+ * denominator of thin genuine questions ("pin có bị chai không").
+ * Filtering is QUERY-SIDE ONLY: chunk embeddings keep every feature, stored
+ * vectors stay valid, and the cosine simply never rewards frame-word overlap.
+ * Unigrams (and their char n-grams) are dropped, but bigrams survive whenever
+ * at least one side is a content word — "bao" is noise alone yet "bao|hanh"
+ * is the golden warranty bigram, and "cua|hang" survives even though "của"
+ * is a function word. Deliberately NOT in this list: "vay" (loan), "cho"
+ * (chỗ/seats), "tam" (tầm/range), "sac" (charging), "pin", "coc" — all
+ * domain terms or fold-ambiguous with one.
+ */
+export const RETRIEVAL_FRAME_WORDS: ReadonlySet<string> = new Set([
+  'bao',
+  'bi',
+  'co',
+  'cua',
+  'duoc',
+  'gi',
+  'hoac',
+  'khong',
+  'la',
+  'lau',
+  'may',
+  'nao',
+  'nhieu',
+  'nhu',
+  'sao',
+  'the',
+  'thi',
+  'va',
+]);
+
 function tokens(text: string): string[] {
   return normalizeText(text).split(' ').filter(Boolean);
 }
@@ -36,29 +75,35 @@ function bump(sink: Map<string, number>, feature: string): void {
 }
 
 /** Emits feature strings: word unigrams/bigrams plus char n-grams inside
- * tokens of length >= 4 (covers "baohanh" vs "bao hanh" and small typos). */
-function emitFeatures(text: string, sink: Map<string, number>): void {
+ * tokens of length >= 4 (covers "baohanh" vs "bao hanh" and small typos).
+ * With `frameWords` (query side), frame-word unigram/char-gram features and
+ * frame-only bigrams are skipped; mixed bigrams are kept. */
+function emitFeatures(text: string, sink: Map<string, number>, frameWords?: ReadonlySet<string>): void {
   const words = tokens(text);
   for (const word of words) {
-    bump(sink, `w:${word}`);
-    if (word.length >= 4) {
-      for (const size of CHAR_GRAM_SIZES) {
-        for (let start = 0; start + size <= word.length; start += 1) {
-          bump(sink, `c:${word.slice(start, start + size)}`);
+    if (!frameWords?.has(word)) {
+      bump(sink, `w:${word}`);
+      if (word.length >= 4) {
+        for (const size of CHAR_GRAM_SIZES) {
+          for (let start = 0; start + size <= word.length; start += 1) {
+            bump(sink, `c:${word.slice(start, start + size)}`);
+          }
         }
       }
     }
   }
   for (let index = 1; index < words.length; index += 1) {
+    if (frameWords?.has(words[index - 1]) && frameWords?.has(words[index])) continue;
     bump(sink, `b:${words[index - 1]}|${words[index]}`);
   }
 }
 
 /** Embeds text into `dims` dims; term evidence is damped sublinearly so one
- * keyword-dense chunk cannot drown out the overall query direction. */
-export function embedText(text: string, dims: number = RAG_EMBEDDING_DIMS): Embedding {
+ * keyword-dense chunk cannot drown out the overall query direction. Pass
+ * `frameWords` only for retrieval queries, never for indexed chunks. */
+export function embedText(text: string, dims: number = RAG_EMBEDDING_DIMS, frameWords?: ReadonlySet<string>): Embedding {
   const counts = new Map<string, number>();
-  emitFeatures(text, counts);
+  emitFeatures(text, counts, frameWords);
   const vector = new Float64Array(dims);
   for (const [feature, count] of counts) {
     const kindWeight = KIND_WEIGHTS[feature[0]] ?? 0.5;

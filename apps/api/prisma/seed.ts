@@ -30,11 +30,15 @@ async function main() {
 
   const admin = await prisma.user.upsert({
     where: { email: 'admin@autonova.local' },
-    update: { name: 'Admin Lạc Việt EV' },
+    // The update clause repairs pre-rebrand rows ("Admin VinFast") that the
+    // original seed created and empty update objects never fixed; the display
+    // name is user-facing (CMS authorship, consult history) so it stays fully
+    // Vietnamese and on-brand.
+    update: { name: 'Quản trị viên Lạc Việt EV' },
     create: {
       email: 'admin@autonova.local',
       passwordHash: await bcrypt.hash('Admin123!', 12),
-      name: 'Admin Lạc Việt EV',
+      name: 'Quản trị viên Lạc Việt EV',
       role: 'ADMIN',
     },
   });

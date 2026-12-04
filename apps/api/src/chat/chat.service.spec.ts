@@ -262,7 +262,9 @@ describe('ChatService RAG hybrid (feature-flagged)', () => {
 
     await service.postMessage({ sessionId: 'session-1', message: 'còn cái đó?' });
 
-    expect(rag.answer).toHaveBeenCalledWith('còn cái đó?', RAG_CHAT_OVERRIDE_SCORE, {
+    // A cue-less follow-up lands on FALLBACK, which grounds at the base bar:
+    // the prior turn carries the topic, so the bar must not reject it.
+    expect(rag.answer).toHaveBeenCalledWith('còn cái đó?', RAG_MIN_HYBRID_SCORE, {
       prior: [
         { role: 'USER', content: 'Bảo hành pin của LV-Sedan S3' },
         { role: 'ASSISTANT', content: 'Pin được bảo hành 10 năm.' },

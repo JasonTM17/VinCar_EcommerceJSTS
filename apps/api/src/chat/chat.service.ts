@@ -42,10 +42,17 @@ type DealerSummary = { name: string; province: string; city: string; address: st
 
 /**
  * Intents whose rule-based reply is already a complete answer: the catalog
- * answers with vehicle cards, GREETING/FALLBACK with an explicit line. RAG text
- * may only replace them at the stricter confidence bar — otherwise an off-topic
- * question ("thời tiết hôm nay thế nào") scores just above the base bar and is
- * answered with a cited but unrelated page instead of the fallback line.
+ * answers with vehicle cards, GREETING with an explicit line. RAG text may only
+ * replace them at the stricter confidence bar — otherwise a loosely matching
+ * chunk would override an answer that is already correct.
+ *
+ * FALLBACK is deliberately NOT in this set: it is where genuine knowledge
+ * questions without a rule cue land ("pin có bị chai không"), so it is exactly
+ * where grounded retrieval must engage hardest. Noise control lives in the
+ * retrieval layer itself — question-frame words ("thế nào", "bao lâu") are
+ * filtered out of scoring, so off-topic text like "thời tiết hôm nay thế nào"
+ * measures below the base bar and keeps the deterministic fallback line
+ * without needing the strict bar to protect it.
  */
 const STRICT_RAG_INTENTS: ReadonlySet<ChatIntent> = new Set<ChatIntent>([
   'PRICE',
@@ -54,7 +61,6 @@ const STRICT_RAG_INTENTS: ReadonlySet<ChatIntent> = new Set<ChatIntent>([
   'COMPARISON',
   'MODEL_INFO',
   'GREETING',
-  'FALLBACK',
 ]);
 
 const CHAT_CATALOG_CACHE_TTL_MS = 30 * 1000;
@@ -112,9 +118,10 @@ export class ChatService {
     }
     let ragAnswer: RagAnswer | null = null;
     if (ragEnabled) {
-      // Catalog and greeting/fallback answers are served by the rule plan, so
-      // RAG text must be clearly confident to override them; support/policy
-      // questions ground at the base bar so they still get cited answers.
+      // Catalog and greeting answers are served by the rule plan, so RAG text
+      // must be clearly confident to override them; support/policy questions —
+      // including cue-less ones routed to FALLBACK — ground at the base bar so
+      // they still get cited answers.
       const ragMinScore = STRICT_RAG_INTENTS.has(understanding.intent) ? RAG_CHAT_OVERRIDE_SCORE : RAG_MIN_HYBRID_SCORE;
       try {
         const prior = await this.loadPriorTurns(input.sessionId, userId);

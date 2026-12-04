@@ -1,5 +1,5 @@
 import { normalizeText } from '../chat/chat-nlu';
-import { cosineSimilarity, embedText, type Embedding } from './rag-embedding';
+import { cosineSimilarity, embedText, RETRIEVAL_FRAME_WORDS, type Embedding } from './rag-embedding';
 import { RAG_MAX_CHUNKS_PER_DOC } from './rag.constants';
 
 /** A cached chunk ready for ranking (embedding already L2-normalized). */
@@ -43,6 +43,15 @@ export function buildDf(chunks: readonly RankableChunk[]): Map<string, number> {
  * paraphrases; embeddings cover the paraphrases. Ties break deterministically
  * by document id then ordinal, and one document contributes at most
  * `maxPerDoc` chunks so a single page cannot monopolize the context.
+ *
+ * Question-frame words ("thế nào", "bao lâu") are dropped from the query side
+ * only — both from the lexical coverage set and from the query embedding.
+ * Without this, noise questions score ~0.25 purely on shared frame features
+ * while the lexical denominator is diluted by tokens no chunk can ever match;
+ * with it, confidence measures topical overlap only, which is what lets
+ * genuine knowledge questions ground at the base bar while smalltalk and
+ * off-topic text stay beneath it. Chunk embeddings are untouched, so indexed
+ * vectors stay valid with no reindex migration.
  */
 export function rankChunks(
   query: string,
@@ -51,10 +60,10 @@ export function rankChunks(
   topK: number,
   maxPerDoc: number = RAG_MAX_CHUNKS_PER_DOC,
 ): RankedChunk[] {
-  const tokens = new Set(queryTokens(query));
+  const tokens = new Set(queryTokens(query).filter((token) => !RETRIEVAL_FRAME_WORDS.has(token)));
   if (tokens.size === 0 || chunks.length === 0 || topK <= 0) return [];
 
-  const queryEmbedding = embedText(query);
+  const queryEmbedding = embedText(query, undefined, RETRIEVAL_FRAME_WORDS);
   const idf = (token: string) => Math.log(1 + chunks.length / (1 + (df.get(token) ?? 0)));
   let maxLexical = 0;
   for (const token of tokens) maxLexical += idf(token);

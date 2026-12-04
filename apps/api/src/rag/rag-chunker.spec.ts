@@ -93,7 +93,7 @@ describe('chunkText', () => {
     expect(chunks.length).toBeGreaterThan(1);
     for (const chunk of chunks) {
       expect(chunk.length).toBeLessThanOrEqual(100);
-      expect(chunk.startsWith('5') || chunk.includes('VF') || chunk.includes('Plus')).toBe(true);
+      expect(chunk.startsWith('5') || chunk.includes('LV') || chunk.includes('Plus')).toBe(true);
     }
   });
 
