@@ -221,7 +221,7 @@ export function VehicleDetailClient({ vehicle }: VehicleDetailClientProps) {
       <section id="configurator" className="border-t border-black/[0.04] bg-[#F2F2F2] px-4 py-20 sm:px-6 lg:px-8 lg:py-28">
         <div className="mx-auto max-w-[1280px]">
           <div className="relative mb-12 pt-8">
-            <span className="pointer-events-none absolute -left-2 -top-4 z-0 select-none text-[88px] font-extrabold leading-[0.88] tracking-[-0.04em] text-[#E2E2E2] sm:text-[120px]">04</span>
+            <span className="pointer-events-none absolute -left-2 -top-4 z-0 select-none text-[88px] font-extrabold leading-[0.88] tracking-[-0.04em] text-[#E2E2E2] sm:text-[120px]">03</span>
             <div className="relative z-10 pl-4 sm:pl-8">
               <p className="mb-3 text-[11px] font-bold uppercase tracking-[0.22em] text-[#FF1B2D]">Cấu hình cá nhân hóa</p>
               <h2 className="text-2xl uppercase leading-[1.15] tracking-[-0.015em] text-[#111111] sm:text-3xl lg:text-[36px]">
