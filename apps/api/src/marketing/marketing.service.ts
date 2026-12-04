@@ -1,5 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
-import type { Coupon, Prisma } from '@prisma/client';
+import type { Coupon } from '@prisma/client';
+import { Prisma } from '@prisma/client';
 import { AuditService } from '../audit/audit.service';
 import { PrismaService } from '../prisma/prisma.service';
 import type { CreateBannerDto, CreateCampaignDto, CreateCouponDto, UpdateBannerDto } from './dto';
@@ -7,6 +8,8 @@ import { selectPublicBanners } from './public-banners';
 import { eventBatchCount } from './windowed-marketing';
 
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
+/** Row cap for the 30-day daily series scan — the only remaining row read in campaign stats. */
+const SERIES_EVENT_CAP = 10_000;
 
 /** UTC calendar day key ('YYYY-MM-DD') so daily buckets never drift with the server timezone. */
 function dayKey(date: Date): string {
@@ -189,45 +192,130 @@ export class MarketingService {
    * This helper and recordCampaignEvents must stay in sync.
    */
   buildCampaignStats(events: Array<{ type: string; valueVnd: bigint; metadata?: unknown }>): CampaignStats {
-    let sent = 0;
-    let opened = 0;
-    let clicked = 0;
-    let subscribed = 0;
-    let converted = 0;
-    let convertedValueVnd = 0n;
-    let spendVnd = 0n;
+    const totals = { sent: 0, opened: 0, clicked: 0, subscribed: 0, converted: 0, convertedValueVnd: 0n, spendVnd: 0n };
     for (const event of events) {
       if (event.type === 'SPEND') {
-        spendVnd += event.valueVnd;
+        totals.spendVnd += event.valueVnd;
         continue;
       }
       if (event.type === 'CONVERTED') {
-        converted += 1;
-        convertedValueVnd += event.valueVnd;
+        totals.converted += 1;
+        totals.convertedValueVnd += event.valueVnd;
         continue;
       }
       const count = this.batchCountOf(event.metadata);
-      if (event.type === 'SENT') sent += count;
-      else if (event.type === 'OPENED') opened += count;
-      else if (event.type === 'CLICKED') clicked += count;
-      else if (event.type === 'SUBSCRIBED') subscribed += count;
+      if (event.type === 'SENT') totals.sent += count;
+      else if (event.type === 'OPENED') totals.opened += count;
+      else if (event.type === 'CLICKED') totals.clicked += count;
+      else if (event.type === 'SUBSCRIBED') totals.subscribed += count;
     }
-    const ctr = sent === 0 ? 0 : Math.round((clicked / sent) * 10_000) / 100;
-    const cvr = sent === 0 ? 0 : Math.round((converted / sent) * 10_000) / 100;
+    return this.finishCampaignStats(totals);
+  }
+
+  /**
+   * Shared funnel-rate math for both counting paths (row-based buildCampaignStats
+   * and the server-side aggregation in aggregateCampaignEvents) so the two can
+   * never drift apart. Money stays BigInt until the final string conversion.
+   */
+  private finishCampaignStats(totals: {
+    sent: number;
+    opened: number;
+    clicked: number;
+    subscribed: number;
+    converted: number;
+    convertedValueVnd: bigint;
+    spendVnd: bigint;
+  }): CampaignStats {
+    const ctr = totals.sent === 0 ? 0 : Math.round((totals.clicked / totals.sent) * 10_000) / 100;
+    const cvr = totals.sent === 0 ? 0 : Math.round((totals.converted / totals.sent) * 10_000) / 100;
     // Scale before the bigint division so ROAS keeps two decimals of precision.
-    const roas = spendVnd === 0n ? null : Number((convertedValueVnd * 100n) / spendVnd) / 100;
+    const roas = totals.spendVnd === 0n ? null : Number((totals.convertedValueVnd * 100n) / totals.spendVnd) / 100;
     return {
-      sent,
-      opened,
-      clicked,
-      subscribed,
-      converted,
-      convertedValueVnd: convertedValueVnd.toString(),
-      spendVnd: spendVnd.toString(),
+      sent: totals.sent,
+      opened: totals.opened,
+      clicked: totals.clicked,
+      subscribed: totals.subscribed,
+      converted: totals.converted,
+      convertedValueVnd: totals.convertedValueVnd.toString(),
+      spendVnd: totals.spendVnd.toString(),
       ctr,
       cvr,
       roas,
     };
+  }
+
+  /**
+   * Exact per-(campaign, type) event totals aggregated in Postgres — no row cap,
+   * so funnel/money figures never silently truncate the way the old 10_000-row
+   * slices did past the cap. Two queries:
+   *  - groupBy counts rows and sums valueVnd per type (money is exact: funnel
+   *    rows always carry valueVnd 0, SPEND/CONVERTED carry real money);
+   *  - one $queryRaw over only the rare batch rows (metadata IS NOT NULL — one
+   *    row per admin-recorded blast, never per recipient) adding back the events
+   *    a batch represents beyond its single row count, because metadata.batchCount
+   *    is opaque to Prisma's groupBy. The CASE mirrors eventBatchCount exactly:
+   *    only a positive integer batchCount multiplies; anything malformed counts
+   *    as one event, i.e. contributes zero extra.
+   */
+  private async aggregateCampaignEvents(campaignIds: string[]) {
+    const [groups, batchExtras] = await Promise.all([
+      this.prisma.marketingEvent.groupBy({
+        by: ['campaignId', 'type'],
+        where: { campaignId: { in: campaignIds } },
+        _sum: { valueVnd: true },
+        _count: { _all: true },
+      }),
+      this.prisma.$queryRaw<Array<{ campaignId: string; type: string; extraEvents: number }>>`
+        SELECT
+          "campaignId",
+          "type",
+          SUM(CASE
+            WHEN jsonb_typeof("metadata" -> 'batchCount') = 'number'
+             AND ("metadata" ->> 'batchCount') ~ '^[0-9]{1,9}$'
+            THEN GREATEST(("metadata" ->> 'batchCount')::bigint, 1) - 1
+            ELSE 0
+          END)::int AS "extraEvents"
+        FROM "MarketingEvent"
+        WHERE "campaignId" IN (${Prisma.join(campaignIds)})
+          AND "metadata" IS NOT NULL
+        GROUP BY "campaignId", "type"
+      `,
+    ]);
+    const totals = new Map<string, Map<string, { events: number; valueVnd: bigint }>>();
+    for (const group of groups) {
+      let byType = totals.get(group.campaignId);
+      if (!byType) {
+        byType = new Map();
+        totals.set(group.campaignId, byType);
+      }
+      byType.set(group.type, { events: group._count._all, valueVnd: group._sum.valueVnd ?? 0n });
+    }
+    for (const extra of batchExtras) {
+      let byType = totals.get(extra.campaignId);
+      if (!byType) {
+        byType = new Map();
+        totals.set(extra.campaignId, byType);
+      }
+      const entry = byType.get(extra.type) ?? { events: 0, valueVnd: 0n };
+      entry.events += extra.extraEvents;
+      byType.set(extra.type, entry);
+    }
+    return totals;
+  }
+
+  /** Builds the stats shape from one campaign's aggregated per-type totals. */
+  private statsFromAggregates(byType: Map<string, { events: number; valueVnd: bigint }> | undefined): CampaignStats {
+    const countOf = (type: string) => byType?.get(type)?.events ?? 0;
+    const valueOf = (type: string) => byType?.get(type)?.valueVnd ?? 0n;
+    return this.finishCampaignStats({
+      sent: countOf('SENT'),
+      opened: countOf('OPENED'),
+      clicked: countOf('CLICKED'),
+      subscribed: countOf('SUBSCRIBED'),
+      converted: countOf('CONVERTED'),
+      convertedValueVnd: valueOf('CONVERTED'),
+      spendVnd: valueOf('SPEND'),
+    });
   }
 
   /** Reads the batch size a funnel row represents; anything malformed counts as one event. */
@@ -319,50 +407,68 @@ export class MarketingService {
   }
 
   /**
-   * Loads funnel stats without the unbounded `include: { events: true }` fan-out:
-   * one bounded query over the selected campaigns' events, grouped in JS.
-   * Bounded at 10_000 event rows (newest first) like the other report queries.
+   * Funnel stats for the selected campaigns, aggregated entirely in Postgres
+   * (per-type GROUP BY plus the batch-row correction) so the totals are exact
+   * at any scale — a row-capped read would silently under-report past the cap.
    */
   private async attachCampaignStats<T extends { id: string }>(campaigns: T[]) {
     if (campaigns.length === 0) return [];
-    const events = await this.prisma.marketingEvent.findMany({
-      where: { campaignId: { in: campaigns.map((campaign) => campaign.id) } },
-      select: { campaignId: true, type: true, valueVnd: true, metadata: true },
-      orderBy: { createdAt: 'desc' },
-      take: 10_000,
-    });
-    const eventsByCampaign = new Map<string, Array<{ type: string; valueVnd: bigint; metadata?: unknown }>>();
-    for (const event of events) {
-      const list = eventsByCampaign.get(event.campaignId) ?? [];
-      list.push(event);
-      eventsByCampaign.set(event.campaignId, list);
-    }
+    const totals = await this.aggregateCampaignEvents(campaigns.map((campaign) => campaign.id));
     return campaigns.map((campaign) => ({
       ...campaign,
-      stats: this.buildCampaignStats(eventsByCampaign.get(campaign.id) ?? []),
+      stats: this.statsFromAggregates(totals.get(campaign.id)),
     }));
   }
 
-  async createCampaign(dto: CreateCampaignDto) {
+  async createCampaign(dto: CreateCampaignDto, actorId?: string) {
     const startsAt = new Date(dto.startsAt);
     const endsAt = new Date(dto.endsAt);
     if (endsAt <= startsAt) throw new BadRequestException('endsAt must be after startsAt');
-    return this.prisma.marketingCampaign.create({
-      data: {
-        code: dto.code,
-        name: dto.name,
-        channel: dto.channel,
-        objective: dto.objective ?? 'SALES',
-        budgetVnd: BigInt(dto.budgetVnd),
-        startsAt,
-        endsAt,
-      },
+    return this.prisma.$transaction(async (tx) => {
+      const campaign = await tx.marketingCampaign.create({
+        data: {
+          code: dto.code,
+          name: dto.name,
+          channel: dto.channel,
+          objective: dto.objective ?? 'SALES',
+          budgetVnd: BigInt(dto.budgetVnd),
+          startsAt,
+          endsAt,
+        },
+      });
+      await this.audit.record(tx, {
+        actorId: actorId ?? null,
+        action: 'CAMPAIGN_CREATED',
+        resource: 'MarketingCampaign',
+        resourceId: campaign.id,
+        meta: {
+          code: campaign.code,
+          name: campaign.name,
+          channel: campaign.channel,
+          objective: campaign.objective,
+          budgetVnd: campaign.budgetVnd.toString(),
+          startsAt: campaign.startsAt.toISOString(),
+          endsAt: campaign.endsAt.toISOString(),
+        },
+      });
+      return campaign;
     });
   }
 
-  async setCampaignStatus(id: string, status: 'DRAFT' | 'RUNNING' | 'PAUSED' | 'COMPLETED') {
-    await this.ensureCampaign(id);
-    return this.prisma.marketingCampaign.update({ where: { id }, data: { status } });
+  async setCampaignStatus(id: string, status: 'DRAFT' | 'RUNNING' | 'PAUSED' | 'COMPLETED', actorId?: string) {
+    return this.prisma.$transaction(async (tx) => {
+      const existing = await tx.marketingCampaign.findUnique({ where: { id } });
+      if (!existing) throw new NotFoundException('Campaign not found');
+      const campaign = await tx.marketingCampaign.update({ where: { id }, data: { status } });
+      await this.audit.record(tx, {
+        actorId: actorId ?? null,
+        action: 'CAMPAIGN_STATUS',
+        resource: 'MarketingCampaign',
+        resourceId: campaign.id,
+        meta: { code: campaign.code, status },
+      });
+      return campaign;
+    });
   }
 
   /**
@@ -419,25 +525,26 @@ export class MarketingService {
    * Per-campaign deep dive for the admin marketing page: full funnel counts,
    * spend vs attributed conversion value (ROAS), coupon redemptions attributed
    * through Order.campaignCode, and a zero-filled 30-day daily series.
-   * All queries are bounded (event log capped like the list view, series window 30d).
+   * Funnel/money totals are aggregated in Postgres (exact at any scale — the
+   * old all-time row slice silently truncated past 10_000 events). Only the
+   * daily series still scans rows, because batch counts live in per-row
+   * metadata: it stays bounded at SERIES_EVENT_CAP inside the 30-day window
+   * and the additive `truncated` flag flips when the cap actually hides rows.
    */
   async campaignStats(id: string) {
     const campaign = await this.ensureCampaign(id);
     const now = new Date();
     const thirtyDaysAgo = new Date(now.getTime() - 30 * MS_PER_DAY);
-    const [events, dailyEvents, redemptions] = await Promise.all([
+    const seriesWindow = { campaignId: campaign.id, createdAt: { gte: thirtyDaysAgo, lte: now } };
+    const [totals, dailyEvents, seriesEventCount, redemptions] = await Promise.all([
+      this.aggregateCampaignEvents([campaign.id]),
       this.prisma.marketingEvent.findMany({
-        where: { campaignId: campaign.id },
-        select: { type: true, valueVnd: true, metadata: true },
-        orderBy: { createdAt: 'desc' },
-        take: 10_000,
-      }),
-      this.prisma.marketingEvent.findMany({
-        where: { campaignId: campaign.id, createdAt: { gte: thirtyDaysAgo, lte: now } },
+        where: seriesWindow,
         select: { type: true, valueVnd: true, metadata: true, createdAt: true },
         orderBy: { createdAt: 'asc' },
-        take: 10_000,
+        take: SERIES_EVENT_CAP,
       }),
+      this.prisma.marketingEvent.count({ where: seriesWindow }),
       // A campaign has no coupon FK: redemptions attribute through the order's campaignCode.
       this.prisma.couponRedemption.aggregate({
         where: { order: { campaignCode: campaign.code } },
@@ -445,7 +552,7 @@ export class MarketingService {
         _sum: { discountVnd: true },
       }),
     ]);
-    const stats = this.buildCampaignStats(events);
+    const stats = this.statsFromAggregates(totals.get(campaign.id));
 
     const buckets = new Map<
       string,
@@ -499,6 +606,9 @@ export class MarketingService {
         spendVnd: bucket.spendVnd.toString(),
         attributedValueVnd: bucket.attributedValueVnd.toString(),
       })),
+      // Additive: true only when the 30-day window holds more rows than the
+      // series scan cap, so the daily buckets (never the totals) are partial.
+      truncated: seriesEventCount > dailyEvents.length,
     };
   }
 
@@ -521,21 +631,37 @@ export class MarketingService {
     });
   }
 
-  async createBanner(dto: CreateBannerDto) {
+  async createBanner(dto: CreateBannerDto, actorId?: string) {
     const startsAt = dto.startsAt ? new Date(dto.startsAt) : null;
     const endsAt = dto.endsAt ? new Date(dto.endsAt) : null;
     this.assertBannerWindow(startsAt, endsAt);
-    return this.prisma.banner.create({
-      data: {
-        title: dto.title.trim(),
-        subtitle: dto.subtitle?.trim() || null,
-        imageUrl: dto.imageUrl.trim(),
-        linkUrl: dto.linkUrl?.trim() || null,
-        placement: dto.placement ?? 'HOME_HERO',
-        priority: dto.priority ?? 0,
-        startsAt,
-        endsAt,
-      },
+    return this.prisma.$transaction(async (tx) => {
+      const banner = await tx.banner.create({
+        data: {
+          title: dto.title.trim(),
+          subtitle: dto.subtitle?.trim() || null,
+          imageUrl: dto.imageUrl.trim(),
+          linkUrl: dto.linkUrl?.trim() || null,
+          placement: dto.placement ?? 'HOME_HERO',
+          priority: dto.priority ?? 0,
+          startsAt,
+          endsAt,
+        },
+      });
+      await this.audit.record(tx, {
+        actorId: actorId ?? null,
+        action: 'BANNER_CREATED',
+        resource: 'Banner',
+        resourceId: banner.id,
+        meta: {
+          title: banner.title,
+          placement: banner.placement,
+          priority: banner.priority,
+          startsAt: banner.startsAt?.toISOString() ?? null,
+          endsAt: banner.endsAt?.toISOString() ?? null,
+        },
+      });
+      return banner;
     });
   }
 
@@ -554,9 +680,20 @@ export class MarketingService {
     return this.prisma.banner.update({ where: { id }, data });
   }
 
-  async setBannerStatus(id: string, status: 'ACTIVE' | 'HIDDEN') {
-    await this.ensureBanner(id);
-    return this.prisma.banner.update({ where: { id }, data: { status } });
+  async setBannerStatus(id: string, status: 'ACTIVE' | 'HIDDEN', actorId?: string) {
+    return this.prisma.$transaction(async (tx) => {
+      const existing = await tx.banner.findUnique({ where: { id } });
+      if (!existing) throw new NotFoundException('Banner not found');
+      const banner = await tx.banner.update({ where: { id }, data: { status } });
+      await this.audit.record(tx, {
+        actorId: actorId ?? null,
+        action: 'BANNER_STATUS',
+        resource: 'Banner',
+        resourceId: banner.id,
+        meta: { title: banner.title, status },
+      });
+      return banner;
+    });
   }
 
   private assertBannerWindow(startsAt: Date | null, endsAt: Date | null) {

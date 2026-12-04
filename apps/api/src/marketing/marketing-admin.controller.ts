@@ -55,15 +55,15 @@ export class MarketingAdminController {
   }
 
   @Post('admin/campaigns')
-  createCampaign(@CurrentUser() user: { role: string }, @Body() dto: CreateCampaignDto) {
+  createCampaign(@CurrentUser() user: { sub: string; role: string }, @Body() dto: CreateCampaignDto) {
     this.requireAdmin(user);
-    return this.marketing.createCampaign(dto);
+    return this.marketing.createCampaign(dto, user.sub);
   }
 
   @Patch('admin/campaigns/:id/status')
-  setCampaignStatus(@CurrentUser() user: { role: string }, @Param('id') id: string, @Body() dto: UpdateCampaignStatusDto) {
+  setCampaignStatus(@CurrentUser() user: { sub: string; role: string }, @Param('id') id: string, @Body() dto: UpdateCampaignStatusDto) {
     this.requireAdmin(user);
-    return this.marketing.setCampaignStatus(id, dto.status);
+    return this.marketing.setCampaignStatus(id, dto.status, user.sub);
   }
 
   @Post('admin/campaigns/:id/spend')
@@ -97,9 +97,9 @@ export class MarketingAdminController {
   }
 
   @Post('admin/banners')
-  createBanner(@CurrentUser() user: { role: string }, @Body() dto: CreateBannerDto) {
+  createBanner(@CurrentUser() user: { sub: string; role: string }, @Body() dto: CreateBannerDto) {
     this.requireAdmin(user);
-    return this.marketing.createBanner(dto);
+    return this.marketing.createBanner(dto, user.sub);
   }
 
   @Patch('admin/banners/:id')
@@ -109,8 +109,8 @@ export class MarketingAdminController {
   }
 
   @Patch('admin/banners/:id/status')
-  setBannerStatus(@CurrentUser() user: { role: string }, @Param('id') id: string, @Body() dto: UpdateBannerStatusDto) {
+  setBannerStatus(@CurrentUser() user: { sub: string; role: string }, @Param('id') id: string, @Body() dto: UpdateBannerStatusDto) {
     this.requireAdmin(user);
-    return this.marketing.setBannerStatus(id, dto.status);
+    return this.marketing.setBannerStatus(id, dto.status, user.sub);
   }
 }

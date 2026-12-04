@@ -369,24 +369,46 @@ describe('MarketingService banner writes', () => {
     endsAt: null as Date | null,
   };
 
-  it('creates a banner and updates its content, placement, priority, and window', async () => {
-    const prisma = {
+  function bannerTx() {
+    const tx = {
       banner: {
-        create: jest.fn().mockResolvedValue({ id: 'banner-1' }),
+        create: jest.fn().mockResolvedValue({
+          id: 'banner-1',
+          title: 'Ra mắt',
+          placement: 'HOME_STRIP',
+          priority: 4,
+          startsAt: new Date('2026-12-01T00:00:00.000Z'),
+          endsAt: new Date('2026-12-31T00:00:00.000Z'),
+        }),
+        findUnique: jest.fn().mockResolvedValue(stored),
+        update: jest.fn().mockResolvedValue({ ...stored, status: 'HIDDEN' }),
+      },
+    };
+    return tx;
+  }
+
+  it('creates a banner and updates its content, placement, priority, and window', async () => {
+    const tx = bannerTx();
+    const prisma = {
+      $transaction: jest.fn(async (cb: (t: unknown) => unknown) => cb(tx)),
+      banner: {
         findUnique: jest.fn().mockResolvedValue(stored),
         update: jest.fn().mockResolvedValue({ id: 'banner-1' }),
       },
     };
     const { service } = makeService(prisma);
-    await service.createBanner({
-      title: ' Ra mắt ',
-      imageUrl: ' /hero.jpg ',
-      placement: 'HOME_STRIP',
-      priority: 4,
-      startsAt: '2026-12-01T00:00:00.000Z',
-      endsAt: '2026-12-31T00:00:00.000Z',
-    });
-    expect(prisma.banner.create).toHaveBeenCalledWith({
+    await service.createBanner(
+      {
+        title: ' Ra mắt ',
+        imageUrl: ' /hero.jpg ',
+        placement: 'HOME_STRIP',
+        priority: 4,
+        startsAt: '2026-12-01T00:00:00.000Z',
+        endsAt: '2026-12-31T00:00:00.000Z',
+      },
+      'admin-1',
+    );
+    expect(tx.banner.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
         title: 'Ra mắt',
         imageUrl: '/hero.jpg',
@@ -417,15 +439,11 @@ describe('MarketingService banner writes', () => {
   });
 
   it('hides a banner by setting status HIDDEN', async () => {
-    const prisma = {
-      banner: {
-        findUnique: jest.fn().mockResolvedValue(stored),
-        update: jest.fn().mockResolvedValue({ ...stored, status: 'HIDDEN' }),
-      },
-    };
+    const tx = bannerTx();
+    const prisma = { $transaction: jest.fn(async (cb: (t: unknown) => unknown) => cb(tx)) };
     const { service } = makeService(prisma);
-    await service.setBannerStatus('banner-1', 'HIDDEN');
-    expect(prisma.banner.update).toHaveBeenCalledWith({ where: { id: 'banner-1' }, data: { status: 'HIDDEN' } });
+    await service.setBannerStatus('banner-1', 'HIDDEN', 'admin-1');
+    expect(tx.banner.update).toHaveBeenCalledWith({ where: { id: 'banner-1' }, data: { status: 'HIDDEN' } });
   });
 });
 
@@ -443,7 +461,8 @@ describe('MarketingService.overview', () => {
       },
       marketingEvent: {
         aggregate: jest.fn().mockResolvedValue({ _sum: { valueVnd: 80n } }),
-        findMany: jest.fn().mockResolvedValue([]),
+        // No findMany: campaign stats aggregate server-side now, and the empty
+        // campaign list short-circuits before even the groupBy is needed.
       },
       newsletterSubscriber: { count: jest.fn().mockResolvedValue(2) },
     };
@@ -558,25 +577,29 @@ describe('MarketingService.campaignStats', () => {
     return {
       marketingCampaign: { findUnique: jest.fn().mockResolvedValue(campaign()) },
       marketingEvent: {
-        // First call: full funnel (newest first). Second call: 30d daily series (ascending).
-        findMany: jest
-          .fn()
-          .mockResolvedValueOnce([
-            { type: 'SENT', valueVnd: 0n, metadata: { batchCount: 100 } },
-            { type: 'SENT', valueVnd: 0n, metadata: null },
-            { type: 'OPENED', valueVnd: 0n, metadata: { batchCount: 40 } },
-            { type: 'CLICKED', valueVnd: 0n, metadata: null },
-            { type: 'SUBSCRIBED', valueVnd: 0n, metadata: null },
-            { type: 'CONVERTED', valueVnd: 2_500_000n, metadata: null },
-            { type: 'SPEND', valueVnd: 1_000_000n, metadata: null },
-          ])
-          .mockResolvedValueOnce([
-            { type: 'SENT', valueVnd: 0n, metadata: { batchCount: 10 }, createdAt: daysAgo(0) },
-            { type: 'CONVERTED', valueVnd: 500_000n, metadata: null, createdAt: daysAgo(0) },
-            { type: 'SPEND', valueVnd: 200_000n, metadata: null, createdAt: daysAgo(1) },
-            { type: 'CLICKED', valueVnd: 0n, metadata: null, createdAt: daysAgo(40) }, // out of the 30d window
-          ]),
+        // Totals come from the server-side GROUP BY; batch rows contribute their
+        // extra events through the $queryRaw correction (99+1 rows+1 single = 101 sent).
+        groupBy: jest.fn().mockResolvedValue([
+          { campaignId: 'camp-1', type: 'SENT', _count: { _all: 2 }, _sum: { valueVnd: 0n } },
+          { campaignId: 'camp-1', type: 'OPENED', _count: { _all: 1 }, _sum: { valueVnd: 0n } },
+          { campaignId: 'camp-1', type: 'CLICKED', _count: { _all: 1 }, _sum: { valueVnd: 0n } },
+          { campaignId: 'camp-1', type: 'SUBSCRIBED', _count: { _all: 1 }, _sum: { valueVnd: 0n } },
+          { campaignId: 'camp-1', type: 'CONVERTED', _count: { _all: 1 }, _sum: { valueVnd: 2_500_000n } },
+          { campaignId: 'camp-1', type: 'SPEND', _count: { _all: 1 }, _sum: { valueVnd: 1_000_000n } },
+        ]),
+        count: jest.fn().mockResolvedValue(4),
+        // Only the zero-filled 30d daily series still reads rows (ascending).
+        findMany: jest.fn().mockResolvedValue([
+          { type: 'SENT', valueVnd: 0n, metadata: { batchCount: 10 }, createdAt: daysAgo(0) },
+          { type: 'CONVERTED', valueVnd: 500_000n, metadata: null, createdAt: daysAgo(0) },
+          { type: 'SPEND', valueVnd: 200_000n, metadata: null, createdAt: daysAgo(1) },
+          { type: 'CLICKED', valueVnd: 0n, metadata: null, createdAt: daysAgo(40) }, // out of the 30d window
+        ]),
       },
+      $queryRaw: jest.fn().mockResolvedValue([
+        { campaignId: 'camp-1', type: 'SENT', extraEvents: 99 },
+        { campaignId: 'camp-1', type: 'OPENED', extraEvents: 39 },
+      ]),
       couponRedemption: {
         aggregate: jest.fn().mockResolvedValue({ _count: { _all: 3 }, _sum: { discountVnd: 150_000n } }),
       },
@@ -604,6 +627,57 @@ describe('MarketingService.campaignStats', () => {
     );
   });
 
+  it('computes the totals from the groupBy aggregation, never from a capped row slice', async () => {
+    const prisma = statsPrisma();
+    const { service } = makeService(prisma);
+
+    const stats = await service.campaignStats('camp-1');
+
+    // The all-time funnel/money totals aggregate in Postgres over every event…
+    expect(prisma.marketingEvent.groupBy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        by: ['campaignId', 'type'],
+        where: { campaignId: { in: ['camp-1'] } },
+      }),
+    );
+    // …and no findMany without the 30-day window feeds the response: the only
+    // row scan left is the bounded daily-series read.
+    for (const call of prisma.marketingEvent.findMany.mock.calls) {
+      expect(call[0].where.createdAt).toBeDefined();
+      expect(call[0].take).toBe(10_000);
+    }
+    // Batch extras multiply beyond the row count: 2 SENT rows + 99 extra = 101.
+    expect(stats.funnel.sent).toBe(101);
+    expect(stats.funnel.opened).toBe(40);
+  });
+
+  it('produces full totals above the old 10_000-row cap', async () => {
+    const prisma = statsPrisma({
+      marketingEvent: {
+        groupBy: jest.fn().mockResolvedValue([
+          { campaignId: 'camp-1', type: 'SENT', _count: { _all: 15_000 }, _sum: { valueVnd: 0n } },
+          { campaignId: 'camp-1', type: 'CONVERTED', _count: { _all: 12_345 }, _sum: { valueVnd: 99_000_000n } },
+          { campaignId: 'camp-1', type: 'SPEND', _count: { _all: 400 }, _sum: { valueVnd: 33_000_000n } },
+        ]),
+        count: jest.fn().mockResolvedValue(0),
+        findMany: jest.fn().mockResolvedValue([]),
+      },
+      $queryRaw: jest.fn().mockResolvedValue([
+        // One bulk blast of 5_000 recipients collapses to one row: 4_999 extra events.
+        { campaignId: 'camp-1', type: 'SENT', extraEvents: 4_999 },
+      ]),
+    });
+    const { service } = makeService(prisma);
+
+    const stats = await service.campaignStats('camp-1');
+
+    expect(stats.funnel.sent).toBe(19_999); // 15_000 rows + 4_999 batch extras, no truncation
+    expect(stats.funnel.converted).toBe(12_345);
+    expect(stats.attributedValueVnd).toBe('99000000');
+    expect(stats.spendVnd).toBe('33000000');
+    expect(stats.roas).toBe(3);
+  });
+
   it('zero-fills a 30-day daily series and buckets batched funnel rows per day', async () => {
     const prisma = statsPrisma();
     const { service } = makeService(prisma);
@@ -611,6 +685,7 @@ describe('MarketingService.campaignStats', () => {
     const stats = await service.campaignStats('camp-1');
 
     expect(stats.series30d).toHaveLength(30);
+    expect(stats.truncated).toBe(false);
     const today = stats.series30d[29];
     expect(today.sent).toBe(10);
     expect(today.converted).toBe(1);
@@ -623,11 +698,30 @@ describe('MarketingService.campaignStats', () => {
     expect(stats.series30d[0].date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
   });
 
+  it('flags the series as truncated when the window holds more rows than the scan cap', async () => {
+    const prisma = statsPrisma({
+      marketingEvent: {
+        groupBy: jest.fn().mockResolvedValue([]),
+        count: jest.fn().mockResolvedValue(10_001),
+        findMany: jest.fn().mockResolvedValue([{ type: 'SENT', valueVnd: 0n, metadata: null, createdAt: daysAgo(0) }]),
+      },
+    });
+    const { service } = makeService(prisma);
+
+    const stats = await service.campaignStats('camp-1');
+
+    expect(stats.truncated).toBe(true);
+    expect(stats.series30d).toHaveLength(30);
+  });
+
   it('returns a null ROAS and zeroed coupon totals when the campaign has no money events', async () => {
     const prisma = statsPrisma({
       marketingEvent: {
-        findMany: jest.fn().mockResolvedValueOnce([{ type: 'SENT', valueVnd: 0n, metadata: null }]).mockResolvedValueOnce([]),
+        groupBy: jest.fn().mockResolvedValue([{ campaignId: 'camp-1', type: 'SENT', _count: { _all: 1 }, _sum: { valueVnd: 0n } }]),
+        count: jest.fn().mockResolvedValue(0),
+        findMany: jest.fn().mockResolvedValue([]),
       },
+      $queryRaw: jest.fn().mockResolvedValue([]),
       couponRedemption: { aggregate: jest.fn().mockResolvedValue({ _count: { _all: 0 }, _sum: { discountVnd: null } }) },
     });
     const { service } = makeService(prisma);
@@ -647,7 +741,64 @@ describe('MarketingService.campaignStats', () => {
     const { service } = makeService(prisma);
 
     await expect(service.campaignStats('camp-404')).rejects.toThrow(NotFoundException);
+    expect(prisma.marketingEvent.groupBy).not.toHaveBeenCalled();
     expect(prisma.marketingEvent.findMany).not.toHaveBeenCalled();
+  });
+});
+
+describe('MarketingService.listCampaigns aggregation', () => {
+  it('attaches exact per-campaign stats from the groupBy aggregation without any event row read', async () => {
+    // Fail-before double: marketingEvent exposes no findMany at all — the old
+    // capped slice implementation throws `findMany is not a function` here.
+    const prisma = {
+      marketingCampaign: {
+        findMany: jest.fn().mockResolvedValue([campaign(), campaign({ id: 'camp-2', code: 'TET' })]),
+      },
+      marketingEvent: {
+        groupBy: jest.fn().mockResolvedValue([
+          { campaignId: 'camp-1', type: 'SENT', _count: { _all: 12_000 }, _sum: { valueVnd: 0n } },
+          { campaignId: 'camp-1', type: 'CLICKED', _count: { _all: 600 }, _sum: { valueVnd: 0n } },
+          { campaignId: 'camp-1', type: 'CONVERTED', _count: { _all: 30 }, _sum: { valueVnd: 75_000_000n } },
+          { campaignId: 'camp-1', type: 'SPEND', _count: { _all: 5 }, _sum: { valueVnd: 25_000_000n } },
+          { campaignId: 'camp-2', type: 'SENT', _count: { _all: 3 }, _sum: { valueVnd: 0n } },
+        ]),
+      },
+      $queryRaw: jest.fn().mockResolvedValue([
+        { campaignId: 'camp-1', type: 'SENT', extraEvents: 9_999 },
+        { campaignId: 'camp-1', type: 'CLICKED', extraEvents: 49 },
+      ]),
+    };
+    const { service } = makeService(prisma);
+
+    const campaigns = await service.listCampaigns();
+
+    expect(campaigns).toHaveLength(2);
+    const first = campaigns[0].stats;
+    // 12_000 rows + 9_999 batch extras — exact beyond the old 10_000-row cap.
+    expect(first.sent).toBe(21_999);
+    expect(first.clicked).toBe(649);
+    expect(first.converted).toBe(30);
+    expect(first.convertedValueVnd).toBe('75000000');
+    expect(first.spendVnd).toBe('25000000');
+    expect(first.roas).toBe(3);
+    const second = campaigns[1].stats;
+    expect(second.sent).toBe(3);
+    expect(second.roas).toBeNull();
+    // Both campaigns aggregate in one pair of queries over the id set.
+    expect(prisma.marketingEvent.groupBy).toHaveBeenCalledTimes(1);
+    expect(prisma.marketingEvent.groupBy).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { campaignId: { in: ['camp-1', 'camp-2'] } } }),
+    );
+  });
+
+  it('returns an empty list without touching the event store when no campaigns exist', async () => {
+    const prisma = {
+      marketingCampaign: { findMany: jest.fn().mockResolvedValue([]) },
+      marketingEvent: { groupBy: jest.fn() },
+    };
+    const { service } = makeService(prisma);
+    expect(await service.listCampaigns()).toEqual([]);
+    expect(prisma.marketingEvent.groupBy).not.toHaveBeenCalled();
   });
 });
 
@@ -735,5 +886,155 @@ describe('MarketingService coupon audit + normalisation', () => {
     expect(result.coupon.code).toBe('legacy25');
     expect(findUnique).toHaveBeenCalledWith({ where: { code: 'LEGACY25' } });
     expect(findUnique).toHaveBeenLastCalledWith({ where: { code: 'legacy25' } });
+  });
+});
+
+describe('MarketingService campaign + banner audits', () => {
+  const campaignDto = {
+    code: 'TET2026',
+    name: 'Tết campaign',
+    channel: 'EMAIL' as const,
+    objective: 'SALES' as const,
+    budgetVnd: '5000000',
+    startsAt: '2026-01-01T00:00:00.000Z',
+    endsAt: '2026-02-01T00:00:00.000Z',
+  };
+
+  function campaignTx() {
+    return {
+      marketingCampaign: {
+        create: jest.fn().mockResolvedValue({
+          id: 'camp-new',
+          code: 'TET2026',
+          name: 'Tết campaign',
+          channel: 'EMAIL',
+          objective: 'SALES',
+          budgetVnd: 5_000_000n,
+          startsAt: new Date('2026-01-01T00:00:00.000Z'),
+          endsAt: new Date('2026-02-01T00:00:00.000Z'),
+        }),
+        findUnique: jest.fn().mockResolvedValue({ id: 'camp-1', code: 'LAUNCH' }),
+        update: jest.fn().mockResolvedValue({ id: 'camp-1', code: 'LAUNCH', status: 'PAUSED' }),
+      },
+      banner: {
+        create: jest.fn().mockResolvedValue({
+          id: 'banner-new',
+          title: 'Ra mắt',
+          placement: 'HOME_HERO',
+          priority: 0,
+          startsAt: null,
+          endsAt: null,
+        }),
+        findUnique: jest.fn().mockResolvedValue({ id: 'banner-1', title: 'Cũ' }),
+        update: jest.fn().mockResolvedValue({ id: 'banner-1', title: 'Cũ', status: 'HIDDEN' }),
+      },
+    };
+  }
+
+  function txPrisma(tx: unknown) {
+    return { $transaction: jest.fn(async (cb: (t: unknown) => unknown) => cb(tx)) };
+  }
+
+  it('createCampaign writes CAMPAIGN_CREATED inside one transaction with the admin as actor', async () => {
+    const tx = campaignTx();
+    const prisma = txPrisma(tx);
+    const { service, audit } = makeService(prisma);
+
+    const created = await service.createCampaign(campaignDto, 'admin-1');
+
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+    expect(created.id).toBe('camp-new');
+    expect(audit.record).toHaveBeenCalledTimes(1);
+    expect(audit.record).toHaveBeenCalledWith(
+      tx,
+      expect.objectContaining({
+        actorId: 'admin-1',
+        action: 'CAMPAIGN_CREATED',
+        resource: 'MarketingCampaign',
+        resourceId: 'camp-new',
+        meta: expect.objectContaining({ code: 'TET2026', budgetVnd: '5000000' }),
+      }),
+    );
+  });
+
+  it('setCampaignStatus writes CAMPAIGN_STATUS inside one transaction and 404s unknown ids without auditing', async () => {
+    const tx = campaignTx();
+    const prisma = txPrisma(tx);
+    const { service, audit } = makeService(prisma);
+
+    await service.setCampaignStatus('camp-1', 'PAUSED', 'admin-1');
+
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+    expect(audit.record).toHaveBeenCalledWith(
+      tx,
+      expect.objectContaining({
+        actorId: 'admin-1',
+        action: 'CAMPAIGN_STATUS',
+        resource: 'MarketingCampaign',
+        resourceId: 'camp-1',
+        meta: expect.objectContaining({ code: 'LAUNCH', status: 'PAUSED' }),
+      }),
+    );
+
+    audit.record.mockClear();
+    tx.marketingCampaign.findUnique.mockResolvedValue(null);
+    await expect(service.setCampaignStatus('missing', 'PAUSED', 'admin-1')).rejects.toThrow(NotFoundException);
+    expect(audit.record).not.toHaveBeenCalled();
+    expect(tx.marketingCampaign.update).toHaveBeenCalledTimes(1);
+  });
+
+  it('createBanner writes BANNER_CREATED inside one transaction with the admin as actor', async () => {
+    const tx = campaignTx();
+    const prisma = txPrisma(tx);
+    const { service, audit } = makeService(prisma);
+
+    await service.createBanner({ title: 'Ra mắt', imageUrl: '/hero.jpg' }, 'admin-1');
+
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+    expect(audit.record).toHaveBeenCalledWith(
+      tx,
+      expect.objectContaining({
+        actorId: 'admin-1',
+        action: 'BANNER_CREATED',
+        resource: 'Banner',
+        resourceId: 'banner-new',
+        meta: expect.objectContaining({ title: 'Ra mắt', placement: 'HOME_HERO' }),
+      }),
+    );
+  });
+
+  it('setBannerStatus writes BANNER_STATUS inside one transaction and 404s unknown ids without auditing', async () => {
+    const tx = campaignTx();
+    const prisma = txPrisma(tx);
+    const { service, audit } = makeService(prisma);
+
+    await service.setBannerStatus('banner-1', 'HIDDEN', 'admin-1');
+
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+    expect(audit.record).toHaveBeenCalledWith(
+      tx,
+      expect.objectContaining({
+        actorId: 'admin-1',
+        action: 'BANNER_STATUS',
+        resource: 'Banner',
+        resourceId: 'banner-1',
+        meta: expect.objectContaining({ status: 'HIDDEN' }),
+      }),
+    );
+
+    audit.record.mockClear();
+    tx.banner.findUnique.mockResolvedValue(null);
+    await expect(service.setBannerStatus('missing', 'HIDDEN', 'admin-1')).rejects.toThrow(NotFoundException);
+    expect(audit.record).not.toHaveBeenCalled();
+  });
+
+  it('falls back to a null actor when no admin id is passed, matching the coupon audit contract', async () => {
+    const tx = campaignTx();
+    const prisma = txPrisma(tx);
+    const { service, audit } = makeService(prisma);
+
+    await service.createCampaign(campaignDto);
+
+    expect(audit.record).toHaveBeenCalledWith(tx, expect.objectContaining({ actorId: null }));
   });
 });
