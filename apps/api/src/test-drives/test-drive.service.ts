@@ -12,6 +12,11 @@ export class TestDriveService {
     private readonly audit: AuditService,
   ) {}
 
+  private startOfTodayUtc() {
+    const now = new Date();
+    return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+  }
+
   async listSlots(dealerId: string, date?: string) {
     const day = date ? new Date(`${date}T00:00:00.000Z`) : undefined;
     if (day && Number.isNaN(day.getTime())) throw new NotFoundException('Invalid date');
@@ -35,7 +40,7 @@ export class TestDriveService {
     return this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
       const slot = await tx.testDriveSlot.findUnique({ where: { id: input.slotId } });
       if (!slot || slot.dealerId !== input.dealerId) throw new NotFoundException('Slot not found for this dealer');
-      if (slot.date < new Date()) throw new ConflictException('Cannot book a past slot');
+      if (slot.date < this.startOfTodayUtc()) throw new ConflictException('Cannot book a past slot');
 
       const existing = await tx.testDrive.findUnique({ where: { slotId_userId: { slotId: input.slotId, userId } } });
       if (existing?.status === 'CONFIRMED') throw new ConflictException('You already have a booking for this slot');
@@ -84,12 +89,16 @@ export class TestDriveService {
       const booking = await tx.testDrive.findUnique({ where: { id } });
       if (!booking) throw new NotFoundException('Booking not found');
       if (booking.userId !== userId) throw new ForbiddenException('Not your booking');
-      if (booking.status !== 'CONFIRMED') throw new ConflictException('Only confirmed bookings can be cancelled');
+
+      // Claim the CONFIRMED -> CANCELLED transition atomically, so two concurrent
+      // cancels cannot both pass the status check and decrement the slot twice.
+      const claimed = await tx.testDrive.updateMany({ where: { id, status: 'CONFIRMED' }, data: { status: 'CANCELLED' } });
+      if (claimed.count === 0) throw new ConflictException('Only confirmed bookings can be cancelled');
 
       await tx.$executeRaw`
         UPDATE "TestDriveSlot" SET "booked" = "booked" - 1 WHERE "id" = ${booking.slotId} AND "booked" > 0
       `;
-      return tx.testDrive.update({ where: { id }, data: { status: 'CANCELLED' }, include: { slot: true } });
+      return tx.testDrive.findUniqueOrThrow({ where: { id }, include: { slot: true } });
     });
   }
 
