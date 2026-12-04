@@ -144,3 +144,68 @@ describe('PricingService.onRoad disclaimer', () => {
     });
   });
 });
+
+describe('PricingService.onRoad color selection (F-42)', () => {
+  // Re-implementing the package's pure arithmetic here (it is unit-tested inside
+  // @autonova/pricing itself) makes the response breakdown genuinely computed from
+  // whatever inputs the service passes — a canned fixture could never catch a
+  // surcharge leaking into those inputs.
+  beforeEach(() => {
+    jest.mocked(calculateQuote).mockImplementation((input) => {
+      const vehicleBeforeDiscount = input.basePrice + input.colorSurcharge + input.optionsTotal;
+      const discount = input.discount < 0n ? 0n : input.discount > vehicleBeforeDiscount ? vehicleBeforeDiscount : input.discount;
+      const vehicleAfterDiscount = vehicleBeforeDiscount - discount;
+      return {
+        vehicleBeforeDiscount,
+        discount,
+        vehicleAfterDiscount,
+        registrationFee: input.registrationFee,
+        plateFee: input.plateFee,
+        otherFees: input.otherFees,
+        onRoadTotal: vehicleAfterDiscount + input.registrationFee + input.plateFee + input.otherFees,
+      };
+    });
+  });
+
+  it('resolves no color and adds no surcharge when colorId is absent — even though colors[0] carries one', async () => {
+    const { service, promotions } = makeService();
+    // TRIM.colors[0].surchargeVnd is 8_000_000n > 0, mirroring seeded trims whose first
+    // color is surcharge-bearing (e.g. Graphite Black at 15_000_000n in prisma/seed.ts).
+    const result = await service.onRoad({ trimId: 'trim-1', optionIds: ['opt-1'], province: 'Ho Chi Minh' });
+
+    expect(result.configuration.colorId).toBeNull();
+    expect(result.configuration.colorName).toBeNull();
+
+    // vehicleBeforeDiscountVnd === basePriceVnd + optionsTotal: 850M + 15M, no 8M color surcharge.
+    expect(result.breakdown.vehicleBeforeDiscountVnd).toBe('865000000');
+    // The same figure the service itself computed and handed to the promotion engine.
+    expect(jest.mocked(promotions.resolveDiscounts)).toHaveBeenCalledWith({
+      modelId: 'model-1',
+      trimId: 'trim-1',
+      vehiclePriceVnd: 865_000_000n,
+      code: undefined,
+    });
+    expect(jest.mocked(calculateQuote)).toHaveBeenCalledWith(
+      expect.objectContaining({ basePrice: 850_000_000n, colorSurcharge: 0n, optionsTotal: 15_000_000n }),
+    );
+  });
+
+  it('still adds exactly the chosen color surcharge when colorId is explicit', async () => {
+    const { service, promotions } = makeService();
+    const result = await simulate(service);
+
+    expect(result.configuration.colorId).toBe('color-1');
+    expect(result.configuration.colorName).toBe('Đỏ Đậm');
+    // 850M base + 8M explicit color surcharge + 15M options — byte-identical explicit-color behavior.
+    expect(result.breakdown.vehicleBeforeDiscountVnd).toBe('873000000');
+    expect(jest.mocked(promotions.resolveDiscounts)).toHaveBeenCalledWith({
+      modelId: 'model-1',
+      trimId: 'trim-1',
+      vehiclePriceVnd: 873_000_000n,
+      code: undefined,
+    });
+    expect(jest.mocked(calculateQuote)).toHaveBeenCalledWith(
+      expect.objectContaining({ basePrice: 850_000_000n, colorSurcharge: 8_000_000n, optionsTotal: 15_000_000n }),
+    );
+  });
+});

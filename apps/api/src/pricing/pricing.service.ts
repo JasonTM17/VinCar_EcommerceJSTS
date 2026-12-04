@@ -37,7 +37,9 @@ export class PricingService {
     if (!trim) return { config: undefined as never, errors: ['Unknown trimId'] };
 
     const errors: string[] = [];
-    const color = colorId ? trim.colors.find((c) => c.id === colorId) : trim.colors[0] ?? null;
+    // No implicit first color: a quote must never price in a surcharge the customer
+    // never selected. Only an explicit colorId resolves a color (and its surcharge).
+    const color = colorId ? trim.colors.find((c) => c.id === colorId) : null;
     if (colorId && !color) errors.push('Selected color is not available for this trim');
 
     const knownOptionIds = new Set(trim.options.map((o) => o.id));
