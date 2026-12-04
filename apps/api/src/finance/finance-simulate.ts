@@ -1,5 +1,6 @@
 import { BadRequestException } from '@nestjs/common';
 import { calculateFinance, type FinanceMethod } from '@autonova/pricing';
+import { ESTIMATION_DISCLAIMER_VI } from '../pricing/pricing.service';
 
 export type FinanceSimulationInput = {
   principalVnd: string;
@@ -33,7 +34,7 @@ export function simulateFinance(dto: FinanceSimulationInput) {
       principalVnd: row.principal.toString(),
       balanceAfterVnd: row.balanceAfter.toString(),
     })),
-    disclaimer: 'This is a simulation only and is not a loan approval or an offer of credit.',
+    disclaimer: ESTIMATION_DISCLAIMER_VI,
   };
 }
 

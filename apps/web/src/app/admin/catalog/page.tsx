@@ -89,7 +89,7 @@ export default function AdminCatalog() {
   const load = useCallback(async () => {
     setError("");
     try {
-      const data = await apiFetch<{ data: Model[] }>("/vehicles?limit=50");
+      const data = await apiFetch<{ data: Model[] }>("/admin/catalog/vehicles?pageSize=100", { token: token() });
       setModels(Array.isArray(data.data) ? data.data : []);
       const firstBrand = data.data[0]?.brandId;
       if (firstBrand) setBrandId((prev) => prev || firstBrand);

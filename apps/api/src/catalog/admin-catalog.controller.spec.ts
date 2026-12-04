@@ -70,6 +70,30 @@ describe('AdminCatalogController', () => {
     expect(colorCreate).toHaveBeenCalledWith({ data: { trimId: 't1', name: 'Đỏ', hex: '#f00', surchargeVnd: 5_000_000n } });
     expect(optionCreate).toHaveBeenCalledWith({ data: { trimId: 't1', name: 'Sunroof', priceVnd: 20_000_000n } });
   });
+  it('denies non-ADMIN roles on the admin vehicle list', async () => {
+    for (const role of ['CUSTOMER', 'SELLER', 'DEALER_MANAGER', undefined]) {
+      await expect(controller.listVehicles({ role: role as string })).rejects.toThrow(ForbiddenException);
+    }
+  });
+
+  it('lists draft and published vehicles for ADMIN with a bounded take', async () => {
+    const findMany = jest.fn().mockResolvedValue([{ id: 'm1', status: 'DRAFT', brand: { name: 'VinFast' }, trims: [] }]);
+    const count = jest.fn().mockResolvedValue(1);
+    (prisma as unknown as { vehicleModel: { findMany: jest.Mock; count: jest.Mock } }).vehicleModel.findMany = findMany;
+    (prisma as unknown as { vehicleModel: { findMany: jest.Mock; count: jest.Mock } }).vehicleModel.count = count;
+    (txApi as unknown as { vehicleModel: { findMany: jest.Mock; count: jest.Mock } }).vehicleModel.findMany = findMany;
+    (txApi as unknown as { vehicleModel: { findMany: jest.Mock; count: jest.Mock } }).vehicleModel.count = count;
+
+    const result = await controller.listVehicles({ role: 'ADMIN' }, 'DRAFT', undefined, '1', '9999');
+    expect(findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { status: 'DRAFT' },
+      take: 100, // clamped to the cap, never the raw 9999
+      orderBy: { createdAt: 'desc' },
+    }));
+    expect(result.data).toHaveLength(1);
+    expect(result.meta.total).toBe(1);
+  });
+
   it('writes CATALOG_* audits with the admin actor inside the mutation transaction', async () => {
     create.mockResolvedValue({ id: 'm-new', name: 'LV-9', slug: 'lv-9', category: 'SUV' });
     trimCreate.mockResolvedValue({ id: 'tr-new', name: 'Plus', basePriceVnd: 900_000_000n });
@@ -132,4 +156,19 @@ describe('AdminCatalogController money-string DTO validation', () => {
     expect(await validate(Object.assign(new CreateOptionDto(), { name: 'Sunroof', priceVnd: '20000000' }))).toHaveLength(0);
   });
 
+
+  it('rejects an invalid model status with a 400', async () => {
+    const { UpdateModelDto } = await import('./admin-catalog.controller');
+    const bad = await expectBadRequest({ status: 'SOLD' }, UpdateModelDto);
+    expect(JSON.stringify(bad.getResponse())).toContain('status');
+    const good = Object.assign(new UpdateModelDto(), { status: 'PUBLISHED' });
+    expect(await validate(good)).toHaveLength(0);
+  });
+
+  it('rejects exponent and oversized money strings with a 400', async () => {
+    const exp = await expectBadRequest({ name: 'Plus', basePriceVnd: '1e30', rangeKm: 420 }, CreateTrimDto);
+    expect(JSON.stringify(exp.getResponse())).toContain('basePriceVnd');
+    const huge = await expectBadRequest({ name: 'Plus', basePriceVnd: '9999999999999999999999999', rangeKm: 420 }, CreateTrimDto);
+    expect(JSON.stringify(huge.getResponse())).toContain('basePriceVnd');
+  });
 });

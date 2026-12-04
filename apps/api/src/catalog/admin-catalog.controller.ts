@@ -1,12 +1,13 @@
-import { Body, Controller, ForbiddenException, Param, Patch, Post, UseGuards } from '@nestjs/common';
-import { IsInt, IsOptional, IsString, Matches, Min } from 'class-validator';
+import { Body, Controller, ForbiddenException, Get, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
+import { IsIn, IsInt, IsOptional, IsString, Matches, Min } from 'class-validator';
 import { AuditService } from '../audit/audit.service';
 import { AuthGuard } from '../auth/auth.guard';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { PrismaService } from '../prisma/prisma.service';
+import { serializeVehicle } from './serialize-vehicle';
 
 /** Money always travels as a decimal string; the controller parses it with BigInt, so anything else must be a 400, never a 500. */
-const MONEY_PATTERN = /^\d+$/;
+const MONEY_PATTERN = /^\d{1,15}$/;
 
 class CreateModelDto {
   @IsString()
@@ -29,9 +30,9 @@ class CreateModelDto {
   powertrain!: string;
 }
 
-class UpdateModelDto {
+export class UpdateModelDto {
   @IsOptional()
-  @IsString()
+  @IsIn(['DRAFT', 'PUBLISHED', 'ARCHIVED'])
   status?: string;
 
   @IsOptional()
@@ -91,6 +92,36 @@ export class AdminCatalogController {
 
   private requireAdmin(user: { role: string }) {
     if (user.role !== 'ADMIN') throw new ForbiddenException('Admin only');
+  }
+
+  @Get('vehicles')
+  async listVehicles(
+    @CurrentUser() user: { role: string },
+    @Query('status') status?: string,
+    @Query('q') q?: string,
+    @Query('page') page = '1',
+    @Query('pageSize') pageSize = '50',
+  ) {
+    this.requireAdmin(user);
+    const requestedPage = Number(page);
+    const requestedSize = Number(pageSize);
+    const p = Number.isSafeInteger(requestedPage) ? Math.max(1, requestedPage) : 1;
+    const size = Number.isSafeInteger(requestedSize) ? Math.min(100, Math.max(1, requestedSize || 50)) : 50;
+    const skip = (p - 1) * size;
+    const where: Record<string, unknown> = {};
+    if (status && ['DRAFT', 'PUBLISHED', 'ARCHIVED'].includes(status)) where['status'] = status;
+    if (q) where['name'] = { contains: q.replace(/[\\%_]/g, '\\$&'), mode: 'insensitive' };
+    const [items, total] = await Promise.all([
+      this.prisma.vehicleModel.findMany({
+        where,
+        include: { brand: true, trims: { include: { colors: true, options: true }, orderBy: { basePriceVnd: 'asc' } } },
+        skip,
+        take: size,
+        orderBy: { createdAt: 'desc' },
+      }),
+      this.prisma.vehicleModel.count({ where }),
+    ]);
+    return { data: items.map(serializeVehicle), meta: { page: p, pageSize: size, total, pages: Math.ceil(total / size) } };
   }
 
   @Post('vehicle-models')
