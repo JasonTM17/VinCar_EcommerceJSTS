@@ -31,12 +31,12 @@ export function VehicleDetailClient({ vehicle }: VehicleDetailClientProps) {
 
   const [selectedTrimId, setSelectedTrimId] = useState(vehicle.trims[0]?.id ?? "");
   const [selectedColorId, setSelectedColorId] = useState(vehicle.trims[0]?.colors[0]?.id ?? "");
-  const [colorChangeSeq, setColorChangeSeq] = useState(0);
   const [specsOpen, setSpecsOpen] = useState(false);
 
+  // Repaint is driven entirely by the hex passed to PaintStage3D — no
+  // change-counter needed (identical-hex colors still update the name chip).
   const selectColor = (id: string) => {
     setSelectedColorId(id);
-    setColorChangeSeq((seq) => seq + 1);
   };
 
   const activeTrim = vehicle.trims.find((t) => t.id === selectedTrimId) ?? vehicle.trims[0];
