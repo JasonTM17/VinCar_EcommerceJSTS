@@ -326,6 +326,7 @@ model ChatMessage {
   createdAt DateTime    @default(now())
 
   @@index([sessionId, createdAt])
+  @@index([createdAt])
 }
 
 /// CMS pages are mutable working copies; every save creates an immutable
@@ -675,4 +676,5 @@ model AssistantConsult {
   createdAt DateTime @default(now())
 
   @@index([userId, createdAt])
+  @@index([createdAt])
 }
