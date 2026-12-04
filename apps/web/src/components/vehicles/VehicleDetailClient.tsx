@@ -15,6 +15,7 @@ import {
 } from "@/lib/storefront-ui";
 import { VehicleAiPanel } from "@/components/storefront/VehicleAiPanel";
 import { ColorStage } from "@/components/vehicles/ColorStage";
+import { PaintStage3D } from "@/components/vehicles/PaintStage3D";
 import { RelatedVehicles } from "@/components/vehicles/RelatedVehicles";
 import { SaveVehicleButton } from "@/components/vehicles/SaveVehicleButton";
 import { swatchInk } from "@/lib/color-stage";
@@ -30,7 +31,13 @@ export function VehicleDetailClient({ vehicle }: VehicleDetailClientProps) {
 
   const [selectedTrimId, setSelectedTrimId] = useState(vehicle.trims[0]?.id ?? "");
   const [selectedColorId, setSelectedColorId] = useState(vehicle.trims[0]?.colors[0]?.id ?? "");
+  const [colorChangeSeq, setColorChangeSeq] = useState(0);
   const [specsOpen, setSpecsOpen] = useState(false);
+
+  const selectColor = (id: string) => {
+    setSelectedColorId(id);
+    setColorChangeSeq((seq) => seq + 1);
+  };
 
   const activeTrim = vehicle.trims.find((t) => t.id === selectedTrimId) ?? vehicle.trims[0];
   const fromPrice = vehicle.trims.reduce<string | null>((lowest, trim) => {
@@ -92,7 +99,7 @@ export function VehicleDetailClient({ vehicle }: VehicleDetailClientProps) {
   const cycleColor = (delta: number) => {
     if (colors.length === 0) return;
     const next = (colorIndex + delta + colors.length) % colors.length;
-    setSelectedColorId(colors[next].id);
+    selectColor(colors[next].id);
   };
 
   return (
@@ -146,6 +153,12 @@ export function VehicleDetailClient({ vehicle }: VehicleDetailClientProps) {
                     Màu đang xem: <strong className="text-[#111111]">{getDisplayColorName(activeColor.name)}</strong>
                   </span>
                 ) : null}
+                <a
+                  href="#configurator"
+                  className="text-xs font-bold uppercase tracking-[0.1em] text-[#FF1B2D] underline-offset-4 transition hover:underline"
+                >
+                  Xem mô hình 3D theo màu
+                </a>
               </div>
             </div>
           </div>
@@ -217,10 +230,11 @@ export function VehicleDetailClient({ vehicle }: VehicleDetailClientProps) {
           <div className="grid grid-cols-1 items-center gap-10 lg:grid-cols-12 lg:gap-12">
             <div className="lg:col-span-6">
               <div className="flex min-h-[340px] flex-col items-center justify-center rounded-[24px] bg-white p-6 shadow-[0_18px_48px_-22px_rgba(0,0,0,0.08)] sm:min-h-[420px] sm:p-10">
-                <ColorStage
-                  src={cutout}
-                  alt={displayName}
-                  hex={activeColor?.hex}
+                <PaintStage3D
+                  slug={vehicle.slug}
+                  accentHex={activeColor?.hex}
+                  colorName={activeColor ? getDisplayColorName(activeColor.name) : null}
+                  posterImage={cutout}
                   className="w-full max-w-[560px]"
                   imageClassName="h-auto w-full object-contain drop-shadow-[0_14px_20px_rgba(0,0,0,0.12)]"
                 />
@@ -242,7 +256,7 @@ export function VehicleDetailClient({ vehicle }: VehicleDetailClientProps) {
                         type="button"
                         onClick={() => {
                           setSelectedTrimId(trim.id);
-                          setSelectedColorId(trim.colors[0]?.id ?? "");
+                          selectColor(trim.colors[0]?.id ?? "");
                         }}
                         className={`rounded-[18px] p-4 text-left transition ${
                           selected
@@ -272,7 +286,7 @@ export function VehicleDetailClient({ vehicle }: VehicleDetailClientProps) {
                           key={color.id}
                           type="button"
                           aria-label={getDisplayColorName(color.name)}
-                          onClick={() => setSelectedColorId(color.id)}
+                          onClick={() => selectColor(color.id)}
                           className={`flex h-11 w-11 items-center justify-center rounded-full transition ${
                             selected ? "scale-110 ring-2 ring-[#FF1B2D] ring-offset-4 ring-offset-[#F2F2F2]" : "ring-1 ring-black/15 hover:scale-105"
                           }`}
