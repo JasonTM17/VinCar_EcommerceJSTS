@@ -1,4 +1,4 @@
-import { ValidationPipe } from '@nestjs/common';
+import { Logger, ValidationPipe } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
@@ -8,6 +8,8 @@ import { BigIntInterceptor } from './common/bigint.interceptor';
 import { assertRequiredEnv } from './common/env';
 
 import { securityHeaders } from './common/security-headers';
+
+const logger = new Logger('Bootstrap');
 
 async function bootstrap() {
   assertRequiredEnv(process.env);
@@ -31,7 +33,6 @@ async function bootstrap() {
   }
   const port = Number(process.env.PORT ?? 4000);
   await app.listen(port);
-  // eslint-disable-next-line no-console
-  console.log(`Lạc Việt EV API listening on http://localhost:${port}/api/v1`);
+  logger.log(`Lạc Việt EV API listening on http://localhost:${port}/api/v1`);
 }
 void bootstrap();

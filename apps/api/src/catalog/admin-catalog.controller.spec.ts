@@ -5,6 +5,7 @@ import { validate } from 'class-validator';
 import { PrismaService } from '../prisma/prisma.service';
 
 import { AdminCatalogController, CreateColorDto, CreateOptionDto, CreateTrimDto } from './admin-catalog.controller';
+import { AdminCatalogService } from './admin-catalog.service';
 
 describe('AdminCatalogController', () => {
   const create = jest.fn();
@@ -12,6 +13,7 @@ describe('AdminCatalogController', () => {
   const trimCreate = jest.fn();
   const colorCreate = jest.fn();
   const optionCreate = jest.fn();
+  const brandFindMany = jest.fn();
   const txApi = {
     vehicleModel: { create, update },
     vehicleTrim: { create: trimCreate },
@@ -20,10 +22,12 @@ describe('AdminCatalogController', () => {
   };
   const prisma = {
     ...txApi,
+    brand: { findMany: brandFindMany },
     $transaction: jest.fn(async (fn: (tx: unknown) => unknown) => fn(txApi)),
   } as unknown as PrismaService;
   const audit = { record: jest.fn().mockResolvedValue(undefined) };
-  const controller = new AdminCatalogController(prisma, audit as never);
+  const adminCatalog = new AdminCatalogService(prisma);
+  const controller = new AdminCatalogController(prisma, audit as never, adminCatalog);
 
   beforeEach(() => {
     jest.clearAllMocks();
@@ -32,9 +36,28 @@ describe('AdminCatalogController', () => {
     trimCreate.mockResolvedValue({ id: 'tr-new', name: 'Plus', basePriceVnd: 900_000_000n });
     colorCreate.mockResolvedValue({ id: 'c-new', name: 'Đỏ', surchargeVnd: 5_000_000n });
     optionCreate.mockResolvedValue({ id: 'o-new', name: 'Sunroof', priceVnd: 20_000_000n });
+    brandFindMany.mockResolvedValue([{ id: 'b1', name: 'Lạc Việt EV' }]);
   });
 
   const modelDto = { brandId: 'b1', name: 'LV-9', slug: 'lv-9', category: 'SUV', seats: 5, powertrain: 'BEV' };
+
+  it('denies non-ADMIN roles on the brand list and reads nothing', async () => {
+    for (const role of ['CUSTOMER', 'SELLER', 'DEALER_MANAGER', undefined]) {
+      await expect(controller.listBrands({ role: role as string })).rejects.toThrow(ForbiddenException);
+    }
+    expect(brandFindMany).not.toHaveBeenCalled();
+  });
+
+  it('lists brand ids and names for ADMIN in name order', async () => {
+    const brands = [{ id: 'b1', name: 'Lạc Việt EV' }];
+    brandFindMany.mockResolvedValue(brands);
+
+    await expect(controller.listBrands({ role: 'ADMIN' })).resolves.toBe(brands);
+    expect(brandFindMany).toHaveBeenCalledWith({
+      select: { id: true, name: true },
+      orderBy: { name: 'asc' },
+    });
+  });
 
   it('denies non-ADMIN roles on every mutation and writes nothing', () => {
     for (const role of ['CUSTOMER', 'SELLER', 'DEALER_MANAGER']) {

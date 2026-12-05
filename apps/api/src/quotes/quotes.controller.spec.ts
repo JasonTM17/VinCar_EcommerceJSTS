@@ -101,6 +101,38 @@ describe('QuoteDto validation', () => {
     expect(errors).toEqual([]);
   });
 
+  it('rejects non-string and oversize optionIds entries', async () => {
+    const numeric = await validate(dtoWith({ trimId: 'trim-1', province: 'Ha Noi', optionIds: ['opt-1', 42] }), validationOptions);
+    expect(numeric.map((error) => error.property)).toContain('optionIds');
+
+    const tooLong = await validate(
+      dtoWith({ trimId: 'trim-1', province: 'Ha Noi', optionIds: ['x'.repeat(65)] }),
+      validationOptions,
+    );
+    expect(tooLong.map((error) => error.property)).toContain('optionIds');
+  });
+
+  it('rejects oversize scalar strings and an unbounded option list', async () => {
+    for (const [field, length] of [
+      ['trimId', 65],
+      ['colorId', 65],
+      ['province', 65],
+      ['promotionCode', 33],
+    ] as const) {
+      const errors = await validate(
+        dtoWith({ trimId: 'trim-1', province: 'Ha Noi', [field]: 'x'.repeat(length) }),
+        validationOptions,
+      );
+      expect(errors.map((error) => error.property)).toContain(field);
+    }
+
+    const tooManyOptions = await validate(
+      dtoWith({ trimId: 'trim-1', province: 'Ha Noi', optionIds: Array.from({ length: 51 }, (_, index) => `opt-${index}`) }),
+      validationOptions,
+    );
+    expect(tooManyOptions.map((error) => error.property)).toContain('optionIds');
+  });
+
   it('rejects client-supplied money and snapshot fields as non-whitelisted input', async () => {
     const errors = await validate(
       dtoWith({

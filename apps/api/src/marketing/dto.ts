@@ -132,15 +132,18 @@ export class RecordCampaignEventDto {
 
 export class SubscribeNewsletterDto {
   @IsEmail()
+  @MaxLength(320)
   email!: string;
 
   @IsOptional()
   @IsString()
+  @MaxLength(64)
   campaignCode?: string;
 }
 
 export class TrackCampaignEventDto {
   @IsString()
+  @MaxLength(64)
   campaignCode!: string;
 
   /** CONVERTED and SPEND are server-generated only; the public route never accepts them. */
@@ -244,8 +247,10 @@ export class UpdateBannerStatusDto {
 export class ValidateCouponDto {
   @Transform(({ value }) => (typeof value === 'string' ? value.trim().toUpperCase() : value))
   @IsString()
+  @MaxLength(32)
   code!: string;
 
   @IsString()
+  @MaxLength(64)
   quoteId!: string;
 }

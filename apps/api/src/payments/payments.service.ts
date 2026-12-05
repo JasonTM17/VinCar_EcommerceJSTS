@@ -23,7 +23,25 @@ export class PaymentsService {
     private readonly audit: AuditService,
     private readonly settlement: SettlementService,
   ) {}
-  sign(body: string) { return createHmac('sha256', process.env.PAYMENT_WEBHOOK_SECRET ?? 'mock-secret').update(body).digest('hex'); }
+  sign(body: string) { return createHmac('sha256', this.webhookSecret()).update(body).digest('hex'); }
+
+  /**
+   * Same fail-fast policy as assertRequiredEnv, repeated at the crypto boundary:
+   * a future boot-path regression must never silently restore the mock secret.
+   */
+  private webhookSecret() {
+    const configured = process.env.PAYMENT_WEBHOOK_SECRET;
+    const insecureDefaultAllowed = process.env.NODE_ENV === 'development' || process.env.NODE_ENV === 'test';
+    if (!configured) {
+      if (insecureDefaultAllowed) return 'mock-secret';
+      throw new Error(`PAYMENT_WEBHOOK_SECRET is required outside development/test (NODE_ENV=${process.env.NODE_ENV ?? '<unset>'})`);
+    }
+    if (!insecureDefaultAllowed && configured === 'mock-secret') {
+      throw new Error(`PAYMENT_WEBHOOK_SECRET must not use the insecure default value 'mock-secret' outside development/test (NODE_ENV=${process.env.NODE_ENV ?? '<unset>'})`);
+    }
+    return configured;
+  }
+
   verify(body: string, signature: string) {
     const expected = this.sign(body);
     if (signature.length !== expected.length) return false;

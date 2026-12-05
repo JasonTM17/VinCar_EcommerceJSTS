@@ -1,18 +1,22 @@
 import { Body, Controller, Post } from '@nestjs/common';
-import { IsArray, IsOptional, IsString, MaxLength } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsOptional, IsString, MaxLength } from 'class-validator';
 import { PricingService } from './pricing.service';
 
 export class ConfigurationDto {
   @IsString()
+  @MaxLength(64)
   trimId!: string;
 
   @IsOptional()
   @IsString()
+  @MaxLength(64)
   colorId?: string;
 
   @IsOptional()
   @IsArray()
+  @ArrayMaxSize(50)
   @IsString({ each: true })
+  @MaxLength(64, { each: true })
   optionIds?: string[];
 }
 

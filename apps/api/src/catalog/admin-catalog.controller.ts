@@ -5,6 +5,7 @@ import { AuditService } from '../audit/audit.service';
 import { AuthGuard } from '../auth/auth.guard';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { PrismaService } from '../prisma/prisma.service';
+import { AdminCatalogService } from './admin-catalog.service';
 import { serializeVehicle } from './serialize-vehicle';
 
 /** Money always travels as a decimal string; the controller parses it with BigInt, so anything else must be a 400, never a 500. */
@@ -89,10 +90,17 @@ export class AdminCatalogController {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly adminCatalog: AdminCatalogService,
   ) {}
 
   private requireAdmin(user: { role: string }) {
     if (user.role !== 'ADMIN') throw new ForbiddenException('Admin only');
+  }
+
+  @Get('brands')
+  async listBrands(@CurrentUser() user: { role: string }) {
+    this.requireAdmin(user);
+    return this.adminCatalog.listBrands();
   }
 
   @Get('vehicles')

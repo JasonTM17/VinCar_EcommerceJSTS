@@ -5,7 +5,7 @@ jest.mock('@autonova/pricing', () => ({ calculateQuote: jest.fn(), calculateFina
 
 import { PricingService } from './pricing.service';
 
-import { OnRoadDto, PricingController } from './pricing.controller';
+import { ConfigurationDto, OnRoadDto, PricingController } from './pricing.controller';
 
 describe('PricingController on-road DTO', () => {
   const pricing = { resolve: jest.fn(), onRoad: jest.fn() } as unknown as PricingService;
@@ -29,5 +29,28 @@ describe('PricingController on-road DTO', () => {
 
     const ok = Object.assign(new OnRoadDto(), { trimId: 't1', province: 'Ha Noi', promotionCode: 'BONUS', optionIds: ['o1'] });
     expect(await validate(ok)).toHaveLength(0);
+  });
+
+  it('bounds configuration ids and option entries', async () => {
+    for (const field of ['trimId', 'colorId'] as const) {
+      const tooLong = Object.assign(new ConfigurationDto(), { trimId: 't1', [field]: 'x'.repeat(65) });
+      const errors = await validate(tooLong);
+      expect(errors.map((error) => error.property)).toContain(field);
+    }
+
+    const longOption = Object.assign(new ConfigurationDto(), { trimId: 't1', optionIds: ['x'.repeat(65)] });
+    expect((await validate(longOption)).map((error) => error.property)).toContain('optionIds');
+
+    const numericOption = Object.assign(new ConfigurationDto(), { trimId: 't1', optionIds: ['o1', 42] });
+    expect((await validate(numericOption)).map((error) => error.property)).toContain('optionIds');
+
+    const tooManyOptions = Object.assign(new ConfigurationDto(), {
+      trimId: 't1',
+      optionIds: Array.from({ length: 51 }, (_, index) => `opt-${index}`),
+    });
+    expect((await validate(tooManyOptions)).map((error) => error.property)).toContain('optionIds');
+
+    const valid = Object.assign(new ConfigurationDto(), { trimId: 't1', colorId: 'c1', optionIds: ['o1'] });
+    expect(await validate(valid)).toHaveLength(0);
   });
 });

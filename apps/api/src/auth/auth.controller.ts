@@ -1,16 +1,32 @@
 import { Body, Controller, Post } from '@nestjs/common';
-import { IsEmail, IsString, MinLength } from 'class-validator';
+import { IsEmail, IsString, MaxLength, MinLength } from 'class-validator';
 import { Throttle } from '@nestjs/throttler';
 import { AuthService } from './auth.service';
 
-class RegisterDto {
-  @IsEmail() email!: string;
-  @MinLength(8) password!: string;
-  @IsString() name!: string;
+export class RegisterDto {
+  @IsEmail()
+  @MaxLength(320)
+  email!: string;
+
+  @IsString()
+  @MinLength(8)
+  @MaxLength(256)
+  password!: string;
+
+  @IsString()
+  @MaxLength(120)
+  name!: string;
 }
-class LoginDto {
-  @IsEmail() email!: string;
-  @MinLength(8) password!: string;
+
+export class LoginDto {
+  @IsEmail()
+  @MaxLength(320)
+  email!: string;
+
+  @IsString()
+  @MinLength(8)
+  @MaxLength(256)
+  password!: string;
 }
 
 const AUTH_RATE_LIMIT = Number(process.env.AUTH_RATE_LIMIT ?? 60);

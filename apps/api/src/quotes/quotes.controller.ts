@@ -1,14 +1,33 @@
 import { Body, Controller, Post, UseGuards } from '@nestjs/common';
-import { IsArray, IsOptional, IsString } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsOptional, IsString, MaxLength } from 'class-validator';
 import { AuthGuard } from '../auth/auth.guard';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { QuotesService } from './quotes.service';
 class QuoteDto {
-  @IsString() trimId!: string;
-  @IsOptional() @IsString() colorId?: string;
-  @IsOptional() @IsArray() optionIds?: string[];
-  @IsString() province!: string;
-  @IsOptional() @IsString() promotionCode?: string;
+  @IsString()
+  @MaxLength(64)
+  trimId!: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  colorId?: string;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(50)
+  @IsString({ each: true })
+  @MaxLength(64, { each: true })
+  optionIds?: string[];
+
+  @IsString()
+  @MaxLength(64)
+  province!: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(32)
+  promotionCode?: string;
 }
 @Controller('quotes')
 export class QuotesController {

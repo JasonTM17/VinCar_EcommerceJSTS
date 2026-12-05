@@ -1,17 +1,20 @@
 import { BadRequestException, Body, Controller, Get, Param, Post, Query, UseGuards } from '@nestjs/common';
-import { IsString } from 'class-validator';
+import { IsString, MaxLength } from 'class-validator';
 import { AuthGuard } from '../auth/auth.guard';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { TestDriveService } from './test-drive.service';
 
-class BookTestDriveDto {
+export class BookTestDriveDto {
   @IsString()
+  @MaxLength(64)
   dealerId!: string;
 
   @IsString()
+  @MaxLength(64)
   slotId!: string;
 
   @IsString()
+  @MaxLength(80)
   modelSlug!: string;
 }
 

@@ -23,6 +23,27 @@ describe('PaymentsService', () => {
     expect(svc.verify(body, sig.slice(0, -1) + '0')).toBe(false);
   });
 
+  it('fails closed outside dev/test when the webhook secret is unset or still the mock default', () => {
+    const originalNodeEnv = process.env.NODE_ENV;
+    const originalSecret = process.env.PAYMENT_WEBHOOK_SECRET;
+    process.env.NODE_ENV = 'production';
+    delete process.env.PAYMENT_WEBHOOK_SECRET;
+    try {
+      expect(() => svc.sign('{"id":"e1"}')).toThrow(/PAYMENT_WEBHOOK_SECRET is required outside development\/test/);
+
+      process.env.PAYMENT_WEBHOOK_SECRET = 'mock-secret';
+      expect(() => svc.sign('{"id":"e1"}')).toThrow(/must not use the insecure default value/);
+
+      process.env.PAYMENT_WEBHOOK_SECRET = 'a-real-webhook-secret';
+      expect(() => svc.sign('{"id":"e1"}')).not.toThrow();
+    } finally {
+      if (originalNodeEnv === undefined) delete process.env.NODE_ENV;
+      else process.env.NODE_ENV = originalNodeEnv;
+      if (originalSecret === undefined) delete process.env.PAYMENT_WEBHOOK_SECRET;
+      else process.env.PAYMENT_WEBHOOK_SECRET = originalSecret;
+    }
+  });
+
   it('keeps the production-disabled mock payment contract explicit and stable', async () => {
     const originalNodeEnv = process.env.NODE_ENV;
     const originalMockPaymentsEnabled = process.env.MOCK_PAYMENTS_ENABLED;

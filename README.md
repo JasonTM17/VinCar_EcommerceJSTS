@@ -176,8 +176,10 @@ Quản trị: `/admin/assistant` (Trợ lý AI) và `/admin/feature-flags` (Feat
 
 - `DATABASE_URL` — **bắt buộc** (chuỗi kết nối PostgreSQL); API và worker sẽ không khởi động nếu thiếu.
 - `JWT_SECRET` và `PAYMENT_WEBHOOK_SECRET` — giá trị mặc định không an toàn (`dev-secret` / `mock-secret`) chỉ được chấp nhận khi `NODE_ENV` đúng bằng `development` hoặc `test`; mọi giá trị khác (`production`, `prod`, hoặc **không đặt**) đều bị `assertRequiredEnv` từ chối khởi động. Dev local vì vậy cần `NODE_ENV=development` trong `apps/api/.env` (xem `apps/api/.env.example`); production bắt buộc secret thật.
-- `MOCK_PAYMENTS_ENABLED` — chỉ có tác dụng ngoài production (mặc định tắt ở production để không cho phép thanh toán mô phỏng).
+- `MOCK_PAYMENTS_ENABLED` — nút gạt thanh toán demo/sandbox **chỉ có tác dụng ở production**: ngoài production endpoint mock-pay luôn sẵn dùng; ở production endpoint này 404 trừ khi biến được đặt đúng `'true'`. Để trống/tắt khi vận hành thanh toán thật.
 - `WEB_ORIGIN` — danh sách origin storefront được phép qua CORS, phân tách bằng dấu phẩy (mặc định `http://localhost:3000`).
+- `API_INTERNAL_URL` — tùy chọn, chỉ đọc phía server Next.js; base URL API cho server-side fetch và sitemap, ghi đè `NEXT_PUBLIC_API_URL` ở server khi đường nội bộ khác URL public. Trình duyệt vẫn chỉ dùng `NEXT_PUBLIC_API_URL`.
+- `REDIS_URL` — hiện **reserved/infra-only**: `render.yaml` có thể cấp biến này cho topology có Redis, nhưng code API/worker/web hiện không đọc nó; đổi giá trị không làm runtime thay đổi.
 - `TRUST_PROXY` — cấu hình trusted proxy của Express; mặc định `1` ở production và tắt ngoài production.
 - `SWAGGER_ENABLED` — chỉ đặt `true` nếu thực sự muốn mở `/docs` ở production; ngoài production `/docs` luôn bật.
 - `MAINTENANCE_ENABLED` / `MAINTENANCE_INTERVAL_MS` — vòng maintenance nhúng trong API. Production mặc định bật, mỗi 15s–5 phút (mặc định 60s) giải phóng giữ chỗ hết hạn và dispatch outbox một cách nguyên tử; có thể tắt khi vận hành worker riêng.
@@ -186,8 +188,13 @@ Quản trị: `/admin/assistant` (Trợ lý AI) và `/admin/feature-flags` (Feat
 - `DEEPSEEK_API_KEY` — tùy chọn; bật sinh câu trả lời LLM cho cả hai bề mặt RAG (chatbot + trợ lý quản trị) qua endpoint tương thích OpenAI của DeepSeek. Có thể chỉnh `DEEPSEEK_MODEL` (mặc định `deepseek-chat`), `DEEPSEEK_BASE_URL`, `DEEPSEEK_TIMEOUT_MS` (3–15s, mặc định 12s).
 - `LONGCAT_API_KEY` — tùy chọn; chỉ dùng cho recommendations và làm fallback của RAG khi `DEEPSEEK_API_KEY` bỏ trống. Thiếu cả hai key, RAG tự chuyển sang chế độ trích xuất deterministic với citations như nhau.
 - `RAG_CHAT_ENABLED` / `RAG_ADMIN_ASSISTANT_ENABLED` — tùy chọn; chỉ đặt giá trị khởi tạo khi seed cho hai feature flag (`true`/`false`). Bật/tắt runtime thực hiện qua trang quản trị Feature flags.
+- `RAG_ROLE_CONSULT_ENABLED` — tùy chọn; giá trị khởi tạo khi seed cho feature flag tư vấn AI của người mua/người bán (`POST /consult/buyer`, `/consult/seller`). Runtime vẫn do trang Feature flags quyết định.
+- `RAG_CHAT_OVERRIDE_SCORE` — ngưỡng hybrid score chặt hơn để RAG được thay câu trả lời rule-based vốn đã có thẻ xe/lời chào, chặn 0.15–0.9 (mặc định 0.30). Câu hỏi chính sách/hỗ trợ không thuộc nhóm đó vẫn dùng ngưỡng nền cố định 0.15.
 - `RAG_TOP_K` — số chunk truy hồi mỗi câu trả lời, chặn 1–8 (mặc định 4).
 - `RAG_REINDEX_TTL_MS` — chu kỳ reconcile toàn bộ chỉ mục, chặn 5s–10 phút (mặc định 60s); publish CMS luôn re-index tức thì bất kể giá trị này.
+- `AUTH_RATE_LIMIT` — số request auth tối đa mỗi IP/phút cho đăng ký + đăng nhập (mặc định 60).
+- `CHAT_RATE_LIMIT` — số tin nhắn chat tối đa mỗi IP/phút (mặc định 20; giá trị không phải số nguyên dương quay về 20).
+- `ASSISTANT_RATE_LIMIT` — số request consult tối đa mỗi IP/phút cho trợ lý admin và buyer/seller consult, chặn 1–60 (mặc định 10).
 
 ## 🚀 Deploy Production
 

@@ -58,8 +58,10 @@ The chunk cache, CMS lifecycle hub and flag cache are in-process state per repli
 
 - `DATABASE_URL` — required (PostgreSQL connection string); the API and worker refuse to start without it.
 - `JWT_SECRET` and `PAYMENT_WEBHOOK_SECRET` — the development fallbacks (`dev-secret` / `mock-secret`) are accepted only when `NODE_ENV` is exactly `development` or `test`; `assertRequiredEnv` rejects them for `production`, any other spelling, and an unset `NODE_ENV` alike, so a misconfigured deployment fails fast instead of minting forgeable tokens. Local dev opts in with `NODE_ENV=development` in `apps/api/.env`.
-- `MOCK_PAYMENTS_ENABLED` — the mock completion endpoint (`completeMockPayment`) 404s in production unless this is explicitly `'true'`; outside production the endpoint is always available (`apps/api/src/payments/payments.service.ts`). Leave it unset in production unless the deployment still runs the sandbox provider.
+- `MOCK_PAYMENTS_ENABLED` — production-only demo/sandbox payment toggle: the mock completion endpoint (`completeMockPayment`) 404s in production unless this is explicitly `'true'`; outside production the endpoint is always available (`apps/api/src/payments/payments.service.ts`). Leave it unset in production unless the deployment intentionally runs the sandbox provider.
 - `WEB_ORIGIN` — comma-separated allowed storefront origins for CORS (default `http://localhost:3000`).
+- `API_INTERNAL_URL` — optional server-only Next.js API base URL for server-side fetches and the sitemap; it overrides `NEXT_PUBLIC_API_URL` on the server when the private/internal route differs from the public URL. Browser code still uses only `NEXT_PUBLIC_API_URL`.
+- `REDIS_URL` — reserved/infra-only today: `render.yaml` can provide it in the Redis topology, but no API, worker, or web code reads it yet, so changing it has no runtime effect.
 - `TRUST_PROXY` — Express trusted-proxy setting; defaults to `1` in production, off otherwise.
 - `SWAGGER_ENABLED` — production `/docs` is disabled unless this is explicitly `true`.
 - `MAINTENANCE_ENABLED` / `MAINTENANCE_INTERVAL_MS` — embedded production maintenance loop (default on in production, 60s cadence clamped 15s–5min) releasing expired holds and dispatching outbox rows atomically; disable it only when a dedicated worker fleet owns that duty.
@@ -68,8 +70,13 @@ The chunk cache, CMS lifecycle hub and flag cache are in-process state per repli
 - `DEEPSEEK_API_KEY` — optional; primary LLM provider for both RAG surfaces (chatbot + admin assistant), OpenAI-compatible. `DEEPSEEK_MODEL` (default `deepseek-chat`), `DEEPSEEK_BASE_URL` and `DEEPSEEK_TIMEOUT_MS` (clamped 3–15s, default 12s) tune it.
 - `LONGCAT_API_KEY` — optional; enables LLM generation for recommendations and acts as the RAG fallback when DeepSeek is not configured. Without any key the RAG answers fall back to deterministic extractive synthesis with the same citations.
 - `RAG_CHAT_ENABLED` / `RAG_ADMIN_ASSISTANT_ENABLED` — optional; bootstrap the seeded default for the two RAG feature flags (`true`/`false`). Runtime toggling happens through the admin console, not env changes.
+- `RAG_ROLE_CONSULT_ENABLED` — optional; bootstrap seed value for the buyer/seller consult feature flag (`POST /consult/buyer`, `/consult/seller`). Runtime state is owned by the admin feature-flag console.
+- `RAG_CHAT_OVERRIDE_SCORE` — stricter hybrid-score bar required before RAG text may replace a rule-based catalog/greeting reply, clamped 0.15–0.9 (default 0.30). Support/policy questions outside those strict intents use the fixed 0.15 base bar.
 - `RAG_TOP_K` — retrieved chunks per answer, clamped to 1–8 (default 4).
 - `RAG_REINDEX_TTL_MS` — full index reconciliation interval, clamped 5s–10min (default 60s); CMS publishes re-index immediately regardless.
+- `AUTH_RATE_LIMIT` — register/login requests per IP per minute (default 60).
+- `CHAT_RATE_LIMIT` — chat messages per IP per minute (default 20; non-positive or non-integer input falls back to 20).
+- `ASSISTANT_RATE_LIMIT` — consult requests per IP per minute across the admin assistant and buyer/seller consult endpoints, clamped 1–60 (default 10).
 
 ## Security
 

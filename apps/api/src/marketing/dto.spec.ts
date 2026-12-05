@@ -1,7 +1,7 @@
 import { BadRequestException, ValidationPipe } from '@nestjs/common';
 import { validate } from 'class-validator';
 
-import { CreateBannerDto, UpdateBannerDto } from './dto';
+import { CreateBannerDto, SubscribeNewsletterDto, TrackCampaignEventDto, UpdateBannerDto, ValidateCouponDto } from './dto';
 
 /** The exact pipe main.ts installs globally: DTO failures surface as a 400 Bad Request. */
 const pipe = new ValidationPipe({ whitelist: true, transform: true, forbidNonWhitelisted: true });
@@ -73,5 +73,34 @@ describe('UpdateBannerDto URL scheme allowlist', () => {
     expect(absolute).toBeInstanceOf(UpdateBannerDto);
     expect(await validate(Object.assign(new UpdateBannerDto(), { linkUrl: '/cms/chinh-sach' }))).toHaveLength(0);
     expect(await validate(Object.assign(new UpdateBannerDto(), { linkUrl: null }))).toHaveLength(0);
+  });
+});
+
+describe('public marketing DTO input bounds', () => {
+  it('bounds newsletter email and campaignCode', async () => {
+    const oversizedButWellFormedEmail = `${'a'.repeat(64)}@${'b'.repeat(63)}.${'c'.repeat(63)}.${'d'.repeat(63)}.${'e'.repeat(60)}.com`;
+    expect(oversizedButWellFormedEmail).toHaveLength(321);
+
+    const email = await expectBadRequest({ email: oversizedButWellFormedEmail }, SubscribeNewsletterDto);
+    expect(JSON.stringify(email.getResponse())).toContain('email');
+
+    const campaign = await expectBadRequest({ email: 'ann@example.com', campaignCode: 'x'.repeat(65) }, SubscribeNewsletterDto);
+    expect(JSON.stringify(campaign.getResponse())).toContain('campaignCode');
+
+    await expect(transform({ email: 'ann@example.com', campaignCode: 'LAUNCH2026' }, SubscribeNewsletterDto)).resolves.toBeInstanceOf(SubscribeNewsletterDto);
+  });
+
+  it('bounds public campaign tracking and coupon-validation identifiers', async () => {
+    const track = await expectBadRequest({ campaignCode: 'x'.repeat(65), type: 'CLICKED' }, TrackCampaignEventDto);
+    expect(JSON.stringify(track.getResponse())).toContain('campaignCode');
+
+    const code = await expectBadRequest({ code: 'x'.repeat(33), quoteId: 'quote-1' }, ValidateCouponDto);
+    expect(JSON.stringify(code.getResponse())).toContain('code');
+
+    const quote = await expectBadRequest({ code: 'TET2026', quoteId: 'x'.repeat(65) }, ValidateCouponDto);
+    expect(JSON.stringify(quote.getResponse())).toContain('quoteId');
+
+    await expect(transform({ campaignCode: 'LAUNCH2026', type: 'OPENED' }, TrackCampaignEventDto)).resolves.toBeInstanceOf(TrackCampaignEventDto);
+    await expect(transform({ code: 'TET2026', quoteId: 'quote-1' }, ValidateCouponDto)).resolves.toBeInstanceOf(ValidateCouponDto);
   });
 });
