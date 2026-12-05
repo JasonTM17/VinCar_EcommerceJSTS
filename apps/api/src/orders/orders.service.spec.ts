@@ -1,9 +1,10 @@
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException } from '@nestjs/common';
 
 import { Prisma } from '@prisma/client';
 
 import { PrismaService } from '../prisma/prisma.service';
 
+import { OrderLifecycleController } from './order-lifecycle.controller';
 import { OrdersService } from './orders.service';
 
 function makeServiceWithDeps(prisma: Record<string, any>) {
@@ -282,6 +283,135 @@ describe('OrdersService', () => {
       await service.cancel('u-manager', 'DEALER_MANAGER', 'ord-1');
       expect(tx.user.findUnique).not.toHaveBeenCalled();
       expect(tx.order.updateMany).toHaveBeenCalled();
+    });
+  });
+
+  describe('deliver dealer-scoped staff transition', () => {
+    const seller = { sub: 'seller-1', role: 'SELLER' };
+    const admin = { sub: 'admin-1', role: 'ADMIN' };
+    const customer = { sub: 'customer-1', role: 'CUSTOMER' };
+    const allocatedOrder = { id: 'ord-1', userId: 'buyer-1', dealerId: 'dealer-1', status: 'ALLOCATED' };
+
+    type DeliveryOrder = typeof allocatedOrder | null;
+
+    function arrangeDelivery(options: { order?: DeliveryOrder; claimCount?: number; userRecord?: unknown } = {}) {
+      const order = options.order === undefined ? allocatedOrder : options.order;
+      const tx = {
+        order: {
+          findUnique: jest.fn().mockResolvedValue(order),
+          updateMany: jest.fn().mockResolvedValue({ count: options.claimCount ?? 1 }),
+          findUniqueOrThrow: jest.fn().mockResolvedValue({ id: 'ord-1', status: 'DELIVERED' }),
+        },
+      };
+      const prisma = {
+        user: { findUnique: jest.fn().mockResolvedValue(options.userRecord === undefined ? { dealerId: 'dealer-1' } : options.userRecord) },
+        $transaction: jest.fn(async (cb: (tx2: unknown) => unknown) => cb(tx)),
+      };
+      const deps = makeServiceWithDeps(prisma);
+      return { ...deps, prisma, tx };
+    }
+
+    it('claims ALLOCATED -> DELIVERED atomically and writes audit plus customer notification in that transaction', async () => {
+      const { service, prisma, tx, audit, notifications } = arrangeDelivery();
+
+      const updated = await service.deliver(seller, 'ord-1', 'dealer-query-ignored', '  Khách đã kiểm tra và nhận xe  ');
+
+      // A seller's query string never widens scope: the binding is loaded from
+      // their user record and is embedded in the atomic precondition UPDATE.
+      expect(prisma.user.findUnique).toHaveBeenCalledWith({ where: { id: seller.sub }, select: { dealerId: true } });
+      expect(tx.order.updateMany).toHaveBeenCalledWith({
+        where: { id: 'ord-1', dealerId: 'dealer-1', status: 'ALLOCATED' },
+        data: { status: 'DELIVERED' },
+      });
+      expect(audit.record).toHaveBeenCalledWith(tx, {
+        actorId: seller.sub,
+        action: 'ORDER_DELIVERED',
+        resource: 'Order',
+        resourceId: 'ord-1',
+        meta: {
+          orderId: 'ord-1',
+          dealerId: 'dealer-1',
+          from: 'ALLOCATED',
+          to: 'DELIVERED',
+          note: 'Khách đã kiểm tra và nhận xe',
+        },
+      });
+      expect(notifications.notify).toHaveBeenCalledWith(
+        'buyer-1',
+        'ORDER_DELIVERED',
+        'Đã bàn giao xe',
+        'Đơn hàng ord-1 đã được bàn giao thành công.',
+        '/me?tab=orders',
+        tx,
+      );
+      expect(updated).toEqual({ id: 'ord-1', status: 'DELIVERED' });
+    });
+
+    it('lets ADMIN deliver through the same edge only when the explicit dealer scope matches', async () => {
+      const { service, prisma, tx } = arrangeDelivery();
+
+      await service.deliver(admin, 'ord-1', 'dealer-1');
+
+      expect(prisma.user.findUnique).not.toHaveBeenCalled();
+      expect(tx.order.updateMany).toHaveBeenCalledWith({
+        where: { id: 'ord-1', dealerId: 'dealer-1', status: 'ALLOCATED' },
+        data: { status: 'DELIVERED' },
+      });
+    });
+
+    it.each(['PENDING_DEPOSIT', 'DEPOSIT_PAID', 'DELIVERED', 'CANCELLED'])('rejects delivery from %s without side effects', async (status) => {
+      const { service, tx, audit, notifications } = arrangeDelivery({ order: { ...allocatedOrder, status } });
+
+      await expect(service.deliver(seller, 'ord-1')).rejects.toThrow(BadRequestException);
+      await expect(service.deliver(seller, 'ord-1')).rejects.toThrow(`current: ${status}`);
+      expect(tx.order.updateMany).not.toHaveBeenCalled();
+      expect(audit.record).not.toHaveBeenCalled();
+      expect(notifications.notify).not.toHaveBeenCalled();
+    });
+
+    it('forbids an order outside the resolved dealer scope before any write', async () => {
+      const { service, tx, audit, notifications } = arrangeDelivery({ order: { ...allocatedOrder, dealerId: 'dealer-other' } });
+
+      await expect(service.deliver(seller, 'ord-1')).rejects.toThrow(ForbiddenException);
+      await expect(service.deliver(seller, 'ord-1')).rejects.toThrow('Order belongs to another dealer');
+      expect(tx.order.updateMany).not.toHaveBeenCalled();
+      expect(audit.record).not.toHaveBeenCalled();
+      expect(notifications.notify).not.toHaveBeenCalled();
+    });
+
+    it('rejects a concurrent/replayed claim that wins zero rows without duplicate audit or notification', async () => {
+      const { service, tx, audit, notifications } = arrangeDelivery({ claimCount: 0 });
+
+      await expect(service.deliver(seller, 'ord-1')).rejects.toThrow('Order state changed; refresh and retry');
+      expect(tx.order.updateMany).toHaveBeenCalledTimes(1);
+      expect(audit.record).not.toHaveBeenCalled();
+      expect(notifications.notify).not.toHaveBeenCalled();
+      expect(tx.order.findUniqueOrThrow).not.toHaveBeenCalled();
+    });
+
+    it('rejects non-staff roles before opening the mutation transaction', async () => {
+      const { service, prisma, tx } = arrangeDelivery();
+
+      await expect(service.deliver(customer, 'ord-1', 'dealer-1')).rejects.toThrow(ForbiddenException);
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+      expect(tx.order.findUnique).not.toHaveBeenCalled();
+    });
+
+    it('requires ADMIN to name a dealer before opening the mutation transaction', async () => {
+      const { service, prisma, tx } = arrangeDelivery();
+
+      await expect(service.deliver(admin, 'ord-1')).rejects.toThrow('dealerId required');
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+      expect(tx.order.findUnique).not.toHaveBeenCalled();
+    });
+
+    it('wires the seller delivery controller action to the scoped service method', async () => {
+      const orders = { deliver: jest.fn().mockResolvedValue({ id: 'ord-1', status: 'DELIVERED' }) };
+      const controller = new OrderLifecycleController(orders as never);
+
+      await controller.deliver(seller, 'ord-1', { note: 'Đã ký biên bản' }, { dealerId: 'dealer-1' });
+
+      expect(orders.deliver).toHaveBeenCalledWith(seller, 'ord-1', 'dealer-1', 'Đã ký biên bản');
     });
   });
 });

@@ -1,11 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Alert, Button, Card, Col, Input, Row, Segmented, Skeleton, Space, Statistic, Table, Typography } from "antd";
+import { Alert, App, Button, Card, Col, Input, Popconfirm, Row, Segmented, Skeleton, Space, Statistic, Table, Typography } from "antd";
 import type { TableColumnsType } from "antd";
 import { DownloadOutlined } from "@ant-design/icons";
 import { apiFetch } from "@/lib/api";
 import { apiErrorMessageVi } from "@/lib/api-error-vi";
+import { orderDeliveryApiPath } from "@/lib/order-delivery";
 import { SellerGuard } from "@/app/seller/SellerGuard";
 import { TableEmpty } from "@/components/admin/antd/TableEmpty";
 import {
@@ -27,6 +28,7 @@ const STATUS_FILTERS: Array<{ value: string; label: string }> = [
   { value: "", label: "Tất cả" },
   { value: "PENDING_DEPOSIT", label: "Chờ đặt cọc" },
   { value: "DEPOSIT_PAID", label: "Đã đặt cọc" },
+  { value: "ALLOCATED", label: "Đã phân bổ xe" },
   { value: "DELIVERED", label: "Đã giao xe" },
   { value: "CANCELLED", label: "Đã hủy" },
 ];
@@ -98,6 +100,7 @@ export default function SellerOrdersPage() {
 }
 
 function SellerOrdersContent() {
+  const { message } = App.useApp();
   const scope = useSellerDealerScope();
   const scopeDealerId = scope.needsManagerScope ? scope.dealerId : undefined;
 
@@ -106,6 +109,7 @@ function SellerOrdersContent() {
   const [orders, setOrders] = useState<SellerOrder[]>([]);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
+  const [deliveringId, setDeliveringId] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     if (!scope.ready) return;
@@ -127,6 +131,34 @@ function SellerOrdersContent() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  /**
+   * ALLOCATED -> DELIVERED is the only order mutation offered in this queue.
+   * The server response replaces the row; when a status filter is active the
+   * delivered row leaves that view instead of violating the filter.
+   */
+  async function confirmDelivery(order: SellerOrder) {
+    if (order.status !== "ALLOCATED") return;
+    setDeliveringId(order.id);
+    try {
+      const updated = await apiFetch<SellerOrder>(orderDeliveryApiPath(order.id, scopeDealerId), {
+        method: "POST",
+        token: sellerToken(),
+        body: JSON.stringify({}),
+      });
+      setOrders((current) =>
+        current
+          .map((row) => (row.id === order.id ? { ...row, ...updated } : row))
+          .filter((row) => !status || row.status === status),
+      );
+      void message.success("Đã xác nhận giao xe.");
+    } catch (e) {
+      void message.error(apiErrorMessageVi(e));
+      void load();
+    } finally {
+      setDeliveringId(null);
+    }
+  }
 
   const filteredOrders = useMemo(() => {
     const q = searchText.trim().toLowerCase();
@@ -155,6 +187,29 @@ function SellerOrdersContent() {
       totalDiscount: totalDiscount.toString(),
     };
   }, [filteredOrders]);
+
+  const orderColumns: TableColumnsType<SellerOrder> = [
+    ...ORDER_COLUMNS,
+    {
+      title: "Thao tác",
+      key: "actions",
+      render: (_value: unknown, order: SellerOrder) =>
+        order.status === "ALLOCATED" ? (
+          <Popconfirm
+            title="Xác nhận đã bàn giao xe cho khách?"
+            okText="Xác nhận giao xe"
+            cancelText="Hủy"
+            onConfirm={() => void confirmDelivery(order)}
+          >
+            <Button type="primary" size="small" loading={deliveringId === order.id}>
+              Xác nhận giao xe
+            </Button>
+          </Popconfirm>
+        ) : (
+          <Typography.Text type="secondary">—</Typography.Text>
+        ),
+    },
+  ];
 
   const exportCsv = () => {
     downloadCsvFile(
@@ -249,7 +304,7 @@ function SellerOrdersContent() {
       <Card>
         <Table<SellerOrder>
           rowKey="id"
-          columns={ORDER_COLUMNS}
+          columns={orderColumns}
           dataSource={loading ? [] : filteredOrders}
           scroll={{ x: 760 }}
           locale={{

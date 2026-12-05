@@ -11,6 +11,7 @@ import {
   Input,
   InputNumber,
   Modal,
+  Popconfirm,
   Progress,
   Segmented,
   Select,
@@ -23,6 +24,7 @@ import type { TableProps } from "antd";
 import { BarChart3, Download, Store, TrendingUp, TriangleAlert } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { apiErrorMessageVi } from "@/lib/api-error-vi";
+import { orderDeliveryApiPath } from "@/lib/order-delivery";
 import { STORAGE_KEYS } from "@/lib/storage-keys";
 import { statusLabelVi } from "@/components/admin/antd/StatusTag";
 import { TableEmpty } from "@/components/admin/antd/TableEmpty";
@@ -233,6 +235,7 @@ export default function Admin() {
   const [allocOrder, setAllocOrder] = useState<Order | null>(null);
   const [allocUnitId, setAllocUnitId] = useState("");
   const [allocBusy, setAllocBusy] = useState(false);
+  const [deliveringOrderId, setDeliveringOrderId] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setError("");
@@ -411,6 +414,31 @@ export default function Admin() {
       void message.error(apiErrorMessageVi(e));
     } finally {
       setAllocBusy(false);
+    }
+  }
+
+  /**
+   * ALLOCATED -> DELIVERED handover. Both hub roles use the single dealer-scoped
+   * `/selling` edge: ADMIN names the order's dealer in the query string (the API
+   * rejects scope-less admin calls), while a DEALER_MANAGER is pinned server-side
+   * and the hint is ignored — so passing the order's dealer is correct for both.
+   */
+  async function confirmDelivery(order: Order) {
+    if (order.status !== "ALLOCATED") return;
+    const token = localStorage.getItem(tokenStorageKey);
+    setDeliveringOrderId(order.id);
+    try {
+      await apiFetch(orderDeliveryApiPath(order.id, order.dealerId ?? order.dealer?.id), {
+        method: "POST",
+        token,
+        body: JSON.stringify({}),
+      });
+      void message.success("Đã xác nhận giao xe.");
+      await load();
+    } catch (e) {
+      void message.error(apiErrorMessageVi(e));
+    } finally {
+      setDeliveringOrderId(null);
     }
   }
 
@@ -598,20 +626,38 @@ export default function Admin() {
           </Space>
         ),
     },
-    ...(role === "ADMIN"
+    ...(role === "ADMIN" || role === "DEALER_MANAGER"
       ? [
           {
             title: "Thao tác",
-            render: (_: unknown, order: Order) =>
-              order.status === "DEPOSIT_PAID" ? (
-                <Button size="small" type="primary" onClick={() => openAllocateModal(order)}>
-                  Phân bổ xe
-                </Button>
-              ) : (
+            render: (_: unknown, order: Order) => {
+              if (order.status === "DEPOSIT_PAID" && role === "ADMIN") {
+                return (
+                  <Button size="small" type="primary" onClick={() => openAllocateModal(order)}>
+                    Phân bổ xe
+                  </Button>
+                );
+              }
+              if (order.status === "ALLOCATED") {
+                return (
+                  <Popconfirm
+                    title="Xác nhận đã bàn giao xe cho khách?"
+                    okText="Xác nhận giao xe"
+                    cancelText="Hủy"
+                    onConfirm={() => void confirmDelivery(order)}
+                  >
+                    <Button size="small" type="primary" loading={deliveringOrderId === order.id}>
+                      Xác nhận giao xe
+                    </Button>
+                  </Popconfirm>
+                );
+              }
+              return (
                 <Typography.Text type="secondary" style={{ fontSize: 12 }}>
                   —
                 </Typography.Text>
-              ),
+              );
+            },
           },
         ]
       : []),
@@ -1165,6 +1211,7 @@ export default function Admin() {
                 { label: "Tất cả trạng thái", value: "" },
                 { label: statusLabelVi("PENDING_DEPOSIT"), value: "PENDING_DEPOSIT" },
                 { label: statusLabelVi("DEPOSIT_PAID"), value: "DEPOSIT_PAID" },
+                { label: statusLabelVi("ALLOCATED"), value: "ALLOCATED" },
                 { label: statusLabelVi("DELIVERED"), value: "DELIVERED" },
                 { label: statusLabelVi("CANCELLED"), value: "CANCELLED" },
               ]}

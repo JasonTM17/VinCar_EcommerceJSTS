@@ -55,6 +55,7 @@ const ACTION_LABELS: Record<string, string> = {
   ORDER_ALLOCATED: "Phân bổ xe cho đơn",
   ORDER_CANCELLED: "Hủy đơn hàng",
   ORDER_CREATED: "Tạo đơn hàng",
+  ORDER_DELIVERED: "Bàn giao xe",
   PAYMENT_SUCCEEDED: "Thanh toán thành công",
   PAYOUT_APPROVED: "Duyệt chi trả",
   PAYOUT_CREATED: "Tạo đợt chi trả",

@@ -8,6 +8,7 @@ import { AuditService } from '../audit/audit.service';
 import { MarketingService } from '../marketing/marketing.service';
 import { SettlementService } from '../settlement/settlement.service';
 import { normalizeReferralCode, ReferralService } from '../referral/referral.service';
+import { resolveDealerId } from '../common/dealer-scope';
 
 const ADMIN_ROLES = ['ADMIN', 'DEALER_MANAGER'];
 
@@ -120,6 +121,65 @@ export class OrdersService {
       include: { dealer: true, payments: true, refunds: true, quote: true },
       orderBy: { createdAt: 'desc' },
       take: 100,
+    });
+  }
+
+  /**
+   * ALLOCATED -> DELIVERED staff handover. The dealer scope is resolved before
+   * the mutation transaction exactly like every other `/selling/*` staff edge:
+   * SELLER/DEALER_MANAGER are pinned server-side, while ADMIN must name the
+   * showroom explicitly. The conditional UPDATE carries both the dealer and
+   * the required source status, so a replay or concurrent transition cannot
+   * write a second audit row or customer notification. Delivery intentionally
+   * touches no payment, settlement, reservation, or vehicle-unit rows.
+   */
+  async deliver(user: { sub: string; role: string }, id: string, dealerIdQuery?: string, note?: string) {
+    const scopedDealerId = await resolveDealerId(this.prisma, user, dealerIdQuery);
+    return this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+      const order = await tx.order.findUnique({
+        where: { id },
+        select: { id: true, userId: true, dealerId: true, status: true },
+      });
+      if (!order) throw new NotFoundException('Order not found');
+      if (order.dealerId !== scopedDealerId) throw new ForbiddenException('Order belongs to another dealer');
+      if (order.status !== 'ALLOCATED') {
+        throw new BadRequestException(`Only ALLOCATED orders can be delivered (current: ${order.status})`);
+      }
+
+      const claimed = await tx.order.updateMany({
+        where: { id, dealerId: scopedDealerId, status: 'ALLOCATED' },
+        data: { status: 'DELIVERED' },
+      });
+      if (claimed.count === 0) throw new BadRequestException('Order state changed; refresh and retry');
+
+      const deliveryNote = note?.trim() ? note.trim() : null;
+      await this.audit.record(tx, {
+        actorId: user.sub,
+        action: 'ORDER_DELIVERED',
+        resource: 'Order',
+        resourceId: id,
+        meta: { orderId: id, dealerId: scopedDealerId, from: 'ALLOCATED', to: 'DELIVERED', note: deliveryNote },
+      });
+      await this.notifications.notify(
+        order.userId,
+        'ORDER_DELIVERED',
+        'Đã bàn giao xe',
+        `Đơn hàng ${id} đã được bàn giao thành công.`,
+        '/me?tab=orders',
+        tx,
+      );
+
+      // Keep the seller-queue response shape identical to GET /selling/orders:
+      // no customer user relation is exposed beyond the ids already owned by
+      // the order row, and money stays decimal-string serialized by the API.
+      return tx.order.findUniqueOrThrow({
+        where: { id },
+        include: {
+          payments: { select: { id: true, status: true, amountVnd: true } },
+          couponRedemption: { include: { coupon: { select: { id: true, code: true, name: true } } } },
+          quote: { select: { id: true, totalVnd: true } },
+        },
+      });
     });
   }
 
