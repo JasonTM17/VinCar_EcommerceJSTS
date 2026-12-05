@@ -172,12 +172,14 @@ function SellerStatsContent() {
           </Typography.Text>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Segmented<number>
-            aria-label="Khoảng thời gian thống kê"
-            options={WINDOW_OPTIONS}
-            value={months}
-            onChange={(value) => setMonths(value)}
-          />
+          <div className="max-w-full overflow-x-auto">
+            <Segmented<number>
+              aria-label="Khoảng thời gian thống kê"
+              options={WINDOW_OPTIONS}
+              value={months}
+              onChange={(value) => setMonths(value)}
+            />
+          </div>
           <Button icon={<DownloadOutlined />} onClick={exportCsv} disabled={!stats || stats.series.length === 0}>
             Xuất CSV
           </Button>

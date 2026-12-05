@@ -332,26 +332,26 @@ export default function ComparePage({
           </div>
 
           <div className="divide-y divide-slate-100 text-xs">
-            <div className="grid grid-cols-1 md:grid-cols-12 py-3 px-6 hover:bg-slate-50">
-              <div className="md:col-span-4 font-semibold text-slate-600">Giá niêm yết từ hệ thống (phiên bản thấp nhất)</div>
+            <div className="grid grid-cols-2 md:grid-cols-12 py-3 px-6 hover:bg-slate-50">
+              <div className="col-span-2 md:col-span-4 font-semibold text-slate-600">Giá niêm yết từ hệ thống (phiên bản thấp nhất)</div>
               <div className="md:col-span-4 font-extrabold text-[#0066CC] text-center md:text-left tabular-nums">{livePriceLabel(slug1, "low")}</div>
               <div className="md:col-span-4 font-extrabold text-[#0066CC] text-center md:text-left tabular-nums">{livePriceLabel(slug2, "low")}</div>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-12 py-3 px-6 hover:bg-slate-50">
-              <div className="md:col-span-4 font-semibold text-slate-600">Giá phiên bản cao nhất</div>
+            <div className="grid grid-cols-2 md:grid-cols-12 py-3 px-6 hover:bg-slate-50">
+              <div className="col-span-2 md:col-span-4 font-semibold text-slate-600">Giá phiên bản cao nhất</div>
               <div className="md:col-span-4 font-extrabold text-[#0B0B0C] text-center md:text-left tabular-nums">{livePriceLabel(slug1, "high")}</div>
               <div className="md:col-span-4 font-extrabold text-[#0B0B0C] text-center md:text-left tabular-nums">{livePriceLabel(slug2, "high")}</div>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-12 py-3 px-6 hover:bg-slate-50 bg-emerald-50/30">
-              <div className="md:col-span-4 font-bold text-emerald-800">Lệ phí trước bạ (Nghị định 10)</div>
+            <div className="grid grid-cols-2 md:grid-cols-12 py-3 px-6 hover:bg-slate-50 bg-emerald-50/30">
+              <div className="col-span-2 md:col-span-4 font-bold text-emerald-800">Lệ phí trước bạ (Nghị định 10)</div>
               <div className="md:col-span-4 font-extrabold text-emerald-700 text-center md:text-left">0 VNĐ (Miễn 100%)</div>
               <div className="md:col-span-4 font-extrabold text-emerald-700 text-center md:text-left">0 VNĐ (Miễn 100%)</div>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-12 py-3 px-6 hover:bg-slate-50">
-              <div className="md:col-span-4 font-semibold text-slate-600 flex items-center">Màu ngoại thất</div>
+            <div className="grid grid-cols-2 md:grid-cols-12 py-3 px-6 hover:bg-slate-50">
+              <div className="col-span-2 md:col-span-4 font-semibold text-slate-600 flex items-center">Màu ngoại thất</div>
               <div className="md:col-span-4 text-center md:text-left">{renderColorCell(colors1, activeColor1, setColorPick1)}</div>
               <div className="md:col-span-4 text-center md:text-left">{renderColorCell(colors2, activeColor2, setColorPick2)}</div>
             </div>
@@ -377,8 +377,8 @@ export default function ComparePage({
                 </div>
                 <div className="divide-y divide-slate-100 text-xs">
                   {section.rows.map((row) => (
-                    <div key={row.label} className="grid grid-cols-1 md:grid-cols-12 py-3 px-6 hover:bg-slate-50">
-                      <div className="md:col-span-4 font-semibold text-slate-600">{row.label}</div>
+                    <div key={row.label} className="grid grid-cols-2 md:grid-cols-12 py-3 px-6 hover:bg-slate-50">
+                      <div className="col-span-2 md:col-span-4 font-semibold text-slate-600">{row.label}</div>
                       <div className="md:col-span-4 text-[#0B0B0C] text-center md:text-left">{row.values[0]}</div>
                       <div className="md:col-span-4 text-[#0B0B0C] text-center md:text-left">{row.values[1]}</div>
                     </div>

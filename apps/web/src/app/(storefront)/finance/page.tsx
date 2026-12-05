@@ -264,7 +264,7 @@ export default function Finance({
                     Lịch trả góp 12 tháng đầu tiên:
                   </h4>
                   <div className="overflow-x-auto custom-scrollbar border border-slate-200 rounded-xl">
-                    <table className="w-full text-left text-xs">
+                    <table className="w-full min-w-[540px] text-left text-xs">
                       <thead className="bg-slate-50 text-slate-500 border-b border-slate-200">
                         <tr>
                           <th className="py-2.5 px-3">Kỳ</th>

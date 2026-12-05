@@ -631,7 +631,7 @@ export default function CustomerPortalPage() {
                       </div>
                     ) : (
                       <div className="mt-6 pt-6 border-t border-slate-100">
-                        <div className="grid grid-cols-4 gap-2 text-center text-[11px]">
+                        <div className="grid grid-cols-2 min-[480px]:grid-cols-4 gap-2 text-center text-[11px]">
                           {[
                             { step: 1, label: "1. Khởi tạo cọc" },
                             { step: 2, label: "2. Xác nhận hợp đồng" },

@@ -426,9 +426,9 @@ export default function Checkout() {
           )}
 
           <div className="bg-slate-50 rounded-2xl border border-slate-200 p-6 text-left space-y-3 text-xs sm:text-sm">
-            <div className="flex justify-between border-b border-slate-200 pb-2">
+            <div className="flex flex-wrap justify-between gap-x-3 border-b border-slate-200 pb-2">
               <span className="text-slate-500">Mã đơn hàng:</span>
-              <strong className="text-[#0066CC] font-mono font-bold text-base">{orderSuccess.id}</strong>
+              <strong className="text-[#0066CC] font-mono font-bold text-base break-all">{orderSuccess.id}</strong>
             </div>
 
             <div className="flex justify-between border-b border-slate-200 pb-2">

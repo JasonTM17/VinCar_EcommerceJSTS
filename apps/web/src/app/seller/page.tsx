@@ -354,12 +354,14 @@ function SellerOverviewContent() {
         </div>
 
         <Space wrap>
-          <Segmented
-            aria-label="Khoảng thời gian thống kê"
-            options={MONTHS_OPTIONS}
-            value={months}
-            onChange={(val) => setMonths(Number(val))}
-          />
+          <div className="max-w-full overflow-x-auto">
+            <Segmented
+              aria-label="Khoảng thời gian thống kê"
+              options={MONTHS_OPTIONS}
+              value={months}
+              onChange={(val) => setMonths(Number(val))}
+            />
+          </div>
           <Button
             icon={<DownloadOutlined />}
             onClick={handleExportMonthlyCsv}

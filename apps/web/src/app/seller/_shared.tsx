@@ -508,7 +508,11 @@ export function SellerHeader() {
         >
           <ShopOutlined style={{ fontSize: 20, color: "#60A5FA" }} />
           <span style={{ fontSize: 16, fontWeight: 800, color: "#F5F3EE" }}>
-            Cổng người bán <span style={{ opacity: 0.45 }}>·</span> Lạc Việt EV
+            Cổng người bán
+            <span className="hidden md:inline">
+              {" "}
+              <span style={{ opacity: 0.45 }}>·</span> Lạc Việt EV
+            </span>
           </span>
         </Link>
         <Menu
@@ -520,9 +524,11 @@ export function SellerHeader() {
         />
         {user ? (
           <Space size={8} align="center" style={{ flexShrink: 0 }}>
-            <Tag color={user.role === "ADMIN" ? "blue" : user.role === "DEALER_MANAGER" ? "cyan" : "green"} style={{ marginInlineEnd: 0 }}>
-              {user.role === "ADMIN" ? "Quản trị viên" : user.role === "DEALER_MANAGER" ? "Quản lý đại lý" : "Người bán"}
-            </Tag>
+            <span className="hidden sm:inline-flex">
+              <Tag color={user.role === "ADMIN" ? "blue" : user.role === "DEALER_MANAGER" ? "cyan" : "green"} style={{ marginInlineEnd: 0 }}>
+                {user.role === "ADMIN" ? "Quản trị viên" : user.role === "DEALER_MANAGER" ? "Quản lý đại lý" : "Người bán"}
+              </Tag>
+            </span>
             <Avatar size={28} style={{ backgroundColor: "#0066CC", fontSize: 12, fontWeight: 800 }}>
               {user.name.slice(0, 1).toUpperCase()}
             </Avatar>

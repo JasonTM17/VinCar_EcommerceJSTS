@@ -116,7 +116,7 @@ export default async function Vehicles({
         </div>
       )}
 
-      <div className="mt-8 pt-4 border-t border-slate-200 flex justify-between text-xs text-slate-500">
+      <div className="mt-8 pt-4 border-t border-slate-200 flex flex-wrap justify-between gap-x-4 gap-y-1 text-xs text-slate-500">
         <span>{loadError ? "Dữ liệu đang được cập nhật" : `Tổng cộng ${vehicles.length} dòng xe đang niêm yết`}</span>
         <span>Hưởng trọn ưu đãi lệ phí trước bạ 0% cho xe thuần điện</span>
       </div>

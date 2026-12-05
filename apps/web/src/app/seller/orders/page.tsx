@@ -226,12 +226,14 @@ function SellerOrdersContent() {
       )}
 
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <Segmented
-          options={STATUS_FILTERS}
-          value={status}
-          onChange={(value) => setStatus(String(value))}
-          aria-label="Lọc đơn hàng theo trạng thái"
-        />
+        <div className="max-w-full overflow-x-auto">
+          <Segmented
+            options={STATUS_FILTERS}
+            value={status}
+            onChange={(value) => setStatus(String(value))}
+            aria-label="Lọc đơn hàng theo trạng thái"
+          />
+        </div>
         <Space>
           <Input.Search
             allowClear
