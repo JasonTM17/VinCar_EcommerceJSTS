@@ -1,124 +1,22 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import {
-  Alert,
-  App,
-  Button,
-  Card,
-  DatePicker,
-  Descriptions,
-  Form,
-  Input,
-  Modal,
-  Popconfirm,
-  Select,
-  Space,
-  Table,
-  Tag,
-  Typography,
-} from "antd";
-import type { DatePickerProps, TableProps } from "antd";
+import { Alert, App, Button, Card, Descriptions, Modal, Popconfirm, Space, Table, Tag, Typography } from "antd";
+import type { TableProps } from "antd";
 import { PlusOutlined } from "@ant-design/icons";
 import { apiFetch } from "@/lib/api";
 import { apiErrorMessageVi } from "@/lib/api-error-vi";
 import { STORAGE_KEYS } from "@/lib/storage-keys";
 import { StatusTag } from "@/components/admin/antd/StatusTag";
 import { TableEmpty } from "@/components/admin/antd/TableEmpty";
-
-type PromotionModelLink = {
-  promotionId: string;
-  modelId: string;
-};
-
-type PromotionExcludedTrimLink = {
-  promotionId: string;
-  trimId: string;
-};
-
-type Promotion = {
-  id: string;
-  code: string;
-  name: string;
-  description?: string | null;
-  discountType: string;
-  discountValue?: string | number;
-  maxDiscountVnd?: string | number | null;
-  minVehiclePriceVnd?: string | number;
-  startsAt: string;
-  endsAt: string;
-  status: string;
-  stacking: string;
-  models?: PromotionModelLink[];
-  excludedTrims?: PromotionExcludedTrimLink[];
-};
-
-type CatalogTrim = {
-  id: string;
-  name: string;
-};
-
-type CatalogModel = {
-  id: string;
-  name: string;
-  brand?: { name?: string | null } | null;
-  trims?: CatalogTrim[];
-};
-
-type CreatePromotionBody = {
-  code: string;
-  name: string;
-  description: string;
-  discountType: "PERCENTAGE" | "FIXED";
-  discountValue: number;
-  maxDiscountVnd?: number;
-  minVehiclePriceVnd: number;
-  startsAt: string;
-  endsAt: string;
-  stacking: "EXCLUSIVE" | "STACKABLE";
-  modelIds: string[];
-  excludedTrimIds: string[];
-};
-
-type PromotionFormField =
-  | "code"
-  | "name"
-  | "description"
-  | "discountValue"
-  | "maxDiscountVnd"
-  | "minVehiclePriceVnd"
-  | "startsAt"
-  | "endsAt"
-  | "modelIds"
-  | "excludedTrimIds";
-
-type PromotionFormErrors = Partial<Record<PromotionFormField, string>>;
-
-const PROMOTION_FORM_FIELD_ORDER: PromotionFormField[] = [
-  "code",
-  "name",
-  "description",
-  "discountValue",
-  "maxDiscountVnd",
-  "minVehiclePriceVnd",
-  "startsAt",
-  "endsAt",
-  "modelIds",
-  "excludedTrimIds",
-];
-
-/** Giá trị DatePicker (dayjs) — cùng kiểu với các form khác của trang marketing. */
-type PickerValue = NonNullable<Parameters<NonNullable<DatePickerProps["disabledDate"]>>[0]>;
-
-const DISCOUNT_TYPE_LABELS: Record<string, string> = {
-  PERCENTAGE: "Theo phần trăm",
-  FIXED: "Số tiền cố định",
-};
-
-const STACKING_LABELS: Record<string, string> = {
-  EXCLUSIVE: "Riêng",
-  STACKABLE: "Cộng dồn",
-};
+import {
+  DISCOUNT_TYPE_LABELS,
+  STACKING_LABELS,
+  modelDisplayName,
+  PromotionFormModal,
+  type CatalogModel,
+  type Promotion,
+} from "./PromotionFormModal";
 
 const token = () => localStorage.getItem(STORAGE_KEYS.token);
 
@@ -150,10 +48,6 @@ function discountText(promotion: Pick<Promotion, "discountType" | "discountValue
   return vnd(promotion.discountValue);
 }
 
-function modelDisplayName(model: CatalogModel) {
-  return [model.brand?.name, model.name].filter(Boolean).join(" ");
-}
-
 function displayStatus(promotion: Promotion) {
   if (promotion.status !== "ACTIVE") {
     return { status: "DISABLED", label: "Tắt" };
@@ -166,11 +60,10 @@ function displayStatus(promotion: Promotion) {
   return { status: "RUNNING", label: "Đang chạy" };
 }
 
-function parseSafeInteger(raw: string) {
-  if (!raw.trim()) return null;
-  const value = Number(raw);
-  return Number.isSafeInteger(value) ? value : null;
-}
+type FormSession = {
+  mode: "create" | "edit";
+  promotion: Promotion | null;
+};
 
 export function PromotionsSection() {
   const { message } = App.useApp();
@@ -181,47 +74,9 @@ export function PromotionsSection() {
   const [error, setError] = useState("");
   const [actionError, setActionError] = useState("");
   const [catalogError, setCatalogError] = useState("");
-  const [busy, setBusy] = useState(false);
   const [busyId, setBusyId] = useState("");
-  const [showForm, setShowForm] = useState(false);
+  const [formSession, setFormSession] = useState<FormSession | null>(null);
   const [detail, setDetail] = useState<Promotion | null>(null);
-  const [formError, setFormError] = useState("");
-  const [formErrors, setFormErrors] = useState<PromotionFormErrors>({});
-
-  const [code, setCode] = useState("");
-  const [name, setName] = useState("");
-  const [description, setDescription] = useState("");
-  const [discountType, setDiscountType] = useState<"PERCENTAGE" | "FIXED">("PERCENTAGE");
-  const [discountValue, setDiscountValue] = useState("");
-  const [maxDiscountVnd, setMaxDiscountVnd] = useState("");
-  const [minVehiclePriceVnd, setMinVehiclePriceVnd] = useState("0");
-  const [startsAt, setStartsAt] = useState<PickerValue | null>(null);
-  const [endsAt, setEndsAt] = useState<PickerValue | null>(null);
-  const [stacking, setStacking] = useState<"EXCLUSIVE" | "STACKABLE">("EXCLUSIVE");
-  const [modelIds, setModelIds] = useState<string[]>([]);
-  const [excludedTrimIds, setExcludedTrimIds] = useState<string[]>([]);
-
-  const sortedModels = useMemo(
-    () => [...models].sort((a, b) => modelDisplayName(a).localeCompare(modelDisplayName(b), "vi")),
-    [models],
-  );
-
-  const modelOptions = useMemo(
-    () => sortedModels.map((model) => ({ label: modelDisplayName(model), value: model.id })),
-    [sortedModels],
-  );
-
-  const trimOptions = useMemo(() => {
-    const selected = new Set(modelIds);
-    return sortedModels
-      .filter((model) => selected.size === 0 || selected.has(model.id))
-      .flatMap((model) =>
-        (model.trims ?? []).map((trim) => ({
-          label: `${modelDisplayName(model)} · ${trim.name}`,
-          value: trim.id,
-        })),
-      );
-  }, [modelIds, sortedModels]);
 
   const modelLabelById = useMemo(() => new Map(models.map((model) => [model.id, modelDisplayName(model)])), [models]);
 
@@ -264,159 +119,19 @@ export function PromotionsSection() {
     void load();
   }, [load]);
 
-  function clearFieldError(field: PromotionFormField) {
-    setFormErrors((previous) => {
-      if (!previous[field]) return previous;
-      const next = { ...previous };
-      delete next[field];
-      return next;
-    });
-    setFormError("");
-  }
-
-  function fieldValidation(field: PromotionFormField) {
-    const messageText = formErrors[field];
-    return messageText ? { validateStatus: "error" as const, help: messageText } : {};
-  }
-
-  function changeModelIds(nextModelIds: string[]) {
-    const uniqueModelIds = Array.from(new Set(nextModelIds));
-    setModelIds(uniqueModelIds);
-    clearFieldError("modelIds");
-
-    // modelIds rỗng nghĩa là áp dụng cho toàn bộ danh mục; khi thu hẹp phạm vi,
-    // loại bỏ ngay các phiên bản không còn thuộc mẫu xe được chọn.
-    if (uniqueModelIds.length === 0) return;
-    const selected = new Set(uniqueModelIds);
-    const allowedTrimIds = new Set(
-      models
-        .filter((model) => selected.has(model.id))
-        .flatMap((model) => (model.trims ?? []).map((trim) => trim.id)),
-    );
-    setExcludedTrimIds((previous) => previous.filter((trimId) => allowedTrimIds.has(trimId)));
-  }
-
-  function resetForm() {
-    setCode("");
-    setName("");
-    setDescription("");
-    setDiscountType("PERCENTAGE");
-    setDiscountValue("");
-    setMaxDiscountVnd("");
-    setMinVehiclePriceVnd("0");
-    setStartsAt(null);
-    setEndsAt(null);
-    setStacking("EXCLUSIVE");
-    setModelIds([]);
-    setExcludedTrimIds([]);
-    setFormErrors({});
-    setFormError("");
-  }
-
-  function validateForm(): PromotionFormErrors {
-    const errors: PromotionFormErrors = {};
-    if (code.trim().length < 3) {
-      errors.code = "Mã chương trình phải có ít nhất 3 ký tự.";
-    }
-    if (!name.trim()) {
-      errors.name = "Vui lòng nhập tên chương trình.";
-    }
-    if (!description.trim()) {
-      errors.description = "Vui lòng nhập mô tả chương trình.";
-    }
-
-    const parsedDiscountValue = parseSafeInteger(discountValue);
-    if (parsedDiscountValue === null || parsedDiscountValue <= 0) {
-      errors.discountValue =
-        discountType === "PERCENTAGE"
-          ? "Giá trị theo phần trăm phải là số nguyên dương tính bằng điểm cơ sở."
-          : "Giá trị giảm cố định phải là số nguyên dương tính bằng đồng.";
-    }
-
-    if (maxDiscountVnd.trim()) {
-      const parsedMaxDiscount = parseSafeInteger(maxDiscountVnd);
-      if (parsedMaxDiscount === null || parsedMaxDiscount <= 0) {
-        errors.maxDiscountVnd = "Mức giảm tối đa phải là số nguyên dương tính bằng đồng.";
-      }
-    }
-
-    const parsedMinVehiclePrice = parseSafeInteger(minVehiclePriceVnd);
-    if (parsedMinVehiclePrice === null || parsedMinVehiclePrice < 0) {
-      errors.minVehiclePriceVnd = "Giá xe tối thiểu phải là số nguyên không âm tính bằng đồng.";
-    }
-
-    if (!startsAt) {
-      errors.startsAt = "Vui lòng chọn thời điểm bắt đầu.";
-    }
-    if (!endsAt) {
-      errors.endsAt = "Vui lòng chọn thời điểm kết thúc.";
-    } else if (startsAt && startsAt.valueOf() >= endsAt.valueOf()) {
-      errors.endsAt = "Thời điểm kết thúc phải sau thời điểm bắt đầu.";
-    }
-
-    if (modelIds.length > 50) {
-      errors.modelIds = "Một chương trình chỉ áp dụng tối đa 50 mẫu xe.";
-    }
-    if (excludedTrimIds.length > 50) {
-      errors.excludedTrimIds = "Một chương trình chỉ loại trừ tối đa 50 phiên bản.";
-    }
-
-    return errors;
-  }
-
-  async function createPromotion() {
-    if (busy) return;
-    if (!catalogReady) {
-      setFormError("Danh mục xe chưa tải được. Vui lòng thử tải lại trước khi tạo chương trình.");
+  /**
+   * Edit merges the server-returned row straight into the table — what the
+   * admin sees is exactly what the API persisted, never a client-side echo.
+   * Create reloads because list ordering is server-side createdAt-desc.
+   */
+  function handleSaved(saved: Promotion, mode: "create" | "edit") {
+    setFormSession(null);
+    if (mode === "edit") {
+      setPromotions((previous) => previous.map((row) => (row.id === saved.id ? { ...row, ...saved } : row)));
+      setDetail((previous) => (previous && previous.id === saved.id ? { ...previous, ...saved } : previous));
       return;
     }
-
-    const errors = validateForm();
-    if (Object.keys(errors).length > 0) {
-      setFormErrors(errors);
-      setFormError("Vui lòng kiểm tra các trường được đánh dấu.");
-      requestAnimationFrame(() => {
-        const firstInvalid = PROMOTION_FORM_FIELD_ORDER.find((field) => errors[field]);
-        const input = firstInvalid ? document.getElementById(`promotion-${firstInvalid}`) : null;
-        input?.focus();
-      });
-      return;
-    }
-
-    const parsedDiscountValue = Number(discountValue);
-    const parsedMinVehiclePrice = Number(minVehiclePriceVnd);
-    const body: CreatePromotionBody = {
-      code: code.trim(),
-      name: name.trim(),
-      description: description.trim(),
-      discountType,
-      discountValue: parsedDiscountValue,
-      minVehiclePriceVnd: parsedMinVehiclePrice,
-      startsAt: startsAt!.toISOString(),
-      endsAt: endsAt!.toISOString(),
-      stacking,
-      modelIds,
-      excludedTrimIds,
-      ...(maxDiscountVnd.trim() ? { maxDiscountVnd: Number(maxDiscountVnd) } : {}),
-    };
-
-    setBusy(true);
-    setFormError("");
-    try {
-      await apiFetch("/admin/promotions", {
-        method: "POST",
-        token: token(),
-        body: JSON.stringify(body),
-      });
-      void message.success(`Đã tạo chương trình ưu đãi ${body.code}.`);
-      resetForm();
-      setShowForm(false);
-      await load();
-    } catch (e) {
-      setFormError(apiErrorMessageVi(e, { 409: "Mã chương trình đã tồn tại. Vui lòng chọn mã khác." }));
-    } finally {
-      setBusy(false);
-    }
+    void load();
   }
 
   async function setPromotionStatus(row: Promotion, status: "ACTIVE" | "DISABLED") {
@@ -493,11 +208,14 @@ export function PromotionsSection() {
     },
     {
       title: "Thao tác",
-      width: 210,
+      width: 268,
       render: (_, row) => (
         <Space wrap size={8}>
           <Button size="small" onClick={() => setDetail(row)} disabled={busyId !== ""}>
             Xem
+          </Button>
+          <Button size="small" onClick={() => setFormSession({ mode: "edit", promotion: row })} disabled={busyId !== "" || !catalogReady}>
+            Sửa
           </Button>
           {row.status === "ACTIVE" ? (
             <Popconfirm
@@ -541,7 +259,7 @@ export function PromotionsSection() {
           <Button
             type="primary"
             icon={<PlusOutlined />}
-            onClick={() => setShowForm(true)}
+            onClick={() => setFormSession({ mode: "create", promotion: null })}
             disabled={!catalogReady}
             loading={!loaded && !catalogReady}
           >
@@ -599,7 +317,7 @@ export function PromotionsSection() {
         rowKey="id"
         loading={!loaded}
         pagination={{ pageSize: 10, hideOnSinglePage: true }}
-        scroll={{ x: 1130 }}
+        scroll={{ x: 1190 }}
         locale={{
           emptyText: error ? (
             <TableEmpty title="Không có dữ liệu để hiển thị" hint="Nhấn “Thử lại” ở thông báo lỗi phía trên." />
@@ -614,216 +332,15 @@ export function PromotionsSection() {
         dataSource={promotions}
       />
 
-      <Modal
-        open={showForm}
-        title="Tạo mới chương trình ưu đãi"
-        okText="Tạo chương trình"
-        cancelText="Hủy"
-        confirmLoading={busy}
-        cancelButtonProps={{ disabled: busy }}
-        closable={!busy}
-        onOk={() => void createPromotion()}
-        onCancel={() => {
-          if (!busy) setShowForm(false);
-        }}
-        maskClosable={!busy}
-        width={840}
-      >
-        {formError && <Alert type="error" showIcon message={formError} style={{ marginBottom: 16 }} />}
-        <Form layout="vertical" className="grid gap-x-6 sm:grid-cols-2">
-          <Form.Item label="Mã chương trình" required {...fieldValidation("code")}>
-            <Input
-              id="promotion-code"
-              aria-label="Mã chương trình ưu đãi"
-              value={code}
-              onChange={(event) => {
-                setCode(event.target.value);
-                clearFieldError("code");
-              }}
-              placeholder="TET2026"
-            />
-          </Form.Item>
-          <Form.Item label="Tên chương trình" required {...fieldValidation("name")}>
-            <Input
-              id="promotion-name"
-              aria-label="Tên chương trình ưu đãi"
-              value={name}
-              onChange={(event) => {
-                setName(event.target.value);
-                clearFieldError("name");
-              }}
-              placeholder="Ưu đãi đầu năm"
-            />
-          </Form.Item>
-          <Form.Item label="Mô tả" required className="sm:col-span-2" {...fieldValidation("description")}>
-            <Input.TextArea
-              id="promotion-description"
-              aria-label="Mô tả chương trình ưu đãi"
-              rows={3}
-              value={description}
-              onChange={(event) => {
-                setDescription(event.target.value);
-                clearFieldError("description");
-              }}
-              placeholder="Phạm vi và điều kiện áp dụng của chương trình"
-            />
-          </Form.Item>
-          <Form.Item label="Loại giảm giá" required>
-            <Select<"PERCENTAGE" | "FIXED">
-              aria-label="Loại giảm giá của chương trình"
-              value={discountType}
-              onChange={(value) => setDiscountType(value)}
-              options={[
-                { label: DISCOUNT_TYPE_LABELS.PERCENTAGE, value: "PERCENTAGE" },
-                { label: DISCOUNT_TYPE_LABELS.FIXED, value: "FIXED" },
-              ]}
-            />
-          </Form.Item>
-          <Form.Item
-            label="Giá trị"
-            required
-            extra={
-              discountType === "PERCENTAGE"
-                ? "Tính bằng điểm cơ sở: 1000 = 10%."
-                : "Nhập số tiền giảm bằng đồng."
-            }
-            {...fieldValidation("discountValue")}
-          >
-            <Input
-              id="promotion-discountValue"
-              aria-label="Giá trị giảm của chương trình"
-              type="number"
-              inputMode="numeric"
-              min={1}
-              step={1}
-              value={discountValue}
-              onChange={(event) => {
-                setDiscountValue(event.target.value);
-                clearFieldError("discountValue");
-              }}
-              placeholder={discountType === "PERCENTAGE" ? "1000" : "30000000"}
-            />
-          </Form.Item>
-          <Form.Item label="Giảm tối đa (₫)" {...fieldValidation("maxDiscountVnd")}>
-            <Input
-              id="promotion-maxDiscountVnd"
-              aria-label="Mức giảm tối đa của chương trình"
-              type="number"
-              inputMode="numeric"
-              min={1}
-              step={1}
-              value={maxDiscountVnd}
-              onChange={(event) => {
-                setMaxDiscountVnd(event.target.value);
-                clearFieldError("maxDiscountVnd");
-              }}
-              placeholder="Không bắt buộc"
-            />
-          </Form.Item>
-          <Form.Item label="Giá xe tối thiểu (₫)" required {...fieldValidation("minVehiclePriceVnd")}>
-            <Input
-              id="promotion-minVehiclePriceVnd"
-              aria-label="Giá xe tối thiểu để áp dụng chương trình"
-              type="number"
-              inputMode="numeric"
-              min={0}
-              step={1}
-              value={minVehiclePriceVnd}
-              onChange={(event) => {
-                setMinVehiclePriceVnd(event.target.value);
-                clearFieldError("minVehiclePriceVnd");
-              }}
-              placeholder="0"
-            />
-          </Form.Item>
-          <Form.Item label="Bắt đầu" required {...fieldValidation("startsAt")}>
-            <DatePicker
-              id="promotion-startsAt"
-              aria-label="Thời điểm bắt đầu chương trình ưu đãi"
-              showTime
-              value={startsAt}
-              onChange={(value) => {
-                setStartsAt(value);
-                clearFieldError("startsAt");
-                clearFieldError("endsAt");
-              }}
-              className="w-full"
-            />
-          </Form.Item>
-          <Form.Item label="Kết thúc" required {...fieldValidation("endsAt")}>
-            <DatePicker
-              id="promotion-endsAt"
-              aria-label="Thời điểm kết thúc chương trình ưu đãi"
-              showTime
-              value={endsAt}
-              onChange={(value) => {
-                setEndsAt(value);
-                clearFieldError("endsAt");
-              }}
-              className="w-full"
-            />
-          </Form.Item>
-          <Form.Item
-            label="Kiểu cộng dồn"
-            required
-            extra="Các ưu đãi “Riêng” không xếp chồng nhau; ưu đãi “Cộng dồn” có thể áp dụng cùng nhóm khác."
-          >
-            <Select<"EXCLUSIVE" | "STACKABLE">
-              aria-label="Kiểu cộng dồn của chương trình"
-              value={stacking}
-              onChange={(value) => setStacking(value)}
-              options={[
-                { label: STACKING_LABELS.EXCLUSIVE, value: "EXCLUSIVE" },
-                { label: STACKING_LABELS.STACKABLE, value: "STACKABLE" },
-              ]}
-            />
-          </Form.Item>
-          <Form.Item
-            label="Mẫu xe áp dụng"
-            className="sm:col-span-2"
-            extra="Để trống để áp dụng cho tất cả mẫu xe."
-            {...fieldValidation("modelIds")}
-          >
-            <Select<string[]>
-              id="promotion-modelIds"
-              aria-label="Mẫu xe áp dụng chương trình"
-              mode="multiple"
-              allowClear
-              showSearch
-              optionFilterProp="label"
-              value={modelIds}
-              onChange={(value) => changeModelIds(value)}
-              options={modelOptions}
-              placeholder="Chọn mẫu xe"
-              maxCount={50}
-            />
-          </Form.Item>
-          <Form.Item
-            label="Phiên bản loại trừ"
-            className="sm:col-span-2"
-            extra="Chỉ chọn được phiên bản thuộc phạm vi mẫu xe áp dụng."
-            {...fieldValidation("excludedTrimIds")}
-          >
-            <Select<string[]>
-              id="promotion-excludedTrimIds"
-              aria-label="Phiên bản xe bị loại trừ khỏi chương trình"
-              mode="multiple"
-              allowClear
-              showSearch
-              optionFilterProp="label"
-              value={excludedTrimIds}
-              onChange={(value) => {
-                setExcludedTrimIds(Array.from(new Set(value)));
-                clearFieldError("excludedTrimIds");
-              }}
-              options={trimOptions}
-              placeholder={trimOptions.length > 0 ? "Chọn phiên bản loại trừ" : "Không có phiên bản trong phạm vi đã chọn"}
-              maxCount={50}
-              disabled={trimOptions.length === 0}
-            />
-          </Form.Item>
-        </Form>
-      </Modal>
+      <PromotionFormModal
+        open={formSession !== null}
+        mode={formSession?.mode ?? "create"}
+        initial={formSession?.promotion ?? null}
+        models={models}
+        catalogReady={catalogReady}
+        onClose={() => setFormSession(null)}
+        onSaved={handleSaved}
+      />
 
       <Modal
         open={detail !== null}

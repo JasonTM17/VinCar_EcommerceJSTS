@@ -5,9 +5,11 @@ import { PrismaService } from '../prisma/prisma.service';
 
 import type { CreateReviewDto, UpdateReviewDto } from './dto';
 import {
+  REVIEW_ADMIN_EXCERPT_LENGTH,
   REVIEW_BODY_MAX_LENGTH,
   REVIEW_ELIGIBLE_ORDER_STATUSES,
   REVIEW_ERRORS,
+  REVIEW_OWNED_MAX_ITEMS,
   REVIEW_TITLE_MAX_LENGTH,
 } from './reviews.constants';
 import { ReviewsService } from './reviews.service';
@@ -359,6 +361,90 @@ describe('ReviewsService public listing, masking and aggregation', () => {
   });
 });
 
+describe('ReviewsService owner review listing', () => {
+  function ownedRow(overrides: Record<string, unknown> = {}) {
+    return reviewRow({
+      vehicleModel: { id: MODEL_ID, name: 'LV-Sport GT', slug: 'lv-sport-gt' },
+      ...overrides,
+    });
+  }
+
+  function arrangeOwnedList(rows: Array<ReturnType<typeof ownedRow>>) {
+    const { service, prisma } = makeService();
+    const findMany = prisma.vehicleReview.findMany as unknown as jest.Mock;
+    findMany.mockImplementation(async (args: { where: { userId: string }; take: number }) =>
+      rows.filter((row) => row.userId === args.where.userId).slice(0, args.take),
+    );
+    return { service, findMany };
+  }
+
+  it('scopes the query to the caller and never serializes another customer review', async () => {
+    const { service, findMany } = arrangeOwnedList([
+      ownedRow({ id: 'own-review', userId: CUSTOMER.sub }),
+      ownedRow({
+        id: 'foreign-review',
+        userId: OTHER_CUSTOMER,
+        body: 'nội dung riêng tư của khách hàng khác',
+        user: { name: 'Khách Hàng Khác', email: 'victim@example.vn' },
+      }),
+    ]);
+
+    const result = await service.listOwn(CUSTOMER.sub);
+
+    const query = findMany.mock.calls[0][0] as { where: Record<string, unknown> };
+    expect(query.where).toEqual({ userId: CUSTOMER.sub });
+    expect(query.where).not.toHaveProperty('status');
+    expect(result.map((review: { id: string }) => review.id)).toEqual(['own-review']);
+    const serialized = JSON.stringify(result);
+    for (const leaked of ['foreign-review', OTHER_CUSTOMER, 'victim@example.vn', 'Khách Hàng Khác', 'nội dung riêng tư']) {
+      expect(serialized).not.toContain(leaked);
+    }
+    expect(serialized).not.toContain(CUSTOMER.sub);
+    expect(serialized).not.toContain('userId');
+  });
+
+  it('includes HIDDEN reviews with their honest status plus vehicle model id/name/slug for linking', async () => {
+    const { service } = arrangeOwnedList([
+      ownedRow({
+        id: 'own-hidden-review',
+        status: 'HIDDEN',
+        vehicleModelId: 'model-hidden',
+        vehicleModel: { id: 'model-hidden', name: 'LV-City Mini', slug: 'lv-city-mini' },
+      }),
+    ]);
+
+    const result = await service.listOwn(CUSTOMER.sub);
+
+    expect(result).toHaveLength(1);
+    expect(result[0]).toEqual(
+      expect.objectContaining({
+        id: 'own-hidden-review',
+        status: 'HIDDEN',
+        vehicleModelId: 'model-hidden',
+        vehicleModel: { id: 'model-hidden', name: 'LV-City Mini', slug: 'lv-city-mini' },
+        reviewerDisplayName: 'Nguyễn V. A***',
+      }),
+    );
+    expect(result[0]).not.toHaveProperty('userId');
+    expect(result[0]).not.toHaveProperty('user');
+  });
+
+  it('returns an empty list and uses the documented newest-first 100-row cap', async () => {
+    const { service, findMany } = arrangeOwnedList([]);
+
+    await expect(service.listOwn(CUSTOMER.sub)).resolves.toEqual([]);
+
+    expect(findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { userId: CUSTOMER.sub },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        take: REVIEW_OWNED_MAX_ITEMS,
+      }),
+    );
+    expect(REVIEW_OWNED_MAX_ITEMS).toBe(100);
+  });
+});
+
 describe('ReviewsService owner edit and delete isolation', () => {
   function arrangeOwned(tx: ReturnType<typeof makeService>['tx'], overrides: Record<string, unknown> = {}) {
     tx.vehicleReview.findUnique.mockResolvedValue({ id: REVIEW_ID, userId: CUSTOMER.sub, status: 'PUBLISHED', vehicleModelId: MODEL_ID, ...overrides });
@@ -558,5 +644,119 @@ describe('ReviewsService admin moderation', () => {
     expect(error).toBeInstanceOf(NotFoundException);
     expect((error as Error).message).toBe(REVIEW_ERRORS.notFound);
     expect(tx.vehicleReview.updateMany).not.toHaveBeenCalled();
+  });
+});
+
+describe('ReviewsService admin moderation queue', () => {
+  function adminRow(overrides: Record<string, unknown> = {}) {
+    return {
+      id: REVIEW_ID,
+      rating: 5,
+      title: 'Xe rất êm',
+      body: 'Sau hai tháng sử dụng, xe vận hành ổn định và chi phí sạc thấp.',
+      status: 'PUBLISHED',
+      createdAt: NOW,
+      updatedAt: NOW,
+      user: { id: CUSTOMER.sub, name: 'Nguyễn Văn An', email: 'an@example.vn' },
+      vehicleModel: { id: MODEL_ID, name: 'LV5 SUV' },
+      ...overrides,
+    };
+  }
+
+  it('returns the paginated queue with real reviewer identity, vehicle model and honest excerpts', async () => {
+    const { service, prisma } = makeService();
+    (prisma.vehicleReview.findMany as unknown as jest.Mock).mockResolvedValue([adminRow()]);
+    (prisma.vehicleReview.count as unknown as jest.Mock).mockResolvedValue(41);
+
+    const result = await service.listForAdmin(ADMIN, { page: 2, limit: 20 });
+
+    expect(prisma.vehicleReview.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {},
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        skip: 20,
+        take: 20,
+      }),
+    );
+    expect(prisma.vehicleReview.count).toHaveBeenCalledWith({ where: {} });
+    expect(result.meta).toEqual({ page: 2, limit: 20, total: 41, pages: 3 });
+    const row = result.data[0] as Record<string, unknown>;
+    // Admin deliberately sees the unmasked identity — unlike the public serialization.
+    expect(row.reviewer).toEqual({ id: CUSTOMER.sub, name: 'Nguyễn Văn An', email: 'an@example.vn' });
+    expect(row.vehicleModel).toEqual({ id: MODEL_ID, name: 'LV5 SUV' });
+    expect(row.bodyExcerpt).toBe(row.body);
+    expect(row).not.toHaveProperty('userId');
+    expect(row).not.toHaveProperty('user');
+    expect(row).not.toHaveProperty('vehicleModelId');
+  });
+
+  it('applies the exact status filter when given', async () => {
+    const { service, prisma } = makeService();
+    (prisma.vehicleReview.findMany as unknown as jest.Mock).mockResolvedValue([]);
+    (prisma.vehicleReview.count as unknown as jest.Mock).mockResolvedValue(0);
+
+    const result = await service.listForAdmin(ADMIN, { status: 'HIDDEN' });
+
+    expect(prisma.vehicleReview.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { status: 'HIDDEN' }, skip: 0, take: 10 }));
+    expect(result.meta).toEqual({ page: 1, limit: 10, total: 0, pages: 0 });
+  });
+
+  it('cuts long bodies at a word boundary with an ellipsis but always ships the full body', async () => {
+    const { service, prisma } = makeService();
+    const longBody = `${'xe tốt, '.repeat(40)}cuối cùng`;
+    (prisma.vehicleReview.findMany as unknown as jest.Mock).mockResolvedValue([adminRow({ body: longBody })]);
+    (prisma.vehicleReview.count as unknown as jest.Mock).mockResolvedValue(1);
+
+    const result = await service.listForAdmin(ADMIN, {});
+    const row = result.data[0] as { body: string; bodyExcerpt: string };
+
+    expect(row.body).toBe(longBody);
+    expect(row.bodyExcerpt.length).toBeLessThanOrEqual(REVIEW_ADMIN_EXCERPT_LENGTH + 1);
+    expect(row.bodyExcerpt.endsWith('…')).toBe(true);
+    const prefix = row.bodyExcerpt.slice(0, -1);
+    expect(longBody.startsWith(prefix)).toBe(true);
+    // The cut never lands mid-word: the original body continues with a space exactly where the excerpt stops.
+    expect(longBody.charAt(prefix.length)).toBe(' ');
+  });
+
+  it('keeps short bodies unaltered in the excerpt without a fake ellipsis', async () => {
+    const { service, prisma } = makeService();
+    const shortBody = 'Xe êm và tiết kiệm.';
+    (prisma.vehicleReview.findMany as unknown as jest.Mock).mockResolvedValue([adminRow({ body: shortBody })]);
+    (prisma.vehicleReview.count as unknown as jest.Mock).mockResolvedValue(1);
+
+    const result = await service.listForAdmin(ADMIN, {});
+
+    expect((result.data[0] as { bodyExcerpt: string }).bodyExcerpt).toBe(shortBody);
+  });
+
+  it.each(['CUSTOMER', 'SELLER', 'DEALER_MANAGER'])('fails closed for queue role %s before querying', async (role) => {
+    const { service, prisma } = makeService();
+
+    const error = await captureError(service.listForAdmin({ ...ADMIN, role }, {}));
+
+    expect(error).toBeInstanceOf(ForbiddenException);
+    expect((error as Error).message).toBe(REVIEW_ERRORS.forbidden);
+    expect(prisma.vehicleReview.findMany).not.toHaveBeenCalled();
+  });
+
+  it.each(['PUBLISHED, HIDDEN', 'published', 'ARCHIVED', '', 42])('rejects the invalid status filter %s before querying', async (status) => {
+    const { service, prisma } = makeService();
+
+    const error = await captureError(service.listForAdmin(ADMIN, { status: status as never }));
+
+    expect(error).toBeInstanceOf(BadRequestException);
+    expect((error as Error).message).toBe(REVIEW_ERRORS.statusFilterInvalid);
+    expect(prisma.vehicleReview.findMany).not.toHaveBeenCalled();
+  });
+
+  it('rejects invalid pagination before querying', async () => {
+    const { service, prisma } = makeService();
+
+    const error = await captureError(service.listForAdmin(ADMIN, { page: 0 }));
+
+    expect(error).toBeInstanceOf(BadRequestException);
+    expect((error as Error).message).toBe(REVIEW_ERRORS.paginationInvalid);
+    expect(prisma.vehicleReview.findMany).not.toHaveBeenCalled();
   });
 });

@@ -5,11 +5,14 @@ import { PrismaService } from '../prisma/prisma.service';
 import { maskReferralDisplayName } from '../referral/referral.service';
 import type { CreateReviewDto, UpdateReviewDto } from './dto';
 import {
+  REVIEW_ADMIN_EXCERPT_LENGTH,
   REVIEW_BODY_MAX_LENGTH,
   REVIEW_DEFAULT_PAGE_SIZE,
   REVIEW_ELIGIBLE_ORDER_STATUSES,
   REVIEW_ERRORS,
   REVIEW_MAX_PAGE_SIZE,
+  REVIEW_MODERATION_STATUSES,
+  REVIEW_OWNED_MAX_ITEMS,
   REVIEW_TITLE_MAX_LENGTH,
 } from './reviews.constants';
 
@@ -43,6 +46,44 @@ const REVIEWER_SELECT = {
   user: { select: { name: true } },
 } satisfies Prisma.VehicleReviewSelect;
 
+type OwnedReviewWithModel = ReviewWithReviewer & {
+  vehicleModel: { id: string; name: string; slug: string };
+};
+
+const OWNED_REVIEW_SELECT = {
+  ...REVIEWER_SELECT,
+  vehicleModel: { select: { id: true, name: true, slug: true } },
+} satisfies Prisma.VehicleReviewSelect;
+
+type AdminReviewRow = {
+  id: string;
+  rating: number;
+  title: string | null;
+  body: string;
+  status: string;
+  createdAt: Date;
+  updatedAt: Date;
+  user: { id: string; name: string; email: string };
+  vehicleModel: { id: string; name: string };
+};
+
+/**
+ * Moderation rows carry the reviewer's real identity — the same exposure the
+ * other admin list endpoints make (trade-in, orders) — plus the full body so a
+ * moderator never decides on truncated evidence. The excerpt is display sugar.
+ */
+const ADMIN_REVIEW_SELECT = {
+  id: true,
+  rating: true,
+  title: true,
+  body: true,
+  status: true,
+  createdAt: true,
+  updatedAt: true,
+  user: { select: { id: true, name: true, email: true } },
+  vehicleModel: { select: { id: true, name: true } },
+} satisfies Prisma.VehicleReviewSelect;
+
 function serializePublicReview(review: ReviewWithReviewer) {
   // Public reviews deliberately carry no userId, email, or even a user object:
   // the buyer's identity is reduced to the same privacy-first mask used by referrals.
@@ -62,6 +103,40 @@ function serializeOwnedReview(review: ReviewWithReviewer) {
     ...serializePublicReview(review),
     vehicleModelId: review.vehicleModelId,
     status: review.status,
+  };
+}
+
+function serializeOwnedReviewWithModel(review: OwnedReviewWithModel) {
+  return {
+    ...serializeOwnedReview(review),
+    vehicleModel: {
+      id: review.vehicleModel.id,
+      name: review.vehicleModel.name,
+      slug: review.vehicleModel.slug,
+    },
+  };
+}
+
+/** Word-boundary excerpt for the moderation table; keeps the ellipsis honest by only cutting overlong bodies. */
+export function excerptReviewBody(body: string) {
+  if (body.length <= REVIEW_ADMIN_EXCERPT_LENGTH) return body;
+  const cut = body.slice(0, REVIEW_ADMIN_EXCERPT_LENGTH);
+  const lastSpace = cut.lastIndexOf(' ');
+  return `${lastSpace >= REVIEW_ADMIN_EXCERPT_LENGTH / 2 ? cut.slice(0, lastSpace) : cut}…`;
+}
+
+function serializeAdminReview(review: AdminReviewRow) {
+  return {
+    id: review.id,
+    rating: review.rating,
+    title: review.title,
+    body: review.body,
+    bodyExcerpt: excerptReviewBody(review.body),
+    status: review.status,
+    createdAt: review.createdAt,
+    updatedAt: review.updatedAt,
+    reviewer: { id: review.user.id, name: review.user.name, email: review.user.email },
+    vehicleModel: { id: review.vehicleModel.id, name: review.vehicleModel.name },
   };
 }
 
@@ -237,6 +312,22 @@ export class ReviewsService {
     };
   }
 
+  /**
+   * Owner-scoped review list for the customer account area. No pagination is
+   * exposed because the composite unique key caps the natural shape at one
+   * review per model; the defensive 100-row cap matches the other /me lists.
+   * HIDDEN rows stay visible to their owner with their honest status.
+   */
+  async listOwn(userId: string) {
+    const reviews = await this.prisma.vehicleReview.findMany({
+      where: { userId },
+      select: OWNED_REVIEW_SELECT,
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: REVIEW_OWNED_MAX_ITEMS,
+    });
+    return reviews.map(serializeOwnedReviewWithModel);
+  }
+
   /** Owner edit. Moderation state is deliberately untouched: editing a HIDDEN review never republishes it. */
   async updateOwn(userId: string, id: string, input: UpdateReviewDto) {
     const data = cleanPatchInput(input);
@@ -291,6 +382,35 @@ export class ReviewsService {
       });
       return { id, deleted: true as const };
     });
+  }
+
+  /**
+   * Moderation queue: paginated exactly like the public list, optionally
+   * filtered by moderation status. Reviewer identity is intentionally NOT
+   * masked here — moderation decisions need the real account behind a review,
+   * matching the exposure every other admin list endpoint already makes.
+   */
+  async listForAdmin(user: AuthUser, input: { page?: number; limit?: number; status?: string }) {
+    this.requireAdmin(user);
+    if (input.status !== undefined && !(REVIEW_MODERATION_STATUSES as readonly string[]).includes(input.status)) {
+      throw new BadRequestException(REVIEW_ERRORS.statusFilterInvalid);
+    }
+    const { page, limit, skip } = normalizePagination(input.page, input.limit);
+    const where = { ...(input.status ? { status: input.status } : {}) } satisfies Prisma.VehicleReviewWhereInput;
+    const [reviews, total] = await Promise.all([
+      this.prisma.vehicleReview.findMany({
+        where,
+        select: ADMIN_REVIEW_SELECT,
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        skip,
+        take: limit,
+      }),
+      this.prisma.vehicleReview.count({ where }),
+    ]);
+    return {
+      data: reviews.map(serializeAdminReview),
+      meta: { page, limit, total, pages: Math.ceil(total / limit) },
+    };
   }
 
   hideForAdmin(user: AuthUser, id: string) {

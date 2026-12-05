@@ -5,6 +5,11 @@ export const REVIEW_TITLE_MAX_LENGTH = 120;
 export const REVIEW_BODY_MAX_LENGTH = 2_000;
 export const REVIEW_DEFAULT_PAGE_SIZE = 10;
 export const REVIEW_MAX_PAGE_SIZE = 50;
+/** Customer-owned reviews are capped like the other /me lists; the domain unique key already keeps this at one row per vehicle model. */
+export const REVIEW_OWNED_MAX_ITEMS = 100;
+/** Moderation-queue excerpt length: enough to judge tone at a glance; the full body always rides along for the expand view. */
+export const REVIEW_ADMIN_EXCERPT_LENGTH = 160;
+export const REVIEW_MODERATION_STATUSES = ['PUBLISHED', 'HIDDEN'] as const;
 
 export const REVIEW_ERRORS = {
   vehicleNotFound: 'REVIEW_VEHICLE_NOT_FOUND: Không tìm thấy mẫu xe.',
@@ -18,4 +23,5 @@ export const REVIEW_ERRORS = {
   titleInvalid: `REVIEW_TITLE_INVALID: Tiêu đề đánh giá phải từ 1 đến ${REVIEW_TITLE_MAX_LENGTH} ký tự.`,
   bodyInvalid: `REVIEW_BODY_INVALID: Nội dung đánh giá phải từ 1 đến ${REVIEW_BODY_MAX_LENGTH} ký tự.`,
   paginationInvalid: `REVIEW_PAGINATION_INVALID: Tham số phân trang không hợp lệ (trang tối thiểu 1, tối đa ${REVIEW_MAX_PAGE_SIZE} mục mỗi trang).`,
+  statusFilterInvalid: 'REVIEW_STATUS_FILTER_INVALID: Bộ lọc trạng thái chỉ chấp nhận PUBLISHED hoặc HIDDEN.',
 } as const;

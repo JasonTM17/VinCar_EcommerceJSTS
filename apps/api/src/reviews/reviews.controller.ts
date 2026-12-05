@@ -19,6 +19,12 @@ export class ReviewsController {
     return this.reviews.listPublic(modelId, query.page, query.limit);
   }
 
+  @Get('me/reviews')
+  @UseGuards(AuthGuard)
+  listOwn(@CurrentUser() user: { sub: string }) {
+    return this.reviews.listOwn(user.sub);
+  }
+
   @Patch('reviews/:id')
   @UseGuards(AuthGuard)
   updateOwn(@CurrentUser() user: { sub: string }, @Param('id') id: string, @Body() dto: UpdateReviewDto) {

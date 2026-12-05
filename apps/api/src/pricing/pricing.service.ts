@@ -1,7 +1,9 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { calculateQuote, type QuoteBreakdown } from '@autonova/pricing';
+import { TRIM_OPTION_CATEGORY_INSURANCE } from '../catalog/trim-option-categories';
 import { PrismaService } from '../prisma/prisma.service';
 import { PromotionsService } from '../promotions/promotions.service';
+import { PRICING_ERRORS } from './pricing.constants';
 
 export interface ResolvedConfiguration {
   trim: {
@@ -113,6 +115,14 @@ export class PricingService {
     const unknown = optionIds.filter((id) => !knownOptionIds.has(id));
     if (unknown.length > 0) errors.push(`Options not available for this trim: ${unknown.join(', ')}`);
     const options = trim.options.filter((o) => optionIds.includes(o.id));
+
+    // Insurance choices are alternatives, not add-ons that can be stacked. The
+    // invariant is category-based (never the demo seed ids): one configuration
+    // may contain at most one distinct INSURANCE option owned by this trim.
+    const distinctInsuranceOptionIds = new Set(
+      options.filter((option) => option.category === TRIM_OPTION_CATEGORY_INSURANCE).map((option) => option.id),
+    );
+    if (distinctInsuranceOptionIds.size > 1) errors.push(PRICING_ERRORS.insuranceOptionsMutuallyExclusive);
 
     return {
       errors,

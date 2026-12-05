@@ -1,6 +1,9 @@
 import { BadRequestException, ValidationPipe } from '@nestjs/common';
+import { GUARDS_METADATA } from '@nestjs/common/constants';
 
-import { CreateReviewDto, ListReviewsQueryDto, UpdateReviewDto } from './dto';
+import { AuthGuard } from '../auth/auth.guard';
+
+import { CreateReviewDto, ListAdminReviewsQueryDto, ListReviewsQueryDto, UpdateReviewDto } from './dto';
 import { AdminReviewsController } from './reviews-admin.controller';
 import { ReviewsController } from './reviews.controller';
 import { REVIEW_BODY_MAX_LENGTH, REVIEW_ERRORS, REVIEW_MAX_PAGE_SIZE, REVIEW_TITLE_MAX_LENGTH } from './reviews.constants';
@@ -148,14 +151,48 @@ describe('ListReviewsQueryDto validation', () => {
   });
 });
 
+describe('ListAdminReviewsQueryDto validation', () => {
+  it('accepts an empty query and both moderation statuses, inheriting pagination transforms', async () => {
+    const empty = (await transform({}, ListAdminReviewsQueryDto, 'query')) as ListAdminReviewsQueryDto;
+    expect(empty).toBeInstanceOf(ListAdminReviewsQueryDto);
+    expect(empty.status).toBeUndefined();
+
+    for (const status of ['PUBLISHED', 'HIDDEN']) {
+      const transformed = (await transform({ status, page: '2', limit: '20' }, ListAdminReviewsQueryDto, 'query')) as ListAdminReviewsQueryDto;
+      expect(transformed.status).toBe(status);
+      expect(transformed.page).toBe(2);
+      expect(transformed.limit).toBe(20);
+    }
+  });
+
+  it.each([['published'], ['ARCHIVED'], ['PUBLISHED,HIDDEN'], [42], [null]])(
+    'rejects invalid status filter %s with REVIEW_STATUS_FILTER_INVALID',
+    async (status) => {
+      const error = await expectBadRequest({ status }, ListAdminReviewsQueryDto, 'query');
+      expect(JSON.stringify(error.getResponse())).toContain('REVIEW_STATUS_FILTER_INVALID');
+    },
+  );
+
+  it('still rejects invalid pagination through the inherited validators', async () => {
+    const error = await expectBadRequest({ status: 'HIDDEN', page: '0' }, ListAdminReviewsQueryDto, 'query');
+    expect(JSON.stringify(error.getResponse())).toContain('REVIEW_PAGINATION_INVALID');
+  });
+});
+
 describe('reviews controllers forward the authenticated user and validated input', () => {
   const customer = { sub: 'customer-1', email: 'customer@example.vn', role: 'CUSTOMER' };
   const admin = { sub: 'admin-1', email: 'admin@example.vn', role: 'ADMIN' };
+
+  it('protects GET /me/reviews with AuthGuard', () => {
+    const guards = (Reflect.getMetadata(GUARDS_METADATA, ReviewsController.prototype.listOwn) ?? []) as unknown[];
+    expect(guards).toContain(AuthGuard);
+  });
 
   it('forwards customer create/list/edit/delete calls', async () => {
     const service = {
       create: jest.fn().mockResolvedValue({ id: 'review-1' }),
       listPublic: jest.fn().mockResolvedValue({ data: [] }),
+      listOwn: jest.fn().mockResolvedValue([]),
       updateOwn: jest.fn().mockResolvedValue({ id: 'review-1' }),
       deleteOwn: jest.fn().mockResolvedValue({ id: 'review-1', deleted: true }),
     } as unknown as ReviewsService;
@@ -166,6 +203,8 @@ describe('reviews controllers forward the authenticated user and validated input
     expect(service.create).toHaveBeenCalledWith(customer.sub, 'model-1', validCreatePayload);
     await controller.listPublic('model-1', { page: 2, limit: 20 } as ListReviewsQueryDto);
     expect(service.listPublic).toHaveBeenCalledWith('model-1', 2, 20);
+    await controller.listOwn(customer);
+    expect(service.listOwn).toHaveBeenCalledWith(customer.sub);
     await controller.updateOwn(customer, 'review-1', patch);
     expect(service.updateOwn).toHaveBeenCalledWith(customer.sub, 'review-1', patch);
     await controller.deleteOwn(customer, 'review-1');
@@ -183,5 +222,20 @@ describe('reviews controllers forward the authenticated user and validated input
     expect(service.hideForAdmin).toHaveBeenCalledWith(admin, 'review-1');
     await controller.publish(admin, 'review-1');
     expect(service.publishForAdmin).toHaveBeenCalledWith(admin, 'review-1');
+  });
+
+  it('protects GET /admin/reviews with AuthGuard and forwards the validated query', async () => {
+    // The guard lives at controller-class level, covering list + hide + publish together.
+    const guards = (Reflect.getMetadata(GUARDS_METADATA, AdminReviewsController) ?? []) as unknown[];
+    expect(guards).toContain(AuthGuard);
+
+    const service = {
+      listForAdmin: jest.fn().mockResolvedValue({ data: [], meta: { page: 2, limit: 20, total: 0, pages: 0 } }),
+    } as unknown as ReviewsService;
+    const controller = new AdminReviewsController(service);
+    const query = { page: 2, limit: 20, status: 'HIDDEN' } as ListAdminReviewsQueryDto;
+
+    await controller.list(admin, query);
+    expect(service.listForAdmin).toHaveBeenCalledWith(admin, query);
   });
 });

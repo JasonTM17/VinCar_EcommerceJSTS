@@ -1,15 +1,9 @@
 import { Body, Controller, ForbiddenException, Get, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
-import { IsIn } from 'class-validator';
 import { AuthGuard } from '../auth/auth.guard';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { PrismaService } from '../prisma/prisma.service';
-import { CreatePromotionDto } from './dto';
+import { CreatePromotionDto, UpdatePromotionDto } from './dto';
 import { PromotionsService } from './promotions.service';
-
-export class UpdatePromotionStatusDto {
-  @IsIn(['ACTIVE', 'DISABLED'])
-  status!: string;
-}
 
 @Controller()
 export class PromotionsController {
@@ -51,8 +45,8 @@ export class PromotionsController {
 
   @Patch('admin/promotions/:id')
   @UseGuards(AuthGuard)
-  setStatus(@CurrentUser() user: { sub: string; role: string }, @Param('id') id: string, @Body() body: UpdatePromotionStatusDto) {
+  update(@CurrentUser() user: { sub: string; role: string }, @Param('id') id: string, @Body() body: UpdatePromotionDto) {
     this.requireAdmin(user);
-    return this.promotions.setStatus(id, body.status, user.sub);
+    return this.promotions.update(id, body, user.sub);
   }
 }

@@ -1,9 +1,10 @@
 import { Transform, Type } from 'class-transformer';
-import { IsInt, IsString, Max, MaxLength, Min, MinLength, ValidateIf } from 'class-validator';
+import { IsIn, IsInt, IsString, Max, MaxLength, Min, MinLength, ValidateIf } from 'class-validator';
 import {
   REVIEW_BODY_MAX_LENGTH,
   REVIEW_ERRORS,
   REVIEW_MAX_PAGE_SIZE,
+  REVIEW_MODERATION_STATUSES,
   REVIEW_TITLE_MAX_LENGTH,
 } from './reviews.constants';
 
@@ -64,4 +65,11 @@ export class ListReviewsQueryDto {
   @Min(1, { message: REVIEW_ERRORS.paginationInvalid })
   @Max(REVIEW_MAX_PAGE_SIZE, { message: REVIEW_ERRORS.paginationInvalid })
   limit?: number;
+}
+
+/** Admin moderation queue: same pagination contract as the public list plus an exact-status filter. */
+export class ListAdminReviewsQueryDto extends ListReviewsQueryDto {
+  @ValidateIf((_object, value) => value !== undefined)
+  @IsIn(REVIEW_MODERATION_STATUSES as unknown as string[], { message: REVIEW_ERRORS.statusFilterInvalid })
+  status?: 'PUBLISHED' | 'HIDDEN';
 }

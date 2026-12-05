@@ -10,6 +10,7 @@ import { calculateQuote } from '@autonova/pricing';
 import { PrismaService } from '../prisma/prisma.service';
 import { PromotionsService } from '../promotions/promotions.service';
 
+import { PRICING_ERRORS } from './pricing.constants';
 import { ESTIMATION_DISCLAIMER_VI, PricingService } from './pricing.service';
 
 const TRIM = {
@@ -212,6 +213,112 @@ describe('PricingService.onRoad color selection (F-42)', () => {
     expect(jest.mocked(calculateQuote)).toHaveBeenCalledWith(
       expect.objectContaining({ basePrice: 850_000_000n, colorSurcharge: 8_000_000n, optionsTotal: 15_000_000n }),
     );
+  });
+});
+
+describe('PricingService insurance mutual exclusion', () => {
+  const BASIC_INSURANCE = {
+    id: 'insurance-basic',
+    name: 'Bảo hiểm thân xe cơ bản',
+    priceVnd: 12_750_000n,
+    category: 'INSURANCE',
+  };
+  const COMPREHENSIVE_INSURANCE = {
+    id: 'insurance-comprehensive',
+    name: 'Bảo hiểm toàn diện',
+    priceVnd: 17_850_000n,
+    category: 'INSURANCE',
+  };
+
+  beforeEach(() => {
+    jest.mocked(calculateQuote).mockClear();
+    jest.mocked(calculateQuote).mockImplementation((input) => {
+      const vehicleBeforeDiscount = input.basePrice + input.colorSurcharge + input.optionsTotal;
+      const discount = input.discount < 0n ? 0n : input.discount > vehicleBeforeDiscount ? vehicleBeforeDiscount : input.discount;
+      const vehicleAfterDiscount = vehicleBeforeDiscount - discount;
+      return {
+        vehicleBeforeDiscount,
+        discount,
+        vehicleAfterDiscount,
+        registrationFee: input.registrationFee,
+        plateFee: input.plateFee,
+        otherFees: input.otherFees,
+        onRoadTotal: vehicleAfterDiscount + input.registrationFee + input.plateFee + input.otherFees,
+      };
+    });
+  });
+
+  function makeInsurancePairService() {
+    const built = makeService();
+    jest.mocked(built.prisma.vehicleTrim.findUnique as jest.Mock).mockResolvedValue({
+      ...TRIM,
+      options: [...TRIM.options, BASIC_INSURANCE, COMPREHENSIVE_INSURANCE],
+    });
+    return built;
+  }
+
+  it('marks two different INSURANCE-category options invalid by category, not by hardcoded seed ids', async () => {
+    const { service } = makeInsurancePairService();
+
+    const { errors } = await service.resolve('trim-1', 'color-1', [BASIC_INSURANCE.id, COMPREHENSIVE_INSURANCE.id]);
+
+    expect(errors).toEqual([PRICING_ERRORS.insuranceOptionsMutuallyExclusive]);
+    expect(PRICING_ERRORS.insuranceOptionsMutuallyExclusive).toMatch(/^INSURANCE_OPTIONS_MUTUALLY_EXCLUSIVE: /);
+    expect(PRICING_ERRORS.insuranceOptionsMutuallyExclusive).toContain('Mỗi cấu hình xe chỉ được chọn tối đa một gói bảo hiểm');
+    expect(PRICING_ERRORS.insuranceOptionsMutuallyExclusive).toMatch(/[ăâđêôơưáàảãạấầẩẫậắằẳẵặéèẻẽẹếềểễệíìỉĩịóòỏõọốồổỗộớờởỡợúùủũụứừửữựýỳỷỹỵ]/);
+  });
+
+  it('rejects the on-road pricing path with a machine-prefixed vi-VN 400 before fees, promotions, or quote math', async () => {
+    const { service, prisma, promotions } = makeInsurancePairService();
+
+    await expect(
+      service.onRoad({
+        trimId: 'trim-1',
+        colorId: 'color-1',
+        optionIds: [BASIC_INSURANCE.id, COMPREHENSIVE_INSURANCE.id],
+        province: 'Ho Chi Minh',
+      }),
+    ).rejects.toMatchObject({ message: PRICING_ERRORS.insuranceOptionsMutuallyExclusive, status: 400 });
+
+    expect(prisma.onRoadFeeRule.findMany).not.toHaveBeenCalled();
+    expect(promotions.resolveDiscounts).not.toHaveBeenCalled();
+    expect(jest.mocked(calculateQuote)).not.toHaveBeenCalled();
+  });
+
+  it('accepts a single insurance option and prices it normally', async () => {
+    const { service } = makeInsurancePairService();
+
+    const result = await service.onRoad({
+      trimId: 'trim-1',
+      colorId: 'color-1',
+      optionIds: [COMPREHENSIVE_INSURANCE.id],
+      province: 'Ho Chi Minh',
+    });
+
+    expect(result.configuration.optionIds).toEqual([COMPREHENSIVE_INSURANCE.id]);
+    expect(result.breakdown.options).toEqual([
+      {
+        id: COMPREHENSIVE_INSURANCE.id,
+        name: COMPREHENSIVE_INSURANCE.name,
+        category: 'INSURANCE',
+        priceVnd: '17850000',
+      },
+    ]);
+    expect(result.breakdown.optionsTotalVnd).toBe('17850000');
+    expect(result.breakdown.vehicleBeforeDiscountVnd).toBe('875850000');
+  });
+
+  it('does not treat a repeated id for the same insurance option as two different packages', async () => {
+    const { service } = makeInsurancePairService();
+
+    const result = await service.onRoad({
+      trimId: 'trim-1',
+      optionIds: [BASIC_INSURANCE.id, BASIC_INSURANCE.id],
+      province: 'Ho Chi Minh',
+    });
+
+    expect(result.configuration.optionIds).toEqual([BASIC_INSURANCE.id]);
+    expect(result.breakdown.optionsTotalVnd).toBe('12750000');
   });
 });
 
