@@ -13,6 +13,7 @@ import {
   type BatteryRentalSelection,
 } from "@/components/vehicles/BatteryRentalPicker";
 import { ColorSwatch } from "@/components/vehicles/ColorSwatch";
+import { FinancingCalculator } from "@/components/vehicles/FinancingCalculator";
 
 type OnRoadResult = {
   configuration: { trimName: string; modelName: string; colorName: string | null; optionIds: string[] };
@@ -483,12 +484,12 @@ export default function OnRoad({
                     Đặt cọc giữ chỗ
                   </Link>
 
-                  <Link
-                    href={`/finance?price=${result.breakdown.onRoadTotalVnd}`}
+                  <a
+                    href="#tra-gop"
                     className="border border-slate-300 hover:bg-slate-50 text-slate-700 text-xs font-semibold py-3 rounded-full text-center transition-all"
                   >
                     Tính tiền vay trả góp
-                  </Link>
+                  </a>
                 </div>
               </div>
             ) : (
@@ -502,6 +503,15 @@ export default function OnRoad({
           </div>
         </div>
       </div>
+
+      {result ? (
+        <FinancingCalculator
+          id="tra-gop"
+          priceVnd={result.breakdown.onRoadTotalVnd}
+          title="Trả góp theo giá lăn bánh"
+          className="mt-10 scroll-mt-24"
+        />
+      ) : null}
     </main>
   );
 }

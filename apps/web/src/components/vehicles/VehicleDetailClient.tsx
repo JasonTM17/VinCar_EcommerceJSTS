@@ -16,6 +16,7 @@ import { powertrainLabelVi,
 } from "@/lib/storefront-ui";
 import { VehicleAiPanel } from "@/components/storefront/VehicleAiPanel";
 import { ColorStage } from "@/components/vehicles/ColorStage";
+import { FinancingCalculator } from "@/components/vehicles/FinancingCalculator";
 import { PaintStage3D } from "@/components/vehicles/PaintStage3D";
 import { RelatedVehicles } from "@/components/vehicles/RelatedVehicles";
 import { SaveVehicleButton } from "@/components/vehicles/SaveVehicleButton";
@@ -341,6 +342,12 @@ export function VehicleDetailClient({ vehicle }: VehicleDetailClientProps) {
               </div>
             </div>
           </div>
+        </div>
+      </section>
+
+      <section className="border-t border-black/[0.04] bg-white px-4 py-16 sm:px-6 lg:px-8 lg:py-20">
+        <div className="mx-auto max-w-[1280px]">
+          <FinancingCalculator priceVnd={totalPrice.toString()} accent="red" />
         </div>
       </section>
 
