@@ -7,6 +7,7 @@ import { Button, Card, Space, Spin, Typography } from "antd";
 import { LockOutlined, StopOutlined, WarningOutlined } from "@ant-design/icons";
 import { apiFetch, ApiError } from "@/lib/api";
 import { apiErrorMessageVi } from "@/lib/api-error-vi";
+import { STORAGE_KEYS } from "@/lib/storage-keys";
 import { sellerToken } from "@/app/seller/_shared";
 
 type GuardStatus = "checking" | "anonymous" | "forbidden" | "error" | "allowed";
@@ -27,7 +28,7 @@ export function SellerGuard({ children }: { children: ReactNode }) {
 
     let role = "";
     try {
-      const rawUser = localStorage.getItem("autonova_user");
+      const rawUser = localStorage.getItem(STORAGE_KEYS.user);
       role = rawUser ? String((JSON.parse(rawUser) as { role?: string }).role ?? "") : "";
     } catch {
       role = "";
@@ -38,13 +39,21 @@ export function SellerGuard({ children }: { children: ReactNode }) {
     // other failure (5xx, timeout, network) is an unknown state and must NOT
     // be treated as access.
     try {
-      if (role === "ADMIN" || role === "DEALER_MANAGER") {
+      if (role === "DEALER_MANAGER" || role === "SELLER") {
+        // These roles deliberately probe without dealerId: the backend resolves
+        // their bound dealer and fail-closes unbound accounts, avoiding false
+        // 403s when another dealer sorts first.
+        await apiFetch<unknown>("/selling/overview", { token });
+      } else {
+        // ADMIN has no server-side default dealer, so the probe must carry an
+        // explicit dealerId. Unknown/corrupt local role state uses the same
+        // conservative probe: the endpoint still makes the final authorization
+        // decision, while a valid ADMIN is not rejected just because the cached
+        // profile is missing.
         const dealers = await apiFetch<Array<{ id: string }>>("/dealers", { token });
         const firstId = Array.isArray(dealers) && dealers.length > 0 ? dealers[0].id : "";
         if (!firstId) throw new Error("Không tải được danh sách đại lý để kiểm tra quyền.");
         await apiFetch<unknown>(`/selling/overview?dealerId=${encodeURIComponent(firstId)}`, { token });
-      } else {
-        await apiFetch<unknown>("/selling/overview", { token });
       }
       setStatus("allowed");
     } catch (err: unknown) {

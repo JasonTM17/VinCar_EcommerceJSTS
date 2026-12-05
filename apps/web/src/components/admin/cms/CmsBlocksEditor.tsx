@@ -8,6 +8,14 @@ const input = "w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text
 const textarea = `${input} min-h-24 resize-y`;
 const smallButton = "rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs font-bold text-slate-600 hover:bg-slate-50 disabled:opacity-35";
 
+const BLOCK_TYPE_LABELS: Record<CmsBlock["type"], string> = {
+  hero: "Khối mở đầu",
+  "rich-text": "Văn bản",
+  image: "Hình ảnh",
+  cta: "Kêu gọi hành động",
+  "vehicle-grid": "Lưới xe",
+};
+
 function Field({ label, children }: { label: string; children: ReactNode }) {
   return <label className="block"><span className="mb-1 block text-[11px] font-bold uppercase tracking-wide text-slate-500">{label}</span>{children}</label>;
 }
@@ -15,7 +23,7 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
 function CtaFields({ value, onChange }: { value: CmsCtaLink; onChange: (value: CmsCtaLink) => void }) {
   return (
     <div className="grid gap-3 sm:grid-cols-2">
-      <Field label="Nhãn CTA"><input className={input} value={value.label} onChange={(e) => onChange({ ...value, label: e.target.value })} /></Field>
+      <Field label="Nhãn nút kêu gọi"><input className={input} value={value.label} onChange={(e) => onChange({ ...value, label: e.target.value })} /></Field>
       <Field label="Liên kết"><input className={input} value={value.href} onChange={(e) => onChange({ ...value, href: e.target.value })} placeholder="/vehicles/lv-sport-gt" /></Field>
     </div>
   );
@@ -55,7 +63,7 @@ export function CmsBlocksEditor({ value, onChange }: { value: CmsBlock[]; onChan
       {value.map((block, index) => (
         <section key={index} className="rounded-2xl border border-slate-200 bg-white shadow-sm">
           <header className="flex items-center gap-2 border-b border-slate-100 px-4 py-3">
-            <span className="rounded-lg bg-[#003F87]/10 px-2.5 py-1 text-xs font-extrabold text-[#003F87]">{index + 1} · {block.type}</span>
+            <span className="rounded-lg bg-[#003F87]/10 px-2.5 py-1 text-xs font-extrabold text-[#003F87]">{index + 1} · {BLOCK_TYPE_LABELS[block.type]}</span>
             <div className="ml-auto flex gap-1.5">
               <button type="button" className={smallButton} disabled={index === 0} onClick={() => move(index, -1)} aria-label="Đưa lên"><ArrowUp className="w-4 h-4" /></button>
               <button type="button" className={smallButton} disabled={index === value.length - 1} onClick={() => move(index, 1)} aria-label="Đưa xuống"><ArrowDown className="w-4 h-4" /></button>
@@ -66,7 +74,7 @@ export function CmsBlocksEditor({ value, onChange }: { value: CmsBlock[]; onChan
             {block.type === "hero" && (
               <>
                 <div className="grid gap-3 sm:grid-cols-2">
-                  <Field label="Eyebrow"><input className={input} value={block.eyebrow} onChange={(e) => update(index, { ...block, eyebrow: e.target.value })} /></Field>
+                  <Field label="Dòng giới thiệu"><input className={input} value={block.eyebrow} onChange={(e) => update(index, { ...block, eyebrow: e.target.value })} /></Field>
                   <Field label="Xe"><input className={input} value={block.vehicleSlug} onChange={(e) => update(index, { ...block, vehicleSlug: e.target.value })} /></Field>
                 </div>
                 <div className="grid gap-3 sm:grid-cols-2">
@@ -78,10 +86,10 @@ export function CmsBlocksEditor({ value, onChange }: { value: CmsBlock[]; onChan
                 <CtaFields value={block.primaryCta} onChange={(primaryCta) => update(index, { ...block, primaryCta })} />
                 {block.secondaryCta ? (
                   <div className="rounded-xl border border-slate-200 p-3">
-                    <div className="mb-3 flex items-center justify-between"><span className="text-xs font-bold text-slate-600">CTA phụ</span><button type="button" className={smallButton} onClick={() => update(index, { ...block, secondaryCta: undefined })}>Bỏ</button></div>
+                    <div className="mb-3 flex items-center justify-between"><span className="text-xs font-bold text-slate-600">Nút kêu gọi phụ</span><button type="button" className={smallButton} onClick={() => update(index, { ...block, secondaryCta: undefined })}>Bỏ</button></div>
                     <CtaFields value={block.secondaryCta} onChange={(secondaryCta) => update(index, { ...block, secondaryCta })} />
                   </div>
-                ) : <button type="button" className={smallButton} onClick={() => update(index, { ...block, secondaryCta: { label: "Chi tiết", href: `/vehicles/${block.vehicleSlug}` } })}>Thêm CTA phụ</button>}
+                ) : <button type="button" className={smallButton} onClick={() => update(index, { ...block, secondaryCta: { label: "Chi tiết", href: `/vehicles/${block.vehicleSlug}` } })}>Thêm nút kêu gọi phụ</button>}
               </>
             )}
             {block.type === "rich-text" && (
@@ -94,7 +102,7 @@ export function CmsBlocksEditor({ value, onChange }: { value: CmsBlock[]; onChan
               <>
                 <Field label="Ảnh"><input className={input} value={block.url} onChange={(e) => update(index, { ...block, url: e.target.value })} /></Field>
                 <div className="grid gap-3 sm:grid-cols-2">
-                  <Field label="Alt"><input className={input} value={block.alt} onChange={(e) => update(index, { ...block, alt: e.target.value })} /></Field>
+                  <Field label="Văn bản thay thế"><input className={input} value={block.alt} onChange={(e) => update(index, { ...block, alt: e.target.value })} /></Field>
                   <Field label="Chú thích"><input className={input} value={block.caption ?? ""} onChange={(e) => update(index, { ...block, caption: e.target.value })} /></Field>
                 </div>
               </>
@@ -112,7 +120,7 @@ export function CmsBlocksEditor({ value, onChange }: { value: CmsBlock[]; onChan
                   <Field label="Tiêu đề"><input className={input} value={block.heading ?? ""} onChange={(e) => update(index, { ...block, heading: e.target.value })} /></Field>
                   <Field label="Phụ đề"><input className={input} value={block.subheading ?? ""} onChange={(e) => update(index, { ...block, subheading: e.target.value })} /></Field>
                 </div>
-                <Field label="Slug xe — mỗi dòng một xe"><textarea className={textarea} value={block.vehicles.map((vehicle) => vehicle.slug).join("\n")} onChange={(e) => update(index, { ...block, vehicles: e.target.value.split(/[\n,]+/).map((slug) => slug.trim()).filter(Boolean).map((slug) => ({ slug })) })} /></Field>
+                <Field label="Đường dẫn xe — mỗi dòng một xe"><textarea className={textarea} value={block.vehicles.map((vehicle) => vehicle.slug).join("\n")} onChange={(e) => update(index, { ...block, vehicles: e.target.value.split(/[\n,]+/).map((slug) => slug.trim()).filter(Boolean).map((slug) => ({ slug })) })} /></Field>
               </>
             )}
           </div>
@@ -121,7 +129,7 @@ export function CmsBlocksEditor({ value, onChange }: { value: CmsBlock[]; onChan
       <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-slate-200 bg-white p-3">
         <span className="text-xs font-bold uppercase tracking-wide text-slate-500">Thêm khối</span>
         {(["hero", "rich-text", "image", "cta", "vehicle-grid"] as const).map((type) => (
-          <button key={type} type="button" className={smallButton} onClick={() => onChange([...value, createBlock(type)])}>{type}</button>
+          <button key={type} type="button" className={smallButton} onClick={() => onChange([...value, createBlock(type)])}>{BLOCK_TYPE_LABELS[type]}</button>
         ))}
       </div>
     </div>

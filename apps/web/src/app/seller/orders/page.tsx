@@ -9,7 +9,8 @@ import { apiErrorMessageVi } from "@/lib/api-error-vi";
 import { SellerGuard } from "@/app/seller/SellerGuard";
 import { TableEmpty } from "@/components/admin/antd/TableEmpty";
 import {
-  DealerScopeBar,
+  DealerScopeGate,
+  isSellerScopeBlocked,
   type SellerOrder,
   buildSellingPath,
   count,
@@ -23,11 +24,11 @@ import {
 } from "@/app/seller/_shared";
 
 const STATUS_FILTERS: Array<{ value: string; label: string }> = [
-  { value: "", label: "TẤT CẢ" },
-  { value: "PENDING_DEPOSIT", label: "PENDING_DEPOSIT" },
-  { value: "DEPOSIT_PAID", label: "DEPOSIT_PAID" },
-  { value: "DELIVERED", label: "DELIVERED" },
-  { value: "CANCELLED", label: "CANCELLED" },
+  { value: "", label: "Tất cả" },
+  { value: "PENDING_DEPOSIT", label: "Chờ đặt cọc" },
+  { value: "DEPOSIT_PAID", label: "Đã đặt cọc" },
+  { value: "DELIVERED", label: "Đã giao xe" },
+  { value: "CANCELLED", label: "Đã hủy" },
 ];
 
 /** Parses a money string into BigInt; malformed values fall back to 0n instead of throwing. */
@@ -67,7 +68,7 @@ const ORDER_COLUMNS: TableColumnsType<SellerOrder> = [
     render: (value: string) => vnd(value),
   },
   {
-    title: "Coupon",
+    title: "Mã giảm giá",
     key: "coupon",
     render: (_value: unknown, order: SellerOrder) => (
       <Typography.Text code>{order.couponRedemption?.coupon.code ?? "—"}</Typography.Text>
@@ -158,7 +159,7 @@ function SellerOrdersContent() {
   const exportCsv = () => {
     downloadCsvFile(
       `lacviet-orders-${scopeDealerId ?? "seller"}-${status || "all"}.csv`,
-      ["Ma_Don", "Trang_Thai", "Gia_Tri_VND", "Chiet_Khau_VND", "Coupon", "Tien_Coc_VND", "Ngay_Tao"],
+      ["Ma_Don", "Trang_Thai", "Gia_Tri_VND", "Chiet_Khau_VND", "Ma_Giam_Gia", "Tien_Coc_VND", "Ngay_Tao"],
       filteredOrders.map((o) => [
         o.id,
         o.status,
@@ -170,6 +171,14 @@ function SellerOrdersContent() {
       ]),
     );
   };
+
+  if (isSellerScopeBlocked(scope)) {
+    return (
+      <div className="space-y-6">
+        <DealerScopeGate scope={scope} />
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">
@@ -187,13 +196,7 @@ function SellerOrdersContent() {
         </Button>
       </div>
 
-      {scope.needsManagerScope && (
-        <DealerScopeBar
-          dealers={scope.dealers}
-          dealerId={scope.dealerId}
-          onSelect={scope.selectDealer}
-        />
-      )}
+      <DealerScopeGate scope={scope} />
 
       {error && <Alert type="error" showIcon message={error} />}
 
@@ -232,7 +235,8 @@ function SellerOrdersContent() {
         <Space>
           <Input.Search
             allowClear
-            placeholder="Tìm mã đơn hoặc mã coupon..."
+            placeholder="Tìm mã đơn hoặc mã giảm giá..."
+            aria-label="Tìm kiếm đơn hàng"
             value={searchText}
             onChange={(e) => setSearchText(e.target.value)}
             style={{ width: 250 }}

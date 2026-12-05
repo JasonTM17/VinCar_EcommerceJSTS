@@ -1,9 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Alert, Card, Table, Tag, Typography } from "antd";
+import { Alert, Button, Card, Table, Tag, Typography } from "antd";
 import { apiFetch } from "@/lib/api";
 import { apiErrorMessageVi } from "@/lib/api-error-vi";
+import { STORAGE_KEYS } from "@/lib/storage-keys";
 import { TableEmpty } from "@/components/admin/antd/TableEmpty";
 
 type AuditLogRow = {
@@ -16,12 +17,82 @@ type AuditLogRow = {
   createdAt: string;
 };
 
-const token = () => localStorage.getItem("autonova_token");
+const token = () => localStorage.getItem(STORAGE_KEYS.token);
 
 const ACTION_COLORS: Record<string, string> = {
   CREATED: "green",
   STATUS: "gold",
   ALLOCATED: "blue",
+};
+
+const ACTION_LABELS: Record<string, string> = {
+  ASSISTANT_CONSULT: "Tư vấn bằng trợ lý AI",
+  BANNER_CREATED: "Tạo biểu ngữ",
+  BANNER_STATUS: "Đổi trạng thái biểu ngữ",
+  CAMPAIGN_CREATED: "Tạo chiến dịch",
+  CAMPAIGN_SPEND_RECORDED: "Ghi nhận chi phí chiến dịch",
+  CAMPAIGN_STATUS: "Đổi trạng thái chiến dịch",
+  CATALOG_COLOR_CREATED: "Tạo màu xe",
+  CATALOG_MODEL_CREATED: "Tạo mẫu xe",
+  CATALOG_MODEL_UPDATED: "Cập nhật mẫu xe",
+  CATALOG_OPTION_CREATED: "Tạo phụ kiện",
+  CATALOG_TRIM_CREATED: "Tạo phiên bản xe",
+  CMS_DRAFT_SAVED: "Lưu nháp CMS",
+  CMS_PAGE_ARCHIVED: "Lưu trữ trang CMS",
+  CMS_PAGE_CREATED: "Tạo trang CMS",
+  CMS_PAGE_PUBLISHED: "Xuất bản trang CMS",
+  CMS_PAGE_UNPUBLISHED: "Gỡ xuất bản trang CMS",
+  CMS_REVISION_RESTORED: "Khôi phục phiên bản CMS",
+  COMMISSION_RULE_CREATED: "Tạo quy tắc hoa hồng",
+  COMMISSION_RULE_STATUS_UPDATED: "Đổi trạng thái quy tắc hoa hồng",
+  COUPON_CREATED: "Tạo mã giảm giá",
+  COUPON_STATUS_UPDATED: "Đổi trạng thái mã giảm giá",
+  DEALER_CREATED: "Tạo đại lý",
+  DEALER_STATUS: "Đổi trạng thái đại lý",
+  FEATURE_FLAG_UPDATED: "Cập nhật cờ tính năng",
+  LEDGER_ADJUSTED: "Điều chỉnh sổ cái",
+  ORDER_ALLOCATED: "Phân bổ xe cho đơn",
+  ORDER_CANCELLED: "Hủy đơn hàng",
+  ORDER_CREATED: "Tạo đơn hàng",
+  PAYMENT_SUCCEEDED: "Thanh toán thành công",
+  PAYOUT_APPROVED: "Duyệt chi trả",
+  PAYOUT_CREATED: "Tạo đợt chi trả",
+  PAYOUT_PAID: "Đã chi trả",
+  PAYOUT_REJECTED: "Từ chối chi trả",
+  PROMOTION_CREATED: "Tạo chương trình khuyến mãi",
+  PROMOTION_STATUS_UPDATED: "Đổi trạng thái khuyến mãi",
+  REFUND_PROCESSED: "Đã xử lý hoàn tiền",
+  REFUND_REJECTED: "Từ chối hoàn tiền",
+  REFUND_REQUESTED: "Yêu cầu hoàn tiền",
+  SELLER_CREATED: "Tạo người bán",
+  SLOT_CREATED: "Tạo khung giờ lái thử",
+  TEST_DRIVE_BOOKED: "Đặt lịch lái thử",
+  UNIT_CREATED: "Nhập xe vào kho",
+};
+
+const RESOURCE_LABELS: Record<string, string> = {
+  AssistantConsult: "Lượt tư vấn",
+  Banner: "Biểu ngữ",
+  CmsPage: "Trang CMS",
+  CommissionRule: "Quy tắc hoa hồng",
+  Coupon: "Mã giảm giá",
+  ExteriorColor: "Màu ngoại thất",
+  FeatureFlag: "Cờ tính năng",
+  LedgerEntry: "Bút toán sổ cái",
+  MarketingCampaign: "Chiến dịch tiếp thị",
+  Order: "Đơn hàng",
+  Payment: "Thanh toán",
+  Payout: "Đợt chi trả",
+  Promotion: "Khuyến mãi",
+  Refund: "Hoàn tiền",
+  TestDrive: "Lịch lái thử",
+  TestDriveSlot: "Khung giờ lái thử",
+  TrimOption: "Phụ kiện",
+  User: "Người dùng",
+  VehicleModel: "Mẫu xe",
+  VehicleTrim: "Phiên bản xe",
+  VehicleUnit: "Xe trong kho",
+  dealer: "Đại lý",
 };
 
 function actionColor(action: string): string {
@@ -30,6 +101,9 @@ function actionColor(action: string): string {
   }
   return "default";
 }
+
+const actionLabel = (action: string) => ACTION_LABELS[action] ?? action;
+const resourceLabel = (resource: string) => RESOURCE_LABELS[resource] ?? resource;
 
 export default function AdminAuditPage() {
   const [rows, setRows] = useState<AuditLogRow[]>([]);
@@ -54,7 +128,15 @@ export default function AdminAuditPage() {
 
   return (
     <Card title="Nhật ký quản trị" styles={{ body: { paddingTop: 12 } }}>
-      {error ? <Alert type="error" message={error} showIcon style={{ marginBottom: 16 }} /> : null}
+      {error ? (
+        <Alert
+          type="error"
+          message={error}
+          showIcon
+          style={{ marginBottom: 16 }}
+          action={<Button size="small" onClick={() => void load()}>Thử lại</Button>}
+        />
+      ) : null}
       <Table<AuditLogRow>
         rowKey="id"
         loading={loading}
@@ -72,9 +154,9 @@ export default function AdminAuditPage() {
             title: "Hành động",
             dataIndex: "action",
             width: 220,
-            render: (value: string) => <Tag color={actionColor(value)}>{value}</Tag>,
+            render: (value: string) => <Tag color={actionColor(value)} title={value}>{actionLabel(value)}</Tag>,
           },
-          { title: "Đối tượng", dataIndex: "resource", width: 130 },
+          { title: "Đối tượng", dataIndex: "resource", width: 150, render: (value: string) => resourceLabel(value) },
           {
             title: "Mã",
             dataIndex: "resourceId",

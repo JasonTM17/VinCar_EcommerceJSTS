@@ -6,12 +6,13 @@ import { Alert, App, Button, Card, Descriptions, Form, Input, Popconfirm, Skelet
 import { ArrowLeftOutlined, CloudUploadOutlined, EyeOutlined, HistoryOutlined, SaveOutlined } from "@ant-design/icons";
 import { apiFetch } from "@/lib/api";
 import { apiErrorMessageVi } from "@/lib/api-error-vi";
+import { STORAGE_KEYS } from "@/lib/storage-keys";
 import type { AdminCmsPageDetail, CmsBlock } from "@/lib/cms";
 import { CmsBlocksEditor } from "@/components/admin/cms/CmsBlocksEditor";
 import { StatusTag } from "@/components/admin/antd/StatusTag";
 
 function token() {
-  return localStorage.getItem("autonova_token");
+  return localStorage.getItem(STORAGE_KEYS.token);
 }
 
 export default function AdminCmsEditor({ params }: { params: Promise<{ id: string }> }) {
@@ -101,18 +102,18 @@ export default function AdminCmsEditor({ params }: { params: Promise<{ id: strin
           <Card title="Thông tin chung & SEO" extra={<span className="font-mono text-xs text-slate-500">/cms/{page.slug}</span>}>
             <Form layout="vertical">
               <Form.Item label="Tiêu đề trang">
-                <Input value={title} onChange={(e) => setTitle(e.target.value)} />
+                <Input aria-label="Tiêu đề trang CMS" value={title} onChange={(e) => setTitle(e.target.value)} />
               </Form.Item>
               <div className="grid gap-x-4 md:grid-cols-2">
                 <Form.Item label="Tiêu đề SEO">
-                  <Input value={seoTitle} onChange={(e) => setSeoTitle(e.target.value)} placeholder="Tiêu đề hiển thị trên Google" />
+                  <Input aria-label="Tiêu đề SEO" value={seoTitle} onChange={(e) => setSeoTitle(e.target.value)} placeholder="Tiêu đề hiển thị trên công cụ tìm kiếm" />
                 </Form.Item>
                 <Form.Item label="Mô tả SEO">
-                  <Input value={seoDescription} onChange={(e) => setSeoDescription(e.target.value)} placeholder="Mô tả ngắn cho công cụ tìm kiếm" />
+                  <Input aria-label="Mô tả SEO" value={seoDescription} onChange={(e) => setSeoDescription(e.target.value)} placeholder="Mô tả ngắn cho công cụ tìm kiếm" />
                 </Form.Item>
               </div>
               <Form.Item label="Ghi chú phiên bản (revision)" style={{ marginBottom: 0 }}>
-                <Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Nội dung thay đổi ở lần lưu này" />
+                <Input aria-label="Ghi chú phiên bản" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Nội dung thay đổi ở lần lưu này" />
               </Form.Item>
             </Form>
           </Card>

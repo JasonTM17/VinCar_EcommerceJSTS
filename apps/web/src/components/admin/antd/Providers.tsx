@@ -6,7 +6,7 @@ import viVN from "antd/locale/vi_VN";
 
 /**
  * Nền tảng antd dùng chung toàn ứng dụng:
- * - ConfigProvider: theme AutoNova (xanh #003F87, bo góc 10, kế thừa font thân trang)
+ * - ConfigProvider: theme Lạc Việt EV (xanh #003F87, bo góc 10, kế thừa font thân trang)
  *   + locale vi-VN cho mọi component antd.
  * - Bọc trong <App> để message/notification/Modal.confirm nhận đúng theme,
  *   và cho phép các trang dùng App.useApp() để lấy message API.

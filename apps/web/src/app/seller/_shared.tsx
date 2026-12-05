@@ -3,10 +3,13 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { Avatar, Button, ConfigProvider, Layout, Menu, Select, Space, Tag, theme, Typography } from "antd";
+import { Alert, Avatar, Button, ConfigProvider, Layout, Menu, Select, Space, Tag, theme, Typography } from "antd";
 import type { MenuProps } from "antd";
 import { DashboardOutlined, LogoutOutlined, ShopOutlined } from "@ant-design/icons";
 import { apiFetch } from "@/lib/api";
+import { apiErrorMessageVi } from "@/lib/api-error-vi";
+import { STORAGE_KEYS } from "@/lib/storage-keys";
+import { statusLabelVi } from "@/components/admin/antd/StatusTag";
 import { useAuth } from "@/hooks/useAuth";
 
 /* ------------------------------------------------------------------ */
@@ -31,7 +34,7 @@ export const vnd = (value: string | number | bigint | null | undefined) => {
 };
 
 /** Auth token stored by the login page. */
-export const sellerToken = () => localStorage.getItem("autonova_token");
+export const sellerToken = () => localStorage.getItem(STORAGE_KEYS.token);
 
 export const formatDate = (iso: string) => new Date(iso).toLocaleDateString("vi-VN");
 
@@ -78,13 +81,22 @@ export function downloadCsvFile(
 
 export type DealerOption = { id: string; name: string; province?: string; city?: string };
 
-const SELLER_SCOPE_STORAGE_KEY = "autonova_seller_scope_dealer";
+const SELLER_SCOPE_STORAGE_KEY = STORAGE_KEYS.sellerScopeDealer;
 
 /**
- * Resolves dealer scope across `/seller`, `/seller/orders`, and `/seller/payouts`:
+ * Resolves dealer scope across `/seller`, `/seller/orders`, `/seller/stats`,
+ * `/seller/inventory`, and `/seller/payouts`:
  * - SELLER uses their JWT-bound dealer directly (needsManagerScope = false).
- * - ADMIN / DEALER_MANAGER pick which dealer showroom to inspect via URL `?dealerId=`
- *   or persisted localStorage preference.
+ * - ADMIN may inspect any active showroom.
+ * - DEALER_MANAGER is locked to the dealer bound to their account. The binding
+ *   is resolved through an UNPARAMETERIZED `/selling/overview` call because the
+ *   backend applies the same dealer-scope rule there; foreign URL/storage ids
+ *   are discarded and surfaced as a Vietnamese notice instead of being probed.
+ *
+ * The hook is fail-closed: if the scope cannot be resolved it returns
+ * `ready=false`, an empty dealer list, and `scopeError`. Pages must not fire a
+ * scoped `/selling/*` request in that state (and must never fall back to a
+ * hard-coded dealer id).
  */
 export function useSellerDealerScope() {
   const { user } = useAuth();
@@ -92,42 +104,95 @@ export function useSellerDealerScope() {
   const [dealers, setDealers] = useState<DealerOption[]>([]);
   const [dealerId, setDealerId] = useState<string>("");
   const [ready, setReady] = useState<boolean>(false);
+  const [scopeError, setScopeError] = useState<string>("");
+  const [scopeNotice, setScopeNotice] = useState<string>("");
+  const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
     if (!user) return;
     if (!needsManagerScope) {
+      setDealers([]);
+      setDealerId("");
+      setScopeError("");
+      setScopeNotice("");
       setReady(true);
       return;
     }
+
+    const role = user.role;
     let cancelled = false;
-    apiFetch<DealerOption[]>("/dealers")
-      .then((list) => {
-        if (cancelled) return;
-        const rows = Array.isArray(list) ? list : [];
-        setDealers(rows);
-        const urlDealer = new URLSearchParams(window.location.search).get("dealerId") ?? "";
+    setReady(false);
+    setDealers([]);
+    setDealerId("");
+    setScopeError("");
+    setScopeNotice("");
+
+    async function resolveScope() {
+      try {
+        const params = new URLSearchParams(window.location.search);
+        const urlDealer = params.get("dealerId") ?? "";
         const stored = localStorage.getItem(SELLER_SCOPE_STORAGE_KEY) ?? "";
-        const picked =
-          (urlDealer && rows.some((d) => d.id === urlDealer) && urlDealer) ||
-          (stored && rows.some((d) => d.id === stored) && stored) ||
-          rows[0]?.id ||
-          "dealer-hcm";
+        const requested = urlDealer || stored;
+        let rows: DealerOption[] = [];
+        let picked = "";
+        let notice = "";
+
+        if (role === "DEALER_MANAGER") {
+          // resolveDealerId() on the API pins DEALER_MANAGER to their bound
+          // dealer when dealerId is absent. Never trust URL/localStorage here.
+          const overview = await apiFetch<SellerOverview>("/selling/overview", { token: sellerToken() });
+          rows = [overview.dealer];
+          picked = overview.dealer.id;
+          if (requested && requested !== picked) {
+            notice = "Tài khoản quản lý đại lý chỉ xem được phòng trưng bày được gán; hệ thống đã chuyển về phòng trưng bày của bạn.";
+          }
+        } else {
+          const list = await apiFetch<DealerOption[]>("/dealers");
+          rows = (Array.isArray(list) ? list : []).filter((dealer) => dealer?.id && dealer?.name);
+          if (rows.length === 0) {
+            if (!cancelled) {
+              setScopeError("Chưa có phòng trưng bày hoạt động để giám sát. Vui lòng tạo hoặc kích hoạt đại lý trước.");
+            }
+            return;
+          }
+          picked =
+            (urlDealer && rows.some((d) => d.id === urlDealer) && urlDealer) ||
+            (stored && rows.some((d) => d.id === stored) && stored) ||
+            rows[0].id;
+        }
+
+        if (cancelled || !picked) return;
+        setDealers(rows);
         setDealerId(picked);
+        setScopeNotice(notice);
         localStorage.setItem(SELLER_SCOPE_STORAGE_KEY, picked);
         setReady(true);
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setDealerId("dealer-hcm");
-          setReady(true);
-        }
-      });
+      } catch (err) {
+        if (cancelled) return;
+        setDealers([]);
+        setDealerId("");
+        setReady(false);
+        setScopeError(
+          apiErrorMessageVi(err, {
+            403:
+              role === "DEALER_MANAGER"
+                ? "Tài khoản quản lý đại lý chưa được gắn với phòng trưng bày hợp lệ. Vui lòng liên hệ quản trị viên."
+                : "Tài khoản hiện tại không thể xác định phạm vi phòng trưng bày.",
+          }),
+        );
+      }
+    }
+
+    void resolveScope();
     return () => {
       cancelled = true;
     };
-  }, [user, needsManagerScope]);
+  }, [user, needsManagerScope, reloadKey]);
 
   const selectDealer = (nextId: string) => {
+    // The manager picker is display-only. Guard the state transition as well
+    // so a stale option or console-driven event cannot widen the client scope.
+    if (user?.role === "DEALER_MANAGER") return;
     setDealerId(nextId);
     if (typeof window !== "undefined") {
       localStorage.setItem(SELLER_SCOPE_STORAGE_KEY, nextId);
@@ -140,7 +205,10 @@ export function useSellerDealerScope() {
     dealers,
     dealerId,
     selectDealer,
-    ready: needsManagerScope ? ready && Boolean(dealerId) : Boolean(user),
+    scopeError,
+    scopeNotice,
+    retryScope: () => setReloadKey((value) => value + 1),
+    ready: needsManagerScope ? ready && Boolean(dealerId) && !scopeError : Boolean(user),
   };
 }
 
@@ -165,30 +233,80 @@ export function DealerScopeBar({
   dealers,
   dealerId,
   onSelect,
+  locked = false,
+  notice = "",
+  error = "",
+  onRetry,
 }: {
   dealers: DealerOption[];
   dealerId: string;
   onSelect: (id: string) => void;
+  locked?: boolean;
+  notice?: string;
+  error?: string;
+  onRetry?: () => void;
 }) {
+  if (error) {
+    return (
+      <Alert
+        type="error"
+        showIcon
+        message="Không xác định được phạm vi phòng trưng bày"
+        description={error}
+        action={
+          onRetry ? (
+            <Button size="small" onClick={onRetry}>
+              Thử lại
+            </Button>
+          ) : undefined
+        }
+      />
+    );
+  }
   if (dealers.length === 0) return null;
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-blue-200 bg-blue-50/70 px-4 py-2.5">
-      <div className="flex items-center gap-2 text-xs text-slate-700">
-        <Tag color="blue" style={{ marginInlineEnd: 0 }}>
-          Chế độ Giám sát Đại lý
-        </Tag>
-        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-          Đang xem số liệu bán hàng theo từng Showroom:
-        </Typography.Text>
+    <div className="space-y-2">
+      {notice && <Alert type="warning" showIcon message={notice} />}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-blue-200 bg-blue-50/70 px-4 py-2.5">
+        <div className="flex items-center gap-2 text-xs text-slate-700">
+          <Tag color="blue" style={{ marginInlineEnd: 0 }}>
+            Chế độ giám sát đại lý
+          </Tag>
+          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+            {locked ? "Phòng trưng bày được gán:" : "Đang xem số liệu bán hàng theo phòng trưng bày:"}
+          </Typography.Text>
+        </div>
+        <Select
+          value={dealerId}
+          onChange={onSelect}
+          options={dealers.map((d) => ({ label: d.name, value: d.id }))}
+          style={{ minWidth: 260 }}
+          disabled={locked}
+          aria-label={locked ? "Phòng trưng bày được gán" : "Chọn phòng trưng bày theo dõi"}
+        />
       </div>
-      <Select
-        value={dealerId}
-        onChange={onSelect}
-        options={dealers.map((d) => ({ label: d.name, value: d.id }))}
-        style={{ minWidth: 260 }}
-        aria-label="Chọn showroom theo dõi"
-      />
     </div>
+  );
+}
+
+/** True when manager scope resolution failed and selling data must stay hidden. */
+export function isSellerScopeBlocked(scope: Pick<ReturnType<typeof useSellerDealerScope>, "needsManagerScope" | "scopeError">) {
+  return scope.needsManagerScope && Boolean(scope.scopeError);
+}
+
+/** Single wiring point for the showroom picker/error/notice across seller pages. */
+export function DealerScopeGate({ scope }: { scope: ReturnType<typeof useSellerDealerScope> }) {
+  if (!scope.needsManagerScope) return null;
+  return (
+    <DealerScopeBar
+      dealers={scope.dealers}
+      dealerId={scope.dealerId}
+      onSelect={scope.selectDealer}
+      locked={scope.role === "DEALER_MANAGER"}
+      notice={scope.scopeNotice}
+      error={scope.scopeError}
+      onRetry={scope.retryScope}
+    />
   );
 }
 
@@ -306,7 +424,8 @@ const STATUS_TAG_COLORS: Record<string, string> = {
 
 /** The single status chip helper reused by every seller page. */
 export function statusTag(status: string) {
-  return <Tag color={STATUS_TAG_COLORS[status] ?? "default"}>{status}</Tag>;
+  const key = status.trim().toUpperCase();
+  return <Tag color={STATUS_TAG_COLORS[key] ?? "default"}>{statusLabelVi(key)}</Tag>;
 }
 
 /* ------------------------------------------------------------------ */
@@ -402,7 +521,7 @@ export function SellerHeader() {
         {user ? (
           <Space size={8} align="center" style={{ flexShrink: 0 }}>
             <Tag color={user.role === "ADMIN" ? "blue" : user.role === "DEALER_MANAGER" ? "cyan" : "green"} style={{ marginInlineEnd: 0 }}>
-              {user.role === "ADMIN" ? "Admin" : user.role === "DEALER_MANAGER" ? "Quản lý đại lý" : "Seller"}
+              {user.role === "ADMIN" ? "Quản trị viên" : user.role === "DEALER_MANAGER" ? "Quản lý đại lý" : "Người bán"}
             </Tag>
             <Avatar size={28} style={{ backgroundColor: "#0066CC", fontSize: 12, fontWeight: 800 }}>
               {user.name.slice(0, 1).toUpperCase()}

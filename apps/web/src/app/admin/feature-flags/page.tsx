@@ -6,9 +6,10 @@ import type { TableProps } from "antd";
 import { SyncOutlined } from "@ant-design/icons";
 import { apiFetch } from "@/lib/api";
 import { apiErrorMessageVi } from "@/lib/api-error-vi";
+import { STORAGE_KEYS } from "@/lib/storage-keys";
 import { TableEmpty } from "@/components/admin/antd/TableEmpty";
 
-const token = () => localStorage.getItem("autonova_token");
+const token = () => localStorage.getItem(STORAGE_KEYS.token);
 
 type FeatureFlag = {
   key: string;
@@ -76,7 +77,7 @@ export default function AdminFeatureFlagsPage() {
       });
       // Refetch so enabled/updatedAt always match what the server actually stored.
       await load();
-      void message.success(`${flag.key} → ${enabled ? "BẬT" : "TẮT"}`);
+      void message.success(`${flag.key} → ${enabled ? "Đang bật" : "Đã tắt"}`);
     } catch (e) {
       setError(apiErrorMessageVi(e));
     } finally {
@@ -133,7 +134,7 @@ export default function AdminFeatureFlagsPage() {
     <Space orientation="vertical" size={16} style={{ width: "100%" }}>
       {error ? <Alert type="error" showIcon message={error} /> : null}
 
-      <Card title="Chỉ mục kiến thức RAG" size="small" extra={<Button icon={<SyncOutlined />} loading={reindexing} onClick={() => void reindex()}>Dựng lại</Button>}>
+      <Card title="Chỉ mục tri thức truy xuất" size="small" extra={<Button icon={<SyncOutlined />} loading={reindexing} onClick={() => void reindex()}>Dựng lại</Button>}>
         {status ? (
           <Space orientation="vertical" size={4}>
             <Space wrap size={8}>
@@ -153,7 +154,7 @@ export default function AdminFeatureFlagsPage() {
         )}
       </Card>
 
-      <Card title="Cờ tính năng (Feature flags)" size="small">
+      <Card title="Cờ tính năng" size="small">
         <Table<FeatureFlag>
           rowKey="key"
           size="small"

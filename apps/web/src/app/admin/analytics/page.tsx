@@ -5,6 +5,7 @@ import { Alert, App, Card, Segmented, Skeleton, Table, Typography } from "antd";
 import type { TableProps } from "antd";
 import { apiFetch } from "@/lib/api";
 import { apiErrorMessageVi } from "@/lib/api-error-vi";
+import { STORAGE_KEYS } from "@/lib/storage-keys";
 import { formatVND } from "@/lib/formatters";
 import { compactVnd } from "@/components/finance/TrendChart";
 import { KpiCard } from "@/components/admin/antd/KpiCard";
@@ -55,7 +56,7 @@ type SeriesResponse = {
 
 type FunnelRow = { key: string; label: string; value: number; color: string };
 
-const token = () => localStorage.getItem("autonova_token");
+const token = () => localStorage.getItem(STORAGE_KEYS.token);
 
 const num = (value: number | string | null | undefined) => Number(value ?? 0);
 const pct = (value: number | null | undefined) => `${num(value).toLocaleString("vi-VN", { maximumFractionDigits: 2 })}%`;
@@ -192,16 +193,16 @@ export default function AdminAnalytics() {
         ["Tỉ lệ đặt cọc", pct(dashboard.orders?.conversionRate)],
         ["Tiền cọc đã thu", formatVND(dashboard.money?.depositsCollectedVnd)],
         ["Hoàn tiền đang chờ", formatVND(dashboard.money?.refundsPendingVnd)],
-        ["Chi tiêu marketing 30 ngày", formatVND(dashboard.marketing?.spendVnd30d)],
+        ["Chi tiêu tiếp thị 30 ngày", formatVND(dashboard.marketing?.spendVnd30d)],
         ["Giá trị quy về 30 ngày", formatVND(dashboard.marketing?.attributedValueVnd30d)],
-        ["ROAS 30 ngày", dashboard.marketing?.roas30d == null ? "—" : `${num(dashboard.marketing.roas30d).toLocaleString("vi-VN", { maximumFractionDigits: 2 })}x`],
-        ["Người đăng ký newsletter", num(dashboard.marketing?.newsletterSubscribers).toLocaleString("vi-VN")],
+        ["Doanh thu trên chi phí quảng cáo 30 ngày", dashboard.marketing?.roas30d == null ? "—" : `${num(dashboard.marketing.roas30d).toLocaleString("vi-VN", { maximumFractionDigits: 2 })}x`],
+        ["Người đăng ký bản tin", num(dashboard.marketing?.newsletterSubscribers).toLocaleString("vi-VN")],
       ]
     : [];
 
   const vehicleColumns: TableProps<VehicleRow>["columns"] = [
     { title: "Xe", dataIndex: "modelName", render: (value: string, row) => <span className="font-semibold">{value}</span> },
-    { title: "Slug", dataIndex: "modelSlug", render: (value: string | null) => <span className="font-mono text-xs">{value ?? "—"}</span> },
+    { title: "Đường dẫn", dataIndex: "modelSlug", render: (value: string | null) => <span className="font-mono text-xs">{value ?? "—"}</span> },
     { title: "Đơn hàng", dataIndex: "orders", render: (value: number) => num(value).toLocaleString("vi-VN") },
     { title: "Doanh thu", dataIndex: "revenueVnd", render: (value: string | number) => formatVND(value) },
   ];
@@ -237,6 +238,7 @@ export default function AdminAnalytics() {
         title="Chuỗi thời gian"
         extra={
           <Segmented
+            aria-label="Khoảng thời gian thống kê"
             value={days}
             onChange={(value) => setDays(String(value))}
             options={[
@@ -288,7 +290,7 @@ export default function AdminAnalytics() {
               </div>
               <div>
                 <Typography.Title level={5} style={{ marginBottom: 8 }}>
-                  Đăng ký newsletter theo ngày
+                  Đăng ký bản tin theo ngày
                 </Typography.Title>
                 <BarChart
                   data={seriesDays.map((day) => ({ label: day.date, value: num(day.newsletterSubscribes) }))}
@@ -299,7 +301,7 @@ export default function AdminAnalytics() {
             </div>
             <div>
               <Typography.Title level={5} style={{ marginBottom: 8 }}>
-                Sự kiện marketing trong kỳ (theo loại)
+                Sự kiện tiếp thị trong kỳ (theo loại)
               </Typography.Title>
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
                 {[
@@ -347,6 +349,7 @@ export default function AdminAnalytics() {
         title="Xe bán chạy trong kỳ"
         extra={
           <Segmented
+            aria-label="Cách xếp hạng xe bán chạy"
             value={vehicleTab}
             onChange={(value) => setVehicleTab(value as "byOrders" | "byRevenue")}
             options={[

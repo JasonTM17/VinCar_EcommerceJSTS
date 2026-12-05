@@ -6,6 +6,7 @@ import type { DatePickerProps, TableProps } from "antd";
 import { PlusOutlined } from "@ant-design/icons";
 import { apiFetch } from "@/lib/api";
 import { apiErrorMessageVi } from "@/lib/api-error-vi";
+import { STORAGE_KEYS } from "@/lib/storage-keys";
 import { StatusTag } from "@/components/admin/antd/StatusTag";
 import { TableEmpty } from "@/components/admin/antd/TableEmpty";
 import { KpiCard } from "@/components/admin/antd/KpiCard";
@@ -69,7 +70,7 @@ type CampaignSeriesDay = {
   attributedValueVnd: string | number;
 };
 
-/** GET /admin/campaigns/:id/stats — per-campaign deep dive (funnel, ROAS, coupons, 30d series). */
+/** GET /admin/campaigns/:id/stats — số liệu sâu theo chiến dịch (phễu, hiệu suất chi tiêu, mã giảm giá, chuỗi 30 ngày). */
 type CampaignDetail = {
   campaignId: string;
   code: string;
@@ -140,6 +141,26 @@ const CAMPAIGN_CHANNELS = ["EMAIL", "SMS", "PUSH", "BANNER", "SOCIAL", "AFFILIAT
 const CAMPAIGN_OBJECTIVES = ["AWARENESS", "TRAFFIC", "LEADS", "SALES"];
 const COUPON_TYPES = ["PERCENTAGE", "FIXED"];
 
+const CAMPAIGN_CHANNEL_LABELS: Record<string, string> = {
+  EMAIL: "Thư điện tử",
+  SMS: "Tin nhắn",
+  PUSH: "Thông báo đẩy",
+  BANNER: "Biểu ngữ",
+  SOCIAL: "Mạng xã hội",
+  AFFILIATE: "Đối tác liên kết",
+};
+const CAMPAIGN_OBJECTIVE_LABELS: Record<string, string> = {
+  AWARENESS: "Nhận biết thương hiệu",
+  TRAFFIC: "Lượt truy cập",
+  LEADS: "Khách tiềm năng",
+  SALES: "Doanh số",
+};
+const COUPON_TYPE_LABELS: Record<string, string> = {
+  PERCENTAGE: "Theo phần trăm",
+  FIXED: "Số tiền cố định",
+};
+const enumLabel = (labels: Record<string, string>, value: string | undefined) => labels[value ?? ""] ?? value ?? "—";
+
 /** Giá trị DatePicker (dayjs) — lấy từ tham số `date` của disabledDate, luôn là Dayjs đơn. */
 type PickerValue = NonNullable<Parameters<NonNullable<DatePickerProps["disabledDate"]>>[0]>;
 
@@ -148,7 +169,7 @@ const vnd = (value: string | number | null | undefined) => `${Number(value ?? 0)
 const num = (value: number | string | null | undefined) => Number(value ?? 0);
 const metric = (value: number | null | undefined, suffix: string) =>
   `${Number(value ?? 0).toLocaleString("vi-VN", { maximumFractionDigits: 2 })}${suffix}`;
-const token = () => localStorage.getItem("autonova_token");
+const token = () => localStorage.getItem(STORAGE_KEYS.token);
 
 /** Mini hand-rolled CSS bar chart for the 30-day per-campaign series (no chart dependency). */
 function MiniBars({ data, color, format }: { data: Array<{ label: string; value: number }>; color: string; format: (v: number) => string }) {
@@ -183,7 +204,7 @@ function CampaignSeriesDetail({ detail, loading }: { detail?: CampaignDetail; lo
             ["Đã bấm", funnel.clicked],
             ["Đăng ký", funnel.subscribed],
             ["Quy đổi", funnel.converted],
-            ["Lượt dùng coupon", detail.couponRedemptions],
+            ["Lượt dùng mã giảm giá", detail.couponRedemptions],
           ] as Array<[string, number]>
         ).map(([label, value]) => (
           <span key={label} className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 py-1 text-xs">
@@ -192,7 +213,7 @@ function CampaignSeriesDetail({ detail, loading }: { detail?: CampaignDetail; lo
           </span>
         ))}
         <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 py-1 text-xs">
-          <span className="text-slate-500">Giảm giá coupon</span>
+          <span className="text-slate-500">Giảm giá từ mã ưu đãi</span>
           <strong>{vnd(detail.couponDiscountVnd)}</strong>
         </span>
       </div>
@@ -226,6 +247,7 @@ export default function AdminMarketing() {
   const [banners, setBanners] = useState<BannerRow[]>([]);
   const [campaignDetails, setCampaignDetails] = useState<Record<string, CampaignDetail>>({});
   const [statsBusy, setStatsBusy] = useState(false);
+  const [statsError, setStatsError] = useState("");
   const [expandedCampaignId, setExpandedCampaignId] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -271,14 +293,15 @@ export default function AdminMarketing() {
   /** Per-campaign deep stats from GET /admin/campaigns/:id/stats (bounded to the first 50 campaigns). */
   const loadCampaignStats = useCallback(async (list: Campaign[]) => {
     setStatsBusy(true);
+    setStatsError("");
     try {
       const auth = { token: token() };
       const entries = await Promise.all(
         list.slice(0, 50).map(async (c) => [c.id, await apiFetch<CampaignDetail>(`/admin/campaigns/${c.id}/stats`, auth)] as const),
       );
       setCampaignDetails(Object.fromEntries(entries));
-    } catch {
-      // Chi tiết từng chiến dịch là best-effort: bảng vẫn hiển thị từ stats của endpoint list.
+    } catch (e) {
+      setStatsError(apiErrorMessageVi(e));
     } finally {
       setStatsBusy(false);
     }
@@ -324,6 +347,10 @@ export default function AdminMarketing() {
   async function createCampaign() {
     if (!cCode.trim() || !cName.trim() || !cStartsAt || !cEndsAt) {
       setError("Vui lòng nhập đầy đủ mã, tên và thời gian bắt đầu/kết thúc của chiến dịch.");
+      return;
+    }
+    if (cStartsAt.valueOf() > cEndsAt.valueOf()) {
+      setError("Thời điểm bắt đầu chiến dịch phải trước hoặc bằng thời điểm kết thúc.");
       return;
     }
     const budget = cBudget.trim() ? Number(cBudget) : 0;
@@ -448,12 +475,16 @@ export default function AdminMarketing() {
 
   async function saveBanner() {
     if (!bTitle.trim() || !bImage.trim()) {
-      setError("Vui lòng nhập tiêu đề và ảnh banner.");
+      setError("Vui lòng nhập tiêu đề và ảnh biểu ngữ.");
       return;
     }
     const priority = Number(bPriority || "0");
     if (!Number.isInteger(priority) || priority < 0 || priority > 10000) {
       setError("Độ ưu tiên phải là số nguyên từ 0 đến 10000.");
+      return;
+    }
+    if (bStartsAt && bEndsAt && new Date(bStartsAt).getTime() > new Date(bEndsAt).getTime()) {
+      setError("Thời điểm bắt đầu biểu ngữ phải trước hoặc bằng thời điểm kết thúc.");
       return;
     }
     const body = {
@@ -472,10 +503,10 @@ export default function AdminMarketing() {
     try {
       if (bannerId) {
         await apiFetch(`/admin/banners/${bannerId}`, { method: "PATCH", token: token(), body: JSON.stringify(body) });
-        setNotice("Đã cập nhật banner.");
+        setNotice("Đã cập nhật biểu ngữ.");
       } else {
         await apiFetch("/admin/banners", { method: "POST", token: token(), body: JSON.stringify(body) });
-        setNotice("Đã tạo banner.");
+        setNotice("Đã tạo biểu ngữ.");
       }
       setShowBannerForm(false);
       await load();
@@ -496,7 +527,7 @@ export default function AdminMarketing() {
         token: token(),
         body: JSON.stringify({ status }),
       });
-      setNotice(status === "HIDDEN" ? "Đã ẩn banner." : "Đã hiện banner.");
+      setNotice(status === "HIDDEN" ? "Đã ẩn biểu ngữ." : "Đã hiện biểu ngữ.");
       await load();
     } catch (e) {
       setError(apiErrorMessageVi(e));
@@ -508,7 +539,11 @@ export default function AdminMarketing() {
   async function createCoupon() {
     const code = pCode.trim().toUpperCase();
     if (!code || !pName.trim() || !pValue.trim() || !pStartsAt || !pEndsAt) {
-      setError("Vui lòng nhập đầy đủ mã, tên, giá trị và thời gian bắt đầu/kết thúc của coupon.");
+      setError("Vui lòng nhập đầy đủ mã, tên, giá trị và thời gian bắt đầu/kết thúc của mã giảm giá.");
+      return;
+    }
+    if (pStartsAt.valueOf() > pEndsAt.valueOf()) {
+      setError("Thời điểm bắt đầu mã giảm giá phải trước hoặc bằng thời điểm kết thúc.");
       return;
     }
     const value = Number(pValue);
@@ -517,7 +552,7 @@ export default function AdminMarketing() {
       return;
     }
     if (pType === "PERCENTAGE" && value > 5000) {
-      setError("Giá trị PERCENTAGE tính theo basis points, tối đa 5000 (500 = 5%).");
+      setError("Giá trị theo phần trăm tính bằng điểm cơ sở, tối đa 5000 (500 = 5%).");
       return;
     }
     const perUser = pPerUserLimit.trim() ? Number(pPerUserLimit) : 1;
@@ -550,7 +585,7 @@ export default function AdminMarketing() {
         token: token(),
         body: JSON.stringify(body),
       });
-      setNotice(`Đã tạo coupon ${code}.`);
+      setNotice(`Đã tạo mã giảm giá ${code}.`);
       setPCode("");
       setPName("");
       setPValue("");
@@ -579,7 +614,7 @@ export default function AdminMarketing() {
         token: token(),
         body: JSON.stringify({ status }),
       });
-      setNotice("Đã cập nhật trạng thái coupon.");
+      setNotice("Đã cập nhật trạng thái mã giảm giá.");
       await load();
     } catch (e) {
       setError(apiErrorMessageVi(e));
@@ -593,9 +628,9 @@ export default function AdminMarketing() {
         ["Chiến dịch đang chạy", String(overview.campaigns?.running ?? 0)],
         ["Tổng chi tiêu", vnd(overview.campaigns?.totalSpendVnd ?? "0")],
         ["Giá trị quy về chiến dịch", vnd(overview.campaigns?.attributedValueVnd ?? "0")],
-        ["Coupon đang hoạt động", String(overview.coupons?.active ?? 0)],
-        ["Lượt dùng coupon", String(overview.coupons?.totalRedemptions ?? 0)],
-        ["Người đăng ký newsletter", String(overview.newsletter?.subscribers ?? 0)],
+        ["Mã giảm giá đang hoạt động", String(overview.coupons?.active ?? 0)],
+        ["Lượt dùng mã giảm giá", String(overview.coupons?.totalRedemptions ?? 0)],
+        ["Người đăng ký bản tin", String(overview.newsletter?.subscribers ?? 0)],
       ]
     : [];
 
@@ -610,8 +645,8 @@ export default function AdminMarketing() {
       dataIndex: "name",
       render: (value: string) => <span className="font-semibold">{value}</span>,
     },
-    { title: "Kênh", dataIndex: "channel" },
-    { title: "Mục tiêu", dataIndex: "objective" },
+    { title: "Kênh", dataIndex: "channel", render: (value: string) => enumLabel(CAMPAIGN_CHANNEL_LABELS, value) },
+    { title: "Mục tiêu", dataIndex: "objective", render: (value: string) => enumLabel(CAMPAIGN_OBJECTIVE_LABELS, value) },
     { title: "Trạng thái", dataIndex: "status", render: (value: string) => <StatusTag status={value} /> },
     { title: "Ngân sách", dataIndex: "budgetVnd", render: (value: string | number | undefined) => vnd(value) },
     { title: "Chi tiêu", render: (_, c) => vnd(c.stats?.spendVnd ?? "0") },
@@ -620,9 +655,9 @@ export default function AdminMarketing() {
     { title: "Đã mở", render: (_, c) => Number(c.stats?.opened ?? 0).toLocaleString("vi-VN") },
     { title: "Đã bấm", render: (_, c) => Number(c.stats?.clicked ?? 0).toLocaleString("vi-VN") },
     { title: "Đăng ký", render: (_, c) => Number(c.stats?.subscribed ?? 0).toLocaleString("vi-VN") },
-    { title: "CTR", render: (_, c) => metric(c.stats?.ctr, "%") },
-    { title: "CVR", render: (_, c) => metric(c.stats?.cvr, "%") },
-    { title: "ROAS", render: (_, c) => (c.stats?.roas == null ? "—" : metric(c.stats.roas, "x")) },
+    { title: "Tỷ lệ bấm", render: (_, c) => metric(c.stats?.ctr, "%") },
+    { title: "Tỷ lệ chuyển đổi", render: (_, c) => metric(c.stats?.cvr, "%") },
+    { title: "Doanh thu/chi phí", render: (_, c) => (c.stats?.roas == null ? "—" : metric(c.stats.roas, "x")) },
     {
       title: "Thao tác",
       render: (_, c) => (
@@ -700,14 +735,14 @@ export default function AdminMarketing() {
     { title: "Chi tiêu", render: (_, c) => vnd(campaignDetails[c.id]?.spendVnd ?? c.stats?.spendVnd ?? "0") },
     { title: "Giá trị quy về", render: (_, c) => vnd(campaignDetails[c.id]?.attributedValueVnd ?? c.stats?.convertedValueVnd ?? "0") },
     {
-      title: "ROAS",
+      title: "Doanh thu/chi phí",
       render: (_, c) => {
         const roas = campaignDetails[c.id]?.roas ?? c.stats?.roas;
         return roas == null ? "—" : metric(roas, "x");
       },
     },
-    { title: "Lượt dùng coupon", render: (_, c) => num(campaignDetails[c.id]?.couponRedemptions).toLocaleString("vi-VN") },
-    { title: "Giảm giá coupon", render: (_, c) => vnd(campaignDetails[c.id]?.couponDiscountVnd ?? 0) },
+    { title: "Lượt dùng mã giảm giá", render: (_, c) => num(campaignDetails[c.id]?.couponRedemptions).toLocaleString("vi-VN") },
+    { title: "Giảm giá từ mã ưu đãi", render: (_, c) => vnd(campaignDetails[c.id]?.couponDiscountVnd ?? 0) },
   ];
 
   const couponColumns: TableProps<Coupon>["columns"] = [
@@ -721,7 +756,7 @@ export default function AdminMarketing() {
       dataIndex: "name",
       render: (value: string) => <span className="font-semibold">{value}</span>,
     },
-    { title: "Loại", dataIndex: "discountType" },
+    { title: "Loại", dataIndex: "discountType", render: (value: string) => enumLabel(COUPON_TYPE_LABELS, value) },
     { title: "Giá trị", render: (_, c) => couponValueText(c) },
     { title: "Đơn tối thiểu", render: (_, c) => vnd(c.minOrderVnd ?? 0) },
     {
@@ -738,7 +773,7 @@ export default function AdminMarketing() {
       render: (_, c) =>
         c.status === "ACTIVE" ? (
           <Popconfirm
-            title="Tắt coupon này?"
+            title="Tắt mã giảm giá này?"
             okText="Tắt"
             cancelText="Hủy"
             okButtonProps={{ danger: true }}
@@ -757,7 +792,7 @@ export default function AdminMarketing() {
   ];
 
   const subscriberColumns: TableProps<Subscriber>["columns"] = [
-    { title: "Email", dataIndex: "email" },
+    { title: "Thư điện tử", dataIndex: "email" },
     { title: "Trạng thái", dataIndex: "status", render: (value: string) => <StatusTag status={value} /> },
     {
       title: "Ngày đăng ký",
@@ -769,7 +804,7 @@ export default function AdminMarketing() {
   return (
     <div className="space-y-6">
       {error && <Alert type="error" showIcon message={error} />}
-      <Typography.Title level={3} style={{ marginTop: 0, marginBottom: 0 }}>Vận hành Marketing</Typography.Title>
+      <Typography.Title level={3} style={{ marginTop: 0, marginBottom: 0 }}>Vận hành tiếp thị</Typography.Title>
 
       {!loaded ? (
         <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-6" aria-hidden="true">
@@ -808,7 +843,7 @@ export default function AdminMarketing() {
             emptyText: (
               <TableEmpty
                 title="Chưa có chiến dịch"
-                hint="Nhấn “Tạo mới” ở góc trên bên phải để tạo chiến dịch marketing đầu tiên."
+                hint="Nhấn “Tạo mới” ở góc trên bên phải để tạo chiến dịch tiếp thị đầu tiên."
               />
             ),
           }}
@@ -830,27 +865,30 @@ export default function AdminMarketing() {
           </Typography.Paragraph>
           <Form layout="vertical" className="grid gap-x-6 sm:grid-cols-2">
             <Form.Item label="Mã chiến dịch">
-              <Input value={cCode} onChange={(e) => setCCode(e.target.value)} placeholder="SUMMER_2025" />
+              <Input aria-label="Mã chiến dịch" value={cCode} onChange={(e) => setCCode(e.target.value)} placeholder="HE_2026" />
             </Form.Item>
             <Form.Item label="Tên chiến dịch">
-              <Input value={cName} onChange={(e) => setCName(e.target.value)} placeholder="Flash sale hè" />
+              <Input aria-label="Tên chiến dịch" value={cName} onChange={(e) => setCName(e.target.value)} placeholder="Ưu đãi hè" />
             </Form.Item>
             <Form.Item label="Kênh">
               <Select
+                aria-label="Kênh chiến dịch"
                 value={cChannel}
                 onChange={(value) => setCChannel(value)}
-                options={CAMPAIGN_CHANNELS.map((ch) => ({ label: ch, value: ch }))}
+                options={CAMPAIGN_CHANNELS.map((ch) => ({ label: enumLabel(CAMPAIGN_CHANNEL_LABELS, ch), value: ch }))}
               />
             </Form.Item>
             <Form.Item label="Mục tiêu">
               <Select
+                aria-label="Mục tiêu chiến dịch"
                 value={cObjective}
                 onChange={(value) => setCObjective(value)}
-                options={CAMPAIGN_OBJECTIVES.map((o) => ({ label: o, value: o }))}
+                options={CAMPAIGN_OBJECTIVES.map((o) => ({ label: enumLabel(CAMPAIGN_OBJECTIVE_LABELS, o), value: o }))}
               />
             </Form.Item>
             <Form.Item label="Ngân sách (₫)">
               <Input
+                aria-label="Ngân sách chiến dịch"
                 type="number"
                 min={0}
                 value={cBudget}
@@ -859,10 +897,10 @@ export default function AdminMarketing() {
               />
             </Form.Item>
             <Form.Item label="Bắt đầu">
-              <DatePicker showTime value={cStartsAt} onChange={(value) => setCStartsAt(value)} className="w-full" />
+              <DatePicker aria-label="Thời điểm bắt đầu chiến dịch" showTime value={cStartsAt} onChange={(value) => setCStartsAt(value)} className="w-full" />
             </Form.Item>
             <Form.Item label="Kết thúc">
-              <DatePicker showTime value={cEndsAt} onChange={(value) => setCEndsAt(value)} className="w-full" />
+              <DatePicker aria-label="Thời điểm kết thúc chiến dịch" showTime value={cEndsAt} onChange={(value) => setCEndsAt(value)} className="w-full" />
             </Form.Item>
           </Form>
         </Modal>
@@ -876,6 +914,20 @@ export default function AdminMarketing() {
           </Typography.Text>
         }
       >
+        {statsError && (
+          <Alert
+            type="error"
+            showIcon
+            message="Không tải được thống kê chi tiết chiến dịch."
+            description={statsError}
+            action={
+              <Button size="small" onClick={() => void loadCampaignStats(campaigns)}>
+                Thử lại
+              </Button>
+            }
+            style={{ marginBottom: 12 }}
+          />
+        )}
         <Table<Campaign>
           size="middle"
           rowKey="id"
@@ -892,7 +944,7 @@ export default function AdminMarketing() {
             emptyText: (
               <TableEmpty
                 title="Chưa có chiến dịch"
-                hint="Tạo chiến dịch ở bảng bên trên để xem phễu, ROAS và lượt dùng coupon chi tiết."
+                hint="Tạo chiến dịch ở bảng bên trên để xem phễu, hiệu suất chi tiêu và lượt dùng mã giảm giá chi tiết."
               />
             ),
           }}
@@ -902,11 +954,11 @@ export default function AdminMarketing() {
       </Card>
 
       <Card
-        title="Coupon"
+        title="Mã giảm giá"
         extra={
           <Space wrap>
             <Typography.Text type="secondary">
-              {loaded ? `${coupons.length} coupon` : "Đang tải dữ liệu…"}
+              {loaded ? `${coupons.length} mã giảm giá` : "Đang tải dữ liệu…"}
             </Typography.Text>
             <Button type="primary" icon={<PlusOutlined />} onClick={() => setShowCouponForm(true)}>
               Tạo mới
@@ -923,7 +975,7 @@ export default function AdminMarketing() {
           locale={{
             emptyText: (
               <TableEmpty
-                title="Chưa có coupon"
+                title="Chưa có mã giảm giá"
                 hint="Nhấn “Tạo mới” ở góc trên bên phải để tạo mã giảm giá đầu tiên."
               />
             ),
@@ -933,8 +985,8 @@ export default function AdminMarketing() {
         />
         <Modal
           open={showCouponForm}
-          title="Tạo mới coupon"
-          okText="Tạo coupon"
+          title="Tạo mới mã giảm giá"
+          okText="Tạo mã giảm giá"
           cancelText="Hủy"
           confirmLoading={busy}
           onOk={() => void createCoupon()}
@@ -942,30 +994,32 @@ export default function AdminMarketing() {
           width={720}
         >
           <Typography.Paragraph type="secondary" style={{ fontSize: 12 }}>
-            Điền thông tin rồi nhấn “Tạo coupon” — form sẽ tự reset sau khi tạo.
+            Điền thông tin rồi nhấn “Tạo mã giảm giá” — form sẽ tự reset sau khi tạo.
           </Typography.Paragraph>
           <Form layout="vertical" className="grid gap-x-6 sm:grid-cols-2">
-            <Form.Item label="Mã coupon">
-              <Input value={pCode} onChange={(e) => setPCode(e.target.value.toUpperCase())} placeholder="SUMMER10" />
+            <Form.Item label="Mã giảm giá">
+              <Input aria-label="Mã giảm giá" value={pCode} onChange={(e) => setPCode(e.target.value.toUpperCase())} placeholder="HE10" />
             </Form.Item>
-            <Form.Item label="Tên coupon">
-              <Input value={pName} onChange={(e) => setPName(e.target.value)} placeholder="Giảm 10% mùa hè" />
+            <Form.Item label="Tên mã giảm giá">
+              <Input aria-label="Tên mã giảm giá" value={pName} onChange={(e) => setPName(e.target.value)} placeholder="Giảm 10% mùa hè" />
             </Form.Item>
             <Form.Item label="Loại giảm giá">
               <Select
+                aria-label="Loại mã giảm giá"
                 value={pType}
                 onChange={(value) => setPType(value)}
-                options={COUPON_TYPES.map((t) => ({ label: t, value: t }))}
+                options={COUPON_TYPES.map((t) => ({ label: enumLabel(COUPON_TYPE_LABELS, t), value: t }))}
               />
             </Form.Item>
             <Form.Item
               label="Giá trị"
-              extra="PERCENTAGE: basis points, tối đa 5000 (500 = 5%). FIXED: giá trị VND."
+              extra="Theo phần trăm: điểm cơ sở, tối đa 5000 (500 = 5%). Số tiền cố định: giá trị bằng đồng."
             >
-              <Input type="number" min={0} value={pValue} onChange={(e) => setPValue(e.target.value)} placeholder="500" />
+              <Input aria-label="Giá trị mã giảm giá" type="number" min={0} value={pValue} onChange={(e) => setPValue(e.target.value)} placeholder="500" />
             </Form.Item>
             <Form.Item label="Giảm tối đa (₫)">
               <Input
+                aria-label="Mức giảm tối đa của mã giảm giá"
                 type="number"
                 min={0}
                 value={pMaxDiscount}
@@ -975,6 +1029,7 @@ export default function AdminMarketing() {
             </Form.Item>
             <Form.Item label="Đơn hàng tối thiểu (₫)">
               <Input
+                aria-label="Giá trị đơn hàng tối thiểu của mã giảm giá"
                 type="number"
                 min={0}
                 value={pMinOrder}
@@ -983,13 +1038,14 @@ export default function AdminMarketing() {
               />
             </Form.Item>
             <Form.Item label="Bắt đầu">
-              <DatePicker showTime value={pStartsAt} onChange={(value) => setPStartsAt(value)} className="w-full" />
+              <DatePicker aria-label="Thời điểm bắt đầu mã giảm giá" showTime value={pStartsAt} onChange={(value) => setPStartsAt(value)} className="w-full" />
             </Form.Item>
             <Form.Item label="Kết thúc">
-              <DatePicker showTime value={pEndsAt} onChange={(value) => setPEndsAt(value)} className="w-full" />
+              <DatePicker aria-label="Thời điểm kết thúc mã giảm giá" showTime value={pEndsAt} onChange={(value) => setPEndsAt(value)} className="w-full" />
             </Form.Item>
             <Form.Item label="Giới hạn lượt dùng">
               <Input
+                aria-label="Giới hạn tổng lượt dùng mã giảm giá"
                 type="number"
                 min={1}
                 value={pUsageLimit}
@@ -998,14 +1054,14 @@ export default function AdminMarketing() {
               />
             </Form.Item>
             <Form.Item label="Giới hạn mỗi người">
-              <Input type="number" min={1} value={pPerUserLimit} onChange={(e) => setPPerUserLimit(e.target.value)} />
+              <Input aria-label="Giới hạn lượt dùng mỗi người" type="number" min={1} value={pPerUserLimit} onChange={(e) => setPPerUserLimit(e.target.value)} />
             </Form.Item>
           </Form>
         </Modal>
       </Card>
 
       <Card
-        title="Newsletter"
+        title="Bản tin"
         extra={
           <Typography.Text type="secondary">
             {loaded
@@ -1024,7 +1080,7 @@ export default function AdminMarketing() {
             emptyText: (
               <TableEmpty
                 title="Chưa có người đăng ký"
-                hint="Email khách đăng ký nhận bản tin từ trang chủ sẽ xuất hiện tại đây."
+                hint="Thư điện tử khách đăng ký nhận bản tin từ trang chủ sẽ xuất hiện tại đây."
               />
             ),
           }}
@@ -1034,12 +1090,12 @@ export default function AdminMarketing() {
       </Card>
 
       <Card
-        title="Banner storefront"
+        title="Biểu ngữ cửa hàng"
         extra={
           <Space wrap>
-            <Typography.Text type="secondary">{loaded ? `${banners.length} banner` : "Đang tải dữ liệu…"}</Typography.Text>
+            <Typography.Text type="secondary">{loaded ? `${banners.length} biểu ngữ` : "Đang tải dữ liệu…"}</Typography.Text>
             <Button type="primary" icon={<PlusOutlined />} onClick={() => openBanner()}>
-              Tạo banner
+              Tạo biểu ngữ
             </Button>
           </Space>
         }
@@ -1051,7 +1107,7 @@ export default function AdminMarketing() {
           pagination={{ pageSize: 10, hideOnSinglePage: true }}
           scroll={{ x: 880 }}
           locale={{
-            emptyText: <TableEmpty title="Chưa có banner" hint="Nhấn “Tạo banner” để thêm banner lên storefront." />,
+            emptyText: <TableEmpty title="Chưa có biểu ngữ" hint="Nhấn “Tạo biểu ngữ” để thêm biểu ngữ lên cửa hàng." />,
           }}
           dataSource={banners}
           columns={[
@@ -1082,7 +1138,7 @@ export default function AdminMarketing() {
                       Hiện
                     </Button>
                   ) : (
-                    <Popconfirm title="Ẩn banner này?" okText="Ẩn" cancelText="Hủy" onConfirm={() => setBannerVisibility(row, "HIDDEN")}>
+                    <Popconfirm title="Ẩn biểu ngữ này?" okText="Ẩn" cancelText="Hủy" onConfirm={() => setBannerVisibility(row, "HIDDEN")}>
                       <Button size="small" danger loading={busyId === row.id}>
                         Ẩn
                       </Button>
@@ -1095,7 +1151,7 @@ export default function AdminMarketing() {
         />
         <Modal
           open={showBannerForm}
-          title={bannerId ? "Sửa banner" : "Tạo banner"}
+          title={bannerId ? "Sửa biểu ngữ" : "Tạo biểu ngữ"}
           onCancel={() => setShowBannerForm(false)}
           onOk={() => void saveBanner()}
           confirmLoading={busy}
@@ -1104,35 +1160,35 @@ export default function AdminMarketing() {
         >
           <Form layout="vertical">
             <Form.Item label="Tiêu đề" required>
-              <Input aria-label="Tiêu đề banner" value={bTitle} onChange={(e) => setBTitle(e.target.value)} />
+              <Input aria-label="Tiêu đề biểu ngữ" value={bTitle} onChange={(e) => setBTitle(e.target.value)} />
             </Form.Item>
             <Form.Item label="Phụ đề">
-              <Input aria-label="Phụ đề banner" value={bSubtitle} onChange={(e) => setBSubtitle(e.target.value)} />
+              <Input aria-label="Phụ đề biểu ngữ" value={bSubtitle} onChange={(e) => setBSubtitle(e.target.value)} />
             </Form.Item>
             <Form.Item label="Ảnh" required>
-              <Input aria-label="Ảnh banner" value={bImage} onChange={(e) => setBImage(e.target.value)} />
+              <Input aria-label="Ảnh biểu ngữ" value={bImage} onChange={(e) => setBImage(e.target.value)} />
             </Form.Item>
             <Form.Item label="Liên kết">
-              <Input aria-label="Liên kết banner" value={bLink} onChange={(e) => setBLink(e.target.value)} />
+              <Input aria-label="Liên kết biểu ngữ" value={bLink} onChange={(e) => setBLink(e.target.value)} />
             </Form.Item>
             <Form.Item label="Vị trí">
-              <Select aria-label="Vị trí banner" value={bPlacement} onChange={setBPlacement} options={BANNER_PLACEMENTS} />
+              <Select aria-label="Vị trí biểu ngữ" value={bPlacement} onChange={setBPlacement} options={BANNER_PLACEMENTS} />
             </Form.Item>
             <Form.Item label="Ưu tiên">
               <Input
                 type="number"
                 min={0}
                 max={10000}
-                aria-label="Độ ưu tiên banner"
+                aria-label="Độ ưu tiên biểu ngữ"
                 value={bPriority}
                 onChange={(e) => setBPriority(e.target.value)}
               />
             </Form.Item>
             <Form.Item label="Bắt đầu">
-              <Input type="datetime-local" aria-label="Bắt đầu hiển thị banner" value={bStartsAt} onChange={(e) => setBStartsAt(e.target.value)} />
+              <Input type="datetime-local" aria-label="Bắt đầu hiển thị biểu ngữ" value={bStartsAt} onChange={(e) => setBStartsAt(e.target.value)} />
             </Form.Item>
             <Form.Item label="Kết thúc">
-              <Input type="datetime-local" aria-label="Kết thúc hiển thị banner" value={bEndsAt} onChange={(e) => setBEndsAt(e.target.value)} />
+              <Input type="datetime-local" aria-label="Kết thúc hiển thị biểu ngữ" value={bEndsAt} onChange={(e) => setBEndsAt(e.target.value)} />
             </Form.Item>
           </Form>
         </Modal>

@@ -37,7 +37,8 @@ import { TableEmpty } from "@/components/admin/antd/TableEmpty";
 import { DeltaPctChip } from "@/components/finance/StatDeltaCard";
 import { TrendChart } from "@/components/finance/TrendChart";
 import {
-  DealerScopeBar,
+  DealerScopeGate,
+  isSellerScopeBlocked,
   type MonthlyRevenue,
   type SellerOverview,
   type SellerOverviewOrder,
@@ -139,14 +140,14 @@ const REVENUE_COLUMNS: TableColumnsType<MonthlyRevenue> = [
     render: (value: number) => count(value),
   },
   {
-    title: "GMV",
+    title: "Giá trị giao dịch",
     dataIndex: "gmvVnd",
     key: "gmvVnd",
     align: "right",
     render: (value: string) => <Typography.Text strong>{vnd(value)}</Typography.Text>,
   },
   {
-    title: "Doanh thu netto",
+    title: "Doanh thu thuần",
     dataIndex: "netRevenueVnd",
     key: "netRevenueVnd",
     align: "right",
@@ -232,11 +233,11 @@ function SellerOverviewContent() {
 
   const kpiCards: KpiCard[] = overview
     ? [
-        { label: "GMV tổng giá trị", value: vnd(overview.money.gmvVnd), sub: `${count(overview.orders.total)} đơn tổng`, icon: <RiseOutlined /> },
-        { label: "Doanh thu netto", value: vnd(overview.money.netRevenueVnd), sub: "Sau chiết khấu & coupon", icon: <WalletOutlined /> },
-        { label: "Hoa hồng nền tảng", value: vnd(overview.money.commissionVnd), sub: `Take rate ~ ${effectiveTakeRate}%`, icon: <PercentageOutlined /> },
+        { label: "Tổng giá trị giao dịch", value: vnd(overview.money.gmvVnd), sub: `${count(overview.orders.total)} đơn tổng`, icon: <RiseOutlined /> },
+        { label: "Doanh thu thuần", value: vnd(overview.money.netRevenueVnd), sub: "Sau chiết khấu & mã giảm giá", icon: <WalletOutlined /> },
+        { label: "Hoa hồng nền tảng", value: vnd(overview.money.commissionVnd), sub: `Tỷ lệ hoa hồng ~ ${effectiveTakeRate}%`, icon: <PercentageOutlined /> },
         { label: "Số dư khả dụng", value: vnd(overview.money.balanceVnd), sub: "Số dư đối soát trên sổ cái", icon: <AccountBookOutlined /> },
-        { label: "Payout đang chờ", value: vnd(overview.money.pendingPayoutsVnd), sub: `${count(overview.testDrives.upcoming)} lái thử sắp tới`, icon: <HourglassOutlined /> },
+        { label: "Chi trả đang chờ", value: vnd(overview.money.pendingPayoutsVnd), sub: `${count(overview.testDrives.upcoming)} lái thử sắp tới`, icon: <HourglassOutlined /> },
       ]
     : [];
 
@@ -251,7 +252,7 @@ function SellerOverviewContent() {
 
   const inventoryEntries: Array<{ key: string; label: string; countVal: number; color: string }> = overview
     ? [
-        { key: "IN_STOCK", label: "Sẵn kho (IN_STOCK)", countVal: overview.inventory.inStock, color: "#10b981" },
+        { key: "IN_STOCK", label: "Sẵn kho", countVal: overview.inventory.inStock, color: "#10b981" },
         { key: "RESERVED", label: "Đang giữ chỗ", countVal: overview.inventory.reserved, color: "#f59e0b" },
         { key: "ALLOCATED", label: "Đã gắn VIN", countVal: overview.inventory.allocated, color: "#3b82f6" },
         { key: "IN_TRANSIT", label: "Đang vận chuyển", countVal: overview.inventory.inTransit, color: "#06b6d4" },
@@ -266,8 +267,8 @@ function SellerOverviewContent() {
   const trendData = statsSeries.map((row) => ({
     bucket: row.month,
     values: [
-      { label: "GMV", value: Number(row.gmvVnd ?? 0), color: "#003F87" },
-      { label: "Doanh thu netto", value: Number(row.netRevenueVnd ?? 0), color: "#00B4D8" },
+      { label: "Giá trị giao dịch", value: Number(row.gmvVnd ?? 0), color: "#003F87" },
+      { label: "Doanh thu thuần", value: Number(row.netRevenueVnd ?? 0), color: "#00B4D8" },
       { label: "Hoa hồng", value: Number(row.commissionVnd ?? 0), color: "#F59E0B" },
     ],
   }));
@@ -276,13 +277,13 @@ function SellerOverviewContent() {
   const totalTopGmv = topModels.reduce((sum, m) => sum + Number(m.gmvVnd ?? 0), 0);
   const statsTiles: Array<[string, string]> = statsTotals
     ? [
-        [`GMV (${months}T)`, vnd(statsTotals.gmvVnd ?? "0")],
-        [`Doanh thu netto (${months}T)`, vnd(statsTotals.netRevenueVnd ?? "0")],
+        [`Giá trị giao dịch (${months}T)`, vnd(statsTotals.gmvVnd ?? "0")],
+        [`Doanh thu thuần (${months}T)`, vnd(statsTotals.netRevenueVnd ?? "0")],
         ["Hoa hồng nền tảng", vnd(statsTotals.commissionVnd ?? "0")],
         ["Chiết khấu hấp thụ", vnd(statsTotals.discountAbsorbedVnd ?? "0")],
-        ["Payout đã nhận", vnd(statsTotals.payoutPaidVnd ?? "0")],
+        ["Chi trả đã nhận", vnd(statsTotals.payoutPaidVnd ?? "0")],
         ["Số dư đối soát", vnd(statsTotals.balanceVnd ?? "0")],
-        ["AOV (giá trị đơn TB)", vnd(statsTotals.avgOrderValueVnd ?? "0")],
+        ["Giá trị đơn trung bình", vnd(statsTotals.avgOrderValueVnd ?? "0")],
         [`Đơn trong ${months} tháng`, count(statsTotals.orders ?? 0)],
       ]
     : [];
@@ -310,19 +311,27 @@ function SellerOverviewContent() {
         ]);
     downloadCsvFile(
       `lacviet-dealer-stats-${overview?.dealer.id ?? "showroom"}-${months}m.csv`,
-      ["Thang", "So_Don", "GMV_VND", "Doanh_Thu_Netto_VND", "Hoa_Hong_VND", "Chiet_Khau_VND", "Payout_VND"],
+      ["Thang", "So_Don", "Gia_Tri_Giao_Dich_VND", "Doanh_Thu_Netto_VND", "Hoa_Hong_VND", "Chiet_Khau_VND", "Chi_Tra_VND"],
       rows,
     );
   };
+
+  if (isSellerScopeBlocked(scope)) {
+    return (
+      <div className="space-y-6">
+        <DealerScopeGate scope={scope} />
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">
       <RoleConsultPanel
         title="Tư vấn showroom"
-        detail="Chỉ dùng đơn, kho, lịch lái thử và payout của showroom đang chọn."
+        detail="Chỉ dùng đơn, kho, lịch lái thử và khoản chi trả của showroom đang chọn."
         endpoint="/consult/seller"
         dealerId={scope.needsManagerScope ? scope.dealerId : null}
-        prompts={["Đơn nào đang chờ xử lý?", "Kho còn bao nhiêu xe?", "Payout đang chờ là bao nhiêu?"]}
+        prompts={["Đơn nào đang chờ xử lý?", "Kho còn bao nhiêu xe?", "Khoản chi trả đang chờ là bao nhiêu?"]}
       />
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
@@ -361,13 +370,7 @@ function SellerOverviewContent() {
         </Space>
       </div>
 
-      {scope.needsManagerScope && (
-        <DealerScopeBar
-          dealers={scope.dealers}
-          dealerId={scope.dealerId}
-          onSelect={scope.selectDealer}
-        />
-      )}
+      <DealerScopeGate scope={scope} />
 
       {error && <Alert type="error" showIcon message={error} />}
 
@@ -485,7 +488,7 @@ function SellerOverviewContent() {
                 <Space>
                   <DeltaPctChip deltaPct={stats.growth?.netRevenueMoMPct ?? null} />
                   <Typography.Text type="secondary">
-                    Doanh thu netto MoM
+                    Doanh thu thuần theo tháng
                   </Typography.Text>
                 </Space>
               ) : (
@@ -518,7 +521,7 @@ function SellerOverviewContent() {
                 <Row gutter={[20, 20]} style={{ marginTop: 24 }}>
                   <Col xs={24} lg={14}>
                     <Typography.Text strong style={{ display: "block", marginBottom: 8 }}>
-                      Xu hướng GMV · Doanh thu netto · Hoa hồng (di chuột xem số liệu)
+                      Xu hướng giá trị giao dịch · doanh thu thuần · hoa hồng (di chuột xem số liệu)
                     </Typography.Text>
                     <TrendChart data={trendData} height={240} />
                   </Col>

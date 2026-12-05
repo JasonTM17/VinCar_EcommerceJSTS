@@ -7,6 +7,7 @@ import type { TableProps } from "antd";
 import { BarChartOutlined, PlusOutlined } from "@ant-design/icons";
 import { apiFetch } from "@/lib/api";
 import { apiErrorMessageVi } from "@/lib/api-error-vi";
+import { STORAGE_KEYS } from "@/lib/storage-keys";
 import { TableEmpty } from "@/components/admin/antd/TableEmpty";
 
 type Seller = {
@@ -20,7 +21,7 @@ type Seller = {
 
 type Dealer = { id: string; name: string; province?: string };
 
-const token = () => localStorage.getItem("autonova_token");
+const token = () => localStorage.getItem(STORAGE_KEYS.token);
 
 export default function AdminSellers() {
   const { message } = App.useApp();
@@ -37,7 +38,7 @@ export default function AdminSellers() {
   const [showSellerForm, setShowSellerForm] = useState(false);
   const [searchText, setSearchText] = useState("");
   const [filterDealerId, setFilterDealerId] = useState("");
-  /** Email của người bán vừa tạo — được làm nổi bật ở đầu danh sách. */
+  /** Thư điện tử của người bán vừa tạo — được làm nổi bật ở đầu danh sách. */
   const [highlightEmail, setHighlightEmail] = useState("");
 
   const load = useCallback(async () => {
@@ -70,7 +71,7 @@ export default function AdminSellers() {
 
   async function createSeller() {
     if (!email.trim() || !name.trim() || !dealerId) {
-      setError("Vui lòng nhập email, tên và chọn đại lý cho người bán.");
+      setError("Vui lòng nhập thư điện tử, tên và chọn đại lý cho người bán.");
       return;
     }
     if (password.length < 8) {
@@ -132,7 +133,7 @@ export default function AdminSellers() {
       dataIndex: "id",
       render: (value: string) => <span className="font-mono text-xs text-slate-500">{value.slice(-8)}</span>,
     },
-    { title: "Email", dataIndex: "email" },
+    { title: "Thư điện tử", dataIndex: "email" },
     {
       title: "Tên",
       dataIndex: "name",
@@ -176,7 +177,7 @@ export default function AdminSellers() {
         <Row gutter={[16, 16]}>
           <Col xs={24} sm={8}>
             <Card size="small">
-              <Statistic title="Tổng tài khoản Seller" value={sellers.length} />
+              <Statistic title="Tổng tài khoản người bán" value={sellers.length} />
             </Card>
           </Col>
           <Col xs={24} sm={8}>
@@ -197,13 +198,15 @@ export default function AdminSellers() {
         extra={
           <Space wrap>
             <Input.Search
+              aria-label="Tìm kiếm người bán"
               allowClear
-              placeholder="Tìm tên, email hoặc showroom..."
+              placeholder="Tìm tên, thư điện tử hoặc showroom..."
               value={searchText}
               onChange={(e) => setSearchText(e.target.value)}
               style={{ width: 220 }}
             />
             <Select
+              aria-label="Lọc theo showroom"
               value={filterDealerId}
               onChange={(v) => setFilterDealerId(v)}
               style={{ minWidth: 200 }}
@@ -244,19 +247,21 @@ export default function AdminSellers() {
           width={720}
         >
           <Typography.Paragraph type="secondary" style={{ fontSize: 12 }}>
-            Người bán mới đăng nhập bằng email và mật khẩu dưới đây
+            Người bán mới đăng nhập bằng thư điện tử và mật khẩu dưới đây
           </Typography.Paragraph>
           <Form layout="vertical" className="grid gap-x-6 sm:grid-cols-2">
-            <Form.Item label="Email">
+            <Form.Item label="Thư điện tử">
               <Input
+                aria-label="Thư điện tử người bán"
                 type="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="seller@lacviet-ev.vn"
+                placeholder="nguoiban@lacviet-ev.vn"
               />
             </Form.Item>
             <Form.Item label="Mật khẩu" extra="Mật khẩu tối thiểu 8 ký tự.">
               <Input
+                aria-label="Mật khẩu người bán"
                 type="password"
                 minLength={8}
                 autoComplete="new-password"
@@ -266,10 +271,11 @@ export default function AdminSellers() {
               />
             </Form.Item>
             <Form.Item label="Tên">
-              <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Nguyễn Văn A" />
+              <Input aria-label="Tên người bán" value={name} onChange={(e) => setName(e.target.value)} placeholder="Nguyễn Văn A" />
             </Form.Item>
             <Form.Item label="Đại lý">
               <Select
+                aria-label="Đại lý của người bán"
                 loading={!loaded}
                 value={dealerId}
                 onChange={(value) => setDealerId(value)}

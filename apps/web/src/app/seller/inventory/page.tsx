@@ -10,7 +10,8 @@ import { SellerGuard } from "@/app/seller/SellerGuard";
 import { TableEmpty } from "@/components/admin/antd/TableEmpty";
 import { apiErrorMessageVi } from "@/lib/api-error-vi";
 import {
-  DealerScopeBar,
+  DealerScopeGate,
+  isSellerScopeBlocked,
   buildSellingPath,
   downloadCsvFile,
   formatDateTime,
@@ -71,9 +72,11 @@ const UNIT_COLUMNS = (modelName: (modelId: string) => string): TableColumnsType<
     render: (status: string) => (
       <span className="inline-flex items-center gap-1.5">
         {statusTag(status)}
-        <Typography.Text type="secondary" style={{ fontSize: 11 }}>
-          {STATUS_LABEL.get(status) ?? ""}
-        </Typography.Text>
+        {!STATUS_LABEL.has(status) && (
+          <Typography.Text type="secondary" style={{ fontSize: 11 }}>
+            {status}
+          </Typography.Text>
+        )}
       </span>
     ),
   },
@@ -99,6 +102,7 @@ function SellerInventoryContent() {
 
   const [data, setData] = useState<InventoryResponse | null>(null);
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
+  const [vehicleReferenceError, setVehicleReferenceError] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
 
@@ -106,12 +110,16 @@ function SellerInventoryContent() {
     if (!scope.ready) return;
     setLoading(true);
     setError("");
+    setVehicleReferenceError("");
     try {
       const [inventory, vehicleList] = await Promise.all([
         apiFetch<InventoryResponse>(buildSellingPath("/selling/inventory", scopeDealerId), { token: sellerToken() }),
         apiFetch<{ data: Vehicle[] }>("/vehicles?limit=50")
           .then((res) => res.data ?? [])
-          .catch(() => [] as Vehicle[]),
+          .catch((err) => {
+            setVehicleReferenceError(apiErrorMessageVi(err));
+            return [] as Vehicle[];
+          }),
       ]);
       setData(inventory);
       setVehicles(vehicleList);
@@ -143,6 +151,14 @@ function SellerInventoryContent() {
     );
   };
 
+  if (isSellerScopeBlocked(scope)) {
+    return (
+      <div className="space-y-6">
+        <DealerScopeGate scope={scope} />
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-start justify-between gap-4">
@@ -160,11 +176,18 @@ function SellerInventoryContent() {
         </Button>
       </div>
 
-      {scope.needsManagerScope && (
-        <DealerScopeBar dealers={scope.dealers} dealerId={scope.dealerId} onSelect={scope.selectDealer} />
-      )}
+      <DealerScopeGate scope={scope} />
 
       {error && <Alert type="error" showIcon message={error} />}
+      {vehicleReferenceError && (
+        <Alert
+          type="warning"
+          showIcon
+          message="Không tải được tên mẫu xe tham chiếu."
+          description={vehicleReferenceError}
+          action={<Button size="small" onClick={() => void load()}>Thử lại</Button>}
+        />
+      )}
 
       {loading && !data ? (
         <Card>

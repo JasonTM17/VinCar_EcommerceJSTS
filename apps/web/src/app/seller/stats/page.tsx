@@ -9,7 +9,8 @@ import { apiErrorMessageVi } from "@/lib/api-error-vi";
 import { SellerGuard } from "@/app/seller/SellerGuard";
 import { TableEmpty } from "@/components/admin/antd/TableEmpty";
 import {
-  DealerScopeBar,
+  DealerScopeGate,
+  isSellerScopeBlocked,
   buildSellingPath,
   downloadCsvFile,
   monthLabel,
@@ -62,7 +63,7 @@ const SERIES_COLUMNS: TableColumnsType<SellerStatsSeriesPoint> = [
     render: (month: string) => <Typography.Text strong>{monthLabel(month)}</Typography.Text>,
   },
   { title: "Đơn", dataIndex: "orders", key: "orders", align: "right" },
-  { title: "GMV", dataIndex: "gmvVnd", key: "gmvVnd", align: "right", render: (v: string) => vnd(v) },
+  { title: "Giá trị giao dịch", dataIndex: "gmvVnd", key: "gmvVnd", align: "right", render: (v: string) => vnd(v) },
   {
     title: "Doanh thu thuần",
     dataIndex: "netRevenueVnd",
@@ -72,13 +73,13 @@ const SERIES_COLUMNS: TableColumnsType<SellerStatsSeriesPoint> = [
   },
   { title: "Hoa hồng nền tảng", dataIndex: "commissionVnd", key: "commissionVnd", align: "right", render: (v: string) => vnd(v) },
   { title: "Chiết khấu đã chịu", dataIndex: "discountVnd", key: "discountVnd", align: "right", render: (v: string) => vnd(v) },
-  { title: "Đã nhận payout", dataIndex: "payoutsVnd", key: "payoutsVnd", align: "right", render: (v: string) => vnd(v) },
+  { title: "Chi trả đã nhận", dataIndex: "payoutsVnd", key: "payoutsVnd", align: "right", render: (v: string) => vnd(v) },
 ];
 
 const TOP_MODEL_COLUMNS: TableColumnsType<SellerStats["topModels"][number]> = [
   { title: "Mẫu xe", dataIndex: "modelName", key: "modelName", render: (name: string) => <Typography.Text strong>{name}</Typography.Text> },
   { title: "Số đơn", dataIndex: "orders", key: "orders", align: "right" },
-  { title: "GMV", dataIndex: "gmvVnd", key: "gmvVnd", align: "right", render: (v: string) => vnd(v) },
+  { title: "Giá trị giao dịch", dataIndex: "gmvVnd", key: "gmvVnd", align: "right", render: (v: string) => vnd(v) },
 ];
 
 export default function SellerStatsPage() {
@@ -146,10 +147,18 @@ function SellerStatsContent() {
     if (!stats) return;
     downloadCsvFile(
       `lacviet-hieu-suat-${stats.dealerId}-${months}thang.csv`,
-      ["Thang", "Don", "GMV_VND", "Doanh_Thu_Thuan_VND", "Hoa_Hong_VND", "Chiet_Khau_VND", "Payout_VND"],
+      ["Thang", "Don", "Gia_Tri_Giao_Dich_VND", "Doanh_Thu_Thuan_VND", "Hoa_Hong_VND", "Chiet_Khau_VND", "Chi_Tra_VND"],
       stats.series.map((p) => [p.month, p.orders, p.gmvVnd, p.netRevenueVnd, p.commissionVnd, p.discountVnd, p.payoutsVnd]),
     );
   };
+
+  if (isSellerScopeBlocked(scope)) {
+    return (
+      <div className="space-y-6">
+        <DealerScopeGate scope={scope} />
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">
@@ -164,6 +173,7 @@ function SellerStatsContent() {
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Segmented<number>
+            aria-label="Khoảng thời gian thống kê"
             options={WINDOW_OPTIONS}
             value={months}
             onChange={(value) => setMonths(value)}
@@ -174,9 +184,7 @@ function SellerStatsContent() {
         </div>
       </div>
 
-      {scope.needsManagerScope && (
-        <DealerScopeBar dealers={scope.dealers} dealerId={scope.dealerId} onSelect={scope.selectDealer} />
-      )}
+      <DealerScopeGate scope={scope} />
 
       {error && <Alert type="error" showIcon message={error} />}
 
@@ -197,7 +205,7 @@ function SellerStatsContent() {
             </Col>
             <Col xs={24} sm={12} lg={6}>
               <Card size="small">
-                <Statistic title="GMV" value={vnd(stats.totals.gmvVnd)} />
+                <Statistic title="Tổng giá trị giao dịch" value={vnd(stats.totals.gmvVnd)} />
               </Card>
             </Col>
             <Col xs={24} sm={12} lg={6}>
@@ -230,7 +238,7 @@ function SellerStatsContent() {
             </Col>
             <Col xs={24} sm={12} lg={6}>
               <Card size="small">
-                <Statistic title="Payout đã nhận" value={vnd(stats.totals.payoutPaidVnd)} />
+                <Statistic title="Chi trả đã nhận" value={vnd(stats.totals.payoutPaidVnd)} />
               </Card>
             </Col>
           </Row>
@@ -239,7 +247,7 @@ function SellerStatsContent() {
             <Col xs={24} sm={12} lg={6}>
               <Card size="small">
                 <Statistic
-                  title="Take rate (hoa hồng/GMV)"
+                  title="Tỷ lệ hoa hồng trên giá trị giao dịch"
                   value={pct(ratio(stats.totals.commissionVnd, stats.totals.gmvVnd))}
                   styles={{ content: { fontSize: 20 } }}
                 />
@@ -248,7 +256,7 @@ function SellerStatsContent() {
             <Col xs={24} sm={12} lg={6}>
               <Card size="small">
                 <Statistic
-                  title="Gánh chiết khấu/GMV"
+                  title="Gánh chiết khấu trên giá trị giao dịch"
                   value={pct(ratio(stats.totals.discountAbsorbedVnd, stats.totals.gmvVnd))}
                   styles={{ content: { fontSize: 20 } }}
                 />
@@ -266,7 +274,7 @@ function SellerStatsContent() {
             <Col xs={24} sm={12} lg={6}>
               <Card size="small">
                 <Statistic
-                  title="Độ phủ payout (đã nhận/netto)"
+                  title="Độ phủ chi trả (đã nhận/doanh thu thuần)"
                   value={pct(ratio(stats.totals.payoutPaidVnd, stats.totals.netRevenueVnd))}
                   styles={{ content: { fontSize: 20, color: "#166534" } }}
                 />
@@ -312,7 +320,7 @@ function SellerStatsContent() {
 
       {stats && (
         <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-          Trạng thái thanh toán: {statusTag("PAID")} là payout đã chi, {statusTag("PENDING")} là payout chờ duyệt.
+          Trạng thái thanh toán: {statusTag("PAID")} là khoản chi trả đã chi, {statusTag("PENDING")} là khoản chi trả chờ duyệt.
         </Typography.Text>
       )}
     </div>

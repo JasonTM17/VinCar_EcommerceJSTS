@@ -22,6 +22,7 @@ import type { TableProps } from "antd";
 import { BgColorsOutlined, PlusOutlined } from "@ant-design/icons";
 import { apiFetch } from "@/lib/api";
 import { apiErrorMessageVi } from "@/lib/api-error-vi";
+import { STORAGE_KEYS } from "@/lib/storage-keys";
 import { StatusTag } from "@/components/admin/antd/StatusTag";
 import { TableEmpty } from "@/components/admin/antd/TableEmpty";
 
@@ -49,7 +50,7 @@ type Model = {
   trims: Trim[];
 };
 
-const token = () => localStorage.getItem("autonova_token");
+const token = () => localStorage.getItem(STORAGE_KEYS.token);
 const vnd = (value: string | number) => `${Number(value).toLocaleString("vi-VN")} ₫`;
 
 export default function AdminCatalog() {
@@ -71,7 +72,7 @@ export default function AdminCatalog() {
   const [modelSlug, setModelSlug] = useState("");
   const [category, setCategory] = useState("SUV");
   const [seats, setSeats] = useState(5);
-  const [powertrain, setPowertrain] = useState("Electric");
+  const [powertrain, setPowertrain] = useState("Điện");
 
   // Create trim form
   const [trimModelId, setTrimModelId] = useState("");
@@ -107,7 +108,7 @@ export default function AdminCatalog() {
 
   async function createModel() {
     if (!brandId || !modelName.trim() || !modelSlug.trim()) {
-      void message.error("Vui lòng nhập đầy đủ tên và slug mẫu xe.");
+      void message.error("Vui lòng nhập đầy đủ tên và đường dẫn của mẫu xe.");
       return;
     }
     setBusy(true);
@@ -121,7 +122,7 @@ export default function AdminCatalog() {
           slug: modelSlug.trim(),
           category,
           seats: Number(seats),
-          powertrain: powertrain.trim() || "Electric",
+          powertrain: powertrain.trim() || "Điện",
         }),
       });
       void message.success(`Đã tạo mẫu xe ${created.name}.`);
@@ -252,7 +253,7 @@ export default function AdminCatalog() {
       title: "Phân khúc",
       render: (_, m) => (
         <Space size={6} wrap>
-          <Tag>{m.category}</Tag>
+          <Tag>{{ SUV: "SUV", Sedan: "Xe sedan", Coupe: "Xe coupe", MPV: "Xe đa dụng", Mini: "Xe mini", Van: "Xe van", Hatchback: "Xe hatchback" }[m.category] ?? m.category}</Tag>
           <span className="text-xs text-slate-600">{m.seats} chỗ</span>
         </Space>
       ),
@@ -384,31 +385,32 @@ export default function AdminCatalog() {
       >
         <Form layout="vertical" className="grid gap-x-4 sm:grid-cols-2">
           <Form.Item label="Tên mẫu xe">
-            <Input value={modelName} onChange={(e) => setModelName(e.target.value)} placeholder="Vd: LV-Sport GT" />
+            <Input aria-label="Tên mẫu xe" value={modelName} onChange={(e) => setModelName(e.target.value)} placeholder="Vd: LV-Sport GT" />
           </Form.Item>
-          <Form.Item label="Slug URL">
-            <Input value={modelSlug} onChange={(e) => setModelSlug(e.target.value)} placeholder="Vd: lv-sport-gt" />
+          <Form.Item label="Đường dẫn URL">
+            <Input aria-label="Đường dẫn URL của mẫu xe" value={modelSlug} onChange={(e) => setModelSlug(e.target.value)} placeholder="Vd: lv-sport-gt" />
           </Form.Item>
           <Form.Item label="Phân khúc">
             <Select
+              aria-label="Phân khúc xe"
               value={category}
               onChange={(val) => setCategory(val)}
               options={[
                 { label: "SUV", value: "SUV" },
-                { label: "Sedan", value: "Sedan" },
-                { label: "Coupe", value: "Coupe" },
-                { label: "MPV", value: "MPV" },
-                { label: "Mini", value: "Mini" },
-                { label: "Van", value: "Van" },
-                { label: "Hatchback", value: "Hatchback" },
+                { label: "Xe sedan", value: "Sedan" },
+                { label: "Xe coupe", value: "Coupe" },
+                { label: "Xe đa dụng", value: "MPV" },
+                { label: "Xe mini", value: "Mini" },
+                { label: "Xe van", value: "Van" },
+                { label: "Xe hatchback", value: "Hatchback" },
               ]}
             />
           </Form.Item>
           <Form.Item label="Số chỗ ngồi">
-            <InputNumber min={2} max={16} value={seats} onChange={(val) => setSeats(Number(val ?? 5))} className="w-full" />
+            <InputNumber aria-label="Số chỗ ngồi" min={2} max={16} value={seats} onChange={(val) => setSeats(Number(val ?? 5))} className="w-full" />
           </Form.Item>
           <Form.Item label="Hệ truyền động" className="sm:col-span-2">
-            <Input value={powertrain} onChange={(e) => setPowertrain(e.target.value)} placeholder="Electric" />
+            <Input aria-label="Hệ truyền động" value={powertrain} onChange={(e) => setPowertrain(e.target.value)} placeholder="Điện" />
           </Form.Item>
         </Form>
       </Modal>
@@ -426,6 +428,7 @@ export default function AdminCatalog() {
         <Form layout="vertical" className="grid gap-x-4 sm:grid-cols-2">
           <Form.Item label="Mẫu xe" className="sm:col-span-2">
             <Select
+              aria-label="Chọn mẫu xe"
               placeholder="Chọn mẫu xe"
               value={trimModelId || undefined}
               onChange={(val) => setTrimModelId(val)}
@@ -433,16 +436,16 @@ export default function AdminCatalog() {
             />
           </Form.Item>
           <Form.Item label="Tên phiên bản">
-            <Input value={trimName} onChange={(e) => setTrimName(e.target.value)} placeholder="Vd: Plus AWD" />
+            <Input aria-label="Tên phiên bản xe" value={trimName} onChange={(e) => setTrimName(e.target.value)} placeholder="Vd: Plus AWD" />
           </Form.Item>
           <Form.Item label="Giá niêm yết (₫)">
-            <Input type="number" min={0} value={trimPrice} onChange={(e) => setTrimPrice(e.target.value)} />
+            <Input aria-label="Giá niêm yết phiên bản" type="number" min={0} value={trimPrice} onChange={(e) => setTrimPrice(e.target.value)} />
           </Form.Item>
           <Form.Item label="Tầm di chuyển (km)">
-            <InputNumber min={50} value={rangeKm} onChange={(val) => setRangeKm(Number(val ?? 400))} className="w-full" />
+            <InputNumber aria-label="Tầm di chuyển theo km" min={50} value={rangeKm} onChange={(val) => setRangeKm(Number(val ?? 400))} className="w-full" />
           </Form.Item>
           <Form.Item label="Dung lượng pin (kWh)">
-            <Input value={batteryKwh} onChange={(e) => setBatteryKwh(e.target.value)} placeholder="Vd: 75.30 (không bắt buộc)" />
+            <Input aria-label="Dung lượng pin" value={batteryKwh} onChange={(e) => setBatteryKwh(e.target.value)} placeholder="Vd: 75.30 (không bắt buộc)" />
           </Form.Item>
         </Form>
       </Modal>
@@ -458,13 +461,13 @@ export default function AdminCatalog() {
           <Card size="small" title="Thêm màu ngoại thất">
             <Form layout="vertical" className="grid gap-x-4 sm:grid-cols-3">
               <Form.Item label="Tên màu">
-                <Input value={colorName} onChange={(e) => setColorName(e.target.value)} placeholder="Xanh Lạc Việt Blue" />
+                <Input aria-label="Tên màu ngoại thất" value={colorName} onChange={(e) => setColorName(e.target.value)} placeholder="Xanh Lạc Việt" />
               </Form.Item>
               <Form.Item label="Mã màu HEX">
-                <Input type="color" value={colorHex} onChange={(e) => setColorHex(e.target.value)} />
+                <Input aria-label="Mã màu ngoại thất" type="color" value={colorHex} onChange={(e) => setColorHex(e.target.value)} />
               </Form.Item>
               <Form.Item label="Phụ phí (₫)">
-                <Input type="number" min={0} value={colorSurcharge} onChange={(e) => setColorSurcharge(e.target.value)} />
+                <Input aria-label="Phụ phí màu ngoại thất" type="number" min={0} value={colorSurcharge} onChange={(e) => setColorSurcharge(e.target.value)} />
               </Form.Item>
             </Form>
             <Button type="primary" loading={busy} onClick={() => void addColor()}>
@@ -475,10 +478,10 @@ export default function AdminCatalog() {
           <Card size="small" title="Thêm gói phụ kiện / tùy chọn">
             <Form layout="vertical" className="grid gap-x-4 sm:grid-cols-2">
               <Form.Item label="Tên phụ kiện">
-                <Input value={optionName} onChange={(e) => setOptionName(e.target.value)} placeholder="Trần kính Panorama" />
+                <Input aria-label="Tên phụ kiện" value={optionName} onChange={(e) => setOptionName(e.target.value)} placeholder="Trần kính toàn cảnh" />
               </Form.Item>
               <Form.Item label="Đơn giá (₫)">
-                <Input type="number" min={0} value={optionPrice} onChange={(e) => setOptionPrice(e.target.value)} />
+                <Input aria-label="Đơn giá phụ kiện" type="number" min={0} value={optionPrice} onChange={(e) => setOptionPrice(e.target.value)} />
               </Form.Item>
             </Form>
             <Button type="primary" loading={busy} onClick={() => void addOption()}>

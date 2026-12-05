@@ -8,6 +8,7 @@ import type { TableProps } from "antd";
 import { EditOutlined, EyeOutlined, PlusOutlined } from "@ant-design/icons";
 import { apiFetch } from "@/lib/api";
 import { apiErrorMessageVi } from "@/lib/api-error-vi";
+import { STORAGE_KEYS } from "@/lib/storage-keys";
 import type { AdminCmsPageSummary } from "@/lib/cms";
 import { StatusTag } from "@/components/admin/antd/StatusTag";
 import { TableEmpty } from "@/components/admin/antd/TableEmpty";
@@ -17,7 +18,7 @@ type ListResponse = { data: AdminCmsPageSummary[]; meta: { total: number; page: 
 const PAGE_SIZE = 10;
 
 function token() {
-  return localStorage.getItem("autonova_token");
+  return localStorage.getItem(STORAGE_KEYS.token);
 }
 
 export default function AdminCmsPages() {
@@ -63,7 +64,7 @@ export default function AdminCmsPages() {
     const trimmedSlug = slug.trim();
     const trimmedTitle = title.trim();
     if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(trimmedSlug) || !trimmedTitle) {
-      void message.error("Slug chỉ gồm chữ thường, số và dấu gạch ngang (vd: uu-dai-thang-12), và tiêu đề không được trống.");
+      void message.error("Đường dẫn chỉ gồm chữ thường, số và dấu gạch ngang (vd: uu-dai-thang-12), và tiêu đề không được trống.");
       return;
     }
     setSaving(true);
@@ -89,7 +90,7 @@ export default function AdminCmsPages() {
       render: (value: string) => <span className="font-bold text-slate-900">{value}</span>,
     },
     {
-      title: "Slug",
+      title: "Đường dẫn",
       dataIndex: "slug",
       render: (value: string) => <span className="font-mono text-xs text-slate-600">/cms/{value}</span>,
     },
@@ -191,15 +192,16 @@ export default function AdminCmsPages() {
         onCancel={() => setShowCreateModal(false)}
       >
         <Form layout="vertical">
-          <Form.Item label="Slug URL" extra="Chỉ dùng chữ thường không dấu, số và dấu gạch ngang (vd: uu-dai-xanh).">
+          <Form.Item label="Đường dẫn URL" extra="Chỉ dùng chữ thường không dấu, số và dấu gạch ngang (vd: uu-dai-xanh).">
             <Input
+              aria-label="Đường dẫn URL trang CMS"
               value={slug}
               onChange={(e) => setSlug(e.target.value.toLowerCase())}
               placeholder="uu-dai-thang-12"
             />
           </Form.Item>
           <Form.Item label="Tiêu đề trang">
-            <Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Chương trình ưu đãi mới" />
+            <Input aria-label="Tiêu đề trang CMS" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Chương trình ưu đãi mới" />
           </Form.Item>
         </Form>
       </Modal>

@@ -6,6 +6,7 @@ import type { TableProps } from "antd";
 import { PlusOutlined, SendOutlined } from "@ant-design/icons";
 import { apiFetch } from "@/lib/api";
 import { apiErrorMessageVi } from "@/lib/api-error-vi";
+import { STORAGE_KEYS } from "@/lib/storage-keys";
 import { StatusTag } from "@/components/admin/antd/StatusTag";
 import { TableEmpty } from "@/components/admin/antd/TableEmpty";
 import { KpiCard } from "@/components/admin/antd/KpiCard";
@@ -46,7 +47,19 @@ type OutboxEvent = {
 };
 
 const vnd = (value: string) => `${Number(value).toLocaleString("vi-VN")} ₫`;
-const token = () => localStorage.getItem("autonova_token");
+const token = () => localStorage.getItem(STORAGE_KEYS.token);
+
+const OUTBOX_EVENT_LABELS: Record<string, string> = {
+  ORDER_CANCELLED: "Đơn hàng bị hủy",
+  ORDER_CREATED: "Đơn hàng mới",
+  PAYMENT_SUCCEEDED: "Thanh toán thành công",
+  REFUND_PROCESSED: "Hoàn tiền đã xử lý",
+  REFUND_REJECTED: "Hoàn tiền bị từ chối",
+  REFUND_REQUESTED: "Yêu cầu hoàn tiền",
+  TEST_DRIVE_BOOKED: "Lịch lái thử mới",
+};
+
+const outboxEventLabel = (type: string) => OUTBOX_EVENT_LABELS[type] ?? type;
 
 export default function AdminOperations() {
   const { message } = App.useApp();
@@ -54,6 +67,7 @@ export default function AdminOperations() {
   const [units, setUnits] = useState<Unit[]>([]);
   const [reservations, setReservations] = useState<Reservation[]>([]);
   const [outbox, setOutbox] = useState<OutboxEvent[]>([]);
+  const [outboxError, setOutboxError] = useState("");
   const [dealers, setDealers] = useState<Dealer[]>([]);
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
   const [error, setError] = useState("");
@@ -71,13 +85,17 @@ export default function AdminOperations() {
 
   const load = useCallback(async () => {
     setError("");
+    setOutboxError("");
     try {
       const auth = { token: token() };
       const [a, u, r, o, d, v] = await Promise.all([
         apiFetch<Analytics>("/admin/analytics", auth),
         apiFetch<Unit[]>("/admin/inventory", auth),
         apiFetch<Reservation[]>("/admin/inventory/reservations", auth),
-        apiFetch<OutboxEvent[]>("/admin/outbox", auth).catch(() => []),
+        apiFetch<OutboxEvent[]>("/admin/outbox", auth).catch((err) => {
+          setOutboxError(apiErrorMessageVi(err));
+          return [] as OutboxEvent[];
+        }),
         apiFetch<Dealer[]>("/dealers"),
         apiFetch<{ data: Vehicle[] }>("/vehicles?limit=50"),
       ]);
@@ -132,7 +150,7 @@ export default function AdminOperations() {
         method: "POST",
         token: token(),
       });
-      void message.success(`Đã xử lý ${result.processed}/${result.pending} sự kiện Outbox.`);
+      void message.success(`Đã xử lý ${result.processed}/${result.pending} sự kiện trong hàng đợi.`);
       await load();
     } catch (e) {
       void message.error(apiErrorMessageVi(e));
@@ -241,7 +259,7 @@ export default function AdminOperations() {
   ];
 
   const outboxColumns: TableProps<OutboxEvent>["columns"] = [
-    { title: "Loại sự kiện", dataIndex: "type", render: (v: string) => <span className="font-mono text-xs">{v}</span> },
+    { title: "Loại sự kiện", dataIndex: "type", render: (v: string) => <span className="text-xs" title={v}>{outboxEventLabel(v)}</span> },
     { title: "Trạng thái", dataIndex: "status", render: (v: string) => <StatusTag status={v} /> },
     { title: "Số lần thử", dataIndex: "attempts" },
     {
@@ -349,7 +367,7 @@ export default function AdminOperations() {
       </Card>
 
       <Card
-        title="Hàng đợi sự kiện (Outbox)"
+        title="Hàng đợi sự kiện"
         extra={
           <Space wrap>
             <Typography.Text type="secondary">
@@ -361,6 +379,20 @@ export default function AdminOperations() {
           </Space>
         }
       >
+        {outboxError && (
+          <Alert
+            type="error"
+            showIcon
+            message="Không tải được hàng đợi sự kiện."
+            description={outboxError}
+            action={
+              <Button size="small" onClick={() => void load()}>
+                Thử lại
+              </Button>
+            }
+            style={{ marginBottom: 12 }}
+          />
+        )}
         <Table<OutboxEvent>
           size="middle"
           rowKey="id"
@@ -368,7 +400,11 @@ export default function AdminOperations() {
           pagination={{ pageSize: 8, hideOnSinglePage: true }}
           scroll={{ x: 640 }}
           locale={{
-            emptyText: <TableEmpty title="Hàng đợi trống" hint="Các sự kiện thông báo đơn hàng & hoàn tiền sẽ hiển thị tại đây." />,
+            emptyText: outboxError ? (
+              <TableEmpty title="Chưa thể hiển thị hàng đợi do lỗi tải dữ liệu." hint="Nhấn “Thử lại” để tải lại hàng đợi sự kiện." />
+            ) : (
+              <TableEmpty title="Hàng đợi trống" hint="Các sự kiện thông báo đơn hàng & hoàn tiền sẽ hiển thị tại đây." />
+            ),
           }}
           columns={outboxColumns}
           dataSource={outbox.slice(0, 20)}
@@ -387,6 +423,7 @@ export default function AdminOperations() {
         <Form layout="vertical" className="mt-4">
           <Form.Item label="Showroom đại lý" required>
             <Select
+              aria-label="Chọn showroom đại lý"
               value={unitDealerId}
               onChange={(v) => setUnitDealerId(v)}
               options={dealers.map((d) => ({ label: d.name, value: d.id }))}
@@ -394,6 +431,7 @@ export default function AdminOperations() {
           </Form.Item>
           <Form.Item label="Dòng xe" required>
             <Select
+              aria-label="Chọn dòng xe"
               value={unitModelId}
               onChange={(v) => {
                 setUnitModelId(v);
@@ -405,6 +443,7 @@ export default function AdminOperations() {
           </Form.Item>
           <Form.Item label="Phiên bản">
             <Select
+              aria-label="Chọn phiên bản xe"
               value={unitTrimId}
               onChange={(v) => setUnitTrimId(v)}
               options={(selectedVehicle?.trims ?? []).map((t) => ({ label: t.name, value: t.id }))}
@@ -412,6 +451,7 @@ export default function AdminOperations() {
           </Form.Item>
           <Form.Item label="Số khung (VIN)">
             <Input
+              aria-label="Số khung xe"
               value={unitVin}
               onChange={(e) => setUnitVin(e.target.value)}
               placeholder="Ví dụ: RLLV7P26ST000123 (không bắt buộc)"
@@ -419,12 +459,13 @@ export default function AdminOperations() {
           </Form.Item>
           <Form.Item label="Trạng thái ban đầu">
             <Select
+              aria-label="Chọn trạng thái ban đầu của xe"
               value={unitStatus}
               onChange={(v) => setUnitStatus(v)}
               options={[
-                { label: "Sẵn kho (IN_STOCK)", value: "IN_STOCK" },
-                { label: "Đang vận chuyển (IN_TRANSIT)", value: "IN_TRANSIT" },
-                { label: "Đặt trước (PREORDER)", value: "PREORDER" },
+                { label: "Sẵn kho", value: "IN_STOCK" },
+                { label: "Đang vận chuyển", value: "IN_TRANSIT" },
+                { label: "Đặt trước", value: "PREORDER" },
               ]}
             />
           </Form.Item>

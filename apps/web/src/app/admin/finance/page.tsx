@@ -21,11 +21,12 @@ import type { TableProps } from "antd";
 import { PlusOutlined } from "@ant-design/icons";
 import { apiFetch } from "@/lib/api";
 import { apiErrorMessageVi } from "@/lib/api-error-vi";
+import { STORAGE_KEYS } from "@/lib/storage-keys";
 import { CsvDownloadButton } from "@/components/finance/CsvDownloadButton";
 import { RatioChip } from "@/components/finance/RatioChip";
 import { StatDeltaCard } from "@/components/finance/StatDeltaCard";
 import { TrendChart } from "@/components/finance/TrendChart";
-import { StatusTag } from "@/components/admin/antd/StatusTag";
+import { StatusTag, statusLabelVi } from "@/components/admin/antd/StatusTag";
 import { TableEmpty } from "@/components/admin/antd/TableEmpty";
 import { KpiCard } from "@/components/admin/antd/KpiCard";
 
@@ -184,7 +185,7 @@ const vnd = (value: string | number | bigint | null | undefined) => {
   }
   return `${new Intl.NumberFormat("vi-VN").format(amount)} ₫`;
 };
-const token = () => localStorage.getItem("autonova_token");
+const token = () => localStorage.getItem(STORAGE_KEYS.token);
 
 const todayIso = () => new Date().toISOString().slice(0, 10);
 const yearAgoIso = () => new Date(Date.now() - 364 * 86_400_000).toISOString().slice(0, 10);
@@ -255,6 +256,7 @@ export default function AdminFinance() {
   const [refunds, setRefunds] = useState<RefundItem[]>([]);
   const [refundFilter, setRefundFilter] = useState("REQUESTED");
   const [refundsLoaded, setRefundsLoaded] = useState(false);
+  const [refundsError, setRefundsError] = useState("");
   const [rejectRefundItem, setRejectRefundItem] = useState<RefundItem | null>(null);
   const [refundNote, setRefundNote] = useState("");
 
@@ -351,12 +353,14 @@ export default function AdminFinance() {
   }, []);
 
   const loadRefunds = useCallback(async () => {
+    setRefundsError("");
     try {
       const query = refundFilter ? `?status=${encodeURIComponent(refundFilter)}` : "";
       const list = await apiFetch<RefundItem[]>(`/admin/refunds${query}`, { token: token() });
       setRefunds(Array.isArray(list) ? list : []);
-    } catch {
+    } catch (e) {
       setRefunds([]);
+      setRefundsError(apiErrorMessageVi(e));
     } finally {
       setRefundsLoaded(true);
     }
@@ -399,7 +403,7 @@ export default function AdminFinance() {
       return;
     }
     if (!Number.isFinite(rate) || rate < 0 || rate > 10000) {
-      setError("Tỷ lệ hoa hồng phải từ 0 đến 10000 basis points (10000 = 100%).");
+      setError("Tỷ lệ hoa hồng phải từ 0 đến 10000 điểm cơ sở (10000 = 100%).");
       return;
     }
     setBusy(true);
@@ -450,7 +454,11 @@ export default function AdminFinance() {
 
   async function createPayout() {
     if (!payoutDealerId || !payoutFrom || !payoutTo) {
-      setError("Vui lòng chọn đại lý và khoảng thời gian của payout.");
+      setError("Vui lòng chọn đại lý và khoảng thời gian của đợt chi trả.");
+      return;
+    }
+    if (new Date(payoutFrom).getTime() > new Date(payoutTo).getTime()) {
+      setError("Ngày bắt đầu kỳ chi trả phải trước hoặc bằng ngày kết thúc.");
       return;
     }
     setBusy(true);
@@ -492,7 +500,7 @@ export default function AdminFinance() {
     setNotice("");
     try {
       await apiFetch(`/admin/payouts/${id}/${action}`, { method: "POST", token: token() });
-      setNotice(action === "approve" ? "Đã duyệt payout." : "Đã xác nhận thanh toán payout.");
+      setNotice(action === "approve" ? "Đã duyệt đợt chi trả." : "Đã xác nhận thanh toán đợt chi trả.");
       await refreshSettlement();
     } catch (e) {
       setError(apiErrorMessageVi(e));
@@ -504,7 +512,7 @@ export default function AdminFinance() {
 
   async function rejectPayout(id: string) {
     if (!rejectNote.trim()) {
-      setError("Vui lòng nhập lý do từ chối payout.");
+      setError("Vui lòng nhập lý do từ chối đợt chi trả.");
       return;
     }
     setBusyId(id);
@@ -517,7 +525,7 @@ export default function AdminFinance() {
         token: token(),
         body: JSON.stringify({ note: rejectNote.trim() }),
       });
-      setNotice("Đã từ chối payout.");
+      setNotice("Đã từ chối đợt chi trả.");
       setRejectingId("");
       setRejectNote("");
       await refreshSettlement();
@@ -562,17 +570,17 @@ export default function AdminFinance() {
   const statsTrendData = statsSeries.map((row) => ({
     bucket: row.bucket,
     values: [
-      { label: "GMV", value: Number(row.gmvVnd ?? 0), color: "#003F87" },
-      { label: "Doanh thu netto", value: Number(row.netRevenueVnd ?? 0), color: "#00B4D8" },
+      { label: "Giá trị giao dịch", value: Number(row.gmvVnd ?? 0), color: "#003F87" },
+      { label: "Doanh thu thuần", value: Number(row.netRevenueVnd ?? 0), color: "#00B4D8" },
       { label: "Hoa hồng", value: Number(row.commissionVnd ?? 0), color: "#F59E0B" },
     ],
   }));
 
   const cards = revenue
     ? [
-        ["GMV", vnd(revenue.gmvVnd)],
+        ["Tổng giá trị giao dịch", vnd(revenue.gmvVnd)],
         ["Doanh thu thuần", vnd(revenue.netRevenueVnd)],
-        ["Giảm giá coupon", vnd(revenue.couponDiscountVnd)],
+        ["Giảm giá từ mã ưu đãi", vnd(revenue.couponDiscountVnd)],
         ["Tiền cọc đã thu", vnd(revenue.depositsCollectedVnd)],
         ["Hoàn tiền", vnd(revenue.refundsVnd)],
         ["Hoa hồng tích lũy", vnd(revenue.commissionAccruedVnd)],
@@ -593,10 +601,10 @@ export default function AdminFinance() {
       render: (_, d) => <span className="font-semibold">{d.dealerName ?? (d.dealerId ? d.dealerId.slice(-8) : "—")}</span>,
     },
     { title: "Đơn hàng", dataIndex: "orders", render: (value: number) => Number(value ?? 0) },
-    { title: "GMV", dataIndex: "gmvVnd", render: (value: string) => vnd(value) },
+    { title: "Giá trị giao dịch", dataIndex: "gmvVnd", render: (value: string) => vnd(value) },
     { title: "Hoa hồng", dataIndex: "commissionVnd", render: (value: string) => vnd(value) },
     {
-      title: "Take rate",
+      title: "Tỷ lệ hoa hồng",
       dataIndex: "takeRateBps",
       render: (value: number) => (Number(value ?? 0) / 100).toLocaleString("vi-VN", { maximumFractionDigits: 2 }) + "%",
     },
@@ -610,7 +618,7 @@ export default function AdminFinance() {
       render: (value: string | undefined) => <span className="font-semibold">{monthText(value)}</span>,
     },
     { title: "Đơn hàng", dataIndex: "orders", render: (value: number | undefined) => Number(value ?? 0) },
-    { title: "GMV", dataIndex: "gmvVnd", render: (value: string | number | undefined) => vnd(value) },
+    { title: "Giá trị giao dịch", dataIndex: "gmvVnd", render: (value: string | number | undefined) => vnd(value) },
     { title: "Thuần", dataIndex: "netRevenueVnd", render: (value: string | number | undefined) => vnd(value) },
     { title: "Hoa hồng", dataIndex: "commissionVnd", render: (value: string | number | undefined) => vnd(value) },
   ];
@@ -621,7 +629,7 @@ export default function AdminFinance() {
       render: (_, d) => <span className="font-semibold">{dealerLabel(d.dealerId, d.dealer, d.dealerName)}</span>,
     },
     { title: "Đơn hàng", dataIndex: "orders", render: (value: number | undefined) => Number(value ?? 0) },
-    { title: "GMV", dataIndex: "gmvVnd", render: (value: string | number | undefined) => vnd(value) },
+    { title: "Giá trị giao dịch", dataIndex: "gmvVnd", render: (value: string | number | undefined) => vnd(value) },
     { title: "Hoa hồng", dataIndex: "commissionVnd", render: (value: string | number | undefined) => vnd(value) },
     { title: "Số dư", dataIndex: "balanceVnd", render: (value: string | number | undefined) => vnd(value) },
   ];
@@ -631,7 +639,7 @@ export default function AdminFinance() {
       title: "Đại lý",
       render: (_, r) => <span className="font-semibold">{dealerLabel(r.dealerId, r.dealer, r.dealerName)}</span>,
     },
-    { title: "Hạng mục", dataIndex: "category", render: (value: string | undefined) => value ?? "ALL" },
+    { title: "Hạng mục", dataIndex: "category", render: (value: string | undefined) => (value === "ALL" ? "Tất cả" : value ?? "Tất cả") },
     {
       title: "Tỷ lệ",
       dataIndex: "rateBps",
@@ -691,13 +699,13 @@ export default function AdminFinance() {
             type="primary"
             loading={busyId === p.id && busyAction === "approve"}
             disabled={p.status !== "PENDING"}
-            title={p.status === "PENDING" ? "Duyệt yêu cầu thanh toán này" : "Chỉ payout đang chờ (PENDING) mới duyệt được"}
+            title={p.status === "PENDING" ? "Duyệt yêu cầu thanh toán này" : "Chỉ khoản chi trả đang chờ mới duyệt được"}
             onClick={() => payoutAction(p.id, "approve")}
           >
             Duyệt
           </Button>
           <Popconfirm
-            title="Từ chối payout này?"
+            title="Từ chối đợt chi trả này?"
             description="Cần nhập lý do từ chối ở bước tiếp theo."
             okText="Từ chối"
             cancelText="Hủy"
@@ -711,7 +719,7 @@ export default function AdminFinance() {
               size="small"
               danger
               disabled={busyId === p.id || (p.status !== "PENDING" && p.status !== "APPROVED")}
-              title={p.status === "PENDING" || p.status === "APPROVED" ? "Từ chối payout (cần nhập lý do)" : "Chỉ payout PENDING hoặc APPROVED mới từ chối được"}
+              title={p.status === "PENDING" || p.status === "APPROVED" ? "Từ chối khoản chi trả (cần nhập lý do)" : "Chỉ khoản chi trả đang chờ hoặc đã duyệt mới từ chối được"}
             >
               Từ chối
             </Button>
@@ -722,7 +730,7 @@ export default function AdminFinance() {
             variant="solid"
             loading={busyId === p.id && busyAction === "pay"}
             disabled={p.status !== "APPROVED"}
-            title={p.status === "APPROVED" ? "Xác nhận đã chuyển tiền cho đại lý" : "Payout phải được duyệt (APPROVED) trước khi thanh toán"}
+            title={p.status === "APPROVED" ? "Xác nhận đã chuyển tiền cho đại lý" : "Khoản chi trả phải được duyệt trước khi thanh toán"}
             onClick={() => payoutAction(p.id, "pay")}
           >
             Thanh toán
@@ -742,7 +750,7 @@ export default function AdminFinance() {
       title: "Đại lý",
       render: (_, entry) => <span className="font-semibold">{dealerLabel(entry.dealerId, entry.dealer, entry.dealerName)}</span>,
     },
-    { title: "Loại", dataIndex: "type" },
+    { title: "Loại", dataIndex: "type", render: (value: string | undefined) => ({ COMMISSION_ACCRUAL: "Ghi nhận hoa hồng", ADJUSTMENT: "Điều chỉnh" }[value ?? ""] ?? value ?? "—") },
     { title: "Hướng", dataIndex: "direction", render: (value: string) => <StatusTag status={value} /> },
     { title: "Số tiền", dataIndex: "amountVnd", render: (value: string | number | undefined) => vnd(value) },
     { title: "Ghi chú", dataIndex: "note", render: (value: string | null | undefined) => <span className="text-xs">{value ?? "—"}</span> },
@@ -780,7 +788,7 @@ export default function AdminFinance() {
         <Space wrap size={8}>
           <Popconfirm
             title="Duyệt hoàn tiền cho khách hàng này?"
-            description={`Số tiền ${vnd(rf.amountVnd)} sẽ được chuyển sang trạng thái PROCESSED.`}
+            description={`Số tiền ${vnd(rf.amountVnd)} sẽ được chuyển sang trạng thái đã xử lý.`}
             okText="Duyệt hoàn"
             cancelText="Hủy"
             disabled={rf.status !== "REQUESTED"}
@@ -835,10 +843,10 @@ export default function AdminFinance() {
         </div>
         <Form layout="vertical" className="mt-3 flex flex-wrap gap-3">
           <Form.Item label="Từ ngày" style={{ marginBottom: 0 }}>
-            <Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} style={{ width: 176 }} />
+            <Input aria-label="Từ ngày báo cáo" type="date" value={from} onChange={(e) => setFrom(e.target.value)} style={{ width: 176 }} />
           </Form.Item>
           <Form.Item label="Đến ngày" style={{ marginBottom: 0 }}>
-            <Input type="date" value={to} onChange={(e) => setTo(e.target.value)} style={{ width: 176 }} />
+            <Input aria-label="Đến ngày báo cáo" type="date" value={to} onChange={(e) => setTo(e.target.value)} style={{ width: 176 }} />
           </Form.Item>
         </Form>
       </Card>
@@ -885,9 +893,9 @@ export default function AdminFinance() {
         ) : stats ? (
           <>
             <div className="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-              <StatDeltaCard label="GMV" value={vnd(statsTotals?.gmvVnd)} deltaPct={statsDeltas?.gmvPct ?? null} />
+              <StatDeltaCard label="Tổng giá trị giao dịch" value={vnd(statsTotals?.gmvVnd)} deltaPct={statsDeltas?.gmvPct ?? null} />
               <StatDeltaCard
-                label="Doanh thu netto"
+                label="Doanh thu thuần"
                 value={vnd(statsTotals?.netRevenueVnd)}
                 deltaPct={statsDeltas?.netRevenuePct ?? null}
               />
@@ -903,18 +911,18 @@ export default function AdminFinance() {
               />
             </div>
             <div className="mt-4 flex flex-wrap items-center gap-2">
-              <RatioChip label="Take rate" bps={statsTotals?.takeRateBps} />
-              <RatioChip label="Gánh nặng coupon" bps={statsTotals?.discountBurdenBps} />
+              <RatioChip label="Tỷ lệ hoa hồng" bps={statsTotals?.takeRateBps} />
+              <RatioChip label="Gánh nặng mã giảm giá" bps={statsTotals?.discountBurdenBps} />
               <RatioChip label="Tỉ lệ hoàn cọc" bps={statsTotals?.refundRateBps} />
               <RatioChip label="Tỉ lệ huỷ" bps={statsTotals?.cancelRateBps} />
               <span className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white px-3 py-1.5">
-                <span className="text-xs font-bold uppercase tracking-wide text-slate-500">AOV</span>
+                <span className="text-xs font-bold uppercase tracking-wide text-slate-500">Giá trị đơn TB</span>
                 <strong className="text-sm font-extrabold text-slate-900">{vnd(statsTotals?.avgOrderValueVnd)}</strong>
               </span>
             </div>
             <Typography.Paragraph type="secondary" style={{ marginTop: 8, fontSize: 12 }}>
-              Các tỷ lệ được quy đổi từ basis points (100 bps = 1%): take rate là hoa hồng thu trên GMV, gánh nặng coupon
-              là phần giảm giá tiêu hao trên GMV của kỳ báo cáo.
+              Các tỷ lệ được quy đổi từ điểm cơ sở (100 điểm = 1%): tỷ lệ hoa hồng là phần hoa hồng thu trên tổng giá trị
+              giao dịch; gánh nặng mã giảm giá là phần ưu đãi tiêu hao trên tổng giá trị giao dịch của kỳ báo cáo.
             </Typography.Paragraph>
             <div className="mt-5">
               <Typography.Title level={5} style={{ marginBottom: 8 }}>Xu hướng doanh thu</Typography.Title>
@@ -975,7 +983,7 @@ export default function AdminFinance() {
 
       <Card title="Doanh thu theo kỳ">
         <Typography.Paragraph type="secondary" style={{ margin: 0, fontSize: 12 }}>
-          Tổng hợp GMV, doanh thu thuần và hoa hồng theo tháng
+          Tổng hợp giá trị giao dịch, doanh thu thuần và hoa hồng theo tháng
         </Typography.Paragraph>
         <Table<RevenueMonth>
           className="mt-4"
@@ -1061,16 +1069,18 @@ export default function AdminFinance() {
           <Form layout="vertical" className="grid gap-x-6 sm:grid-cols-3">
             <Form.Item label="Đại lý">
               <Select
+                aria-label="Chọn đại lý áp dụng quy tắc"
                 value={ruleDealerId}
                 onChange={(value) => setRuleDealerId(value)}
                 options={[{ label: "Toàn nền tảng", value: "" }, ...dealerOptions]}
               />
             </Form.Item>
             <Form.Item label="Hạng mục">
-              <Input value={ruleCategory} onChange={(e) => setRuleCategory(e.target.value)} placeholder="ALL" />
+              <Input aria-label="Hạng mục quy tắc hoa hồng" value={ruleCategory} onChange={(e) => setRuleCategory(e.target.value)} placeholder="Tất cả" />
             </Form.Item>
-            <Form.Item label="Tỷ lệ (bps)">
+            <Form.Item label="Tỷ lệ (điểm cơ sở)">
               <Input
+                aria-label="Tỷ lệ hoa hồng theo điểm cơ sở"
                 type="number"
                 min={0}
                 max={10000}
@@ -1087,20 +1097,21 @@ export default function AdminFinance() {
         title="Thanh toán đại lý"
         extra={
           <Typography.Text type="secondary">
-            {payoutsLoaded ? `${payouts.length} payout` : "Đang tải dữ liệu…"}
+            {payoutsLoaded ? `${payouts.length} đợt chi trả` : "Đang tải dữ liệu…"}
           </Typography.Text>
         }
       >
         <Segmented
-          aria-label="Trạng thái payout"
+          aria-label="Lọc trạng thái chi trả"
           value={payoutFilter}
           onChange={(value) => setPayoutFilter(value as string)}
-          options={[{ label: "TẤT CẢ", value: "" }, ...PAYOUT_STATUSES.map((s) => ({ label: s, value: s }))]}
+          options={[{ label: "Tất cả", value: "" }, ...PAYOUT_STATUSES.map((s) => ({ label: statusLabelVi(s), value: s }))]}
         />
         {rejectingId && (
           <Form layout="vertical" className="mt-4 flex flex-wrap items-end gap-3 rounded-xl bg-slate-50 p-3">
             <Form.Item label="Lý do từ chối" className="min-w-[220px] flex-1" style={{ marginBottom: 0 }}>
               <Input
+                aria-label="Lý do từ chối đợt chi trả"
                 value={rejectNote}
                 onChange={(e) => setRejectNote(e.target.value)}
                 placeholder="Ví dụ: Sai kỳ thanh toán"
@@ -1138,7 +1149,7 @@ export default function AdminFinance() {
           locale={{
             emptyText: (
               <TableEmpty
-                title={payoutFilter ? `Không có payout ${payoutFilter}` : "Chưa có payout nào"}
+                title={payoutFilter ? `Không có đợt chi trả nào ở trạng thái “${statusLabelVi(payoutFilter)}”` : "Chưa có đợt chi trả nào"}
                 hint={payoutFilter
                   ? "Thử đổi bộ lọc trạng thái phía trên hoặc tạo payout mới ở biểu mẫu “Tạo mới” dưới đây."
                   : "Chọn đại lý và kỳ thanh toán ở biểu mẫu “Tạo mới” dưới đây để tạo payout đầu tiên."}
@@ -1149,9 +1160,9 @@ export default function AdminFinance() {
           dataSource={payouts}
         />
         <div className="mt-5 border-t border-slate-100 pt-5">
-          <Typography.Title level={5} style={{ marginTop: 0 }}>Tạo payout</Typography.Title>
+          <Typography.Title level={5} style={{ marginTop: 0 }}>Tạo đợt chi trả</Typography.Title>
           <Typography.Paragraph type="secondary" style={{ marginBottom: 16, fontSize: 12 }}>
-            Payout mới ở trạng thái PENDING, cần duyệt trước khi thanh toán
+            Đợt chi trả mới ở trạng thái chờ xử lý và cần được duyệt trước khi thanh toán
           </Typography.Paragraph>
           <Button type="primary" icon={<PlusOutlined />} onClick={() => setShowPayoutForm(true)}>
             Tạo mới
@@ -1159,8 +1170,8 @@ export default function AdminFinance() {
         </div>
         <Modal
           open={showPayoutForm}
-          title="Tạo mới payout"
-          okText="Tạo payout"
+          title="Tạo mới đợt chi trả"
+          okText="Tạo đợt chi trả"
           cancelText="Hủy"
           confirmLoading={busy}
           onOk={() => void createPayout()}
@@ -1170,26 +1181,27 @@ export default function AdminFinance() {
           <Form layout="vertical" className="grid gap-x-6 sm:grid-cols-2">
             <Form.Item label="Đại lý">
               <Select
+                aria-label="Chọn đại lý chi trả"
                 value={payoutDealerId}
                 onChange={(value) => setPayoutDealerId(value)}
                 options={[{ label: "— Chọn đại lý —", value: "" }, ...dealerOptions]}
               />
             </Form.Item>
             <Form.Item label="Kỳ bắt đầu">
-              <Input type="date" value={payoutFrom} onChange={(e) => setPayoutFrom(e.target.value)} />
+              <Input aria-label="Ngày bắt đầu kỳ chi trả" type="date" value={payoutFrom} onChange={(e) => setPayoutFrom(e.target.value)} />
             </Form.Item>
             <Form.Item label="Kỳ kết thúc">
-              <Input type="date" value={payoutTo} onChange={(e) => setPayoutTo(e.target.value)} />
+              <Input aria-label="Ngày kết thúc kỳ chi trả" type="date" value={payoutTo} onChange={(e) => setPayoutTo(e.target.value)} />
             </Form.Item>
             <Form.Item label="Ghi chú">
-              <Input value={payoutNote} onChange={(e) => setPayoutNote(e.target.value)} placeholder="Không bắt buộc" />
+              <Input aria-label="Ghi chú đợt chi trả" value={payoutNote} onChange={(e) => setPayoutNote(e.target.value)} placeholder="Không bắt buộc" />
             </Form.Item>
           </Form>
         </Modal>
       </Card>
 
       <Card
-        title="Hàng đợi hoàn tiền (Refunds)"
+        title="Hàng đợi hoàn tiền"
         extra={
           <Space wrap>
             <Typography.Text type="secondary">
@@ -1199,11 +1211,25 @@ export default function AdminFinance() {
               aria-label="Lọc trạng thái hoàn tiền"
               value={refundFilter}
               onChange={(value) => setRefundFilter(value as string)}
-              options={[{ label: "TẤT CẢ", value: "" }, ...REFUND_STATUSES.map((s) => ({ label: s, value: s }))]}
+              options={[{ label: "Tất cả", value: "" }, ...REFUND_STATUSES.map((s) => ({ label: statusLabelVi(s), value: s }))]}
             />
           </Space>
         }
       >
+        {refundsError && (
+          <Alert
+            type="error"
+            showIcon
+            message="Không tải được hàng đợi hoàn tiền."
+            description={refundsError}
+            action={
+              <Button size="small" onClick={() => void loadRefunds()}>
+                Thử lại
+              </Button>
+            }
+            style={{ marginBottom: 12 }}
+          />
+        )}
         <Table<RefundItem>
           size="middle"
           rowKey="id"
@@ -1213,8 +1239,8 @@ export default function AdminFinance() {
           locale={{
             emptyText: (
               <TableEmpty
-                title="Không có yêu cầu hoàn tiền"
-                hint="Các đơn hàng đã thanh toán cọc khi khách hủy sẽ tạo yêu cầu hoàn tiền tại đây."
+                title={refundsError ? "Chưa thể hiển thị hàng đợi hoàn tiền do lỗi tải dữ liệu." : "Không có yêu cầu hoàn tiền"}
+                hint={refundsError ? "Nhấn “Thử lại” để tải lại hàng đợi hoàn tiền." : "Các đơn hàng đã thanh toán cọc khi khách hủy sẽ tạo yêu cầu hoàn tiền tại đây."}
               />
             ),
           }}
@@ -1237,6 +1263,7 @@ export default function AdminFinance() {
           <Form layout="vertical" className="mt-3">
             <Form.Item label="Lý do từ chối hoàn tiền">
               <Input
+                aria-label="Lý do từ chối hoàn tiền"
                 value={refundNote}
                 onChange={(e) => setRefundNote(e.target.value)}
                 placeholder="Ví dụ: Đã quá thời hạn hoàn cọc theo điều khoản"
@@ -1273,7 +1300,7 @@ export default function AdminFinance() {
             emptyText: (
               <TableEmpty
                 title="Chưa có bút toán nào"
-                hint="Bút toán xuất hiện khi có hoa hồng tích lũy, payout hoặc điều chỉnh số dư đại lý."
+                hint="Bút toán xuất hiện khi có hoa hồng tích lũy, đợt chi trả hoặc điều chỉnh số dư đại lý."
               />
             ),
           }}

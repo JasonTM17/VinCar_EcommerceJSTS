@@ -5,6 +5,7 @@ import { Alert, App, Button, Card, Form, Input, Modal, Space, Table, Tag } from 
 import { PlusOutlined } from "@ant-design/icons";
 import { apiFetch } from "@/lib/api";
 import { apiErrorMessageVi } from "@/lib/api-error-vi";
+import { STORAGE_KEYS } from "@/lib/storage-keys";
 import { TableEmpty } from "@/components/admin/antd/TableEmpty";
 
 type Dealer = {
@@ -17,7 +18,7 @@ type Dealer = {
   status: string;
 };
 
-const token = () => localStorage.getItem("autonova_token");
+const token = () => localStorage.getItem(STORAGE_KEYS.token);
 
 export default function AdminDealersPage() {
   const { message } = App.useApp();

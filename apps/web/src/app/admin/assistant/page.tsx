@@ -7,10 +7,11 @@ import { SendOutlined } from "@ant-design/icons";
 import Link from "next/link";
 import { apiFetch } from "@/lib/api";
 import { apiErrorMessageVi } from "@/lib/api-error-vi";
+import { STORAGE_KEYS } from "@/lib/storage-keys";
 import { TableEmpty } from "@/components/admin/antd/TableEmpty";
 import { FormattedAnswer } from "@/components/common/FormattedAnswer";
 
-const token = () => localStorage.getItem("autonova_token");
+const token = () => localStorage.getItem(STORAGE_KEYS.token);
 
 type Citation = { sourceType: string; sourceKey: string; title: string; href: string | null };
 
@@ -67,7 +68,7 @@ type ConsultRow = {
 
 const EXAMPLES = [
   "Nên ưu tiên dòng xe nào đang thiếu tồn kho?",
-  "Chi marketing so với giá trị đơn quy đổi thế nào?",
+  "Chi tiếp thị so với giá trị đơn quy đổi thế nào?",
   "Số hoàn cọc chờ duyệt và các rủi ro cần theo dõi?",
 ];
 
@@ -184,7 +185,7 @@ export default function AdminAssistantPage() {
       dataIndex: "mode",
       width: 120,
       render: (value: string) =>
-        value === "llm" ? <Tag color="blue">LLM</Tag> : <Tag color="default">Trích xuất</Tag>,
+        value === "llm" ? <Tag color="blue">Mô hình ngôn ngữ</Tag> : <Tag color="default">Trích xuất</Tag>,
     },
     {
       title: "Người hỏi",
@@ -207,7 +208,7 @@ export default function AdminAssistantPage() {
             onChange={(event) => setQuestion(event.target.value)}
             maxLength={800}
             rows={3}
-            placeholder="Đặt câu hỏi về số liệu kinh doanh, tồn kho, marketing hoặc chính sách nội bộ…"
+            placeholder="Đặt câu hỏi về số liệu kinh doanh, tồn kho, tiếp thị hoặc chính sách nội bộ…"
             disabled={busy}
           />
           <Space wrap>
@@ -235,7 +236,7 @@ export default function AdminAssistantPage() {
             type="warning"
             showIcon
             message={error}
-            description="Bật feature flag RAG_ADMIN_ASSISTANT_ENABLED trong mục Feature flags để sử dụng trợ lý."
+            description="Bật cờ tính năng RAG_ADMIN_ASSISTANT_ENABLED trong mục Cờ tính năng để sử dụng trợ lý."
           />
         ) : (
           <Alert type="error" showIcon message="Không tải được trợ lý AI" description={error} />
@@ -248,19 +249,19 @@ export default function AdminAssistantPage() {
             <Card title={`Số liệu ${snapshot.windowDays} ngày gần nhất`} size="small">
               <Descriptions size="small" column={{ xs: 1, sm: 2, lg: 3 }}>
                 <Descriptions.Item label="Đơn hàng">{snapshot.orderCount.toLocaleString("vi-VN")}</Descriptions.Item>
-                <Descriptions.Item label="Giá trị gross">{vnd(snapshot.grossValueVnd)}</Descriptions.Item>
+                <Descriptions.Item label="Tổng giá trị đơn">{vnd(snapshot.grossValueVnd)}</Descriptions.Item>
                 <Descriptions.Item label="Tiền cọc">{vnd(snapshot.depositValueVnd)}</Descriptions.Item>
                 <Descriptions.Item label="Lái thử">{snapshot.testDriveBookings.toLocaleString("vi-VN")}</Descriptions.Item>
                 <Descriptions.Item label="Tin nhắn tư vấn">{snapshot.chatMessages.toLocaleString("vi-VN")}</Descriptions.Item>
-                <Descriptions.Item label="Chi marketing">{vnd(snapshot.marketingSpendVnd)}</Descriptions.Item>
+                <Descriptions.Item label="Chi tiếp thị">{vnd(snapshot.marketingSpendVnd)}</Descriptions.Item>
                 <Descriptions.Item label="Giá trị quy đổi">{vnd(snapshot.attributedValueVnd)}</Descriptions.Item>
-                <Descriptions.Item label="ROAS">
+                <Descriptions.Item label="Doanh thu/chi phí quảng cáo">
                   {snapshot.marketingRoas == null
                     ? "—"
                     : `${snapshot.marketingRoas.toLocaleString("vi-VN", { maximumFractionDigits: 2 })}×`}
                 </Descriptions.Item>
-                <Descriptions.Item label="Coupon đang chạy">{snapshot.activeCoupons}</Descriptions.Item>
-                <Descriptions.Item label="Chiến dịch RUNNING">{snapshot.runningCampaigns}</Descriptions.Item>
+                <Descriptions.Item label="Mã giảm giá đang chạy">{snapshot.activeCoupons}</Descriptions.Item>
+                <Descriptions.Item label="Chiến dịch đang chạy">{snapshot.runningCampaigns}</Descriptions.Item>
                 <Descriptions.Item label="Dòng chưa có xe tồn" span={3}>
                   {snapshot.outOfStockModels.length > 0 ? snapshot.outOfStockModels.join(", ") : "—"}
                 </Descriptions.Item>
@@ -268,19 +269,19 @@ export default function AdminAssistantPage() {
             </Card>
           </Col>
           <Col xs={24} xl={10}>
-            <Card title={`Chatbot & RAG · ${snapshot.windowDays} ngày`} size="small">
+            <Card title={`Trợ lý khách hàng & truy xuất tri thức · ${snapshot.windowDays} ngày`} size="small">
               {snapshot.chatbotUsage ? (
                 <Descriptions size="small" column={1}>
                   <Descriptions.Item label="Phiên">{snapshot.chatbotUsage.sessionsTouched.toLocaleString("vi-VN")}</Descriptions.Item>
                   <Descriptions.Item label="Câu hỏi">{snapshot.chatbotUsage.userQuestions.toLocaleString("vi-VN")}</Descriptions.Item>
                   <Descriptions.Item label="Trả lời luật">{snapshot.chatbotUsage.ruleBasedReplies.toLocaleString("vi-VN")}</Descriptions.Item>
-                  <Descriptions.Item label="Trả lời RAG">{snapshot.chatbotUsage.groundedReplies.toLocaleString("vi-VN")}</Descriptions.Item>
-                  <Descriptions.Item label="RAG LLM">{snapshot.chatbotUsage.groundedLlmReplies.toLocaleString("vi-VN")}</Descriptions.Item>
-                  <Descriptions.Item label="RAG trích xuất">{snapshot.chatbotUsage.groundedExtractiveReplies.toLocaleString("vi-VN")}</Descriptions.Item>
-                  <Descriptions.Item label="RAG có trích dẫn">{snapshot.chatbotUsage.groundedWithCitation.toLocaleString("vi-VN")}</Descriptions.Item>
-                  <Descriptions.Item label="Tư vấn LLM">{snapshot.chatbotUsage.consultsLlm.toLocaleString("vi-VN")}</Descriptions.Item>
+                  <Descriptions.Item label="Trả lời có truy xuất">{snapshot.chatbotUsage.groundedReplies.toLocaleString("vi-VN")}</Descriptions.Item>
+                  <Descriptions.Item label="Trả lời bằng mô hình ngôn ngữ">{snapshot.chatbotUsage.groundedLlmReplies.toLocaleString("vi-VN")}</Descriptions.Item>
+                  <Descriptions.Item label="Trả lời trích xuất">{snapshot.chatbotUsage.groundedExtractiveReplies.toLocaleString("vi-VN")}</Descriptions.Item>
+                  <Descriptions.Item label="Trả lời có trích dẫn">{snapshot.chatbotUsage.groundedWithCitation.toLocaleString("vi-VN")}</Descriptions.Item>
+                  <Descriptions.Item label="Tư vấn bằng mô hình ngôn ngữ">{snapshot.chatbotUsage.consultsLlm.toLocaleString("vi-VN")}</Descriptions.Item>
                   <Descriptions.Item label="Tư vấn trích xuất">{snapshot.chatbotUsage.consultsExtractive.toLocaleString("vi-VN")}</Descriptions.Item>
-                  <Descriptions.Item label="Tỷ lệ RAG">{rateText(snapshot.chatbotUsage.groundedRate)}</Descriptions.Item>
+                  <Descriptions.Item label="Tỷ lệ truy xuất">{rateText(snapshot.chatbotUsage.groundedRate)}</Descriptions.Item>
                   <Descriptions.Item label="Tỷ lệ trích dẫn">{rateText(snapshot.chatbotUsage.citationRate)}</Descriptions.Item>
                 </Descriptions>
               ) : null}
@@ -292,7 +293,7 @@ export default function AdminAssistantPage() {
       {result ? (
         <Card
           title="Kết quả tư vấn"
-          extra={result.mode === "llm" ? <Tag color="blue">LLM</Tag> : <Tag color="default">Trích xuất</Tag>}
+          extra={result.mode === "llm" ? <Tag color="blue">Mô hình ngôn ngữ</Tag> : <Tag color="default">Trích xuất</Tag>}
         >
           <Typography.Paragraph
             style={{ whiteSpace: "pre-line", marginBottom: result.citations && result.citations.length > 0 ? 12 : 0 }}

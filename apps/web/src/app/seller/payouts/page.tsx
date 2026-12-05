@@ -9,7 +9,8 @@ import { apiErrorMessageVi } from "@/lib/api-error-vi";
 import { SellerGuard } from "@/app/seller/SellerGuard";
 import { TableEmpty } from "@/components/admin/antd/TableEmpty";
 import {
-  DealerScopeBar,
+  DealerScopeGate,
+  isSellerScopeBlocked,
   type SellerPayout,
   buildSellingPath,
   downloadCsvFile,
@@ -24,7 +25,7 @@ import {
 
 const PAYOUT_COLUMNS: TableColumnsType<SellerPayout> = [
   {
-    title: "Mã payout",
+    title: "Mã chi trả",
     dataIndex: "id",
     key: "id",
     render: (id: string) => <Typography.Text code>{shortId(id)}</Typography.Text>,
@@ -117,11 +118,19 @@ function SellerPayoutsContent() {
 
   const exportCsv = () => {
     downloadCsvFile(
-      `lacviet-payouts-${scopeDealerId ?? "seller"}.csv`,
+      `lacviet-chi-tra-${scopeDealerId ?? "seller"}.csv`,
       ["Ma_Payout", "Ky_Bat_Dau", "Ky_Ket_Thuc", "So_Tien_VND", "Trang_Thai", "Ghi_Chu", "Ngay_Tao"],
       payouts.map((p) => [p.id, p.periodStart, p.periodEnd, p.amountVnd, p.status, p.note ?? "", p.createdAt]),
     );
   };
+
+  if (isSellerScopeBlocked(scope)) {
+    return (
+      <div className="space-y-6">
+        <DealerScopeGate scope={scope} />
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">
@@ -131,7 +140,7 @@ function SellerPayoutsContent() {
             Thanh toán &amp; Đối soát hoa hồng
           </Typography.Title>
           <Typography.Text type="secondary">
-            Lịch sử các đợt thanh toán (payout) từ nền tảng Lạc Việt EV.
+            Lịch sử các đợt chi trả hoa hồng từ nền tảng Lạc Việt EV.
           </Typography.Text>
         </div>
         <Button icon={<DownloadOutlined />} onClick={exportCsv} disabled={payouts.length === 0}>
@@ -139,13 +148,7 @@ function SellerPayoutsContent() {
         </Button>
       </div>
 
-      {scope.needsManagerScope && (
-        <DealerScopeBar
-          dealers={scope.dealers}
-          dealerId={scope.dealerId}
-          onSelect={scope.selectDealer}
-        />
-      )}
+      <DealerScopeGate scope={scope} />
 
       {error && <Alert type="error" showIcon message={error} />}
 
@@ -153,7 +156,7 @@ function SellerPayoutsContent() {
         <Row gutter={[16, 16]}>
           <Col xs={24} sm={8}>
             <Card size="small">
-              <Statistic title="Tổng đã thanh toán (PAID)" value={vnd(totalPaidVnd)} />
+              <Statistic title="Tổng đã thanh toán" value={vnd(totalPaidVnd)} />
             </Card>
           </Col>
           <Col xs={24} sm={8}>
