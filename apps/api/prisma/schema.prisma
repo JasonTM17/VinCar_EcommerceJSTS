@@ -141,15 +141,20 @@ model ExteriorColor {
 }
 
 model TrimOption {
-  id       String      @id @default(cuid())
-  trimId   String
-  trim     VehicleTrim @relation(fields: [trimId], references: [id], onDelete: Cascade)
-  name     String
-  priceVnd BigInt
+  id          String      @id @default(cuid())
+  trimId      String
+  trim        VehicleTrim @relation(fields: [trimId], references: [id], onDelete: Cascade)
+  name        String
+  priceVnd    BigInt
+  /// Optional storefront copy for genuine accessories. Kept nullable because
+  /// feature add-ons (ADAS, interior packages, …) do not need merchandise copy.
+  description String?     @db.Text
+  /// Optional public asset path/URL; the storefront renders a branded placeholder when absent.
+  imageUrl    String?
   /// ACCESSORY is the default physical/feature add-on; INSURANCE marks optional
   /// insurance packages so pricing snapshots and admin tooling can distinguish
   /// them without inferring meaning from Vietnamese display names.
-  category String      @default("ACCESSORY") // ACCESSORY | INSURANCE
+  category    String      @default("ACCESSORY") // ACCESSORY | INSURANCE
 
   @@index([trimId])
   @@index([trimId, category])
@@ -204,6 +209,15 @@ model TestDrive {
   slot      TestDriveSlot  @relation(fields: [slotId], references: [id])
   modelSlug String
   status    String         @default("CONFIRMED")
+  /// AT_DEALER (default, showroom visit) or AT_HOME (staff bring the car to the
+  /// customer's home/office). Stringly-typed like `status` — no enum migration risk.
+  deliveryMode String       @default("AT_DEALER")
+  /// Customer-supplied home/office address parts. Null whenever deliveryMode is
+  /// AT_DEALER: the service strips them so no unneeded personal data is stored.
+  homeAddress  String?
+  homeWard     String?
+  homeDistrict String?
+  homeCity     String?
   createdAt DateTime       @default(now())
 
   @@unique([slotId, userId])

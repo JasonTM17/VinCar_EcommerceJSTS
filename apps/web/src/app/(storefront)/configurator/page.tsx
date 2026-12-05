@@ -108,7 +108,14 @@ export default function Configurator({
     setError("");
     apiFetch<{ data: Vehicle[] }>("/vehicles?limit=50")
       .then((res) => {
-        const list = res.data.filter((v) => isShowroomVehicle(v.slug));
+        // Editorial listings hide the legacy-alias sedan, but an explicit
+        // deep link (including accessory CTAs) must still resolve its exact
+        // model/trim instead of silently falling back to another vehicle.
+        const list = res.data.filter((v) =>
+          isShowroomVehicle(v.slug) ||
+          v.slug === shareLink.model ||
+          (shareLink.trimId ? v.trims.some((trim) => trim.id === shareLink.trimId) : false),
+        );
         setVehicles(list);
         let initialVehicle = list.find((v) => v.slug === shareLink.model);
         if (!initialVehicle && shareLink.trimId) {

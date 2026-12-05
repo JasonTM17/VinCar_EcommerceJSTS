@@ -33,6 +33,7 @@ import { RoleConsultPanel } from "@/components/consult/RoleConsultPanel";
 import { SavedVehicles } from "@/components/customer/SavedVehicles";
 import { OrderTimeline } from "@/components/customer/OrderTimeline";
 import { apiErrorMessageVi } from "@/lib/api-error-vi";
+import { DELIVERY_MODE_LABEL, formatHomeAddress, type TestDriveDeliveryMode } from "@/lib/test-drive-home";
 import {
   canCancelServiceAppointment,
   formatServiceDayVi,
@@ -91,6 +92,12 @@ interface TestDriveBooking {
   modelSlug: string;
   status: string;
   createdAt: string;
+  /** Absent on rows created before home delivery existed — treat as AT_DEALER. */
+  deliveryMode?: string;
+  homeAddress?: string | null;
+  homeWard?: string | null;
+  homeDistrict?: string | null;
+  homeCity?: string | null;
   dealer: {
     name: string;
     address: string;
@@ -1060,7 +1067,18 @@ export default function CustomerPortalPage() {
               </div>
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                {testDrives.map((booking) => (
+                {testDrives.map((booking) => {
+                  const mode: TestDriveDeliveryMode = booking.deliveryMode === "AT_HOME" ? "AT_HOME" : "AT_DEALER";
+                  const homeLine =
+                    mode === "AT_HOME"
+                      ? formatHomeAddress({
+                          homeAddress: booking.homeAddress ?? "",
+                          homeWard: booking.homeWard ?? "",
+                          homeDistrict: booking.homeDistrict ?? "",
+                          homeCity: booking.homeCity ?? "",
+                        })
+                      : "";
+                  return (
                   <div
                     key={booking.id}
                     className="bg-white rounded-3xl p-6 border border-slate-200 shadow-sm flex flex-col justify-between"
@@ -1070,14 +1088,19 @@ export default function CustomerPortalPage() {
                         <span className="text-xs font-bold text-[#0066CC] uppercase tracking-wider">
                           Mẫu xe: {getDisplayVehicleName(booking.modelSlug, booking.modelSlug.toUpperCase())}
                         </span>
-                        <span
-                          className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full border ${
-                            booking.status === "CONFIRMED"
-                              ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-                              : "bg-slate-100 text-slate-500 border-slate-200"
-                          }`}
-                        >
-                          {TEST_DRIVE_STATUS_LABEL[booking.status] ?? "Đang xử lý"}
+                        <span className="flex items-center gap-1.5">
+                          <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full border bg-blue-50 text-[#0066CC] border-blue-200">
+                            {DELIVERY_MODE_LABEL[mode]}
+                          </span>
+                          <span
+                            className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full border ${
+                              booking.status === "CONFIRMED"
+                                ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                                : "bg-slate-100 text-slate-500 border-slate-200"
+                            }`}
+                          >
+                            {TEST_DRIVE_STATUS_LABEL[booking.status] ?? "Đang xử lý"}
+                          </span>
                         </span>
                       </div>
 
@@ -1091,6 +1114,14 @@ export default function CustomerPortalPage() {
                         <p>
                           Khung giờ: <strong>{booking.slot?.startTime}</strong>
                         </p>
+                        {mode === "AT_HOME" && homeLine && (
+                          <p>
+                            Địa chỉ nhận xe: <strong>{homeLine}</strong>
+                          </p>
+                        )}
+                        {mode === "AT_HOME" && booking.status === "CONFIRMED" && (
+                          <p className="text-slate-500">Nhân viên sẽ liên hệ xác nhận thời gian và khu vực phục vụ.</p>
+                        )}
                       </div>
                     </div>
 
@@ -1104,7 +1135,8 @@ export default function CustomerPortalPage() {
                       </button>
                     )}
                   </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>

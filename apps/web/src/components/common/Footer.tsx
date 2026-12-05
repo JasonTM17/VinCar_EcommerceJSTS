@@ -44,6 +44,7 @@ export function Footer() {
             <h4 className="text-white font-semibold mb-3 tracking-wide">Mua xe &amp; Tài chính</h4>
             <ul className="space-y-2.5">
               <li><Link href="/configurator" className="hover:text-white transition">Cấu hình xe &amp; Đặt cọc</Link></li>
+              <li><Link href="/accessories" className="hover:text-white transition">Phụ kiện chính hãng</Link></li>
               <li><Link href="/on-road" className="hover:text-white transition">Dự toán giá lăn bánh</Link></li>
               <li><Link href="/finance" className="hover:text-white transition">Bảng tính trả góp</Link></li>
               <li><Link href="/trade-in" className="hover:text-white transition">Thu cũ đổi mới</Link></li>

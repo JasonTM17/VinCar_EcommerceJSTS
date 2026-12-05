@@ -2,11 +2,19 @@
 
 import { use, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { AlertCircle, CheckCircle2, Loader2, UserCheck } from "lucide-react";
+import { AlertCircle, Building2, CheckCircle2, Home, Loader2, UserCheck } from "lucide-react";
 import { apiFetch, type Vehicle } from "@/lib/api";
 import { getCarImage, getDisplayVehicleName, isShowroomVehicle } from "@/lib/car-assets";
 import { apiErrorMessageVi } from "@/lib/api-error-vi";
 import { STORAGE_KEYS } from "@/lib/storage-keys";
+import {
+  AT_HOME_ARRANGEMENT_NOTE,
+  DELIVERY_MODE_LABEL,
+  HOME_FIELD_CAPS,
+  formatHomeAddress,
+  validateHomeAddressVi,
+  type TestDriveDeliveryMode,
+} from "@/lib/test-drive-home";
 
 type Dealer = { id: string; name: string; province: string; city: string; address: string; phone: string };
 type Slot = { id: string; date: string; startTime: string; capacity: number; booked: number };
@@ -35,6 +43,11 @@ export default function TestDrive({
   const [slotId, setSlotId] = useState("");
   const [modelSlug, setModelSlug] = useState(sp?.model || "");
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
+  const [deliveryMode, setDeliveryMode] = useState<TestDriveDeliveryMode>("AT_DEALER");
+  const [homeAddress, setHomeAddress] = useState("");
+  const [homeWard, setHomeWard] = useState("");
+  const [homeDistrict, setHomeDistrict] = useState("");
+  const [homeCity, setHomeCity] = useState("");
   // A failed fetch must not look like "nothing available" — each loader tracks
   // its own error so the UI can offer a retry instead of an empty state.
   const [dealersError, setDealersError] = useState(false);
@@ -121,13 +134,41 @@ export default function TestDrive({
         return;
       }
 
-      const booking = await apiFetch<{ id: string; status: string }>("/test-drives", {
+      // Client-side mirror of the server rules: an AT_HOME booking without a
+      // complete address fails here in vi-VN instead of as a raw 400.
+      if (deliveryMode === "AT_HOME") {
+        const addressError = validateHomeAddressVi({ homeAddress, homeWard, homeDistrict, homeCity });
+        if (addressError) {
+          setError(addressError);
+          return;
+        }
+      }
+
+      const booking = await apiFetch<{ id: string; status: string; deliveryMode?: string }>("/test-drives", {
         method: "POST",
         token,
-        body: JSON.stringify({ dealerId, slotId, modelSlug }),
+        body: JSON.stringify({
+          dealerId,
+          slotId,
+          modelSlug,
+          deliveryMode,
+          ...(deliveryMode === "AT_HOME"
+            ? {
+                homeAddress: homeAddress.trim(),
+                homeWard: homeWard.trim(),
+                homeDistrict: homeDistrict.trim(),
+                homeCity: homeCity.trim(),
+              }
+            : {}),
+        }),
       });
 
-      setMessage(`Đăng ký lái thử thành công! Mã lịch hẹn: ${booking.id} (${TEST_DRIVE_STATUS_LABEL[booking.status] ?? "Đang xử lý"})`);
+      const statusLabel = TEST_DRIVE_STATUS_LABEL[booking.status] ?? "Đang xử lý";
+      setMessage(
+        deliveryMode === "AT_HOME"
+          ? `Đăng ký lái thử tại nhà thành công! Mã lịch hẹn: ${booking.id} (${statusLabel}). ${AT_HOME_ARRANGEMENT_NOTE}`
+          : `Đăng ký lái thử thành công! Mã lịch hẹn: ${booking.id} (${statusLabel})`,
+      );
       setSlots((current) => current.map((s) => (s.id === slotId ? { ...s, booked: s.booked + 1 } : s)));
     } catch (e) {
       setError(apiErrorMessageVi(e));
@@ -223,6 +264,115 @@ export default function TestDrive({
               <span className="w-5 h-5 rounded-full bg-slate-950 text-white text-[11px] flex items-center justify-center">
                 2
               </span>
+              Chọn hình thức lái thử
+            </h3>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <button
+                type="button"
+                onClick={() => setDeliveryMode("AT_DEALER")}
+                aria-pressed={deliveryMode === "AT_DEALER"}
+                className={`p-4 rounded-2xl border text-left transition-all cursor-pointer ${
+                  deliveryMode === "AT_DEALER"
+                    ? "border-[#0066CC] bg-blue-50/50 shadow-sm"
+                    : "border-slate-200 hover:border-slate-300"
+                }`}
+              >
+                <span className="flex items-center gap-2 text-xs font-bold text-slate-900">
+                  <Building2 className="w-4 h-4 text-[#0066CC] shrink-0" />
+                  {DELIVERY_MODE_LABEL.AT_DEALER}
+                </span>
+                <span className="text-[11px] text-slate-500 block mt-1">
+                  Đến showroom trải nghiệm xe theo khung giờ đã chọn.
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setDeliveryMode("AT_HOME")}
+                aria-pressed={deliveryMode === "AT_HOME"}
+                className={`p-4 rounded-2xl border text-left transition-all cursor-pointer ${
+                  deliveryMode === "AT_HOME"
+                    ? "border-[#0066CC] bg-blue-50/50 shadow-sm"
+                    : "border-slate-200 hover:border-slate-300"
+                }`}
+              >
+                <span className="flex items-center gap-2 text-xs font-bold text-slate-900">
+                  <Home className="w-4 h-4 text-[#0066CC] shrink-0" />
+                  {DELIVERY_MODE_LABEL.AT_HOME}
+                </span>
+                <span className="text-[11px] text-slate-500 block mt-1">
+                  Xe được mang đến nhà hoặc nơi làm việc của bạn. {AT_HOME_ARRANGEMENT_NOTE}
+                </span>
+              </button>
+            </div>
+
+            {deliveryMode === "AT_HOME" && (
+              <div className="pt-2 space-y-3">
+                <div>
+                  <label htmlFor="home-address" className="block text-[11px] text-slate-600 mb-1 font-semibold">
+                    Địa chỉ nhận xe (số nhà, đường/phố)
+                  </label>
+                  <input
+                    type="text"
+                    id="home-address"
+                    value={homeAddress}
+                    maxLength={HOME_FIELD_CAPS.homeAddress}
+                    onChange={(e) => setHomeAddress(e.target.value)}
+                    placeholder="Ví dụ: Số 12 ngõ 34 đường Láng"
+                    className="w-full bg-slate-50 border border-slate-300 rounded-xl px-4 py-2.5 text-xs text-slate-950 font-semibold focus:border-[#0066CC] outline-none"
+                  />
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label htmlFor="home-ward" className="block text-[11px] text-slate-600 mb-1 font-semibold">
+                      Phường/Xã
+                    </label>
+                    <input
+                      type="text"
+                      id="home-ward"
+                      value={homeWard}
+                      maxLength={HOME_FIELD_CAPS.homeWard}
+                      onChange={(e) => setHomeWard(e.target.value)}
+                      className="w-full bg-slate-50 border border-slate-300 rounded-xl px-4 py-2.5 text-xs text-slate-950 font-semibold focus:border-[#0066CC] outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="home-district" className="block text-[11px] text-slate-600 mb-1 font-semibold">
+                      Quận/Huyện
+                    </label>
+                    <input
+                      type="text"
+                      id="home-district"
+                      value={homeDistrict}
+                      maxLength={HOME_FIELD_CAPS.homeDistrict}
+                      onChange={(e) => setHomeDistrict(e.target.value)}
+                      className="w-full bg-slate-50 border border-slate-300 rounded-xl px-4 py-2.5 text-xs text-slate-950 font-semibold focus:border-[#0066CC] outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="home-city" className="block text-[11px] text-slate-600 mb-1 font-semibold">
+                      Tỉnh/Thành phố
+                    </label>
+                    <input
+                      type="text"
+                      id="home-city"
+                      value={homeCity}
+                      maxLength={HOME_FIELD_CAPS.homeCity}
+                      onChange={(e) => setHomeCity(e.target.value)}
+                      className="w-full bg-slate-50 border border-slate-300 rounded-xl px-4 py-2.5 text-xs text-slate-950 font-semibold focus:border-[#0066CC] outline-none"
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+
+          <div className="bg-white p-6 rounded-3xl border border-slate-200 space-y-3 shadow-sm">
+            <h3 className="text-xs font-bold text-slate-950 uppercase tracking-wider flex items-center gap-2">
+              <span className="w-5 h-5 rounded-full bg-slate-950 text-white text-[11px] flex items-center justify-center">
+                3
+              </span>
               Chọn Showroom Lạc Việt EV tiếp nhận
             </h3>
 
@@ -262,7 +412,7 @@ export default function TestDrive({
           <div className="bg-white p-6 rounded-3xl border border-slate-200 space-y-3 shadow-sm">
             <h3 className="text-xs font-bold text-slate-950 uppercase tracking-wider flex items-center gap-2">
               <span className="w-5 h-5 rounded-full bg-slate-950 text-white text-[11px] flex items-center justify-center">
-                3
+                4
               </span>
               Chọn ngày và khung giờ lái thử
             </h3>
@@ -328,10 +478,35 @@ export default function TestDrive({
           <div className="bg-white p-6 rounded-3xl border border-slate-200 shadow-sm">
             <h3 className="text-xs font-bold text-slate-950 uppercase tracking-wider flex items-center gap-2 mb-4">
               <span className="w-5 h-5 rounded-full bg-slate-950 text-white text-[11px] flex items-center justify-center">
-                4
+                5
               </span>
               Xác nhận lịch hẹn
             </h3>
+
+            <div className="mb-4 p-4 bg-[#FAFAFA] rounded-2xl text-xs space-y-1.5 border border-slate-100">
+              <p>
+                Hình thức: <strong>{DELIVERY_MODE_LABEL[deliveryMode]}</strong>
+              </p>
+              {deliveryMode === "AT_HOME" ? (
+                <>
+                  <p>
+                    Địa chỉ nhận xe:{" "}
+                    <strong>{formatHomeAddress({ homeAddress, homeWard, homeDistrict, homeCity }) || "Chưa nhập"}</strong>
+                  </p>
+                  <p className="text-slate-500">{AT_HOME_ARRANGEMENT_NOTE}</p>
+                </>
+              ) : (
+                selectedDealer && (
+                  <p>
+                    Địa điểm:{" "}
+                    <strong>
+                      {selectedDealer.name} — {selectedDealer.address}
+                    </strong>
+                  </p>
+                )
+              )}
+            </div>
+
             <button
               type="button"
               onClick={submit}
@@ -372,7 +547,7 @@ export default function TestDrive({
             <div className="space-y-3 text-xs text-slate-600 border-t border-slate-100 pt-4">
               <div className="flex items-start gap-2.5">
                 <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
-                <span>Miễn phí 100% chi phí lái thử và trải nghiệm</span>
+                <span>Miễn phí 100% chi phí lái thử tại showroom</span>
               </div>
               <div className="flex items-start gap-2.5">
                 <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
@@ -386,7 +561,7 @@ export default function TestDrive({
 
             <div className="p-4 rounded-2xl bg-blue-50/60 border border-blue-200 text-xs text-slate-700">
               <strong className="text-[#0066CC] block mb-1">Lưu ý khi tham gia lái thử:</strong>
-              Quý khách vui lòng mang theo Giấy phép lái xe ô tô (Bằng B1/B2 hoặc tương đương) còn hiệu lực khi đến nhận xe.
+              Quý khách vui lòng mang theo Giấy phép lái xe ô tô (Bằng B1/B2 hoặc tương đương) còn hiệu lực khi nhận xe.
             </div>
           </div>
         </div>

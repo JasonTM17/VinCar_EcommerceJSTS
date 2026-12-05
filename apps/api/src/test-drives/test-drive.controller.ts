@@ -1,8 +1,11 @@
 import { BadRequestException, Body, Controller, Get, Param, Post, Query, UseGuards } from '@nestjs/common';
-import { IsString, MaxLength } from 'class-validator';
+import { Transform } from 'class-transformer';
+import { IsIn, IsOptional, IsString, MaxLength } from 'class-validator';
 import { AuthGuard } from '../auth/auth.guard';
 import { CurrentUser } from '../auth/current-user.decorator';
-import { TestDriveService } from './test-drive.service';
+import { TEST_DRIVE_DELIVERY_MODES, TestDriveService } from './test-drive.service';
+
+const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
 
 export class BookTestDriveDto {
   @IsString()
@@ -16,6 +19,44 @@ export class BookTestDriveDto {
   @IsString()
   @MaxLength(80)
   modelSlug!: string;
+
+  /**
+   * Optional — absent means AT_DEALER, matching every legacy client. The
+   * cross-field rules (AT_HOME requires the four address parts; AT_DEALER
+   * strips them) live in the service so they can fail with machine-prefixed
+   * vi-VN messages instead of class-validator's English sentences.
+   */
+  @IsOptional()
+  @IsIn([...TEST_DRIVE_DELIVERY_MODES])
+  deliveryMode?: string;
+
+  /** Street-level address line, e.g. "Số 12 ngõ 34 đường Láng". */
+  @Transform(trim)
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  homeAddress?: string;
+
+  /** Phường/xã. */
+  @Transform(trim)
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  homeWard?: string;
+
+  /** Quận/huyện. */
+  @Transform(trim)
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  homeDistrict?: string;
+
+  /** Tỉnh/thành phố. */
+  @Transform(trim)
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  homeCity?: string;
 }
 
 @Controller()

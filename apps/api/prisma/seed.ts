@@ -1,6 +1,7 @@
 import { PrismaClient } from '@prisma/client';
 import type { Prisma } from '@prisma/client';
 import * as bcrypt from 'bcryptjs';
+import { accessorySeedsForTrim, upsertAccessoryOptions } from './accessory-options';
 import { upsertInsuranceOptions } from './insurance-options';
 import { seedStorefrontCatalog } from './storefront-catalog';
 
@@ -486,9 +487,14 @@ async function main() {
         }
       }
 
-      // Insurance is a trim-scoped priced option too, but unlike the accessory
-      // rows above it converges by deterministic upsert so price/rate corrections
-      // reach existing demo databases on reseed.
+      // Genuine accessory merchandise uses deterministic upserts so storefront
+      // descriptions and demo prices converge on reseed. Compatibility stays
+      // trim-scoped: the row exists only on the exact trim it fits.
+      await upsertAccessoryOptions(prisma, { id: vTrim.id }, accessorySeedsForTrim(car.slug, trim.name));
+
+      // Insurance is a trim-scoped priced option too, but unlike the legacy
+      // accessory rows above it converges by deterministic upsert so price/rate
+      // corrections reach existing demo databases on reseed.
       await upsertInsuranceOptions(prisma, { id: vTrim.id, basePriceVnd: vTrim.basePriceVnd });
     }
 

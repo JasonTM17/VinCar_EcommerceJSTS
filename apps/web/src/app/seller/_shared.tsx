@@ -339,7 +339,27 @@ export type SellerTestDrive = {
   id: string;
   slot: { date: string; startTime: string };
   user: { name: string };
+  /** AT_DEALER on every legacy row; AT_HOME means staff drive out to the customer. */
+  deliveryMode?: string;
+  homeAddress?: string | null;
+  homeWard?: string | null;
+  homeDistrict?: string | null;
+  homeCity?: string | null;
 };
+
+/** vi-VN badge copy for the delivery mode — raw enum codes never render. */
+export const TEST_DRIVE_MODE_LABEL: Record<string, string> = {
+  AT_DEALER: "Tại showroom",
+  AT_HOME: "Tại nhà",
+};
+
+/** One-line customer address for an AT_HOME row; empty string when nothing usable is stored. */
+export function testDriveHomeAddressLine(drive: SellerTestDrive): string {
+  return [drive.homeAddress, drive.homeWard, drive.homeDistrict, drive.homeCity]
+    .map((part) => (typeof part === "string" ? part.trim() : ""))
+    .filter((part) => part.length > 0)
+    .join(", ");
+}
 
 export type SellerOverview = {
   dealer: { id: string; name: string; province: string; city: string; status: string };

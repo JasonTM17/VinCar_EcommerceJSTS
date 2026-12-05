@@ -43,6 +43,7 @@ import {
   type SellerOverview,
   type SellerOverviewOrder,
   type SellerTestDrive,
+  TEST_DRIVE_MODE_LABEL,
   buildSellingPath,
   count,
   downloadCsvFile,
@@ -52,6 +53,7 @@ import {
   sellerToken,
   shortId,
   statusTag,
+  testDriveHomeAddressLine,
   useSellerDealerScope,
   vnd,
 } from "@/app/seller/_shared";
@@ -616,19 +618,33 @@ function SellerOverviewContent() {
                       />
                     ),
                   }}
-                  renderItem={(drive) => (
-                    <List.Item>
-                      <div className="flex w-full flex-wrap items-center justify-between gap-2">
-                        <Space>
-                          <CalendarOutlined style={{ color: "#00B4D8" }} />
-                          <Typography.Text strong>
-                            {formatDate(drive.slot.date)} · {drive.slot.startTime}
+                  renderItem={(drive) => {
+                    const mode = drive.deliveryMode ?? "AT_DEALER";
+                    const homeLine = mode === "AT_HOME" ? testDriveHomeAddressLine(drive) : "";
+                    return (
+                      <List.Item>
+                        <div className="flex w-full flex-wrap items-center justify-between gap-2">
+                          <Space>
+                            <CalendarOutlined style={{ color: "#00B4D8" }} />
+                            <Typography.Text strong>
+                              {formatDate(drive.slot.date)} · {drive.slot.startTime}
+                            </Typography.Text>
+                            <Tag color={mode === "AT_HOME" ? "geekblue" : "default"}>
+                              {TEST_DRIVE_MODE_LABEL[mode] ?? mode}
+                            </Tag>
+                          </Space>
+                          <Typography.Text type="secondary">{drive.user.name}</Typography.Text>
+                        </div>
+                        {mode === "AT_HOME" && (
+                          <Typography.Text type="secondary" className="mt-1 block text-xs">
+                            {homeLine
+                              ? `Địa chỉ nhận xe: ${homeLine}`
+                              : "Khách đăng ký lái thử tại nhà nhưng chưa có địa chỉ — liên hệ khách để xác nhận."}
                           </Typography.Text>
-                        </Space>
-                        <Typography.Text type="secondary">{drive.user.name}</Typography.Text>
-                      </div>
-                    </List.Item>
-                  )}
+                        )}
+                      </List.Item>
+                    );
+                  }}
                 />
               </Card>
             </Col>

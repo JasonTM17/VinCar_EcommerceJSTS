@@ -148,6 +148,35 @@ export type TrimOption = {
   id: string;
   name: string;
   priceVnd: string;
+  category?: string;
+  description?: string | null;
+  imageUrl?: string | null;
+};
+
+export type AccessoryCatalogItem = {
+  id: string;
+  name: string;
+  description: string | null;
+  imageUrl: string | null;
+  priceVnd: string;
+};
+
+export type AccessoryTrimGroup = {
+  id: string;
+  name: string;
+  accessories: AccessoryCatalogItem[];
+};
+
+export type AccessoryModelGroup = {
+  model: {
+    slug: string;
+    name: string;
+  };
+  trims: AccessoryTrimGroup[];
+};
+
+export type AccessoriesCatalogResponse = {
+  data: AccessoryModelGroup[];
 };
 
 export type BatteryMode = "PURCHASE" | "RENTAL";

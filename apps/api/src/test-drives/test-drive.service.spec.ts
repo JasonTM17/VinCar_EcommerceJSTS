@@ -27,6 +27,33 @@ describe('TestDriveService list caps', () => {
     await service.listForUser('u1');
     expect(bookingFindMany).toHaveBeenCalledWith(expect.objectContaining({ where: { userId: 'u1' }, take: 100 }));
   });
+
+  it('passes the delivery-mode and home-address fields through to the customer unchanged', async () => {
+    const row = {
+      id: 'td-1',
+      userId: 'u1',
+      deliveryMode: 'AT_HOME',
+      homeAddress: 'Số 12 ngõ 34 đường Láng',
+      homeWard: 'Phường Láng Thượng',
+      homeDistrict: 'Quận Đống Đa',
+      homeCity: 'Hà Nội',
+      dealer: { name: 'Lạc Việt Hà Nội' },
+      slot: { date: new Date('2030-01-01T00:00:00.000Z'), startTime: '09:00' },
+    };
+    bookingFindMany.mockResolvedValue([row]);
+
+    const mine = await service.listForUser('u1');
+
+    expect(mine[0]).toEqual(expect.objectContaining({
+      deliveryMode: 'AT_HOME',
+      homeAddress: 'Số 12 ngõ 34 đường Láng',
+      homeWard: 'Phường Láng Thượng',
+      homeDistrict: 'Quận Đống Đa',
+      homeCity: 'Hà Nội',
+    }));
+    const call = bookingFindMany.mock.calls[0]?.[0] as { select?: unknown };
+    expect(call.select).toBeUndefined();
+  });
 });
 
 describe('TestDriveService transactional flows', () => {
@@ -35,6 +62,7 @@ describe('TestDriveService transactional flows', () => {
     testDrive: {
       findUnique: jest.fn(),
       create: jest.fn(),
+      update: jest.fn(),
       updateMany: jest.fn(),
       findUniqueOrThrow: jest.fn(),
     },
@@ -104,5 +132,192 @@ describe('TestDriveService transactional flows', () => {
     expect(tx.testDrive.updateMany).toHaveBeenCalledWith({ where: { id: 'b1', status: 'CONFIRMED' }, data: { status: 'CANCELLED' } });
     expect(tx.$executeRaw).toHaveBeenCalledTimes(1);
     expect(cancelled).toEqual(expect.objectContaining({ id: 'b1', status: 'CANCELLED' }));
+  });
+});
+
+describe('TestDriveService home delivery validation matrix', () => {
+  const tx = {
+    testDriveSlot: { findUnique: jest.fn() },
+    testDrive: {
+      findUnique: jest.fn(),
+      create: jest.fn(),
+      update: jest.fn(),
+      updateMany: jest.fn(),
+      findUniqueOrThrow: jest.fn(),
+    },
+    $executeRaw: jest.fn(),
+  };
+  const transaction = jest.fn((cb: (txArg: typeof tx) => unknown) => cb(tx));
+  const prisma = { $transaction: transaction } as unknown as PrismaService;
+  const notifications = { publish: jest.fn(), notify: jest.fn() } as never;
+  const audit = { record: jest.fn() } as never;
+  const service = new TestDriveService(prisma, notifications, audit);
+
+  const startOfTodayUtc = () => {
+    const now = new Date();
+    return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+  };
+
+  const baseInput = { dealerId: 'dealer-1', slotId: 'slot-1', modelSlug: 'nova-gt' };
+  const homeInput = {
+    ...baseInput,
+    deliveryMode: 'AT_HOME',
+    homeAddress: 'Số 12 ngõ 34 đường Láng',
+    homeWard: 'Phường Láng Thượng',
+    homeDistrict: 'Quận Đống Đa',
+    homeCity: 'Hà Nội',
+  };
+
+  function arrangeBookableSlot() {
+    tx.testDriveSlot.findUnique.mockResolvedValue({ id: 'slot-1', dealerId: 'dealer-1', date: startOfTodayUtc() });
+    tx.testDrive.findUnique.mockResolvedValue(null);
+    tx.$executeRaw.mockResolvedValue(1);
+  }
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it('rejects AT_HOME without a street address with the machine-prefixed code and never opens a transaction', async () => {
+    const input = { ...homeInput, homeAddress: undefined };
+    await expect(service.book('u1', input)).rejects.toThrow('TEST_DRIVE_HOME_ADDRESS_REQUIRED');
+    expect(transaction).not.toHaveBeenCalled();
+  });
+
+  it('rejects AT_HOME with a whitespace-only street address', async () => {
+    await expect(service.book('u1', { ...homeInput, homeAddress: '   ' })).rejects.toThrow('TEST_DRIVE_HOME_ADDRESS_REQUIRED');
+    expect(transaction).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['homeWard', 'TEST_DRIVE_HOME_WARD_REQUIRED'],
+    ['homeDistrict', 'TEST_DRIVE_HOME_DISTRICT_REQUIRED'],
+    ['homeCity', 'TEST_DRIVE_HOME_CITY_REQUIRED'],
+  ])('rejects AT_HOME missing %s with %s', async (field, code) => {
+    const input = { ...homeInput, [field]: '' };
+    await expect(service.book('u1', input)).rejects.toThrow(code);
+    expect(transaction).not.toHaveBeenCalled();
+  });
+
+  it('rejects an unknown delivery mode defensively even though the DTO guards the edge', async () => {
+    await expect(service.book('u1', { ...baseInput, deliveryMode: 'BY_DRONE' })).rejects.toThrow('TEST_DRIVE_DELIVERY_MODE_INVALID');
+    expect(transaction).not.toHaveBeenCalled();
+  });
+
+  it('persists a trimmed AT_HOME booking with all four address parts', async () => {
+    arrangeBookableSlot();
+    tx.testDrive.create.mockResolvedValue({ id: 'booking-1', status: 'CONFIRMED', modelSlug: 'nova-gt', dealer: { name: 'Lạc Việt Hà Nội' } });
+
+    await service.book('u1', { ...homeInput, homeAddress: '  Số 12 ngõ 34 đường Láng  ' });
+
+    expect(tx.testDrive.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          deliveryMode: 'AT_HOME',
+          homeAddress: 'Số 12 ngõ 34 đường Láng',
+          homeWard: 'Phường Láng Thượng',
+          homeDistrict: 'Quận Đống Đa',
+          homeCity: 'Hà Nội',
+        }),
+      }),
+    );
+    expect((notifications as unknown as { notify: jest.Mock }).notify).toHaveBeenCalledWith(
+      'u1',
+      'TEST_DRIVE_CONFIRMED',
+      'Lịch lái thử đã xác nhận',
+      'Lịch lái thử nova-gt tại nhà đã được ghi nhận. Nhân viên Lạc Việt Hà Nội sẽ liên hệ xác nhận thời gian và khu vực phục vụ.',
+      '/me?tab=testdrives',
+      tx,
+    );
+  });
+
+  it('strips every address part to null when AT_DEALER is explicit but an address was sent anyway', async () => {
+    arrangeBookableSlot();
+    tx.testDrive.create.mockResolvedValue({ id: 'booking-1', status: 'CONFIRMED', modelSlug: 'nova-gt', dealer: { name: 'Lạc Việt Hà Nội' } });
+
+    await service.book('u1', { ...homeInput, deliveryMode: 'AT_DEALER' });
+
+    expect(tx.testDrive.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          deliveryMode: 'AT_DEALER',
+          homeAddress: null,
+          homeWard: null,
+          homeDistrict: null,
+          homeCity: null,
+        }),
+      }),
+    );
+    // The confirmation copy must not claim a home delivery that will not happen.
+    expect((notifications as unknown as { notify: jest.Mock }).notify).toHaveBeenCalledWith(
+      'u1',
+      'TEST_DRIVE_CONFIRMED',
+      'Lịch lái thử đã xác nhận',
+      'Lịch lái thử nova-gt tại Lạc Việt Hà Nội đã được xác nhận.',
+      '/me?tab=testdrives',
+      tx,
+    );
+  });
+
+  it('defaults a legacy payload without deliveryMode to AT_DEALER with null address parts', async () => {
+    arrangeBookableSlot();
+    tx.testDrive.create.mockResolvedValue({ id: 'booking-1', status: 'CONFIRMED', modelSlug: 'nova-gt', dealer: { name: 'Lạc Việt Hà Nội' } });
+
+    await service.book('u1', baseInput);
+
+    expect(tx.testDrive.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          deliveryMode: 'AT_DEALER',
+          homeAddress: null,
+          homeWard: null,
+          homeDistrict: null,
+          homeCity: null,
+        }),
+      }),
+    );
+  });
+
+  it('rewrites the delivery fields when reactivating a cancelled booking', async () => {
+    arrangeBookableSlot();
+    tx.testDrive.findUnique.mockResolvedValue({ id: 'b-old', userId: 'u1', slotId: 'slot-1', status: 'CANCELLED' });
+    tx.testDrive.update.mockResolvedValue({ id: 'b-old', status: 'CONFIRMED', modelSlug: 'nova-gt', dealer: { name: 'Lạc Việt Hà Nội' } });
+
+    await service.book('u1', homeInput);
+
+    expect(tx.testDrive.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: 'b-old' },
+        data: expect.objectContaining({
+          status: 'CONFIRMED',
+          deliveryMode: 'AT_HOME',
+          homeAddress: 'Số 12 ngõ 34 đường Láng',
+          homeWard: 'Phường Láng Thượng',
+          homeDistrict: 'Quận Đống Đa',
+          homeCity: 'Hà Nội',
+        }),
+      }),
+    );
+  });
+
+  it('clears a previously stored home address when the customer rebooks AT_DEALER', async () => {
+    arrangeBookableSlot();
+    tx.testDrive.findUnique.mockResolvedValue({ id: 'b-old', userId: 'u1', slotId: 'slot-1', status: 'CANCELLED' });
+    tx.testDrive.update.mockResolvedValue({ id: 'b-old', status: 'CONFIRMED', modelSlug: 'nova-gt', dealer: { name: 'Lạc Việt Hà Nội' } });
+
+    await service.book('u1', baseInput);
+
+    expect(tx.testDrive.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          status: 'CONFIRMED',
+          deliveryMode: 'AT_DEALER',
+          homeAddress: null,
+          homeWard: null,
+          homeDistrict: null,
+          homeCity: null,
+        }),
+      }),
+    );
   });
 });

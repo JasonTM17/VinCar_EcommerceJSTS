@@ -36,6 +36,8 @@ export function serializeVehicle(v: any) {
       options: (trim.options ?? []).map((option: any) => ({
         ...option,
         priceVnd: option.priceVnd.toString(),
+        description: option.description ?? null,
+        imageUrl: option.imageUrl ?? null,
       })),
     })),
   };

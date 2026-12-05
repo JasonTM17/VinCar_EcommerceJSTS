@@ -428,6 +428,36 @@ describe('SellingService list scoping', () => {
     await service.listOrders(SELLER);
     expect(prisma.order.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { dealerId: 'd-own' } }));
   });
+
+  it('passes the home test-drive delivery fields through to the staff queue unchanged', async () => {
+    const { service, prisma } = makeService({ user: { dealerId: 'd-own' } });
+    const row = {
+      id: 'td-1',
+      deliveryMode: 'AT_HOME',
+      homeAddress: 'Số 12 ngõ 34 đường Láng',
+      homeWard: 'Phường Láng Thượng',
+      homeDistrict: 'Quận Đống Đa',
+      homeCity: 'Hà Nội',
+      slot: { date: new Date('2030-01-01T00:00:00.000Z'), startTime: '09:00' },
+      user: { id: 'u1', name: 'Khách A' },
+    };
+    (prisma.testDrive.findMany as unknown as jest.Mock).mockResolvedValue([row]);
+
+    const drives = await service.listTestDrives(SELLER);
+
+    expect(drives).toHaveLength(1);
+    expect(drives[0]).toEqual(expect.objectContaining({
+      deliveryMode: 'AT_HOME',
+      homeAddress: 'Số 12 ngõ 34 đường Láng',
+      homeWard: 'Phường Láng Thượng',
+      homeDistrict: 'Quận Đống Đa',
+      homeCity: 'Hà Nội',
+    }));
+    // The root query must keep returning full rows (no select) so future
+    // scalar fields keep flowing to the staff UI without a service change.
+    const call = (prisma.testDrive.findMany as unknown as jest.Mock).mock.calls[0]?.[0] as { select?: unknown };
+    expect(call.select).toBeUndefined();
+  });
 });
 
 describe('Selling module and controller wiring', () => {

@@ -1,8 +1,45 @@
-import { ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { AuditService } from '../audit/audit.service';
+
+export const TEST_DRIVE_DELIVERY_MODES = ['AT_DEALER', 'AT_HOME'] as const;
+export type TestDriveDeliveryMode = (typeof TEST_DRIVE_DELIVERY_MODES)[number];
+
+/**
+ * Machine-prefixed vi-VN errors: the prefix is the stable contract for
+ * tests/clients, the Vietnamese sentence documents intent for operators
+ * reading logs. Storefront UI never renders these raw — it validates client
+ * side in vi-VN and maps failures through api-error-vi.
+ */
+export const TEST_DRIVE_ERRORS = {
+  homeAddressRequired:
+    'TEST_DRIVE_HOME_ADDRESS_REQUIRED: Vui lòng nhập địa chỉ nhận xe lái thử (số nhà, đường/phố) khi chọn lái thử tại nhà.',
+  homeWardRequired: 'TEST_DRIVE_HOME_WARD_REQUIRED: Vui lòng nhập phường/xã nhận xe lái thử khi chọn lái thử tại nhà.',
+  homeDistrictRequired: 'TEST_DRIVE_HOME_DISTRICT_REQUIRED: Vui lòng nhập quận/huyện nhận xe lái thử khi chọn lái thử tại nhà.',
+  homeCityRequired: 'TEST_DRIVE_HOME_CITY_REQUIRED: Vui lòng nhập tỉnh/thành phố nhận xe lái thử khi chọn lái thử tại nhà.',
+  invalidDeliveryMode: 'TEST_DRIVE_DELIVERY_MODE_INVALID: Hình thức lái thử không hợp lệ.',
+} as const;
+
+export interface BookTestDriveInput {
+  dealerId: string;
+  slotId: string;
+  modelSlug: string;
+  deliveryMode?: string;
+  homeAddress?: string;
+  homeWard?: string;
+  homeDistrict?: string;
+  homeCity?: string;
+}
+
+interface ResolvedDeliveryFields {
+  deliveryMode: TestDriveDeliveryMode;
+  homeAddress: string | null;
+  homeWard: string | null;
+  homeDistrict: string | null;
+  homeCity: string | null;
+}
 
 @Injectable()
 export class TestDriveService {
@@ -15,6 +52,46 @@ export class TestDriveService {
   private startOfTodayUtc() {
     const now = new Date();
     return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+  }
+
+  /**
+   * Cross-field delivery rules, enforced in the service (the trust boundary)
+   * rather than the DTO so failures carry machine-prefixed vi-VN messages:
+   * - AT_DEALER: address parts are stripped to null — storing unneeded
+   *   customer home addresses would be pointless personal data retention.
+   * - AT_HOME: all four address parts are required after trimming. Length
+   *   caps live on the DTO (controller spec covers that matrix).
+   * An unknown mode is rejected defensively even though the DTO's IsIn
+   * already guards the HTTP edge.
+   */
+  private resolveDeliveryFields(input: BookTestDriveInput): ResolvedDeliveryFields {
+    const mode = input.deliveryMode ?? 'AT_DEALER';
+    if (mode === 'AT_DEALER') {
+      return { deliveryMode: 'AT_DEALER', homeAddress: null, homeWard: null, homeDistrict: null, homeCity: null };
+    }
+    if (mode !== 'AT_HOME') {
+      throw new BadRequestException(TEST_DRIVE_ERRORS.invalidDeliveryMode);
+    }
+
+    const homeAddress = input.homeAddress?.trim() ?? '';
+    const homeWard = input.homeWard?.trim() ?? '';
+    const homeDistrict = input.homeDistrict?.trim() ?? '';
+    const homeCity = input.homeCity?.trim() ?? '';
+
+    if (!homeAddress) throw new BadRequestException(TEST_DRIVE_ERRORS.homeAddressRequired);
+    if (!homeWard) throw new BadRequestException(TEST_DRIVE_ERRORS.homeWardRequired);
+    if (!homeDistrict) throw new BadRequestException(TEST_DRIVE_ERRORS.homeDistrictRequired);
+    if (!homeCity) throw new BadRequestException(TEST_DRIVE_ERRORS.homeCityRequired);
+
+    return { deliveryMode: 'AT_HOME', homeAddress, homeWard, homeDistrict, homeCity };
+  }
+
+  /** Honest confirmation copy: AT_HOME arrangements are confirmed by staff, never promised up front. */
+  private confirmationBody(modelSlug: string, dealerName: string, delivery: ResolvedDeliveryFields) {
+    if (delivery.deliveryMode === 'AT_HOME') {
+      return `Lịch lái thử ${modelSlug} tại nhà đã được ghi nhận. Nhân viên ${dealerName} sẽ liên hệ xác nhận thời gian và khu vực phục vụ.`;
+    }
+    return `Lịch lái thử ${modelSlug} tại ${dealerName} đã được xác nhận.`;
   }
 
   async listSlots(dealerId: string, date?: string) {
@@ -36,7 +113,11 @@ export class TestDriveService {
    * requests cannot both take the last seat. A unique (slotId, userId) constraint
    * additionally blocks the same user from double-booking.
    */
-  async book(userId: string, input: { dealerId: string; slotId: string; modelSlug: string }) {
+  async book(userId: string, input: BookTestDriveInput) {
+    // Validated before opening the transaction: a malformed home-address
+    // payload must not hold a transaction open or touch slot capacity.
+    const delivery = this.resolveDeliveryFields(input);
+
     return this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
       const slot = await tx.testDriveSlot.findUnique({ where: { id: input.slotId } });
       if (!slot || slot.dealerId !== input.dealerId) throw new NotFoundException('Slot not found for this dealer');
@@ -55,39 +136,53 @@ export class TestDriveService {
       if (updated === 0) throw new ConflictException('Slot is full');
 
       // A previously cancelled booking keeps its row so (slotId, userId) stays unique;
-      // reactivate it instead of inserting a duplicate.
+      // reactivate it instead of inserting a duplicate. The rebooking customer may
+      // have switched modes, so the delivery fields are rewritten — including back
+      // to nulls when they rebook AT_DEALER after a cancelled AT_HOME attempt.
       if (existing) {
         const reactivated = await tx.testDrive.update({
           where: { id: existing.id },
-          data: { status: 'CONFIRMED' },
+          data: { status: 'CONFIRMED', ...delivery },
           include: { slot: true, dealer: true },
         });
         await this.notifications.notify(
           userId,
           'TEST_DRIVE_CONFIRMED',
           'Lịch lái thử đã xác nhận',
-          `Lịch lái thử ${reactivated.modelSlug} tại ${reactivated.dealer.name} đã được xác nhận.`,
+          this.confirmationBody(reactivated.modelSlug, reactivated.dealer.name, delivery),
           '/me?tab=testdrives',
           tx,
         );
-        await this.audit.record(tx, { actorId: userId, action: 'TEST_DRIVE_BOOKED', resource: 'TestDrive', resourceId: reactivated.id });
+        await this.audit.record(tx, {
+          actorId: userId,
+          action: 'TEST_DRIVE_BOOKED',
+          resource: 'TestDrive',
+          resourceId: reactivated.id,
+          meta: { deliveryMode: delivery.deliveryMode, rebooked: true },
+        });
         return reactivated;
       }
 
       try {
         const booking = await tx.testDrive.create({
-          data: { userId, dealerId: input.dealerId, slotId: input.slotId, modelSlug: input.modelSlug },
+          data: { userId, dealerId: input.dealerId, slotId: input.slotId, modelSlug: input.modelSlug, ...delivery },
           include: { slot: true, dealer: true },
         });
         await this.notifications.notify(
           userId,
           'TEST_DRIVE_CONFIRMED',
           'Lịch lái thử đã xác nhận',
-          `Lịch lái thử ${booking.modelSlug} tại ${booking.dealer.name} đã được xác nhận.`,
+          this.confirmationBody(booking.modelSlug, booking.dealer.name, delivery),
           '/me?tab=testdrives',
           tx,
         );
-        await this.audit.record(tx, { actorId: userId, action: 'TEST_DRIVE_BOOKED', resource: 'TestDrive', resourceId: booking.id });
+        await this.audit.record(tx, {
+          actorId: userId,
+          action: 'TEST_DRIVE_BOOKED',
+          resource: 'TestDrive',
+          resourceId: booking.id,
+          meta: { deliveryMode: delivery.deliveryMode, rebooked: false },
+        });
         return booking;
       } catch (error) {
         if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
