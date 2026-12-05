@@ -27,6 +27,7 @@ import { RagModule } from './rag/rag.module';
 import { MarketingModule } from './marketing/marketing.module';
 import { SettlementModule } from './settlement/settlement.module';
 import { SellingModule } from './selling/selling.module';
+import { ServiceBookingModule } from './service-booking/service-booking.module';
 import { MyFinanceModule } from './my-finance/my-finance.module';
 import { MaintenanceService } from './maintenance.service';
 
@@ -57,6 +58,7 @@ import { MaintenanceService } from './maintenance.service';
     MarketingModule,
     SettlementModule,
     SellingModule,
+    ServiceBookingModule,
     MyFinanceModule,
     AdminModule,
   ],

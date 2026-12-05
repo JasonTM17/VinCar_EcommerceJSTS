@@ -150,6 +150,26 @@ export type TrimOption = {
   priceVnd: string;
 };
 
+export type BatteryMode = "PURCHASE" | "RENTAL";
+
+export type BatteryRentalPlan = {
+  id: string;
+  code: string;
+  name: string;
+  monthlyFeeVnd: string;
+  batteryValueVnd: string;
+  minRangeKm: number | null;
+  maxRangeKm: number | null;
+  status?: string;
+};
+
+export type BatteryRentalBreakdown = {
+  planCode: string;
+  planName: string;
+  monthlyFeeVnd: string;
+  deductedVnd: string;
+};
+
 export type VehicleTrim = {
   id: string;
   name: string;

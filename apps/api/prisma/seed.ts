@@ -631,6 +631,22 @@ async function main() {
     });
   }
 
+  // 4b. After-sales service capacity. The composite natural key keeps reseeds
+  // idempotent for a given service day while still adding fresh capacity on a
+  // later day; existing rows and their booked counts are never rewritten.
+  for (const d of [dealer, ...dealersList]) {
+    for (const slot of [
+      { startTime: '09:00', capacity: 3 },
+      { startTime: '14:00', capacity: 3 },
+    ]) {
+      await prisma.dealerServiceSlot.upsert({
+        where: { dealerId_date_startTime: { dealerId: d.id, date: tomorrow, startTime: slot.startTime } },
+        update: {},
+        create: { dealerId: d.id, date: tomorrow, startTime: slot.startTime, capacity: slot.capacity, booked: 0 },
+      });
+    }
+  }
+
   // 5. On-Road Fee Rules
   // Clean up any stale or conflicting fee rules
   await prisma.onRoadFeeRule.deleteMany({});

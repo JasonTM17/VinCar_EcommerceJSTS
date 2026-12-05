@@ -18,6 +18,7 @@ model User {
   createdAt        DateTime      @default(now())
   orders           Order[]
   testDrives       TestDrive[]
+  serviceAppointments ServiceAppointment[]
   quotes           Quote[]
   chatSessions     ChatSession[]
   couponsCreated   Coupon[]      @relation("CouponCreatedBy")
@@ -127,8 +128,10 @@ model Dealer {
   vrUrl           String?
   status          String           @default("ACTIVE")
   testDrives      TestDrive[]
+  serviceAppointments ServiceAppointment[]
   orders          Order[]
   slots           TestDriveSlot[]
+  serviceSlots    DealerServiceSlot[]
   units           VehicleUnit[]
   sellers         User[]           @relation("SellerDealers")
   commissionRules CommissionRule[]
@@ -167,6 +170,51 @@ model TestDrive {
   @@unique([slotId, userId])
   @@index([userId, createdAt])
   @@index([dealerId, status])
+}
+
+/// One service capacity bucket at a dealer. Like test-drive slots, `date` is
+/// the Vietnam service day stamped at UTC midnight and `startTime` is the
+/// local wall-clock time shown to customers; capacity is claimed atomically.
+model DealerServiceSlot {
+  id           String               @id @default(cuid())
+  dealerId     String
+  dealer       Dealer               @relation(fields: [dealerId], references: [id])
+  date         DateTime
+  startTime    String
+  capacity     Int
+  booked       Int                  @default(0)
+  appointments ServiceAppointment[]
+
+  @@unique([dealerId, date, startTime])
+  @@index([dealerId, date])
+}
+
+/// After-sales appointment for a customer-owned vehicle. Ownership of units
+/// after delivery is not tracked yet, so the honest vehicle identity is the
+/// customer-supplied plate plus model slug rather than a fabricated unit link.
+model ServiceAppointment {
+  id           String            @id @default(cuid())
+  userId       String
+  user         User              @relation(fields: [userId], references: [id])
+  dealerId     String
+  dealer       Dealer            @relation(fields: [dealerId], references: [id])
+  slotId       String
+  slot         DealerServiceSlot @relation(fields: [slotId], references: [id])
+  serviceType  String            // MAINTENANCE | BATTERY_CHECK | SOFTWARE_UPDATE | REPAIR_INSPECTION
+  vehiclePlate String
+  modelSlug    String
+  /// Canonical instant derived from the slot's Vietnam service day/time; used
+  /// for booking-window, cancellation and agenda ordering logic.
+  scheduledAt  DateTime
+  status       String            @default("BOOKED") // BOOKED | CONFIRMED | IN_SERVICE | COMPLETED | CANCELLED
+  note         String?
+  createdAt    DateTime          @default(now())
+  updatedAt    DateTime          @updatedAt
+
+  @@unique([slotId, userId])
+  @@index([userId, createdAt])
+  @@index([dealerId, status, scheduledAt])
+  @@index([dealerId, scheduledAt])
 }
 
 model Quote {
