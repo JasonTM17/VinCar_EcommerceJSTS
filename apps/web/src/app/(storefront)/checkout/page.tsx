@@ -39,6 +39,11 @@ interface StoredConfiguredCar {
   totalVnd?: string;
   depositVnd?: string;
   slug?: string;
+  batteryMode?: string;
+  batteryRentalPlanId?: string;
+  batteryRentalPlanName?: string;
+  batteryRentalMonthlyFeeVnd?: string;
+  batteryRentalDeductedVnd?: string;
 }
 
 const HEX_COLOR_RE = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
@@ -347,6 +352,24 @@ export default function Checkout() {
   if (changeTrimId) changeConfigurationParams.set("trimId", changeTrimId);
   const changeConfigurationQuery = changeConfigurationParams.toString();
   const changeConfigurationHref = `/configurator${changeConfigurationQuery ? `?${changeConfigurationQuery}` : ""}`;
+  const rentalPlanName = asTrimmedString(configuredCar?.batteryRentalPlanName);
+  const rentalMonthlyFeeVnd = toBigIntOrNull(configuredCar?.batteryRentalMonthlyFeeVnd);
+  const rentalDeductedVnd = toBigIntOrNull(configuredCar?.batteryRentalDeductedVnd);
+  const rentalActive =
+    configuredCar?.batteryMode === "RENTAL" &&
+    rentalPlanName !== null &&
+    rentalMonthlyFeeVnd !== null &&
+    rentalDeductedVnd !== null;
+  const grossBeforeBatteryDeduction =
+    rentalActive && grossTotal !== null && rentalDeductedVnd !== null ? grossTotal + rentalDeductedVnd : null;
+  const rentalFeeNote = rentalActive ? (
+    <div className="rounded-2xl border border-blue-200 bg-blue-50/80 p-3.5 text-xs leading-relaxed text-slate-700">
+      <strong className="font-semibold text-slate-950">
+        Phí thuê pin: {formatVND(rentalMonthlyFeeVnd)}/tháng
+      </strong>{" "}
+      — thanh toán hàng tháng, không tính trong giá xe
+    </div>
+  ) : null;
 
   return (
     <main className="max-w-[1440px] mx-auto px-6 lg:px-16 py-10">
@@ -438,6 +461,19 @@ export default function Checkout() {
               </strong>
             </div>
 
+            {rentalActive && (
+              <>
+                <div className="flex justify-between border-b border-slate-200 pb-2">
+                  <span className="text-slate-500">Hình thức pin:</span>
+                  <strong className="text-slate-800">Thuê pin — {rentalPlanName}</strong>
+                </div>
+                <div className="flex justify-between border-b border-slate-200 pb-2 text-[#0066CC]">
+                  <span>Trừ giá pin (thuê pin, đã áp dụng):</span>
+                  <strong>-{formatVND(rentalDeductedVnd)}</strong>
+                </div>
+              </>
+            )}
+
             {BigInt(orderSuccess.discountVnd ?? discountVnd) > 0n && (
               <div className="flex justify-between border-b border-slate-200 pb-2 text-emerald-700">
                 <span>Ưu đãi mã giảm giá ({couponResult?.code}):</span>
@@ -464,6 +500,8 @@ export default function Checkout() {
               </span>
             </div>
           </div>
+
+          {rentalFeeNote}
 
           <div className="p-4 rounded-2xl bg-blue-50 border border-blue-200 text-xs text-slate-700 text-left flex items-start gap-3">
             <Mail className="w-5 h-5 text-[#0066CC] shrink-0 mt-0.5" />
@@ -589,6 +627,11 @@ export default function Checkout() {
                       />
                     ) : null}
                   </span>
+                  {rentalActive && (
+                    <span className="mt-1 inline-flex w-fit rounded-full bg-blue-50 px-2.5 py-1 text-[11px] font-semibold text-[#0066CC] ring-1 ring-blue-100">
+                      Thuê pin • {rentalPlanName}
+                    </span>
+                  )}
                   <Link href={changeConfigurationHref} className="mt-1 inline-flex min-h-6 items-center text-xs font-semibold text-[#0066CC] hover:text-slate-950">
                     Đổi cấu hình
                   </Link>
@@ -661,8 +704,21 @@ export default function Checkout() {
               </div>
 
               <div className="space-y-2 text-xs text-slate-600">
+                {rentalActive && grossBeforeBatteryDeduction !== null && (
+                  <>
+                    <div className="flex justify-between">
+                      <span>Giá lăn bánh trước khi trừ pin:</span>
+                      <strong className="text-slate-800">{formatVND(grossBeforeBatteryDeduction)}</strong>
+                    </div>
+                    <div className="flex justify-between text-[#0066CC]">
+                      <span>Trừ giá pin (thuê pin):</span>
+                      <strong>-{formatVND(rentalDeductedVnd)}</strong>
+                    </div>
+                  </>
+                )}
+
                 <div className="flex justify-between">
-                  <span>Giá trị cấu hình &amp; lăn bánh dự kiến:</span>
+                  <span>{rentalActive ? "Giá trị cấu hình & lăn bánh sau khi trừ pin:" : "Giá trị cấu hình & lăn bánh dự kiến:"}</span>
                   <strong className="text-slate-800">{grossTotal != null ? formatVND(grossTotal) : "Đang cập nhật..."}</strong>
                 </div>
 
@@ -688,6 +744,8 @@ export default function Checkout() {
                   <strong className="text-emerald-600">Miễn phí theo chính sách</strong>
                 </div>
               </div>
+
+              {rentalFeeNote}
 
               <div className="p-5 rounded-2xl bg-[#0B0B0C] text-[#F5F3EE]">
                 <span className="text-[10px] text-[#C9C5BD] font-semibold uppercase tracking-[0.18em] block">

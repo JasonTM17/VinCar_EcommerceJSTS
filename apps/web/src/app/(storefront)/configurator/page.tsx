@@ -3,11 +3,17 @@
 import { use, useEffect, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowRight, Loader2 } from "lucide-react";
-import { apiFetch, type Vehicle } from "@/lib/api";
+import { apiFetch, type BatteryRentalBreakdown, type BatteryRentalPlan, type Vehicle } from "@/lib/api";
 import { apiErrorMessageVi } from "@/lib/api-error-vi";
 import { getDisplayColorName, getDisplayVehicleName, isShowroomVehicle } from "@/lib/car-assets";
 import { detailTurntableImage } from "@/lib/storefront-ui";
 import { formatVND } from "@/lib/formatters";
+import {
+  BatteryRentalPicker,
+  batteryRentalDeductionVnd,
+  isRentalPricedTrimName,
+  type BatteryRentalSelection,
+} from "@/components/vehicles/BatteryRentalPicker";
 import { ColorSwatch } from "@/components/vehicles/ColorSwatch";
 import { VehicleTurntable } from "@/components/vehicles/VehicleTurntable";
 import { STORAGE_KEYS } from "@/lib/storage-keys";
@@ -45,6 +51,14 @@ function ConfiguratorStep({ step, title, children }: ConfiguratorStepProps) {
   );
 }
 
+type QuoteCreateResult = {
+  id: string;
+  totalVnd: string;
+  breakdown?: {
+    batteryRental?: BatteryRentalBreakdown;
+  };
+};
+
 export default function Configurator({
   searchParams,
 }: {
@@ -60,6 +74,8 @@ export default function Configurator({
   const [colorChangeSeq, setColorChangeSeq] = useState(0);
   const [selectedOptionIds, setSelectedOptionIds] = useState<string[]>([]);
   const [province, setProvince] = useState("Ho Chi Minh");
+  const [batterySelection, setBatterySelection] = useState<BatteryRentalSelection>({ mode: "PURCHASE", planId: "" });
+  const [selectedRentalPlan, setSelectedRentalPlan] = useState<BatteryRentalPlan | null>(null);
 
   const [loading, setLoading] = useState(false);
   const [quoting, setQuoting] = useState(false);
@@ -102,6 +118,16 @@ export default function Configurator({
   const currentTrim = selectedVehicle?.trims.find((t) => t.id === selectedTrimId) || null;
   const currentColor = currentTrim?.colors.find((c) => c.id === selectedColorId) || null;
 
+  function resetBatterySelection() {
+    setBatterySelection({ mode: "PURCHASE", planId: "" });
+    setSelectedRentalPlan(null);
+  }
+
+  function handleBatterySelectionChange(selection: BatteryRentalSelection, plan: BatteryRentalPlan | null) {
+    setBatterySelection(selection);
+    setSelectedRentalPlan(selection.mode === "RENTAL" ? plan : null);
+  }
+
   function handleVehicleChange(slug: string) {
     const v = vehicles.find((x) => x.slug === slug);
     if (!v) return;
@@ -115,6 +141,7 @@ export default function Configurator({
       setSelectedColorId("");
     }
     setSelectedOptionIds([]);
+    resetBatterySelection();
   }
 
   function handleTrimChange(trimId: string) {
@@ -122,6 +149,7 @@ export default function Configurator({
     const t = selectedVehicle?.trims.find((x) => x.id === trimId);
     setSelectedColorId(t?.colors[0]?.id || "");
     setSelectedOptionIds([]);
+    resetBatterySelection();
   }
 
   function toggleOption(optId: string) {
@@ -136,7 +164,15 @@ export default function Configurator({
     .filter((o) => selectedOptionIds.includes(o.id))
     .reduce((sum, o) => sum + BigInt(o.priceVnd), 0n);
 
-  const estimatedTotal = basePrice + colorSurcharge + optionsSurcharge;
+  const vehicleBeforeBatteryDeduction = basePrice + colorSurcharge + optionsSurcharge;
+  const rentalSelectionActive =
+    batterySelection.mode === "RENTAL" &&
+    selectedRentalPlan !== null &&
+    !isRentalPricedTrimName(currentTrim?.name);
+  const batteryDeduction = rentalSelectionActive && selectedRentalPlan
+    ? batteryRentalDeductionVnd(selectedRentalPlan, vehicleBeforeBatteryDeduction)
+    : 0n;
+  const estimatedTotal = vehicleBeforeBatteryDeduction - batteryDeduction;
   const requiredDeposit = (estimatedTotal * 10n) / 100n;
   const displayName = selectedVehicle
     ? getDisplayVehicleName(selectedVehicle.slug, selectedVehicle.name)
@@ -155,7 +191,7 @@ export default function Configurator({
         return;
       }
 
-      const quoteRes = await apiFetch<{ id: string; totalVnd: string }>("/quotes", {
+      const quoteRes = await apiFetch<QuoteCreateResult>("/quotes", {
         method: "POST",
         token,
         body: JSON.stringify({
@@ -163,9 +199,16 @@ export default function Configurator({
           colorId: selectedColorId || undefined,
           optionIds: selectedOptionIds,
           province,
+          ...(rentalSelectionActive && batterySelection.planId
+            ? {
+                batteryMode: "RENTAL",
+                batteryRentalPlanId: batterySelection.planId,
+              }
+            : {}),
         }),
       });
 
+      const serverRental = quoteRes.breakdown?.batteryRental ?? null;
       localStorage.setItem(STORAGE_KEYS.quote, quoteRes.id);
       localStorage.setItem(
         STORAGE_KEYS.configuredCar,
@@ -178,6 +221,15 @@ export default function Configurator({
           slug: selectedVehicle?.slug,
           trimId: selectedTrimId,
           colorHex: currentColor?.hex,
+          ...(serverRental
+            ? {
+                batteryMode: "RENTAL",
+                batteryRentalPlanId: batterySelection.planId,
+                batteryRentalPlanName: serverRental.planName,
+                batteryRentalMonthlyFeeVnd: serverRental.monthlyFeeVnd,
+                batteryRentalDeductedVnd: serverRental.deductedVnd,
+              }
+            : { batteryMode: "PURCHASE" }),
         }),
       );
 
@@ -330,6 +382,15 @@ export default function Configurator({
                   </button>
                 ))}
               </div>
+
+              {currentTrim && (
+                <BatteryRentalPicker
+                  trimName={currentTrim.name}
+                  trimRangeKm={currentTrim.rangeKm}
+                  value={batterySelection}
+                  onSelectionChange={handleBatterySelectionChange}
+                />
+              )}
             </ConfiguratorStep>
 
             {currentTrim && currentTrim.colors.length > 0 && (
@@ -444,15 +505,37 @@ export default function Configurator({
                   </div>
                 )}
 
+                {rentalSelectionActive && (
+                  <>
+                    <div className="flex items-baseline justify-between gap-4 text-[#0066CC]">
+                      <dt className="min-w-0">Trừ giá pin (thuê pin)</dt>
+                      <dd className="shrink-0 text-right font-semibold tabular-nums">-{formatVND(batteryDeduction)}</dd>
+                    </div>
+                    <div className="flex items-baseline justify-between gap-4 font-semibold text-slate-950">
+                      <dt className="min-w-0">Giá xe sau khi trừ pin</dt>
+                      <dd className="shrink-0 text-right tabular-nums">{formatVND(estimatedTotal)}</dd>
+                    </div>
+                  </>
+                )}
+
                 <div className="flex items-baseline justify-between gap-4 pt-1 font-semibold text-emerald-700">
                   <dt className="min-w-0">Lệ phí trước bạ xe điện (0%)</dt>
                   <dd className="shrink-0 text-right">0 ₫ (Miễn phí)</dd>
                 </div>
               </dl>
 
+              {rentalSelectionActive && selectedRentalPlan && (
+                <div className="rounded-2xl border border-blue-200 bg-blue-50/80 p-4 text-xs leading-relaxed text-slate-700">
+                  <strong className="font-semibold text-slate-950">
+                    Phí thuê pin: {formatVND(selectedRentalPlan.monthlyFeeVnd)}/tháng
+                  </strong>{" "}
+                  — thanh toán hàng tháng, không tính trong giá xe
+                </div>
+              )}
+
               <div>
                 <span className="block text-[11px] font-bold uppercase tracking-[0.18em] text-slate-500">
-                  Tổng giá trị cấu hình ước tính
+                  {rentalSelectionActive ? "Tổng giá trị cấu hình sau khi trừ pin" : "Tổng giá trị cấu hình ước tính"}
                 </span>
                 <div className="mt-2 font-display text-3xl font-medium tabular-nums text-[#0066CC]">
                   {formatVND(estimatedTotal)}

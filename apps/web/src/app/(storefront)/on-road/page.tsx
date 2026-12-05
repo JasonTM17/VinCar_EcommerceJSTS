@@ -3,10 +3,15 @@
 import { useEffect, useState, use } from "react";
 import Link from "next/link";
 import { BadgeCheck, Calculator, Loader2 } from "lucide-react";
-import { apiFetch, type Vehicle } from "@/lib/api";
+import { apiFetch, type BatteryRentalBreakdown, type Vehicle } from "@/lib/api";
 import { getCarImage, getDisplayColorName, getDisplayVehicleName, isShowroomVehicle } from "@/lib/car-assets";
 import { formatVND } from "@/lib/formatters";
 import { apiErrorMessageVi } from "@/lib/api-error-vi";
+import {
+  BatteryRentalPicker,
+  isRentalPricedTrimName,
+  type BatteryRentalSelection,
+} from "@/components/vehicles/BatteryRentalPicker";
 import { ColorSwatch } from "@/components/vehicles/ColorSwatch";
 
 type OnRoadResult = {
@@ -20,6 +25,7 @@ type OnRoadResult = {
     plateFeeVnd: string;
     otherFeesVnd: string;
     onRoadTotalVnd: string;
+    batteryRental?: BatteryRentalBreakdown;
   };
   disclaimer: string;
 };
@@ -30,6 +36,16 @@ const PROVINCE_LABELS: Record<string, string> = {
   "Hai Phong": "Hải Phòng",
   "Can Tho": "Cần Thơ",
 };
+
+/** Parses server VND strings without ever going through a float. */
+function toBigIntOrNull(value: unknown): bigint | null {
+  if (typeof value !== "string" && typeof value !== "number" && typeof value !== "bigint") return null;
+  try {
+    return BigInt(value);
+  } catch {
+    return null;
+  }
+}
 
 export default function OnRoad({
   searchParams,
@@ -46,6 +62,7 @@ export default function OnRoad({
   const [colorId, setColorId] = useState("");
   const [optionIds, setOptionIds] = useState<string[]>([]);
   const [province, setProvince] = useState("Ho Chi Minh");
+  const [batterySelection, setBatterySelection] = useState<BatteryRentalSelection>({ mode: "PURCHASE", planId: "" });
   const [result, setResult] = useState<OnRoadResult | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -111,11 +128,22 @@ export default function OnRoad({
   const trim = vehicle?.trims.find((t) => t.id === trimId) ?? null;
   const activeColor = trim?.colors.find((c) => c.id === colorId) ?? trim?.colors[0] ?? null;
 
+  function resetBatterySelection() {
+    setBatterySelection({ mode: "PURCHASE", planId: "" });
+  }
+
+  function handleBatterySelectionChange(selection: BatteryRentalSelection) {
+    setBatterySelection(selection);
+    setResult(null);
+    setError("");
+  }
+
   function chooseVehicle(next: Vehicle) {
     setVehicle(next);
     setTrimId(next.trims[0]?.id ?? "");
     setColorId(next.trims[0]?.colors[0]?.id ?? "");
     setOptionIds([]);
+    resetBatterySelection();
     setResult(null);
   }
 
@@ -128,9 +156,24 @@ export default function OnRoad({
     setLoading(true);
     setError("");
     try {
+      const rentalActive =
+        batterySelection.mode === "RENTAL" &&
+        Boolean(batterySelection.planId) &&
+        !isRentalPricedTrimName(trim.name);
       const data = await apiFetch<OnRoadResult>("/on-road/simulate", {
         method: "POST",
-        body: JSON.stringify({ trimId, colorId: colorId || undefined, optionIds, province }),
+        body: JSON.stringify({
+          trimId,
+          colorId: colorId || undefined,
+          optionIds,
+          province,
+          ...(rentalActive
+            ? {
+                batteryMode: "RENTAL",
+                batteryRentalPlanId: batterySelection.planId,
+              }
+            : {}),
+        }),
       });
       setResult(data);
     } catch (e) {
@@ -142,6 +185,11 @@ export default function OnRoad({
   }
 
   const displayName = vehicle ? getDisplayVehicleName(vehicle.slug, vehicle.name) : "";
+  const rentalBreakdown = result?.breakdown.batteryRental ?? null;
+  const reducedVehicleVnd = toBigIntOrNull(result?.breakdown.vehicleBeforeDiscountVnd);
+  const rentalDeductedVnd = toBigIntOrNull(rentalBreakdown?.deductedVnd);
+  const vehicleBeforeBatteryDeductionVnd =
+    reducedVehicleVnd !== null && rentalDeductedVnd !== null ? reducedVehicleVnd + rentalDeductedVnd : null;
 
   return (
     <main className="max-w-[1440px] mx-auto px-6 lg:px-16 py-10">
@@ -207,6 +255,8 @@ export default function OnRoad({
                           setTrimId(t.id);
                           setColorId(t.colors[0]?.id ?? "");
                           setOptionIds([]);
+                          resetBatterySelection();
+                          setResult(null);
                         }}
                         className="text-[#0066CC] focus:ring-[#0066CC] accent-[#0066CC]"
                       />
@@ -217,6 +267,15 @@ export default function OnRoad({
                 ))}
               </div>
             </div>
+
+            {trim && (
+              <BatteryRentalPicker
+                trimName={trim.name}
+                trimRangeKm={trim.rangeKm}
+                value={batterySelection}
+                onSelectionChange={handleBatterySelectionChange}
+              />
+            )}
 
             {trim && trim.colors.length > 0 && (
               <div>
@@ -350,15 +409,36 @@ export default function OnRoad({
                     {formatVND(result.breakdown.onRoadTotalVnd)}
                   </div>
                   <span className="text-xs text-[#C9C5BD]/80 mt-1 block">
-                    Đã bao gồm toàn bộ lệ phí bắt buộc theo quy định hiện hành
+                    {rentalBreakdown
+                      ? "Đã bao gồm lệ phí bắt buộc; chưa gồm phí thuê pin hàng tháng"
+                      : "Đã bao gồm toàn bộ lệ phí bắt buộc theo quy định hiện hành"}
                   </span>
                 </div>
 
                 <div className="border border-slate-200 rounded-2xl p-4 divide-y divide-slate-100 text-xs">
-                  <div className="flex justify-between py-2.5">
-                    <span className="text-slate-600">Giá xe niêm yết:</span>
-                    <strong className="text-slate-800">{formatVND(result.breakdown.vehicleBeforeDiscountVnd)}</strong>
-                  </div>
+                  {rentalBreakdown ? (
+                    <>
+                      {vehicleBeforeBatteryDeductionVnd !== null && (
+                        <div className="flex justify-between py-2.5">
+                          <span className="text-slate-600">Giá xe trước khi trừ pin:</span>
+                          <strong className="text-slate-800">{formatVND(vehicleBeforeBatteryDeductionVnd)}</strong>
+                        </div>
+                      )}
+                      <div className="flex justify-between py-2.5 text-[#0066CC] font-semibold">
+                        <span>Trừ giá pin (thuê pin):</span>
+                        <span>-{formatVND(rentalBreakdown.deductedVnd)}</span>
+                      </div>
+                      <div className="flex justify-between py-2.5">
+                        <span className="text-slate-600">Giá xe sau khi trừ pin:</span>
+                        <strong className="text-slate-800">{formatVND(result.breakdown.vehicleBeforeDiscountVnd)}</strong>
+                      </div>
+                    </>
+                  ) : (
+                    <div className="flex justify-between py-2.5">
+                      <span className="text-slate-600">Giá xe niêm yết:</span>
+                      <strong className="text-slate-800">{formatVND(result.breakdown.vehicleBeforeDiscountVnd)}</strong>
+                    </div>
+                  )}
 
                   {result.breakdown.discountVnd !== "0" && (
                     <div className="flex justify-between py-2.5 text-emerald-600 font-semibold">
@@ -385,6 +465,15 @@ export default function OnRoad({
                     <strong className="text-slate-800">{formatVND(result.breakdown.otherFeesVnd)}</strong>
                   </div>
                 </div>
+
+                {rentalBreakdown && (
+                  <div className="rounded-2xl border border-blue-200 bg-blue-50/80 p-4 text-xs leading-relaxed text-slate-700">
+                    <strong className="font-semibold text-slate-950">
+                      Phí thuê pin: {formatVND(rentalBreakdown.monthlyFeeVnd)}/tháng
+                    </strong>{" "}
+                    — thanh toán hàng tháng, không tính trong giá xe
+                  </div>
+                )}
 
                 <div className="grid grid-cols-2 gap-3 pt-2">
                   <Link
