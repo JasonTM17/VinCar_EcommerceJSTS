@@ -8,8 +8,9 @@ import { ChatMessageList } from "./ChatMessageList";
 import type { ChatHistoryResponse, ChatMessageResponse, ChatMessageView } from "./chat-types";
 import { normalizeHistoryVehicles } from "./chat-types";
 import { chatSuggestions, vehicleSlugFromPath } from "@/lib/chat-ui";
+import { STORAGE_KEYS } from "@/lib/storage-keys";
 
-const SESSION_KEY = "autonova_chat_session_id";
+const SESSION_KEY = STORAGE_KEYS.chatSessionId;
 
 const WELCOME: ChatMessageView = {
   id: "welcome",
@@ -44,7 +45,7 @@ export function ChatWidget() {
   useEffect(() => {
     if (!open || !sessionId || loadedSessionRef.current === sessionId) return;
     loadedSessionRef.current = sessionId;
-    const token = window.localStorage.getItem("autonova_token");
+    const token = window.localStorage.getItem(STORAGE_KEYS.token);
     const controller = new AbortController();
     historyAbortRef.current = controller;
     apiFetch<ChatHistoryResponse>(`/chat/sessions/${sessionId}/messages`, { token, signal: controller.signal })
@@ -115,7 +116,7 @@ export function ChatWidget() {
     setMessages((current) => [...current, userMessage]);
 
     try {
-      const token = window.localStorage.getItem("autonova_token");
+      const token = window.localStorage.getItem(STORAGE_KEYS.token);
       const response = await apiFetch<ChatMessageResponse>("/chat/messages", {
         method: "POST",
         token,
@@ -167,7 +168,7 @@ export function ChatWidget() {
       return;
     }
     try {
-      const token = window.localStorage.getItem("autonova_token");
+      const token = window.localStorage.getItem(STORAGE_KEYS.token);
       await apiFetch(`/chat/sessions/${sessionId}`, { method: "DELETE", token });
       resetConversation();
       setConfirmDelete(false);
