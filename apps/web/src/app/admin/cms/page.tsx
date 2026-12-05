@@ -10,7 +10,7 @@ import { apiFetch } from "@/lib/api";
 import { apiErrorMessageVi } from "@/lib/api-error-vi";
 import { STORAGE_KEYS } from "@/lib/storage-keys";
 import type { AdminCmsPageSummary } from "@/lib/cms";
-import { StatusTag } from "@/components/admin/antd/StatusTag";
+import { StatusDotChip } from "@/components/admin/cockpit/StatusDotChip";
 import { TableEmpty } from "@/components/admin/antd/TableEmpty";
 
 type ListResponse = { data: AdminCmsPageSummary[]; meta: { total: number; page: number; limit?: number; pages: number } };
@@ -87,17 +87,17 @@ export default function AdminCmsPages() {
     {
       title: "Trang",
       dataIndex: "title",
-      render: (value: string) => <span className="font-bold text-slate-900">{value}</span>,
+      render: (value: string) => <span className="font-semibold text-[#d4e4fa]">{value}</span>,
     },
     {
       title: "Đường dẫn",
       dataIndex: "slug",
-      render: (value: string) => <span className="font-mono text-xs text-slate-600">/cms/{value}</span>,
+      render: (value: string) => <span className="font-mono text-xs text-[#8a919e]">/cms/{value}</span>,
     },
     {
       title: "Trạng thái",
       dataIndex: "status",
-      render: (value: string) => <StatusTag status={value} />,
+      render: (value: string) => <StatusDotChip status={value} />,
     },
     {
       title: "Bản đã xuất bản",
@@ -107,7 +107,7 @@ export default function AdminCmsPages() {
     {
       title: "Cập nhật",
       dataIndex: "updatedAt",
-      render: (value: string) => <span className="text-xs text-slate-500">{new Date(value).toLocaleString("vi-VN")}</span>,
+      render: (value: string) => <span className="text-xs text-[#8a919e]">{new Date(value).toLocaleString("vi-VN")}</span>,
     },
     {
       title: "Thao tác",

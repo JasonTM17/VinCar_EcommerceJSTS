@@ -7,8 +7,8 @@ import { apiFetch } from "@/lib/api";
 import { apiErrorMessageVi } from "@/lib/api-error-vi";
 import { STORAGE_KEYS } from "@/lib/storage-keys";
 import { formatVND } from "@/lib/formatters";
-import { compactVnd } from "@/components/finance/TrendChart";
-import { KpiCard } from "@/components/admin/antd/KpiCard";
+import { compactVnd } from "@/components/admin/cockpit/DarkTrendChart";
+import { CockpitKpiCard as KpiCard } from "@/components/admin/cockpit/CockpitKpiCard";
 import { TableEmpty } from "@/components/admin/antd/TableEmpty";
 
 type Dashboard = {
@@ -90,7 +90,7 @@ function BarChart({
           />
         ))}
       </div>
-      <div className="mt-1 flex gap-[3px] text-[10px] text-slate-400">
+      <div className="mt-1 flex gap-[3px] text-[10px] text-[#8a919e]">
         {data.map((point, index) => (
           <span key={point.label} className="min-w-[6px] flex-1 truncate text-center">
             {data.length > 14 && index % Math.ceil(data.length / 10) !== 0 ? "" : dayLabel(point.label)}
@@ -105,13 +105,13 @@ function BarChart({
 function FunnelBar({ row, max }: { row: FunnelRow; max: number }) {
   return (
     <div className="flex items-center gap-3">
-      <span className="w-28 shrink-0 text-xs font-semibold text-slate-600">{row.label}</span>
-      <div className="h-6 flex-1 rounded-full bg-slate-100">
+      <span className="w-28 shrink-0 text-xs font-semibold text-[#c0c7d4]">{row.label}</span>
+      <div className="h-6 flex-1 rounded-full bg-white/[0.06]">
         <div
           className="flex h-6 items-center justify-end rounded-full px-2"
           style={{ width: `${max === 0 ? 0 : Math.max(row.value > 0 ? 4 : 0, (row.value / max) * 100)}%`, backgroundColor: row.color }}
         >
-          <span className="text-[11px] font-bold text-white">{row.value.toLocaleString("vi-VN")}</span>
+          <span className="text-[11px] font-bold text-[#051424]">{row.value.toLocaleString("vi-VN")}</span>
         </div>
       </div>
     </div>
@@ -176,10 +176,10 @@ export default function AdminAnalytics() {
   const funnelRows: FunnelRow[] = useMemo(() => {
     const funnel = series?.testDriveFunnel;
     return [
-      { key: "requested", label: "Yêu cầu", value: num(funnel?.requested), color: "#F59E0B" },
-      { key: "booked", label: "Đã đặt lịch", value: num(funnel?.booked), color: "#003F87" },
-      { key: "completed", label: "Đã hoàn thành", value: num(funnel?.completed), color: "#16A34A" },
-      { key: "cancelled", label: "Đã huỷ", value: num(funnel?.cancelled), color: "#DC2626" },
+      { key: "requested", label: "Yêu cầu", value: num(funnel?.requested), color: "#fbbf24" },
+      { key: "booked", label: "Đã đặt lịch", value: num(funnel?.booked), color: "#3b9dff" },
+      { key: "completed", label: "Đã hoàn thành", value: num(funnel?.completed), color: "#34d399" },
+      { key: "cancelled", label: "Đã huỷ", value: num(funnel?.cancelled), color: "#ffb4ab" },
     ];
   }, [series]);
   const funnelMax = Math.max(1, ...funnelRows.map((row) => row.value));
@@ -262,7 +262,7 @@ export default function AdminAnalytics() {
                 </Typography.Title>
                 <BarChart
                   data={seriesDays.map((day) => ({ label: day.date, value: num(day.orders) }))}
-                  color="#003F87"
+                  color="#3b9dff"
                   format={(value) => `${value.toLocaleString("vi-VN")} đơn`}
                 />
               </div>
@@ -272,7 +272,7 @@ export default function AdminAnalytics() {
                 </Typography.Title>
                 <BarChart
                   data={seriesDays.map((day) => ({ label: day.date, value: num(day.depositsVnd) }))}
-                  color="#00B4D8"
+                  color="#22d3ee"
                   format={(value) => compactVnd(value)}
                 />
               </div>
@@ -284,7 +284,7 @@ export default function AdminAnalytics() {
                 </Typography.Title>
                 <BarChart
                   data={seriesDays.map((day) => ({ label: day.date, value: num(day.testDrives) }))}
-                  color="#16A34A"
+                  color="#34d399"
                   format={(value) => `${value.toLocaleString("vi-VN")} lượt`}
                 />
               </div>
@@ -294,7 +294,7 @@ export default function AdminAnalytics() {
                 </Typography.Title>
                 <BarChart
                   data={seriesDays.map((day) => ({ label: day.date, value: num(day.newsletterSubscribes) }))}
-                  color="#8B5CF6"
+                  color="#8c8fff"
                   format={(value) => `${value.toLocaleString("vi-VN")} người`}
                 />
               </div>
@@ -312,9 +312,9 @@ export default function AdminAnalytics() {
                   ["CONVERTED", "Quy đổi"],
                   ["SPEND", "Chi tiêu"],
                 ].map(([type, label]) => (
-                  <div key={type} className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2">
-                    <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">{label}</div>
-                    <div className="text-lg font-extrabold tabular-nums text-slate-900">
+                  <div key={type} className="rounded-xl border border-white/5 bg-[#010f1f]/50 px-3 py-2">
+                    <div className="text-[11px] font-semibold uppercase tracking-wide text-[#8a919e]">{label}</div>
+                    <div className="text-lg font-extrabold tabular-nums text-[#d4e4fa]">
                       {num(marketingTotals[type]).toLocaleString("vi-VN")}
                     </div>
                   </div>

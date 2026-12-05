@@ -1,11 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Alert, App, Button, Card, Form, Input, Modal, Space, Table, Tag } from "antd";
+import { Alert, App, Button, Card, Form, Input, Modal, Space, Table } from "antd";
 import { PlusOutlined } from "@ant-design/icons";
 import { apiFetch } from "@/lib/api";
 import { apiErrorMessageVi } from "@/lib/api-error-vi";
 import { STORAGE_KEYS } from "@/lib/storage-keys";
+import { StatusDotChip } from "@/components/admin/cockpit/StatusDotChip";
 import { TableEmpty } from "@/components/admin/antd/TableEmpty";
 
 type Dealer = {
@@ -87,6 +88,7 @@ export default function AdminDealersPage() {
         loading={loading}
         dataSource={rows}
         pagination={{ pageSize: 20, showSizeChanger: false }}
+        scroll={{ x: 760 }}
         locale={{ emptyText: <TableEmpty title="Chưa có showroom nào" hint="Tạo showroom đầu tiên để gán xe và lịch lái thử." /> }}
         columns={[
           { title: "Tên", dataIndex: "name" },
@@ -97,7 +99,7 @@ export default function AdminDealersPage() {
             title: "Trạng thái",
             dataIndex: "status",
             width: 130,
-            render: (value: string) => (value === "ACTIVE" ? <Tag color="green">Hoạt động</Tag> : <Tag>Tạm ngưng</Tag>),
+            render: (value: string) => <StatusDotChip status={value} label={value === "ACTIVE" ? "Hoạt động" : "Tạm ngưng"} />,
           },
           {
             title: "",

@@ -9,7 +9,8 @@ import { apiErrorMessageVi } from "@/lib/api-error-vi";
 import { STORAGE_KEYS } from "@/lib/storage-keys";
 import type { AdminCmsPageDetail, CmsBlock } from "@/lib/cms";
 import { CmsBlocksEditor } from "@/components/admin/cms/CmsBlocksEditor";
-import { StatusTag } from "@/components/admin/antd/StatusTag";
+import { AdminLegacyDarkSurface } from "@/components/admin/AdminLegacyDarkSurface";
+import { StatusDotChip } from "@/components/admin/cockpit/StatusDotChip";
 
 function token() {
   return localStorage.getItem(STORAGE_KEYS.token);
@@ -86,7 +87,7 @@ export default function AdminCmsEditor({ params }: { params: Promise<{ id: strin
           <Typography.Title level={4} style={{ margin: 0 }}>
             {page.title}
           </Typography.Title>
-          <StatusTag status={page.status} />
+          <StatusDotChip status={page.status} />
         </Space>
         {page.status === "PUBLISHED" && (
           <Link href={`/cms/${page.slug}`} target="_blank">
@@ -99,7 +100,7 @@ export default function AdminCmsEditor({ params }: { params: Promise<{ id: strin
 
       <div className="grid gap-6 xl:grid-cols-[1fr_340px]">
         <div className="space-y-6">
-          <Card title="Thông tin chung & SEO" extra={<span className="font-mono text-xs text-slate-500">/cms/{page.slug}</span>}>
+          <Card title="Thông tin chung & SEO" extra={<span className="font-mono text-xs text-[#8a919e]">/cms/{page.slug}</span>}>
             <Form layout="vertical">
               <Form.Item label="Tiêu đề trang">
                 <Input aria-label="Tiêu đề trang CMS" value={title} onChange={(e) => setTitle(e.target.value)} />
@@ -118,7 +119,9 @@ export default function AdminCmsEditor({ params }: { params: Promise<{ id: strin
             </Form>
           </Card>
 
-          <CmsBlocksEditor value={blocks} onChange={setBlocks} />
+          <AdminLegacyDarkSurface>
+            <CmsBlocksEditor value={blocks} onChange={setBlocks} />
+          </AdminLegacyDarkSurface>
         </div>
 
         <aside className="space-y-6 xl:sticky xl:top-24 xl:self-start">
@@ -185,15 +188,15 @@ export default function AdminCmsEditor({ params }: { params: Promise<{ id: strin
             </Descriptions>
           </Card>
 
-          <Card title="Lịch sử phiên bản" extra={<HistoryOutlined className="text-slate-400" />}>
+          <Card title="Lịch sử phiên bản" extra={<HistoryOutlined className="text-[#8a919e]" />}>
             <div className="space-y-3">
               {page.revisions.map((revision) => (
-                <div key={revision.id} className="rounded-xl border border-slate-200 p-3">
+                <div key={revision.id} className="rounded-xl border border-white/10 bg-[#010f1f]/45 p-3">
                   <div className="flex items-center justify-between gap-2">
                     <strong className="text-sm">v{revision.version}</strong>
-                    <span className="text-[11px] text-slate-500">{new Date(revision.createdAt).toLocaleDateString("vi-VN")}</span>
+                    <span className="text-[11px] text-[#8a919e]">{new Date(revision.createdAt).toLocaleDateString("vi-VN")}</span>
                   </div>
-                  {revision.note && <p className="mt-1 text-xs text-slate-500">{revision.note}</p>}
+                  {revision.note && <p className="mt-1 text-xs text-[#c0c7d4]">{revision.note}</p>}
                   <Popconfirm
                     title={`Khôi phục phiên bản v${revision.version}?`}
                     description="Thao tác này tạo một bản nháp mới từ nội dung phiên bản cũ."

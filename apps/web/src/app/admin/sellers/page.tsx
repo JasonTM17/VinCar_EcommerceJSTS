@@ -2,13 +2,15 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { Alert, App, Button, Card, Col, Form, Input, Modal, Row, Select, Space, Statistic, Table, Tag, Typography } from "antd";
+import { Alert, App, Button, Card, Form, Input, Modal, Select, Space, Table, Typography } from "antd";
 import type { TableProps } from "antd";
 import { BarChartOutlined, PlusOutlined } from "@ant-design/icons";
 import { apiFetch } from "@/lib/api";
 import { apiErrorMessageVi } from "@/lib/api-error-vi";
 import { STORAGE_KEYS } from "@/lib/storage-keys";
 import { TableEmpty } from "@/components/admin/antd/TableEmpty";
+import { CockpitKpiCard } from "@/components/admin/cockpit/CockpitKpiCard";
+import { StatusDotChip } from "@/components/admin/cockpit/StatusDotChip";
 
 type Seller = {
   id: string;
@@ -131,7 +133,7 @@ export default function AdminSellers() {
     {
       title: "ID",
       dataIndex: "id",
-      render: (value: string) => <span className="font-mono text-xs text-slate-500">{value.slice(-8)}</span>,
+      render: (value: string) => <span className="font-mono text-xs text-[#8a919e]">{value.slice(-8)}</span>,
     },
     { title: "Thư điện tử", dataIndex: "email" },
     {
@@ -140,7 +142,7 @@ export default function AdminSellers() {
       render: (value: string, s) => (
         <Space size={8} wrap>
           <span className="font-semibold">{value}</span>
-          {s.email === highlightEmail && <Tag color="green">Mới</Tag>}
+          {s.email === highlightEmail && <StatusDotChip status="ACTIVE" label="Mới" />}
         </Space>
       ),
     },
@@ -174,23 +176,11 @@ export default function AdminSellers() {
       <Typography.Title level={3} style={{ marginTop: 0, marginBottom: 0 }}>Quản lý đội ngũ bán hàng &amp; Showroom</Typography.Title>
 
       {loaded && (
-        <Row gutter={[16, 16]}>
-          <Col xs={24} sm={8}>
-            <Card size="small">
-              <Statistic title="Tổng tài khoản người bán" value={sellers.length} />
-            </Card>
-          </Col>
-          <Col xs={24} sm={8}>
-            <Card size="small">
-              <Statistic title="Showroom có nhân sự phụ trách" value={`${coveredDealerCount}/${dealers.length}`} />
-            </Card>
-          </Col>
-          <Col xs={24} sm={8}>
-            <Card size="small">
-              <Statistic title="Kết quả đang hiển thị" value={orderedSellers.length} />
-            </Card>
-          </Col>
-        </Row>
+        <section className="grid grid-cols-1 gap-4 sm:grid-cols-3" aria-label="Tổng quan đội ngũ bán hàng">
+          <CockpitKpiCard title="Tổng tài khoản người bán" value={sellers.length} sparkline="none" />
+          <CockpitKpiCard title="Showroom có nhân sự phụ trách" value={`${coveredDealerCount}/${dealers.length}`} sparkline="none" />
+          <CockpitKpiCard title="Kết quả đang hiển thị" value={orderedSellers.length} sparkline="none" />
+        </section>
       )}
 
       <Card
@@ -224,7 +214,7 @@ export default function AdminSellers() {
           loading={!loaded}
           pagination={{ pageSize: 10, hideOnSinglePage: true }}
           scroll={{ x: 760 }}
-          rowClassName={(record) => (record.email === highlightEmail ? "bg-emerald-50/70" : "")}
+          rowClassName={(record) => (record.email === highlightEmail ? "bg-[#34d399]/10" : "")}
           locale={{
             emptyText: (
               <TableEmpty

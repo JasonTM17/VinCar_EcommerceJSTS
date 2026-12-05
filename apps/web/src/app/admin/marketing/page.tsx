@@ -7,9 +7,10 @@ import { PlusOutlined } from "@ant-design/icons";
 import { apiFetch } from "@/lib/api";
 import { apiErrorMessageVi } from "@/lib/api-error-vi";
 import { STORAGE_KEYS } from "@/lib/storage-keys";
-import { StatusTag } from "@/components/admin/antd/StatusTag";
+import { AdminLegacyDarkSurface } from "@/components/admin/AdminLegacyDarkSurface";
 import { TableEmpty } from "@/components/admin/antd/TableEmpty";
-import { KpiCard } from "@/components/admin/antd/KpiCard";
+import { CockpitKpiCard as KpiCard } from "@/components/admin/cockpit/CockpitKpiCard";
+import { StatusDotChip } from "@/components/admin/cockpit/StatusDotChip";
 import { PromotionsSection } from "@/components/admin/marketing/PromotionsSection";
 
 type MarketingOverview = {
@@ -196,7 +197,7 @@ function CampaignSeriesDetail({ detail, loading }: { detail?: CampaignDetail; lo
   const series = Array.isArray(detail.series30d) ? detail.series30d : [];
   const funnel = detail.funnel;
   return (
-    <div className="space-y-4 bg-slate-50 p-4">
+    <div className="space-y-4 border-t border-white/5 bg-[#010f1f]/45 p-4">
       <div className="flex flex-wrap gap-2">
         {(
           [
@@ -208,24 +209,24 @@ function CampaignSeriesDetail({ detail, loading }: { detail?: CampaignDetail; lo
             ["Lượt dùng mã giảm giá", detail.couponRedemptions],
           ] as Array<[string, number]>
         ).map(([label, value]) => (
-          <span key={label} className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 py-1 text-xs">
-            <span className="text-slate-500">{label}</span>
-            <strong className="tabular-nums">{Number(value ?? 0).toLocaleString("vi-VN")}</strong>
+          <span key={label} className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.04] px-3 py-1 text-xs">
+            <span className="text-[#8a919e]">{label}</span>
+            <strong className="tabular-nums text-[#d4e4fa]">{Number(value ?? 0).toLocaleString("vi-VN")}</strong>
           </span>
         ))}
-        <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 py-1 text-xs">
-          <span className="text-slate-500">Giảm giá từ mã ưu đãi</span>
-          <strong>{vnd(detail.couponDiscountVnd)}</strong>
+        <span className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.04] px-3 py-1 text-xs">
+          <span className="text-[#8a919e]">Giảm giá từ mã ưu đãi</span>
+          <strong className="text-[#d4e4fa]">{vnd(detail.couponDiscountVnd)}</strong>
         </span>
       </div>
       <div className="grid gap-4 sm:grid-cols-2">
         <div>
-          <div className="mb-1 text-xs font-semibold text-slate-500">Chi tiêu 30 ngày (₫/ngày)</div>
-          <MiniBars data={series.map((d) => ({ label: d.date, value: Number(d.spendVnd ?? 0) }))} color="#F59E0B" format={(v) => vnd(v)} />
+          <div className="mb-1 text-xs font-semibold text-[#8a919e]">Chi tiêu 30 ngày (₫/ngày)</div>
+          <MiniBars data={series.map((d) => ({ label: d.date, value: Number(d.spendVnd ?? 0) }))} color="#fbbf24" format={(v) => vnd(v)} />
         </div>
         <div>
-          <div className="mb-1 text-xs font-semibold text-slate-500">Giá trị quy về 30 ngày (₫/ngày)</div>
-          <MiniBars data={series.map((d) => ({ label: d.date, value: Number(d.attributedValueVnd ?? 0) }))} color="#003F87" format={(v) => vnd(v)} />
+          <div className="mb-1 text-xs font-semibold text-[#8a919e]">Giá trị quy về 30 ngày (₫/ngày)</div>
+          <MiniBars data={series.map((d) => ({ label: d.date, value: Number(d.attributedValueVnd ?? 0) }))} color="#3b9dff" format={(v) => vnd(v)} />
         </div>
       </div>
     </div>
@@ -648,7 +649,7 @@ export default function AdminMarketing() {
     },
     { title: "Kênh", dataIndex: "channel", render: (value: string) => enumLabel(CAMPAIGN_CHANNEL_LABELS, value) },
     { title: "Mục tiêu", dataIndex: "objective", render: (value: string) => enumLabel(CAMPAIGN_OBJECTIVE_LABELS, value) },
-    { title: "Trạng thái", dataIndex: "status", render: (value: string) => <StatusTag status={value} /> },
+    { title: "Trạng thái", dataIndex: "status", render: (value: string) => <StatusDotChip status={value} /> },
     { title: "Ngân sách", dataIndex: "budgetVnd", render: (value: string | number | undefined) => vnd(value) },
     { title: "Chi tiêu", render: (_, c) => vnd(c.stats?.spendVnd ?? "0") },
     { title: "Giá trị", render: (_, c) => vnd(c.stats?.convertedValueVnd ?? "0") },
@@ -723,11 +724,11 @@ export default function AdminMarketing() {
       title: "Chiến dịch",
       render: (_, c) => (
         <span>
-          <span className="font-semibold">{c.name}</span> <span className="font-mono text-xs text-slate-500">({c.code})</span>
+          <span className="font-semibold">{c.name}</span> <span className="font-mono text-xs text-[#8a919e]">({c.code})</span>
         </span>
       ),
     },
-    { title: "Trạng thái", dataIndex: "status", render: (value: string) => <StatusTag status={value} /> },
+    { title: "Trạng thái", dataIndex: "status", render: (value: string) => <StatusDotChip status={value} /> },
     { title: "Đã gửi", render: (_, c) => num(campaignDetails[c.id]?.funnel.sent ?? c.stats?.sent).toLocaleString("vi-VN") },
     { title: "Đã mở", render: (_, c) => num(campaignDetails[c.id]?.funnel.opened ?? c.stats?.opened).toLocaleString("vi-VN") },
     { title: "Đã bấm", render: (_, c) => num(campaignDetails[c.id]?.funnel.clicked ?? c.stats?.clicked).toLocaleString("vi-VN") },
@@ -768,7 +769,7 @@ export default function AdminMarketing() {
         </span>
       ),
     },
-    { title: "Trạng thái", dataIndex: "status", render: (value: string) => <StatusTag status={value} /> },
+    { title: "Trạng thái", dataIndex: "status", render: (value: string) => <StatusDotChip status={value} /> },
     {
       title: "Thao tác",
       render: (_, c) =>
@@ -794,7 +795,7 @@ export default function AdminMarketing() {
 
   const subscriberColumns: TableProps<Subscriber>["columns"] = [
     { title: "Thư điện tử", dataIndex: "email" },
-    { title: "Trạng thái", dataIndex: "status", render: (value: string) => <StatusTag status={value} /> },
+    { title: "Trạng thái", dataIndex: "status", render: (value: string) => <StatusDotChip status={value} /> },
     {
       title: "Ngày đăng ký",
       dataIndex: "createdAt",
@@ -1061,7 +1062,9 @@ export default function AdminMarketing() {
         </Modal>
       </Card>
 
-      <PromotionsSection />
+      <AdminLegacyDarkSurface>
+        <PromotionsSection />
+      </AdminLegacyDarkSurface>
 
       <Card
         title="Bản tin"
@@ -1121,7 +1124,7 @@ export default function AdminMarketing() {
               render: (value: string) => BANNER_PLACEMENTS.find((item) => item.value === value)?.label ?? value,
             },
             { title: "Ưu tiên", dataIndex: "priority" },
-            { title: "Trạng thái", dataIndex: "status", render: (value: string) => <StatusTag status={value} /> },
+            { title: "Trạng thái", dataIndex: "status", render: (value: string) => <StatusDotChip status={value} /> },
             {
               title: "Khung giờ",
               render: (_, row) =>

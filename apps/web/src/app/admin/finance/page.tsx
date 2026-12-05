@@ -23,12 +23,12 @@ import { apiFetch } from "@/lib/api";
 import { apiErrorMessageVi } from "@/lib/api-error-vi";
 import { STORAGE_KEYS } from "@/lib/storage-keys";
 import { CsvDownloadButton } from "@/components/finance/CsvDownloadButton";
-import { RatioChip } from "@/components/finance/RatioChip";
-import { StatDeltaCard } from "@/components/finance/StatDeltaCard";
-import { TrendChart } from "@/components/finance/TrendChart";
-import { StatusTag, statusLabelVi } from "@/components/admin/antd/StatusTag";
+import { statusLabelVi } from "@/components/admin/antd/StatusTag";
 import { TableEmpty } from "@/components/admin/antd/TableEmpty";
-import { KpiCard } from "@/components/admin/antd/KpiCard";
+import { CockpitKpiCard as KpiCard } from "@/components/admin/cockpit/CockpitKpiCard";
+import { CockpitRatioChip as RatioChip } from "@/components/admin/cockpit/CockpitRatioChip";
+import { DarkTrendChart as TrendChart } from "@/components/admin/cockpit/DarkTrendChart";
+import { StatusDotChip } from "@/components/admin/cockpit/StatusDotChip";
 
 type Dealer = { id: string; name: string; province?: string };
 
@@ -620,9 +620,9 @@ export default function AdminFinance() {
   const statsTrendData = statsSeries.map((row) => ({
     bucket: row.bucket,
     values: [
-      { label: "Giá trị giao dịch", value: Number(row.gmvVnd ?? 0), color: "#003F87" },
-      { label: "Doanh thu thuần", value: Number(row.netRevenueVnd ?? 0), color: "#00B4D8" },
-      { label: "Hoa hồng", value: Number(row.commissionVnd ?? 0), color: "#F59E0B" },
+      { label: "Giá trị giao dịch", value: Number(row.gmvVnd ?? 0), color: "#3b9dff" },
+      { label: "Doanh thu thuần", value: Number(row.netRevenueVnd ?? 0), color: "#22d3ee" },
+      { label: "Hoa hồng", value: Number(row.commissionVnd ?? 0), color: "#fbbf24" },
     ],
   }));
 
@@ -707,7 +707,7 @@ export default function AdminFinance() {
       render: (value: number | undefined) =>
         (Number(value ?? 0) / 100).toLocaleString("vi-VN", { maximumFractionDigits: 2 }) + "%",
     },
-    { title: "Trạng thái", dataIndex: "status", render: (value: string | undefined) => <StatusTag status={value} /> },
+    { title: "Trạng thái", dataIndex: "status", render: (value: string | undefined) => <StatusDotChip status={value} /> },
     {
       title: "Thao tác",
       render: (_, r) =>
@@ -745,7 +745,7 @@ export default function AdminFinance() {
       ),
     },
     { title: "Số tiền", dataIndex: "amountVnd", render: (value: string | number | undefined) => vnd(value) },
-    { title: "Trạng thái", dataIndex: "status", render: (value: string) => <StatusTag status={value} /> },
+    { title: "Trạng thái", dataIndex: "status", render: (value: string) => <StatusDotChip status={value} /> },
     {
       title: "Người duyệt",
       render: (_, p) => <span className="text-xs">{p.reviewedBy?.email ?? p.reviewedByEmail ?? "—"}</span>,
@@ -812,7 +812,7 @@ export default function AdminFinance() {
       render: (_, entry) => <span className="font-semibold">{dealerLabel(entry.dealerId, entry.dealer, entry.dealerName)}</span>,
     },
     { title: "Loại", dataIndex: "type", render: (value: string | undefined) => ({ COMMISSION_ACCRUAL: "Ghi nhận hoa hồng", ADJUSTMENT: "Điều chỉnh" }[value ?? ""] ?? value ?? "—") },
-    { title: "Hướng", dataIndex: "direction", render: (value: string) => <StatusTag status={value} /> },
+    { title: "Hướng", dataIndex: "direction", render: (value: string) => <StatusDotChip status={value} /> },
     { title: "Số tiền", dataIndex: "amountVnd", render: (value: string | number | undefined) => vnd(value) },
     { title: "Ghi chú", dataIndex: "note", render: (value: string | null | undefined) => <span className="text-xs">{value ?? "—"}</span> },
   ];
@@ -836,7 +836,7 @@ export default function AdminFinance() {
     {
       title: "Trạng thái",
       dataIndex: "status",
-      render: (value: string) => <StatusTag status={value} />,
+      render: (value: string) => <StatusDotChip status={value} />,
     },
     {
       title: "Ngày tạo",
@@ -954,21 +954,27 @@ export default function AdminFinance() {
         ) : stats ? (
           <>
             <div className="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-              <StatDeltaCard label="Tổng giá trị giao dịch" value={vnd(statsTotals?.gmvVnd)} deltaPct={statsDeltas?.gmvPct ?? null} />
-              <StatDeltaCard
-                label="Doanh thu thuần"
+              <KpiCard title="Tổng giá trị giao dịch" value={vnd(statsTotals?.gmvVnd)} deltaPct={statsDeltas?.gmvPct ?? null} deltaHint="(kỳ trước)" sparkline="none" />
+              <KpiCard
+                title="Doanh thu thuần"
                 value={vnd(statsTotals?.netRevenueVnd)}
                 deltaPct={statsDeltas?.netRevenuePct ?? null}
+                deltaHint="(kỳ trước)"
+                sparkline="none"
               />
-              <StatDeltaCard
-                label="Hoa hồng"
+              <KpiCard
+                title="Hoa hồng"
                 value={vnd(statsTotals?.commissionVnd)}
                 deltaPct={statsDeltas?.commissionPct ?? null}
+                deltaHint="(kỳ trước)"
+                sparkline="none"
               />
-              <StatDeltaCard
-                label="Đơn hàng"
+              <KpiCard
+                title="Đơn hàng"
                 value={Number(statsTotals?.orders ?? 0).toLocaleString("vi-VN")}
                 deltaPct={statsDeltas?.ordersPct ?? null}
+                deltaHint="(kỳ trước)"
+                sparkline="none"
               />
             </div>
             <div className="mt-4 flex flex-wrap items-center gap-2">
@@ -976,9 +982,9 @@ export default function AdminFinance() {
               <RatioChip label="Gánh nặng mã giảm giá" bps={statsTotals?.discountBurdenBps} />
               <RatioChip label="Tỉ lệ hoàn cọc" bps={statsTotals?.refundRateBps} />
               <RatioChip label="Tỉ lệ huỷ" bps={statsTotals?.cancelRateBps} />
-              <span className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white px-3 py-1.5">
-                <span className="text-xs font-bold uppercase tracking-wide text-slate-500">Giá trị đơn TB</span>
-                <strong className="text-sm font-extrabold text-slate-900">{vnd(statsTotals?.avgOrderValueVnd)}</strong>
+              <span className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.04] px-3 py-1.5 backdrop-blur-sm">
+                <span className="text-[11px] font-medium uppercase leading-[14px] tracking-[0.04em] text-[#8a919e]">Giá trị đơn TB</span>
+                <strong className="text-[13px] font-semibold leading-[18px] text-[#d4e4fa]">{vnd(statsTotals?.avgOrderValueVnd)}</strong>
               </span>
             </div>
             <Typography.Paragraph type="secondary" style={{ marginTop: 8, fontSize: 12 }}>
@@ -1169,7 +1175,7 @@ export default function AdminFinance() {
           options={[{ label: "Tất cả", value: "" }, ...PAYOUT_STATUSES.map((s) => ({ label: statusLabelVi(s), value: s }))]}
         />
         {rejectingId && (
-          <Form layout="vertical" className="mt-4 flex flex-wrap items-end gap-3 rounded-xl bg-slate-50 p-3">
+          <Form layout="vertical" className="mt-4 flex flex-wrap items-end gap-3 rounded-xl border border-white/5 bg-[#010f1f]/50 p-3">
             <Form.Item label="Lý do từ chối" className="min-w-[220px] flex-1" style={{ marginBottom: 0 }}>
               <Input
                 aria-label="Lý do từ chối đợt chi trả"
@@ -1220,7 +1226,7 @@ export default function AdminFinance() {
           columns={payoutColumns}
           dataSource={payouts}
         />
-        <div className="mt-5 border-t border-slate-100 pt-5">
+        <div className="mt-5 border-t border-white/5 pt-5">
           <Typography.Title level={5} style={{ marginTop: 0 }}>Tạo đợt chi trả</Typography.Title>
           <Typography.Paragraph type="secondary" style={{ marginBottom: 16, fontSize: 12 }}>
             Đợt chi trả mới ở trạng thái chờ xử lý và cần được duyệt trước khi thanh toán
@@ -1368,7 +1374,7 @@ export default function AdminFinance() {
           columns={ledgerColumns}
           dataSource={ledger}
         />
-        <div className="mt-5 border-t border-slate-100 pt-5">
+        <div className="mt-5 border-t border-white/5 pt-5">
           <Typography.Title level={5} style={{ marginTop: 0 }}>Tạo bút toán điều chỉnh</Typography.Title>
           <Typography.Paragraph type="secondary" style={{ marginBottom: 16, fontSize: 12 }}>
             Điều chỉnh thủ công ghi ngay vào sổ cái đại lý và cần ghi chú làm căn cứ kiểm toán

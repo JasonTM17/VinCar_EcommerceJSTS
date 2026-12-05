@@ -23,7 +23,7 @@ import { BgColorsOutlined, PlusOutlined } from "@ant-design/icons";
 import { apiFetch } from "@/lib/api";
 import { apiErrorMessageVi } from "@/lib/api-error-vi";
 import { STORAGE_KEYS } from "@/lib/storage-keys";
-import { StatusTag } from "@/components/admin/antd/StatusTag";
+import { StatusDotChip } from "@/components/admin/cockpit/StatusDotChip";
 import { TableEmpty } from "@/components/admin/antd/TableEmpty";
 
 type TrimColor = { id: string; name: string; hex: string; surchargeVnd: string };
@@ -242,10 +242,10 @@ export default function AdminCatalog() {
       title: "Mẫu xe",
       render: (_, m) => (
         <div>
-          <span className="font-bold text-slate-900">
+          <span className="font-semibold text-[#d4e4fa]">
             {m.brand.name} {m.name}
           </span>
-          <div className="font-mono text-xs text-slate-500">/{m.slug}</div>
+          <div className="font-mono text-xs text-[#8a919e]">/{m.slug}</div>
         </div>
       ),
     },
@@ -254,14 +254,14 @@ export default function AdminCatalog() {
       render: (_, m) => (
         <Space size={6} wrap>
           <Tag>{{ SUV: "SUV", Sedan: "Xe sedan", Coupe: "Xe coupe", MPV: "Xe đa dụng", Mini: "Xe mini", Van: "Xe van", Hatchback: "Xe hatchback" }[m.category] ?? m.category}</Tag>
-          <span className="text-xs text-slate-600">{m.seats} chỗ</span>
+          <span className="text-xs text-[#c0c7d4]">{m.seats} chỗ</span>
         </Space>
       ),
     },
     {
       title: "Trạng thái",
       dataIndex: "status",
-      render: (value: string) => <StatusTag status={value} />,
+      render: (value: string) => <StatusDotChip status={value} />,
     },
     {
       title: "Phiên bản & Giá niêm yết",
@@ -271,12 +271,12 @@ export default function AdminCatalog() {
         ) : (
           <div className="space-y-1.5">
             {m.trims.map((t) => (
-              <div key={t.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-slate-50 px-2.5 py-1.5 text-xs">
+              <div key={t.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-white/5 bg-[#010f1f]/50 px-2.5 py-1.5 text-xs">
                 <div>
-                  <span className="font-semibold text-slate-800">{t.name}</span>{" "}
-                  <span className="font-bold text-[#003F87]">{vnd(t.basePriceVnd)}</span>{" "}
-                  <span className="text-slate-500">· {t.rangeKm} km</span>
-                  <span className="ml-2 text-slate-400">
+                  <span className="font-semibold text-[#d4e4fa]">{t.name}</span>{" "}
+                  <span className="font-semibold text-[#a2c9ff]">{vnd(t.basePriceVnd)}</span>{" "}
+                  <span className="text-[#c0c7d4]">· {t.rangeKm} km</span>
+                  <span className="ml-2 text-[#8a919e]">
                     ({t.colors.length} màu, {t.options.length} tùy chọn)
                   </span>
                 </div>

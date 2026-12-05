@@ -7,9 +7,9 @@ import { PlusOutlined, SendOutlined } from "@ant-design/icons";
 import { apiFetch } from "@/lib/api";
 import { apiErrorMessageVi } from "@/lib/api-error-vi";
 import { STORAGE_KEYS } from "@/lib/storage-keys";
-import { StatusTag } from "@/components/admin/antd/StatusTag";
 import { TableEmpty } from "@/components/admin/antd/TableEmpty";
-import { KpiCard } from "@/components/admin/antd/KpiCard";
+import { CockpitKpiCard as KpiCard } from "@/components/admin/cockpit/CockpitKpiCard";
+import { StatusDotChip } from "@/components/admin/cockpit/StatusDotChip";
 
 type Analytics = {
   orders: { total: number; byStatus: Record<string, number>; conversionRate: number; cancelled: number };
@@ -218,7 +218,7 @@ export default function AdminOperations() {
       dataIndex: "vehicleUnitId",
       render: (value: string | null) => <span className="font-mono text-xs">{value?.slice(-8) ?? "—"}</span>,
     },
-    { title: "Trạng thái", dataIndex: "status", render: (value: string) => <StatusTag status={value} /> },
+    { title: "Trạng thái", dataIndex: "status", render: (value: string) => <StatusDotChip status={value} /> },
     {
       title: "Hết hạn",
       dataIndex: "expiresAt",
@@ -255,12 +255,12 @@ export default function AdminOperations() {
         </Space>
       ),
     },
-    { title: "Trạng thái", dataIndex: "status", render: (value: string) => <StatusTag status={value} /> },
+    { title: "Trạng thái", dataIndex: "status", render: (value: string) => <StatusDotChip status={value} /> },
   ];
 
   const outboxColumns: TableProps<OutboxEvent>["columns"] = [
     { title: "Loại sự kiện", dataIndex: "type", render: (v: string) => <span className="text-xs" title={v}>{outboxEventLabel(v)}</span> },
-    { title: "Trạng thái", dataIndex: "status", render: (v: string) => <StatusTag status={v} /> },
+    { title: "Trạng thái", dataIndex: "status", render: (v: string) => <StatusDotChip status={v} /> },
     { title: "Số lần thử", dataIndex: "attempts" },
     {
       title: "Tạo lúc",

@@ -1,10 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Alert, Button, Card, Table, Tag, Typography } from "antd";
+import { Alert, Button, Card, Table, Typography } from "antd";
 import { apiFetch } from "@/lib/api";
 import { apiErrorMessageVi } from "@/lib/api-error-vi";
 import { STORAGE_KEYS } from "@/lib/storage-keys";
+import { StatusDotChip } from "@/components/admin/cockpit/StatusDotChip";
 import { TableEmpty } from "@/components/admin/antd/TableEmpty";
 
 type AuditLogRow = {
@@ -19,11 +20,11 @@ type AuditLogRow = {
 
 const token = () => localStorage.getItem(STORAGE_KEYS.token);
 
-const ACTION_COLORS: Record<string, string> = {
-  CREATED: "green",
-  STATUS: "gold",
-  ALLOCATED: "blue",
-};
+const ACTION_STATUS_HINTS: Array<[string, string]> = [
+  ["CREATED", "COMPLETED"],
+  ["STATUS", "PENDING"],
+  ["ALLOCATED", "ALLOCATED"],
+];
 
 const ACTION_LABELS: Record<string, string> = {
   ASSISTANT_CONSULT: "Tư vấn bằng trợ lý AI",
@@ -95,11 +96,11 @@ const RESOURCE_LABELS: Record<string, string> = {
   dealer: "Đại lý",
 };
 
-function actionColor(action: string): string {
-  for (const [key, color] of Object.entries(ACTION_COLORS)) {
-    if (action.includes(key)) return color;
+function actionStatusTone(action: string): string {
+  for (const [key, status] of ACTION_STATUS_HINTS) {
+    if (action.includes(key)) return status;
   }
-  return "default";
+  return "";
 }
 
 const actionLabel = (action: string) => ACTION_LABELS[action] ?? action;
@@ -142,6 +143,7 @@ export default function AdminAuditPage() {
         loading={loading}
         dataSource={rows}
         pagination={{ pageSize: 25, showSizeChanger: false }}
+        scroll={{ x: 920 }}
         locale={{ emptyText: <TableEmpty title="Chưa có sự kiện nào" hint="Các thao tác quản trị sẽ xuất hiện tại đây." /> }}
         columns={[
           {
@@ -154,7 +156,7 @@ export default function AdminAuditPage() {
             title: "Hành động",
             dataIndex: "action",
             width: 220,
-            render: (value: string) => <Tag color={actionColor(value)} title={value}>{actionLabel(value)}</Tag>,
+            render: (value: string) => <span title={value}><StatusDotChip status={actionStatusTone(value)} label={actionLabel(value)} /></span>,
           },
           { title: "Đối tượng", dataIndex: "resource", width: 150, render: (value: string) => resourceLabel(value) },
           {

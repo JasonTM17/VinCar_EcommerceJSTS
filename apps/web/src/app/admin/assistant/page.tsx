@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Alert, App, Button, Card, Col, Descriptions, Input, Row, Space, Table, Tag, Typography } from "antd";
+import { Alert, App, Button, Card, Col, Descriptions, Input, Row, Space, Table, Typography } from "antd";
 import type { TableProps } from "antd";
 import { SendOutlined } from "@ant-design/icons";
 import Link from "next/link";
@@ -9,6 +9,7 @@ import { apiFetch } from "@/lib/api";
 import { apiErrorMessageVi } from "@/lib/api-error-vi";
 import { STORAGE_KEYS } from "@/lib/storage-keys";
 import { TableEmpty } from "@/components/admin/antd/TableEmpty";
+import { StatusDotChip } from "@/components/admin/cockpit/StatusDotChip";
 import { FormattedAnswer } from "@/components/common/FormattedAnswer";
 
 const token = () => localStorage.getItem(STORAGE_KEYS.token);
@@ -86,6 +87,20 @@ const vnd = (value: string) => {
 const rateText = (rate: number | null | undefined) =>
   rate == null ? "—" : `${(rate * 100).toLocaleString("vi-VN", { maximumFractionDigits: 2 })}%`;
 
+function ModeDotChip({ mode }: { mode: string }) {
+  const isLlm = mode === "llm";
+  const color = isLlm ? "#3b9dff" : "#c0c7d4";
+  return (
+    <span
+      className="admin-status-chip"
+      style={{ color, backgroundColor: `${color}1a`, borderColor: `${color}40` }}
+    >
+      <span aria-hidden className="admin-status-chip__dot" style={{ backgroundColor: color }} />
+      <span className="truncate">{isLlm ? "Mô hình ngôn ngữ" : "Trích xuất"}</span>
+    </span>
+  );
+}
+
 function CitationList({ citations }: { citations: Citation[] | null | undefined }) {
   if (!citations || citations.length === 0) return null;
   return (
@@ -96,7 +111,7 @@ function CitationList({ citations }: { citations: Citation[] | null | undefined 
             key={`${citation.sourceType}-${citation.sourceKey}`}
             role="listitem"
             href={citation.href}
-            className="rounded-full border border-slate-200 px-2.5 py-1 text-xs font-semibold text-slate-600 hover:border-[#0066CC] hover:text-[#0066CC]"
+            className="rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-1 text-xs font-semibold text-[#c0c7d4] transition-colors hover:border-[#3b9dff]/50 hover:bg-[#3b9dff]/10 hover:text-[#a2c9ff]"
           >
             <span className="tabular-nums">[{index + 1}]</span> {citation.title}
           </Link>
@@ -104,7 +119,7 @@ function CitationList({ citations }: { citations: Citation[] | null | undefined 
           <span
             key={`${citation.sourceType}-${citation.sourceKey}`}
             role="listitem"
-            className="rounded-full border border-slate-200 px-2.5 py-1 text-xs font-semibold text-slate-500"
+            className="rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-1 text-xs font-semibold text-[#8a919e]"
           >
             <span className="tabular-nums">[{index + 1}]</span> {citation.title}
           </span>
@@ -185,7 +200,7 @@ export default function AdminAssistantPage() {
       dataIndex: "mode",
       width: 120,
       render: (value: string) =>
-        value === "llm" ? <Tag color="blue">Mô hình ngôn ngữ</Tag> : <Tag color="default">Trích xuất</Tag>,
+        <ModeDotChip mode={value} />,
     },
     {
       title: "Người hỏi",
@@ -199,7 +214,7 @@ export default function AdminAssistantPage() {
     <Space orientation="vertical" size={16} style={{ width: "100%" }}>
       <Card
         title="Trợ lý AI quản trị"
-        extra={snapshot ? <Tag color={snapshot.refundsRequested > 0 ? "orange" : "green"}>{snapshot.refundsRequested} hoàn cọc chờ duyệt</Tag> : null}
+        extra={snapshot ? <StatusDotChip status={snapshot.refundsRequested > 0 ? "PENDING" : "COMPLETED"} label={`${snapshot.refundsRequested} hoàn cọc chờ duyệt`} /> : null}
       >
         <Space orientation="vertical" size={12} style={{ width: "100%" }}>
           <Input.TextArea
@@ -293,7 +308,7 @@ export default function AdminAssistantPage() {
       {result ? (
         <Card
           title="Kết quả tư vấn"
-          extra={result.mode === "llm" ? <Tag color="blue">Mô hình ngôn ngữ</Tag> : <Tag color="default">Trích xuất</Tag>}
+          extra={<ModeDotChip mode={result.mode} />}
         >
           <Typography.Paragraph
             style={{ whiteSpace: "pre-line", marginBottom: result.citations && result.citations.length > 0 ? 12 : 0 }}

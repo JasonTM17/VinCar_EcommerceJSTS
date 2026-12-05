@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Alert, App, Button, Card, Space, Switch, Table, Tag, Typography } from "antd";
+import { Alert, App, Button, Card, Space, Switch, Table, Typography } from "antd";
 import type { TableProps } from "antd";
 import { SyncOutlined } from "@ant-design/icons";
 import { apiFetch } from "@/lib/api";
@@ -139,11 +139,17 @@ export default function AdminFeatureFlagsPage() {
           <Space orientation="vertical" size={4}>
             <Space wrap size={8}>
               {status.documents.map((entry) => (
-                <Tag key={entry.sourceType}>
-                  {SOURCE_LABELS[entry.sourceType] ?? entry.sourceType}: {entry.count.toLocaleString("vi-VN")}
-                </Tag>
+                <span key={entry.sourceType} className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.04] px-3 py-1.5">
+                  <span className="text-[11px] font-medium uppercase leading-[14px] tracking-[0.04em] text-[#8a919e]">
+                    {SOURCE_LABELS[entry.sourceType] ?? entry.sourceType}
+                  </span>
+                  <strong className="text-[13px] font-semibold leading-[18px] text-[#d4e4fa]">{entry.count.toLocaleString("vi-VN")}</strong>
+                </span>
               ))}
-              <Tag color="blue">{status.chunks.toLocaleString("vi-VN")} đoạn</Tag>
+              <span className="inline-flex items-center gap-2 rounded-full border border-[#3b9dff]/25 bg-[#3b9dff]/10 px-3 py-1.5">
+                <span className="text-[11px] font-medium uppercase leading-[14px] tracking-[0.04em] text-[#a2c9ff]">Đoạn truy xuất</span>
+                <strong className="text-[13px] font-semibold leading-[18px] text-[#d4e4fa]">{status.chunks.toLocaleString("vi-VN")}</strong>
+              </span>
             </Space>
             <Typography.Text type="secondary" style={{ fontSize: 12 }}>
               Đồng bộ gần nhất: {formatDate(status.lastSyncedAt)}
