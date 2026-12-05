@@ -1,5 +1,5 @@
 import { Body, Controller, Post } from '@nestjs/common';
-import { ArrayMaxSize, IsArray, IsOptional, IsString, MaxLength } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsIn, IsOptional, IsString, MaxLength } from 'class-validator';
 import { PricingService } from './pricing.service';
 
 export class ConfigurationDto {
@@ -30,6 +30,15 @@ export class OnRoadDto extends ConfigurationDto {
   @IsString()
   @MaxLength(64)
   promotionCode?: string;
+
+  @IsOptional()
+  @IsIn(['PURCHASE', 'RENTAL'])
+  batteryMode?: 'PURCHASE' | 'RENTAL';
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  batteryRentalPlanId?: string;
 }
 
 @Controller()

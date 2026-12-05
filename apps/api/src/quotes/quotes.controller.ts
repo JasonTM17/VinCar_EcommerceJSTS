@@ -1,5 +1,5 @@
 import { Body, Controller, Post, UseGuards } from '@nestjs/common';
-import { ArrayMaxSize, IsArray, IsOptional, IsString, MaxLength } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsIn, IsOptional, IsString, MaxLength } from 'class-validator';
 import { AuthGuard } from '../auth/auth.guard';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { QuotesService } from './quotes.service';
@@ -28,6 +28,15 @@ class QuoteDto {
   @IsString()
   @MaxLength(32)
   promotionCode?: string;
+
+  @IsOptional()
+  @IsIn(['PURCHASE', 'RENTAL'])
+  batteryMode?: 'PURCHASE' | 'RENTAL';
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  batteryRentalPlanId?: string;
 }
 @Controller('quotes')
 export class QuotesController {

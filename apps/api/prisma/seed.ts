@@ -692,6 +692,53 @@ async function main() {
     });
   }
 
+  // 5b. Battery rental plans ("thuê pin"). DEMO BUSINESS DATA: monthly fees and
+  // battery values are reasonable research-free figures for the demo storefront
+  // backing the "Ưu đãi thuê pin 0 đồng" banner, not committed commercial pricing.
+  // Upserted by `code` so re-seeds converge and admin edits to other columns are
+  // repaired to the demo baseline; min/maxRangeKm are informational tiering hints
+  // for the storefront picker, never pricing inputs.
+  const batteryRentalPlans = [
+    {
+      code: 'THUEPIN-TIEU-CHUAN',
+      name: 'Thuê pin Tiêu chuẩn',
+      monthlyFeeVnd: 1_900_000n,
+      batteryValueVnd: 120_000_000n,
+      minRangeKm: null,
+      maxRangeKm: 350,
+    },
+    {
+      code: 'THUEPIN-MO-RONG',
+      name: 'Thuê pin Mở rộng',
+      monthlyFeeVnd: 2_900_000n,
+      batteryValueVnd: 180_000_000n,
+      minRangeKm: 351,
+      maxRangeKm: 500,
+    },
+    {
+      code: 'THUEPIN-CAO-CAP',
+      name: 'Thuê pin Cao cấp',
+      monthlyFeeVnd: 3_900_000n,
+      batteryValueVnd: 240_000_000n,
+      minRangeKm: 501,
+      maxRangeKm: null,
+    },
+  ];
+  for (const plan of batteryRentalPlans) {
+    await prisma.batteryRentalPlan.upsert({
+      where: { code: plan.code },
+      update: {
+        name: plan.name,
+        monthlyFeeVnd: plan.monthlyFeeVnd,
+        batteryValueVnd: plan.batteryValueVnd,
+        minRangeKm: plan.minRangeKm,
+        maxRangeKm: plan.maxRangeKm,
+        status: 'ACTIVE',
+      },
+      create: { ...plan, status: 'ACTIVE' },
+    });
+  }
+
   // 6. Promotions
   const manhLietPromo = await prisma.promotion.upsert({
     where: { code: 'MANHLIETVN' },

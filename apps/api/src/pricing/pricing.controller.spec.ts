@@ -53,4 +53,29 @@ describe('PricingController on-road DTO', () => {
     const valid = Object.assign(new ConfigurationDto(), { trimId: 't1', colorId: 'c1', optionIds: ['o1'] });
     expect(await validate(valid)).toHaveLength(0);
   });
+
+  it('bounds the battery rental fields at the trust boundary', async () => {
+    const badMode = Object.assign(new OnRoadDto(), { trimId: 't1', province: 'Ha Noi', batteryMode: 'LEASE' });
+    expect((await validate(badMode)).map((error) => error.property)).toContain('batteryMode');
+
+    const numericMode = Object.assign(new OnRoadDto(), { trimId: 't1', province: 'Ha Noi', batteryMode: 1 });
+    expect((await validate(numericMode)).map((error) => error.property)).toContain('batteryMode');
+
+    const longPlan = Object.assign(new OnRoadDto(), { trimId: 't1', province: 'Ha Noi', batteryRentalPlanId: 'x'.repeat(65) });
+    expect((await validate(longPlan)).map((error) => error.property)).toContain('batteryRentalPlanId');
+
+    const rental = Object.assign(new OnRoadDto(), {
+      trimId: 't1',
+      province: 'Ha Noi',
+      batteryMode: 'RENTAL',
+      batteryRentalPlanId: 'plan-1',
+    });
+    expect(await validate(rental)).toHaveLength(0);
+
+    // PURCHASE and absent both stay valid — backward-compatible defaults.
+    const purchase = Object.assign(new OnRoadDto(), { trimId: 't1', province: 'Ha Noi', batteryMode: 'PURCHASE' });
+    expect(await validate(purchase)).toHaveLength(0);
+    const absent = Object.assign(new OnRoadDto(), { trimId: 't1', province: 'Ha Noi' });
+    expect(await validate(absent)).toHaveLength(0);
+  });
 });

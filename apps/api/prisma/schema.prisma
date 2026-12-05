@@ -398,6 +398,27 @@ model OnRoadFeeRule {
   @@index([province, category])
 }
 
+/// Battery rental subscription plan ("thuê pin"): the customer buys the vehicle
+/// WITHOUT its battery — the vehicle price is reduced by `batteryValueVnd` — and
+/// pays `monthlyFeeVnd` as a recurring monthly subscription instead. The monthly
+/// fee is never part of the one-time on-road total; it is disclosed alongside it.
+/// `minRangeKm`/`maxRangeKm` are informational tiering metadata for the storefront
+/// picker (which plan fits which vehicle range class), never pricing inputs.
+model BatteryRentalPlan {
+  id              String   @id @default(cuid())
+  code            String   @unique
+  name            String
+  monthlyFeeVnd   BigInt
+  batteryValueVnd BigInt
+  minRangeKm      Int?
+  maxRangeKm      Int?
+  status          String   @default("ACTIVE") // ACTIVE | DISABLED
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([status])
+}
+
 model AuditLog {
   id         String   @id @default(cuid())
   actorId    String?

@@ -96,6 +96,8 @@ describe('QuotesService.create', () => {
       optionIds: ['opt-1'],
       province: 'Ha Noi',
       promotionCode: 'TET2026',
+      batteryMode: 'PURCHASE',
+      batteryRentalPlanId: null,
     });
     expect(persisted.snapshot).toEqual({
       configuration: ESTIMATE.configuration,
@@ -130,7 +132,63 @@ describe('QuotesService.create', () => {
       optionIds: [],
       province: 'Ha Noi',
       promotionCode: null,
+      batteryMode: 'PURCHASE',
+      batteryRentalPlanId: null,
     });
+  });
+
+  it('passes the battery rental selection through pricing into the persisted config', async () => {
+    const { service, create, onRoad } = makeService();
+
+    await service.create('user-1', { ...input, batteryMode: 'RENTAL', batteryRentalPlanId: 'plan-1' });
+
+    // The selection reaches the pricing engine verbatim: validity, the
+    // deduction and the recurring fee are all re-derived from the plan row.
+    expect(onRoad).toHaveBeenCalledWith({
+      trimId: 'trim-1',
+      colorId: 'color-1',
+      optionIds: ['opt-1'],
+      province: 'Ha Noi',
+      promotionCode: 'TET2026',
+      batteryMode: 'RENTAL',
+      batteryRentalPlanId: 'plan-1',
+    });
+    // ...and it survives in the config Json, so the quote → order flow keeps
+    // the rental choice without any schema change.
+    expect(create.mock.calls[0][0].data.config).toEqual({
+      trimId: 'trim-1',
+      colorId: 'color-1',
+      optionIds: ['opt-1'],
+      province: 'Ha Noi',
+      promotionCode: 'TET2026',
+      batteryMode: 'RENTAL',
+      batteryRentalPlanId: 'plan-1',
+    });
+  });
+
+  it('persists the rental disclosure when the estimate carries one', async () => {
+    const rentalEstimate = {
+      ...ESTIMATE,
+      breakdown: {
+        ...ESTIMATE.breakdown,
+        batteryRental: {
+          planCode: 'THUEPIN-TIEU-CHUAN',
+          planName: 'Thuê pin Tiêu chuẩn',
+          monthlyFeeVnd: '1900000',
+          deductedVnd: '120000000',
+        },
+      },
+    };
+    const { service, create } = makeService(rentalEstimate);
+
+    await service.create('user-1', { ...input, batteryMode: 'RENTAL', batteryRentalPlanId: 'plan-1' });
+
+    // The snapshot rides breakdown-as-returned, so the recurring-fee disclosure
+    // is still visible when the order is placed long after the plan row changes.
+    const snapshot = create.mock.calls[0][0].data.snapshot;
+    expect(snapshot.breakdown.batteryRental).toEqual(rentalEstimate.breakdown.batteryRental);
+    // ...while totalVnd still derives from the one-time on-road total only.
+    expect(create.mock.calls[0][0].data.totalVnd).toBe(891_000_000n);
   });
 
   it('propagates the pricing 400 for an unknown trim and never writes a quote', async () => {

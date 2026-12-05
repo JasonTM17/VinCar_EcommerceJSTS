@@ -15,6 +15,7 @@ import { AdminModule } from './admin/admin.module';
 import { FinanceModule } from './finance/finance.module';
 import { PricingModule } from './pricing/pricing.module';
 import { PromotionsModule } from './promotions/promotions.module';
+import { BatteryRentalModule } from './battery-rental/battery-rental.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { InventoryModule } from './inventory/inventory.module';
 import { AuditModule } from './audit/audit.module';
@@ -39,6 +40,7 @@ import { MaintenanceService } from './maintenance.service';
     RecommendationsModule,
     PricingModule,
     PromotionsModule,
+    BatteryRentalModule,
     NotificationsModule,
     InventoryModule,
     AuditModule,

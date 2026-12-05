@@ -148,4 +148,24 @@ describe('QuoteDto validation', () => {
 
     expect(errors.map((error) => error.property)).toEqual(expect.arrayContaining(['totalVnd', 'amountVnd', 'breakdown', 'snapshot']));
   });
+
+  it('bounds the battery rental fields at the trust boundary', async () => {
+    const badMode = await validate(
+      dtoWith({ trimId: 'trim-1', province: 'Ha Noi', batteryMode: 'LEASE' }),
+      validationOptions,
+    );
+    expect(badMode.map((error) => error.property)).toContain('batteryMode');
+
+    const longPlan = await validate(
+      dtoWith({ trimId: 'trim-1', province: 'Ha Noi', batteryRentalPlanId: 'x'.repeat(65) }),
+      validationOptions,
+    );
+    expect(longPlan.map((error) => error.property)).toContain('batteryRentalPlanId');
+
+    const rental = await validate(
+      dtoWith({ trimId: 'trim-1', province: 'Ha Noi', batteryMode: 'RENTAL', batteryRentalPlanId: 'plan-1' }),
+      validationOptions,
+    );
+    expect(rental).toEqual([]);
+  });
 });

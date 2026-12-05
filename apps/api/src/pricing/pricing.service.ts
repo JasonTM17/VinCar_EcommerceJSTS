@@ -24,9 +24,64 @@ import { ESTIMATION_DISCLAIMER_VI } from '@autonova/pricing';
 
 export { ESTIMATION_DISCLAIMER_VI };
 
+export type BatteryMode = 'PURCHASE' | 'RENTAL';
+
+/**
+ * Rental disclosure carried inside the on-road breakdown when the customer
+ * rents the battery ("thuê pin") instead of buying it. `monthlyFeeVnd` is a
+ * RECURRING subscription fee: it is disclosed here so the UI can explain it,
+ * but it is never added to any one-time total. `deductedVnd` is the battery
+ * value already subtracted from the vehicle price in this same breakdown.
+ * Money is serialized to decimal strings, matching the rest of the breakdown.
+ */
+export type BatteryRentalBreakdown = {
+  planCode: string;
+  planName: string;
+  monthlyFeeVnd: string;
+  deductedVnd: string;
+};
+
 @Injectable()
 export class PricingService {
   constructor(private readonly prisma: PrismaService, private readonly promotions: PromotionsService) {}
+
+  /**
+   * Resolves the battery-rental half of a configuration. Money semantics must
+   * never be ambiguous, so mismatched mode/plan combinations fail closed with
+   * a 400 whose message starts with a stable ASCII error code (safe for the
+   * storefront to pattern-match) followed by a Vietnamese explanation.
+   */
+  private async resolveBatteryRental(
+    input: { batteryMode?: BatteryMode; batteryRentalPlanId?: string },
+    vehicleBeforeDiscount: bigint,
+  ): Promise<{ deduction: bigint; rental: BatteryRentalBreakdown | null }> {
+    const mode = input.batteryMode ?? 'PURCHASE';
+    if (mode !== 'RENTAL') {
+      if (input.batteryRentalPlanId) {
+        throw new BadRequestException('BATTERY_RENTAL_MODE_MISMATCH: Gói thuê pin chỉ áp dụng khi chọn hình thức thuê pin.');
+      }
+      return { deduction: 0n, rental: null };
+    }
+    if (!input.batteryRentalPlanId) {
+      throw new BadRequestException('BATTERY_RENTAL_PLAN_REQUIRED: Vui lòng chọn gói thuê pin.');
+    }
+    const plan = await this.prisma.batteryRentalPlan.findUnique({ where: { id: input.batteryRentalPlanId } });
+    if (!plan || plan.status !== 'ACTIVE') {
+      throw new BadRequestException('BATTERY_RENTAL_PLAN_INVALID: Gói thuê pin không tồn tại hoặc đã ngừng áp dụng.');
+    }
+    // The deduction can never exceed the vehicle price nor go negative — even a
+    // mis-seeded plan value clamps the vehicle price at exactly 0, never below.
+    const deduction = plan.batteryValueVnd < 0n ? 0n : plan.batteryValueVnd > vehicleBeforeDiscount ? vehicleBeforeDiscount : plan.batteryValueVnd;
+    return {
+      deduction,
+      rental: {
+        planCode: plan.code,
+        planName: plan.name,
+        monthlyFeeVnd: plan.monthlyFeeVnd.toString(),
+        deductedVnd: deduction.toString(),
+      },
+    };
+  }
 
   /** Loads a trim with its colors/options/model and rejects unknown selections. */
   async resolve(trimId: string, colorId?: string, optionIds: string[] = []): Promise<{ config: ResolvedConfiguration; errors: string[] }> {
@@ -58,7 +113,15 @@ export class PricingService {
   }
 
   /** Fee rules come from OnRoadFeeRule rows with an effective-dated window, never from code. */
-  async onRoad(input: { trimId: string; colorId?: string; optionIds?: string[]; province: string; promotionCode?: string }) {
+  async onRoad(input: {
+    trimId: string;
+    colorId?: string;
+    optionIds?: string[];
+    province: string;
+    promotionCode?: string;
+    batteryMode?: BatteryMode;
+    batteryRentalPlanId?: string;
+  }) {
     const { config, errors } = await this.resolve(input.trimId, input.colorId, input.optionIds ?? []);
     if (errors.length > 0 || !config) throw new BadRequestException(errors.join('; '));
 
@@ -81,16 +144,31 @@ export class PricingService {
     }, {});
 
     const optionsTotal = config.options.reduce((sum, option) => sum + option.priceVnd, 0n);
-    const vehicleBeforeDiscount = config.trim.basePriceVnd + (config.color?.surchargeVnd ?? 0n) + optionsTotal;
+    const vehicleBeforeDeduction = config.trim.basePriceVnd + (config.color?.surchargeVnd ?? 0n) + optionsTotal;
+
+    // Battery rental ("thuê pin"): the customer buys the car WITHOUT its battery,
+    // so the vehicle price drops by the plan's battery value and a recurring
+    // monthly fee is disclosed instead — never added to the one-time total.
+    const { deduction, rental } = await this.resolveBatteryRental(input, vehicleBeforeDeduction);
+
+    // The deduction is not a discount: the batteryless vehicle genuinely costs
+    // less, so promotions (percentage values AND min-price thresholds) resolve
+    // against the reduced price the customer actually pays for the vehicle.
+    const vehiclePriceVnd = vehicleBeforeDeduction - deduction;
     const promotionSet = await this.promotions.resolveDiscounts({
       modelId: config.trim.model.id,
       trimId: config.trim.id,
-      vehiclePriceVnd: vehicleBeforeDiscount,
+      vehiclePriceVnd,
       code: input.promotionCode,
     });
 
+    // calculateQuote only ever sums basePrice + colorSurcharge + optionsTotal,
+    // so folding the deduction into basePrice keeps every derived figure and the
+    // internal discount clamp consistent with the reduced price. The deduction
+    // itself is clamped against the full vehicle price, so the summed total can
+    // never go below zero even if the intermediate basePrice input would.
     const breakdown = calculateQuote({
-      basePrice: config.trim.basePriceVnd,
+      basePrice: config.trim.basePriceVnd - deduction,
       colorSurcharge: config.color?.surchargeVnd ?? 0n,
       optionsTotal,
       discount: promotionSet.discountVnd,
@@ -115,7 +193,10 @@ export class PricingService {
         otherFeesVnd: (fees.OTHER ?? 0n).toString(),
         ruleCount: rules.length,
       },
-      breakdown: this.serialize(breakdown),
+      // batteryRental rides inside the breakdown so quote snapshots persist it
+      // with no schema change; it is absent entirely in PURCHASE mode, keeping
+      // the response byte-identical to the pre-rental contract.
+      breakdown: { ...this.serialize(breakdown), ...(rental ? { batteryRental: rental } : {}) },
       estimated: true,
       disclaimer: ESTIMATION_DISCLAIMER_VI,
     };

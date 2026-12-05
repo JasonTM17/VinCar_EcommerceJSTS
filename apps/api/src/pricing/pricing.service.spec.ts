@@ -45,6 +45,7 @@ function makeService() {
   const prisma = {
     vehicleTrim: { findUnique: jest.fn().mockResolvedValue(TRIM) },
     onRoadFeeRule: { findMany: jest.fn().mockResolvedValue(FEE_RULES) },
+    batteryRentalPlan: { findUnique: jest.fn().mockResolvedValue(null) },
   } as unknown as PrismaService;
   const promotions = {
     resolveDiscounts: jest.fn().mockResolvedValue({ promotions: [], discountVnd: 0n }),
@@ -207,5 +208,196 @@ describe('PricingService.onRoad color selection (F-42)', () => {
     expect(jest.mocked(calculateQuote)).toHaveBeenCalledWith(
       expect.objectContaining({ basePrice: 850_000_000n, colorSurcharge: 8_000_000n, optionsTotal: 15_000_000n }),
     );
+  });
+});
+
+describe('PricingService.onRoad battery rental (thuê pin)', () => {
+  // Same re-implemented arithmetic as the color-selection block above: the
+  // breakdown is genuinely computed from whatever the service passes in, so a
+  // deduction that leaks into the wrong line (or the monthly fee leaking into
+  // the one-time total) cannot hide behind a canned fixture.
+  beforeEach(() => {
+    jest.mocked(calculateQuote).mockImplementation((input) => {
+      const vehicleBeforeDiscount = input.basePrice + input.colorSurcharge + input.optionsTotal;
+      const discount = input.discount < 0n ? 0n : input.discount > vehicleBeforeDiscount ? vehicleBeforeDiscount : input.discount;
+      const vehicleAfterDiscount = vehicleBeforeDiscount - discount;
+      return {
+        vehicleBeforeDiscount,
+        discount,
+        vehicleAfterDiscount,
+        registrationFee: input.registrationFee,
+        plateFee: input.plateFee,
+        otherFees: input.otherFees,
+        onRoadTotal: vehicleAfterDiscount + input.registrationFee + input.plateFee + input.otherFees,
+      };
+    });
+  });
+
+  const PLAN = {
+    id: 'plan-1',
+    code: 'THUEPIN-TIEU-CHUAN',
+    name: 'Thuê pin Tiêu chuẩn',
+    monthlyFeeVnd: 1_900_000n,
+    batteryValueVnd: 120_000_000n,
+    status: 'ACTIVE',
+  };
+
+  function withPlan(plan: unknown) {
+    const built = makeService();
+    jest.mocked(built.prisma.batteryRentalPlan.findUnique as jest.Mock).mockResolvedValue(plan);
+    return built;
+  }
+
+  function rent(service: PricingService, planId = 'plan-1') {
+    return service.onRoad({
+      trimId: 'trim-1',
+      colorId: 'color-1',
+      optionIds: ['opt-1'],
+      province: 'Ho Chi Minh',
+      batteryMode: 'RENTAL',
+      batteryRentalPlanId: planId,
+    });
+  }
+
+  it('deducts the battery value from the vehicle total and exposes the rental breakdown', async () => {
+    const { service, promotions } = withPlan(PLAN);
+    const result = await rent(service);
+
+    // 850M base + 8M color + 15M options = 873M; minus 120M battery value = 753M.
+    expect(result.breakdown.vehicleBeforeDiscountVnd).toBe('753000000');
+    expect(result.breakdown.vehicleAfterDiscountVnd).toBe('753000000');
+    // One-time total = reduced vehicle price + 20M plate + 3M other + 0 registration.
+    expect(result.breakdown.onRoadTotalVnd).toBe('776000000');
+
+    expect(result.breakdown.batteryRental).toEqual({
+      planCode: 'THUEPIN-TIEU-CHUAN',
+      planName: 'Thuê pin Tiêu chuẩn',
+      monthlyFeeVnd: '1900000',
+      deductedVnd: '120000000',
+    });
+
+    // The batteryless vehicle genuinely costs less, so promotions resolve
+    // against the reduced price, and the deduction enters the quote math.
+    expect(jest.mocked(promotions.resolveDiscounts)).toHaveBeenCalledWith({
+      modelId: 'model-1',
+      trimId: 'trim-1',
+      vehiclePriceVnd: 753_000_000n,
+      code: undefined,
+    });
+    expect(jest.mocked(calculateQuote)).toHaveBeenCalledWith(
+      expect.objectContaining({ basePrice: 730_000_000n, colorSurcharge: 8_000_000n, optionsTotal: 15_000_000n }),
+    );
+  });
+
+  it('never adds the recurring monthly fee to any one-time figure', async () => {
+    const { service } = withPlan(PLAN);
+    const result = await rent(service);
+
+    // Every one-time figure is exact integer arithmetic of vehicle price and
+    // fees only: 753M + 20M + 3M = 776M. If even one month of the 1.9M fee
+    // leaked in, these strings would differ.
+    expect(result.breakdown.onRoadTotalVnd).toBe('776000000');
+    expect(result.breakdown.vehicleAfterDiscountVnd).toBe('753000000');
+    // The fee is visible exactly once: inside the disclosure object.
+    const asStrings = JSON.stringify(result.breakdown);
+    expect(asStrings).toContain('1900000');
+    expect(result.breakdown.batteryRental?.monthlyFeeVnd).toBe('1900000');
+    for (const key of ['vehicleBeforeDiscountVnd', 'vehicleAfterDiscountVnd', 'discountVnd', 'registrationFeeVnd', 'plateFeeVnd', 'otherFeesVnd', 'onRoadTotalVnd'] as const) {
+      expect(result.breakdown[key]).not.toBe('1900000');
+    }
+  });
+
+  it('clamps the deduction at the vehicle price so the total never goes negative', async () => {
+    const { service } = withPlan({ ...PLAN, batteryValueVnd: 900_000_000n });
+    const result = await rent(service);
+
+    // 900M battery value against a 873M vehicle: the deduction is the full
+    // vehicle price — the vehicle is free, never negative, fees still apply.
+    expect(result.breakdown.batteryRental?.deductedVnd).toBe('873000000');
+    expect(result.breakdown.vehicleBeforeDiscountVnd).toBe('0');
+    expect(result.breakdown.vehicleAfterDiscountVnd).toBe('0');
+    expect(result.breakdown.onRoadTotalVnd).toBe('23000000');
+    expect(BigInt(result.breakdown.onRoadTotalVnd)).toBeGreaterThanOrEqual(0n);
+  });
+
+  it('ignores a negative battery value instead of inflating the price', async () => {
+    const { service } = withPlan({ ...PLAN, batteryValueVnd: -5n });
+    const result = await rent(service);
+
+    expect(result.breakdown.batteryRental?.deductedVnd).toBe('0');
+    expect(result.breakdown.vehicleBeforeDiscountVnd).toBe('873000000');
+    expect(result.breakdown.onRoadTotalVnd).toBe('896000000');
+  });
+
+  it('rejects an unknown plan id with a 400 carrying the ASCII error code', async () => {
+    const { service } = withPlan(null);
+    jest.mocked(calculateQuote).mockClear();
+
+    await expect(rent(service, 'plan-missing')).rejects.toMatchObject({
+      message: expect.stringContaining('BATTERY_RENTAL_PLAN_INVALID'),
+    });
+    await expect(rent(service, 'plan-missing')).rejects.toMatchObject({ status: 400 });
+    expect(jest.mocked(calculateQuote)).not.toHaveBeenCalled();
+  });
+
+  it('rejects a DISABLED plan with the same error code', async () => {
+    const { service } = withPlan({ ...PLAN, status: 'DISABLED' });
+
+    await expect(rent(service)).rejects.toMatchObject({
+      message: expect.stringContaining('BATTERY_RENTAL_PLAN_INVALID'),
+      status: 400,
+    });
+  });
+
+  it('rejects RENTAL mode without a plan id before any plan lookup', async () => {
+    const { service, prisma } = makeService();
+
+    await expect(
+      service.onRoad({ trimId: 'trim-1', province: 'Ho Chi Minh', batteryMode: 'RENTAL' }),
+    ).rejects.toMatchObject({ message: expect.stringContaining('BATTERY_RENTAL_PLAN_REQUIRED'), status: 400 });
+    expect(prisma.batteryRentalPlan.findUnique).not.toHaveBeenCalled();
+  });
+
+  it('rejects a plan id sent without RENTAL mode — money semantics never ambiguous', async () => {
+    const { service } = makeService();
+
+    await expect(
+      service.onRoad({ trimId: 'trim-1', province: 'Ho Chi Minh', batteryRentalPlanId: 'plan-1' }),
+    ).rejects.toMatchObject({ message: expect.stringContaining('BATTERY_RENTAL_MODE_MISMATCH'), status: 400 });
+    await expect(
+      service.onRoad({ trimId: 'trim-1', province: 'Ho Chi Minh', batteryMode: 'PURCHASE', batteryRentalPlanId: 'plan-1' }),
+    ).rejects.toMatchObject({ message: expect.stringContaining('BATTERY_RENTAL_MODE_MISMATCH'), status: 400 });
+  });
+
+  it('stays byte-identical to the pre-rental contract in PURCHASE mode', async () => {
+    const { service, prisma } = makeService();
+    const result = await simulate(service);
+
+    expect(result.breakdown).not.toHaveProperty('batteryRental');
+    expect(Object.keys(result.breakdown).sort()).toEqual([
+      'discountVnd',
+      'onRoadTotalVnd',
+      'otherFeesVnd',
+      'plateFeeVnd',
+      'registrationFeeVnd',
+      'vehicleAfterDiscountVnd',
+      'vehicleBeforeDiscountVnd',
+    ]);
+    expect(result.breakdown.onRoadTotalVnd).toBe('896000000');
+    // The plan table is never even consulted when the customer buys the battery.
+    expect(prisma.batteryRentalPlan.findUnique).not.toHaveBeenCalled();
+  });
+
+  it('applies the deduction before promotions, so percentage discounts shrink with the vehicle price', async () => {
+    const built = withPlan(PLAN);
+    jest.mocked(built.promotions.resolveDiscounts as jest.Mock).mockResolvedValue({
+      promotions: [{ code: 'LACVIET5', discountVnd: '37650000' }],
+      discountVnd: 37_650_000n, // 5% of the reduced 753M, not of 873M
+    });
+    const result = await rent(built.service);
+
+    expect(result.breakdown.discountVnd).toBe('37650000');
+    expect(result.breakdown.vehicleAfterDiscountVnd).toBe('715350000');
+    expect(result.breakdown.onRoadTotalVnd).toBe('738350000');
   });
 });
