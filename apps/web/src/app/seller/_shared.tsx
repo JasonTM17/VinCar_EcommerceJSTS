@@ -84,8 +84,8 @@ export type DealerOption = { id: string; name: string; province?: string; city?:
 const SELLER_SCOPE_STORAGE_KEY = STORAGE_KEYS.sellerScopeDealer;
 
 /**
- * Resolves dealer scope across `/seller`, `/seller/orders`, `/seller/stats`,
- * `/seller/inventory`, and `/seller/payouts`:
+ * Resolves dealer scope across `/seller`, `/seller/orders`, `/seller/service`,
+ * `/seller/stats`, `/seller/inventory`, and `/seller/payouts`:
  * - SELLER uses their JWT-bound dealer directly (needsManagerScope = false).
  * - ADMIN may inspect any active showroom.
  * - DEALER_MANAGER is locked to the dealer bound to their account. The binding
@@ -435,6 +435,7 @@ export function statusTag(status: string) {
 const SELLER_MENU_ITEMS: MenuProps["items"] = [
   { key: "/seller", label: <Link href="/seller">Tổng quan</Link> },
   { key: "/seller/orders", label: <Link href="/seller/orders">Đơn hàng</Link> },
+  { key: "/seller/service", label: <Link href="/seller/service">Bảo dưỡng</Link> },
   { key: "/seller/stats", label: <Link href="/seller/stats">Hiệu suất</Link> },
   { key: "/seller/inventory", label: <Link href="/seller/inventory">Tồn kho</Link> },
   { key: "/seller/payouts", label: <Link href="/seller/payouts">Thanh toán</Link> },
@@ -449,6 +450,9 @@ function activeMenuKey(pathname: string): string {
   if (pathname === "/seller") return "/seller";
   if (pathname === "/seller/orders" || pathname.startsWith("/seller/orders/")) {
     return "/seller/orders";
+  }
+  if (pathname === "/seller/service" || pathname.startsWith("/seller/service/")) {
+    return "/seller/service";
   }
   if (pathname === "/seller/payouts" || pathname.startsWith("/seller/payouts/")) {
     return "/seller/payouts";

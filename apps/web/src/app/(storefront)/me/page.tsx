@@ -11,6 +11,7 @@ import {
   ParkingCircle,
   Printer,
   Tag,
+  Wrench,
   X,
   XCircle,
   Zap,
@@ -28,6 +29,12 @@ import { RoleConsultPanel } from "@/components/consult/RoleConsultPanel";
 import { SavedVehicles } from "@/components/customer/SavedVehicles";
 import { OrderTimeline } from "@/components/customer/OrderTimeline";
 import { apiErrorMessageVi } from "@/lib/api-error-vi";
+import {
+  canCancelServiceAppointment,
+  formatServiceDayVi,
+  serviceStatusMeta,
+  serviceTypeLabelVi,
+} from "@/components/service/service-meta";
 
 interface OrderItem {
   id: string;
@@ -99,6 +106,27 @@ interface NotificationItem {
   createdAt: string;
 }
 
+/** Row of GET /me/service-bookings (dealer + slot included server-side). */
+interface ServiceBookingItem {
+  id: string;
+  serviceType: string;
+  vehiclePlate: string;
+  modelSlug: string;
+  status: string;
+  note?: string | null;
+  scheduledAt: string;
+  createdAt: string;
+  dealer: {
+    name: string;
+    address: string;
+    phone?: string | null;
+  };
+  slot: {
+    date: string;
+    startTime: string;
+  };
+}
+
 const ORDER_STATUS_STYLE: Record<string, { label: string; badgeClass: string; dotClass?: string }> = {
   PENDING_DEPOSIT: {
     label: "Chờ thanh toán cọc",
@@ -136,15 +164,18 @@ const TEST_DRIVE_STATUS_LABEL: Record<string, string> = {
 
 export default function CustomerPortalPage() {
   const { user, token, isLoggedIn, logout, loading: authLoading } = useAuth();
-  const [activeTab, setActiveTab] = useState<"orders" | "testdrives" | "notifications" | "club">("orders");
+  const [activeTab, setActiveTab] = useState<"orders" | "testdrives" | "service" | "notifications" | "club">("orders");
   const [orders, setOrders] = useState<OrderItem[]>([]);
   const [testDrives, setTestDrives] = useState<TestDriveBooking[]>([]);
+  const [serviceBookings, setServiceBookings] = useState<ServiceBookingItem[]>([]);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [selectedOrderForCert, setSelectedOrderForCert] = useState<OrderItem | null>(null);
   const [cancelOrderTarget, setCancelOrderTarget] = useState<OrderItem | null>(null);
   const [cancelReason, setCancelReason] = useState("");
   const [cancelBusy, setCancelBusy] = useState(false);
+  const [cancelServiceTarget, setCancelServiceTarget] = useState<ServiceBookingItem | null>(null);
+  const [cancelServiceBusy, setCancelServiceBusy] = useState(false);
   // Deposit completion from the orders tab: one payment in flight at a time,
   // and the error is pinned to its order card so it never confuses another one.
   const [payingDepositOrderId, setPayingDepositOrderId] = useState<string | null>(null);
@@ -155,6 +186,7 @@ export default function CustomerPortalPage() {
   // so a failed fetch renders a retry state instead of the empty state.
   const [ordersError, setOrdersError] = useState(false);
   const [testDrivesError, setTestDrivesError] = useState(false);
+  const [serviceBookingsError, setServiceBookingsError] = useState(false);
   const [notificationsError, setNotificationsError] = useState(false);
   // Same policy for the finance summary: a failed /me/finance fetch must not
   // silently hide the card — the customer sees the error and a retry instead.
@@ -165,7 +197,14 @@ export default function CustomerPortalPage() {
 
   useEffect(() => {
     const tab = new URLSearchParams(window.location.search).get("tab");
-    if (tab === "testdrives" || tab === "notifications" || tab === "club" || tab === "vinclub" || tab === "orders") {
+    if (
+      tab === "testdrives" ||
+      tab === "service" ||
+      tab === "notifications" ||
+      tab === "club" ||
+      tab === "vinclub" ||
+      tab === "orders"
+    ) {
       setActiveTab(tab === "vinclub" ? "club" : tab);
     }
   }, []);
@@ -180,6 +219,7 @@ export default function CustomerPortalPage() {
     setLoading(true);
     setOrdersError(false);
     setTestDrivesError(false);
+    setServiceBookingsError(false);
     setNotificationsError(false);
     setFinanceError("");
     Promise.all([
@@ -194,6 +234,12 @@ export default function CustomerPortalPage() {
         .catch((err) => {
           onAuthFailure(err);
           setTestDrivesError(true);
+        }),
+      apiFetch<ServiceBookingItem[]>("/me/service-bookings", { token })
+        .then((res) => setServiceBookings(Array.isArray(res) ? res : []))
+        .catch((err) => {
+          onAuthFailure(err);
+          setServiceBookingsError(true);
         }),
       apiFetch<FinanceSummary>("/me/finance", { token })
         .then((res) => setFinance(res && typeof res === "object" ? res : null))
@@ -240,6 +286,36 @@ export default function CustomerPortalPage() {
         type: "error",
         text: "Không thể hủy lịch hẹn. " + apiErrorMessageVi(e),
       });
+    }
+  }
+
+  /**
+   * Cancels a service appointment through the PATCH cancel endpoint. The
+   * backend is the authority on the cancellable window (BOOKED/CONFIRMED and
+   * still ahead of the appointment); a late cancel surfaces as a conflict
+   * error in the banner instead of a fake success.
+   */
+  async function confirmCancelServiceBooking() {
+    if (!token || !cancelServiceTarget) return;
+    setCancelServiceBusy(true);
+    setBanner(null);
+    try {
+      const updated = await apiFetch<ServiceBookingItem>(`/service-bookings/${cancelServiceTarget.id}/cancel`, {
+        method: "PATCH",
+        token,
+      });
+      setServiceBookings((prev) =>
+        prev.map((b) => (b.id === cancelServiceTarget.id ? { ...b, status: updated.status ?? "CANCELLED" } : b)),
+      );
+      setBanner({ type: "success", text: "Đã hủy lịch bảo dưỡng thành công." });
+      setCancelServiceTarget(null);
+    } catch (e) {
+      setBanner({
+        type: "error",
+        text: "Không thể hủy lịch bảo dưỡng. " + apiErrorMessageVi(e),
+      });
+    } finally {
+      setCancelServiceBusy(false);
     }
   }
 
@@ -412,6 +488,12 @@ export default function CustomerPortalPage() {
                 </Link>
               )}
               <Link
+                href="/service"
+                className="bg-white/15 hover:bg-white/25 text-white text-xs font-semibold px-4 py-2 rounded-full border border-white/20 transition-all"
+              >
+                Đặt lịch bảo dưỡng
+              </Link>
+              <Link
                 href="/configurator"
                 className="bg-[#C9C5BD] text-[#0B0B0C] hover:bg-[#F5F3EE] text-xs font-semibold px-5 py-2 rounded-full shadow transition-all"
               >
@@ -445,6 +527,15 @@ export default function CustomerPortalPage() {
               }`}
             >
               Lịch hẹn lái thử ({testDrives.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab("service")}
+              className={`px-4 py-2 rounded-full text-xs font-semibold transition-all cursor-pointer ${
+                activeTab === "service" ? "bg-white text-slate-950 shadow" : "text-slate-300 hover:bg-white/10"
+              }`}
+            >
+              Bảo dưỡng ({serviceBookings.length})
             </button>
             <button
               type="button"
@@ -725,6 +816,12 @@ export default function CustomerPortalPage() {
                 >
                   Đăng ký lái thử ngay
                 </Link>
+                <p className="text-[11px] text-slate-400 mt-4">
+                  Xe của bạn cần bảo dưỡng?{" "}
+                  <Link href="/service" className="font-semibold text-[#0066CC] hover:underline">
+                    Đặt lịch bảo dưỡng tại đây
+                  </Link>
+                </p>
               </div>
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -773,6 +870,99 @@ export default function CustomerPortalPage() {
                     )}
                   </div>
                 ))}
+              </div>
+            )}
+          </div>
+        ) : activeTab === "service" ? (
+          <div>
+            {serviceBookingsError ? (
+              <div className="bg-white rounded-3xl p-12 text-center border border-red-200">
+                <XCircle className="w-12 h-12 text-red-300 mx-auto mb-3" />
+                <h3 className="text-base font-bold text-slate-900 mb-1">Không tải được dữ liệu, vui lòng thử lại</h3>
+                <p className="text-xs text-slate-500 mb-6">
+                  Không kết nối được tới máy chủ để lấy lịch bảo dưỡng của bạn.
+                </p>
+                <button
+                  type="button"
+                  onClick={loadAll}
+                  className="bg-slate-950 text-white text-xs font-semibold px-6 py-3 rounded-full hover:bg-[#0066CC] transition-colors cursor-pointer"
+                >
+                  Thử lại
+                </button>
+              </div>
+            ) : serviceBookings.length === 0 ? (
+              <div className="bg-white rounded-3xl p-12 text-center border border-slate-200">
+                <Wrench className="w-12 h-12 text-slate-300 mx-auto mb-3" />
+                <h3 className="text-base font-bold text-slate-900 mb-1">Chưa có lịch bảo dưỡng nào</h3>
+                <p className="text-xs text-slate-500 mb-6">
+                  Đặt lịch bảo dưỡng, kiểm tra pin hoặc cập nhật phần mềm tại xưởng dịch vụ Lạc Việt EV gần bạn.
+                </p>
+                <Link
+                  href="/service"
+                  className="bg-slate-950 text-white text-xs font-semibold px-6 py-3 rounded-full hover:bg-[#0066CC] transition-colors inline-block"
+                >
+                  Đặt lịch bảo dưỡng ngay
+                </Link>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                {serviceBookings.map((booking) => {
+                  const statusMeta = serviceStatusMeta(booking.status);
+                  const cancellable = canCancelServiceAppointment(booking.status, booking.scheduledAt);
+                  return (
+                    <div
+                      key={booking.id}
+                      className="bg-white rounded-3xl p-6 border border-slate-200 shadow-sm flex flex-col justify-between"
+                    >
+                      <div>
+                        <div className="flex justify-between items-start mb-3 gap-2">
+                          <span className="text-xs font-bold text-[#0066CC] uppercase tracking-wider">
+                            {serviceTypeLabelVi(booking.serviceType)}
+                          </span>
+                          <span
+                            className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full border whitespace-nowrap ${statusMeta.badgeClass}`}
+                          >
+                            {statusMeta.label}
+                          </span>
+                        </div>
+
+                        <h4 className="text-sm font-bold text-slate-900 mb-1">{booking.dealer?.name}</h4>
+                        <p className="text-xs text-slate-500 mb-4">{booking.dealer?.address}</p>
+
+                        <div className="p-3.5 bg-[#FAFAFA] rounded-2xl text-xs space-y-1 mb-4 border border-slate-100">
+                          <p>
+                            Xe:{" "}
+                            <strong>
+                              {getDisplayVehicleName(booking.modelSlug, booking.modelSlug.toUpperCase())}
+                            </strong>{" "}
+                            — <strong className="font-mono">{booking.vehiclePlate}</strong>
+                          </p>
+                          <p>
+                            Ngày hẹn: <strong>{formatServiceDayVi(booking.slot?.date ?? "")}</strong>
+                          </p>
+                          <p>
+                            Khung giờ: <strong>{booking.slot?.startTime}</strong>
+                          </p>
+                          {booking.note && (
+                            <p className="text-slate-500">
+                              Ghi chú: <em>{booking.note}</em>
+                            </p>
+                          )}
+                        </div>
+                      </div>
+
+                      {cancellable && (
+                        <button
+                          type="button"
+                          onClick={() => setCancelServiceTarget(booking)}
+                          className="text-xs text-red-600 hover:text-red-700 font-semibold border border-red-200 hover:bg-red-50 py-2 rounded-full transition-colors cursor-pointer"
+                        >
+                          Hủy lịch bảo dưỡng này
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
             )}
           </div>
@@ -996,6 +1186,38 @@ export default function CustomerPortalPage() {
                 className="bg-slate-950 hover:bg-[#0066CC] text-white text-xs font-semibold px-5 py-2.5 rounded-full transition-colors cursor-pointer"
               >
                 Đóng
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {cancelServiceTarget && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4">
+            <h3 className="text-base font-extrabold text-slate-900">Xác nhận hủy lịch bảo dưỡng</h3>
+            <p className="text-xs text-slate-600">
+              Bạn chắc chắn muốn hủy lịch <strong>{serviceTypeLabelVi(cancelServiceTarget.serviceType)}</strong> ngày{" "}
+              <strong>{formatServiceDayVi(cancelServiceTarget.slot?.date ?? "")}</strong> lúc{" "}
+              <strong>{cancelServiceTarget.slot?.startTime}</strong> tại{" "}
+              <strong>{cancelServiceTarget.dealer?.name}</strong>? Khung giờ đã đặt sẽ được giải phóng cho khách hàng
+              khác.
+            </p>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setCancelServiceTarget(null)}
+                className="px-4 py-2 rounded-full text-xs font-semibold border border-slate-300 text-slate-700 hover:bg-slate-50 cursor-pointer"
+              >
+                Quay lại
+              </button>
+              <button
+                type="button"
+                disabled={cancelServiceBusy}
+                onClick={() => void confirmCancelServiceBooking()}
+                className="px-4 py-2 rounded-full text-xs font-semibold bg-red-600 hover:bg-red-700 text-white disabled:opacity-50 cursor-pointer"
+              >
+                {cancelServiceBusy ? "Đang hủy..." : "Xác nhận hủy lịch"}
               </button>
             </div>
           </div>
