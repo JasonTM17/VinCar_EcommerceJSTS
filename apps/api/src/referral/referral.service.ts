@@ -2,6 +2,8 @@ import { randomInt } from 'node:crypto';
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { AuditService } from '../audit/audit.service';
+import { formatVndVi } from '../notifications/notification-copy';
+import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { REFERRAL_CODE_PATTERN, REFERRAL_ERRORS, REFERRAL_REWARD_VND } from './referral.constants';
 
@@ -52,6 +54,7 @@ export class ReferralService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly notifications: NotificationsService,
   ) {}
 
   protected generateCode(): string {
@@ -215,6 +218,23 @@ export class ReferralService {
         manualFulfilmentRequired: true,
       },
     });
+    const reward = formatVndVi(REFERRAL_REWARD_VND);
+    await this.notifications.notify(
+      referral.referrerUserId,
+      'REFERRAL_QUALIFIED',
+      'Giới thiệu đủ điều kiện',
+      `Một đơn hàng dùng mã ${referral.code} đã đủ điều kiện; phần thưởng mỗi bên là ${reward}.`,
+      '/me?tab=referral',
+      tx,
+    );
+    await this.notifications.notify(
+      referral.refereeUserId,
+      'REFERRAL_QUALIFIED',
+      'Mã giới thiệu đủ điều kiện',
+      `Mã ${referral.code} trên đơn hàng của bạn đã đủ điều kiện; phần thưởng mỗi bên là ${reward}.`,
+      '/me?tab=referral',
+      tx,
+    );
     return { qualified: true as const, referralId: referral.id };
   }
 

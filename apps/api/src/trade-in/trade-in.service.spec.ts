@@ -40,8 +40,9 @@ function makeService() {
     $transaction: jest.fn((callback: (txArg: typeof tx) => unknown) => callback(tx)),
   } as unknown as PrismaService;
   const audit = { record: jest.fn().mockResolvedValue(undefined) };
-  const service = new TradeInService(prisma, audit as never);
-  return { service, prisma, tx, audit };
+  const notifications = { notify: jest.fn().mockResolvedValue({}) };
+  const service = new TradeInService(prisma, audit as never, notifications as never);
+  return { service, prisma, tx, audit, notifications };
 }
 
 function patchInput(action: TradeInStaffAction): PatchTradeInRequestDto {
@@ -53,10 +54,11 @@ function patchInput(action: TradeInStaffAction): PatchTradeInRequestDto {
 
 function arrangePatch(
   tx: ReturnType<typeof makeService>['tx'],
-  row: { id: string; dealerId: string | null; status: string } | null = { id: 'trade-1', dealerId: 'dealer-1', status: 'SUBMITTED' },
+  row: { id: string; dealerId: string | null; status: string; userId?: string; brand?: string; model?: string; year?: number } | null = { id: 'trade-1', dealerId: 'dealer-1', status: 'SUBMITTED' },
   claimCount = 1,
 ) {
-  tx.tradeInRequest.findUnique.mockResolvedValue(row);
+  const stored = row ? { userId: CUSTOMER.sub, brand: 'Toyota', model: 'Vios G', year: 2020, ...row } : null;
+  tx.tradeInRequest.findUnique.mockResolvedValue(stored);
   tx.tradeInRequest.updateMany.mockResolvedValue({ count: claimCount });
   tx.tradeInRequest.findUniqueOrThrow.mockResolvedValue({ id: row?.id ?? 'missing' });
   tx.dealer.findUnique.mockResolvedValue({ id: 'dealer-2', status: 'ACTIVE' });
@@ -374,7 +376,7 @@ describe('TradeInService staff state machine valid transitions', () => {
   });
 
   it('makes a positive BigInt VND offer from REVIEWING and audits the amount as a decimal string', async () => {
-    const { service, tx, audit } = makeService();
+    const { service, tx, audit, notifications } = makeService();
     arrangePatch(tx, { id: 'trade-1', dealerId: 'dealer-1', status: 'REVIEWING' });
 
     await service.patchForAdmin(ADMIN, 'trade-1', patchInput('MAKE_OFFER'));
@@ -389,6 +391,14 @@ describe('TradeInService staff state machine valid transitions', () => {
         action: 'TRADE_IN_OFFERED',
         meta: expect.objectContaining({ offerVnd: '150000000', creditApplicationAtCheckout: TRADE_IN_CREDIT_APPLICATION_AT_CHECKOUT }),
       }),
+    );
+    expect(notifications.notify).toHaveBeenCalledWith(
+      CUSTOMER.sub,
+      'TRADE_IN_OFFERED',
+      'Đã có báo giá xe cũ',
+      'Báo giá thu mua xe Toyota Vios G 2020 là 150.000.000 ₫.',
+      '/me?tab=tradein',
+      tx,
     );
   });
 
@@ -405,7 +415,7 @@ describe('TradeInService staff state machine valid transitions', () => {
   });
 
   it.each(['SUBMITTED', 'REVIEWING'])('rejects a %s request with a stored trimmed reason and audit', async (status) => {
-    const { service, tx, audit } = makeService();
+    const { service, tx, audit, notifications } = makeService();
     arrangePatch(tx, { id: 'trade-1', dealerId: status === 'SUBMITTED' ? null : 'dealer-1', status });
     const input = { ...patchInput('REJECT'), reason: '  Xe không đủ điều kiện thu mua.  ' } as PatchTradeInRequestDto;
 
@@ -424,6 +434,14 @@ describe('TradeInService staff state machine valid transitions', () => {
     expect(audit.record).toHaveBeenCalledWith(
       tx,
       expect.objectContaining({ action: 'TRADE_IN_REJECTED', meta: expect.objectContaining({ reason: 'Xe không đủ điều kiện thu mua.' }) }),
+    );
+    expect(notifications.notify).toHaveBeenCalledWith(
+      CUSTOMER.sub,
+      'TRADE_IN_REJECTED',
+      'Yêu cầu thu cũ bị từ chối',
+      'Yêu cầu thu cũ xe Toyota Vios G 2020 đã bị từ chối.',
+      '/me?tab=tradein',
+      tx,
     );
   });
 });

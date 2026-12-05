@@ -5,7 +5,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { PaymentsService } from './payments.service';
 
 function makeService(tx: Record<string, any>) {
-  const notifications = { publish: jest.fn().mockResolvedValue(undefined) };
+  const notifications = { publish: jest.fn().mockResolvedValue(undefined), notify: jest.fn().mockResolvedValue({}) };
   const audit = { record: jest.fn().mockResolvedValue(undefined) };
   const settlement = { accrueForOrder: jest.fn().mockResolvedValue(undefined), reverseForOrder: jest.fn() };
   const referrals = { qualifyForOrder: jest.fn().mockResolvedValue({ qualified: false }) };
@@ -75,7 +75,7 @@ describe('PaymentsService.handleWebhook state guards', () => {
     });
     expect(tx.order.updateMany).toHaveBeenCalledWith({ where: { id: 'ord-1', status: 'PENDING_DEPOSIT' }, data: { status: 'DEPOSIT_PAID' } });
     expect(referrals.qualifyForOrder).toHaveBeenCalledWith(tx, 'ord-1');
-    expect(notifications.publish).toHaveBeenCalledWith(tx, 'PAYMENT_SUCCEEDED', { userId: 'u1', orderId: 'ord-1', amountVnd: '100000' });
+    expect(notifications.notify).toHaveBeenCalledWith('u1', 'ORDER_DEPOSIT_PAID', 'Đặt cọc thành công', 'Đơn hàng ord-1 đã được xác nhận đặt cọc 100.000 ₫.', '/me?tab=orders', tx);
   });
 
   it('routes a late capture for a CANCELLED order into the refund pipeline, never SUCCEEDED', async () => {

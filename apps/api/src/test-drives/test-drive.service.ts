@@ -62,7 +62,14 @@ export class TestDriveService {
           data: { status: 'CONFIRMED' },
           include: { slot: true, dealer: true },
         });
-        await this.notifications.publish(tx, 'TEST_DRIVE_BOOKED', { userId, bookingId: reactivated.id });
+        await this.notifications.notify(
+          userId,
+          'TEST_DRIVE_CONFIRMED',
+          'Lịch lái thử đã xác nhận',
+          `Lịch lái thử ${reactivated.modelSlug} tại ${reactivated.dealer.name} đã được xác nhận.`,
+          '/me?tab=testdrives',
+          tx,
+        );
         await this.audit.record(tx, { actorId: userId, action: 'TEST_DRIVE_BOOKED', resource: 'TestDrive', resourceId: reactivated.id });
         return reactivated;
       }
@@ -72,7 +79,14 @@ export class TestDriveService {
           data: { userId, dealerId: input.dealerId, slotId: input.slotId, modelSlug: input.modelSlug },
           include: { slot: true, dealer: true },
         });
-        await this.notifications.publish(tx, 'TEST_DRIVE_BOOKED', { userId, bookingId: booking.id });
+        await this.notifications.notify(
+          userId,
+          'TEST_DRIVE_CONFIRMED',
+          'Lịch lái thử đã xác nhận',
+          `Lịch lái thử ${booking.modelSlug} tại ${booking.dealer.name} đã được xác nhận.`,
+          '/me?tab=testdrives',
+          tx,
+        );
         await this.audit.record(tx, { actorId: userId, action: 'TEST_DRIVE_BOOKED', resource: 'TestDrive', resourceId: booking.id });
         return booking;
       } catch (error) {

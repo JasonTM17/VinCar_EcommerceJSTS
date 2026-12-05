@@ -9,7 +9,7 @@ describe('TestDriveService list caps', () => {
     testDriveSlot: { findMany: slotFindMany },
     testDrive: { findMany: bookingFindMany },
   } as unknown as PrismaService;
-  const notifications = { publish: jest.fn() } as never;
+  const notifications = { publish: jest.fn(), notify: jest.fn() } as never;
   const audit = { record: jest.fn() } as never;
   const service = new TestDriveService(prisma, notifications, audit);
 
@@ -43,7 +43,7 @@ describe('TestDriveService transactional flows', () => {
   const prisma = {
     $transaction: jest.fn((cb: (txArg: typeof tx) => unknown) => cb(tx)),
   } as unknown as PrismaService;
-  const notifications = { publish: jest.fn() } as never;
+  const notifications = { publish: jest.fn(), notify: jest.fn() } as never;
   const audit = { record: jest.fn() } as never;
   const service = new TestDriveService(prisma, notifications, audit);
 
@@ -60,13 +60,21 @@ describe('TestDriveService transactional flows', () => {
     tx.testDriveSlot.findUnique.mockResolvedValue({ id: 'slot-1', dealerId: 'dealer-1', date: startOfTodayUtc() });
     tx.testDrive.findUnique.mockResolvedValue(null);
     tx.$executeRaw.mockResolvedValue(1);
-    tx.testDrive.create.mockResolvedValue({ id: 'booking-1', status: 'CONFIRMED' });
+    tx.testDrive.create.mockResolvedValue({ id: 'booking-1', status: 'CONFIRMED', modelSlug: 'nova-gt', dealer: { name: 'Lạc Việt Hà Nội' } });
 
     const booking = await service.book('u1', { dealerId: 'dealer-1', slotId: 'slot-1', modelSlug: 'nova-gt' });
 
     expect(booking).toEqual(expect.objectContaining({ id: 'booking-1' }));
     expect(tx.$executeRaw).toHaveBeenCalledTimes(1);
     expect(tx.testDrive.create).toHaveBeenCalledTimes(1);
+    expect((notifications as unknown as { notify: jest.Mock }).notify).toHaveBeenCalledWith(
+      'u1',
+      'TEST_DRIVE_CONFIRMED',
+      'Lịch lái thử đã xác nhận',
+      'Lịch lái thử nova-gt tại Lạc Việt Hà Nội đã được xác nhận.',
+      '/me?tab=testdrives',
+      tx,
+    );
   });
 
   it('still rejects a slot dated yesterday', async () => {

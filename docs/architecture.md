@@ -92,7 +92,7 @@ Every API response passes the `securityHeaders` middleware (`X-Content-Type-Opti
 
 ## Database indexes
 
-The Prisma schema ships `@@index` entries on the hot FK/query paths (e.g. `OutboxEvent(status, createdAt)`, `Notification(userId, read, createdAt)`, order/payment `status` + `createdAt` lookups, dealer-scoped slots and inventory), so the common list queries avoid sequential scans.
+The Prisma schema ships `@@index` entries on the hot FK/query paths (e.g. `OutboxEvent(status, createdAt)`, `Notification(userId, readAt)` and `Notification(userId, createdAt)` for the customer inbox, order/payment `status` + `createdAt` lookups, dealer-scoped slots and inventory), so the common list queries avoid sequential scans.
 
 ## Outbox worker
 

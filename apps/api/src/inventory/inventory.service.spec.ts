@@ -12,11 +12,12 @@ function makeService(expired: unknown[], tx: Record<string, any>) {
     $transaction: jest.fn(async (cb: (tx: unknown) => unknown) => cb(tx)),
   } as unknown as PrismaService;
   const referrals = { cancelForOrder: jest.fn().mockResolvedValue({ cancelled: false }) };
-  return { service: new InventoryService(prisma, { record: jest.fn() } as never, referrals as never), referrals, vehicleUnitFindMany, reservationFindMany, reservationCount };
+  const notifications = { notify: jest.fn().mockResolvedValue({}) };
+  return { service: new InventoryService(prisma, { record: jest.fn() } as never, referrals as never, notifications as never), referrals, notifications, vehicleUnitFindMany, reservationFindMany, reservationCount };
 }
 
 describe('InventoryService.releaseExpired race guard', () => {
-  const reservation = { id: 'res-1', orderId: 'ord-1', vehicleUnitId: 'unit-1', status: 'HELD', expiresAt: new Date(Date.now() - 1000) };
+  const reservation = { id: 'res-1', orderId: 'ord-1', vehicleUnitId: 'unit-1', status: 'HELD', expiresAt: new Date(Date.now() - 1000), order: { userId: 'u1' } };
 
   it('releases the hold and unit only when the order was still PENDING_DEPOSIT', async () => {
     const tx = {
@@ -27,7 +28,7 @@ describe('InventoryService.releaseExpired race guard', () => {
       auditLog: { create: jest.fn().mockResolvedValue({}) },
       $executeRaw: jest.fn().mockResolvedValue(1),
     };
-    const { service, referrals } = makeService([reservation], tx);
+    const { service, referrals, notifications } = makeService([reservation], tx);
 
     const result = await service.releaseExpired();
 
@@ -36,7 +37,7 @@ describe('InventoryService.releaseExpired race guard', () => {
     expect(referrals.cancelForOrder).toHaveBeenCalledWith(tx, 'ord-1', 'Deposit reservation expired', null);
     expect(tx.couponRedemption.deleteMany).toHaveBeenCalledWith({ where: { orderId: 'ord-1' } });
     expect(tx.marketingEvent.deleteMany).toHaveBeenCalledWith({ where: { orderId: 'ord-1', type: 'CONVERTED' } });
-    expect(tx.outboxEvent.create).toHaveBeenCalled();
+    expect(notifications.notify).toHaveBeenCalledWith('u1', 'ORDER_CANCELLED', 'Đơn hàng đã hủy', 'Đơn hàng ord-1 đã được hủy vì hết thời gian giữ xe.', '/me?tab=orders', tx);
     expect(tx.auditLog.create).toHaveBeenCalled();
     expect(result).toEqual({ expired: 1, released: 1, remaining: 0 });
   });
@@ -83,7 +84,7 @@ describe('InventoryService.allocate race guard', () => {
   function allocateTx(unitStatus: string, rawCount: number, reservation: Record<string, unknown> | null = null) {
     return {
       order: {
-        findUnique: jest.fn().mockResolvedValue({ id: 'ord-1', dealerId: 'dealer-1', status: 'DEPOSIT_PAID', reservation }),
+        findUnique: jest.fn().mockResolvedValue({ id: 'ord-1', userId: 'u1', dealerId: 'dealer-1', status: 'DEPOSIT_PAID', reservation }),
         update: jest.fn().mockResolvedValue({}),
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
         findUniqueOrThrow: jest.fn().mockResolvedValue({ id: 'ord-1', status: 'ALLOCATED' }),
@@ -98,7 +99,8 @@ describe('InventoryService.allocate race guard', () => {
     const audit = { record: jest.fn().mockResolvedValue(undefined) };
     const prisma = { $transaction: jest.fn(async (cb: (client: unknown) => unknown) => cb(tx)) } as unknown as PrismaService;
     const referrals = { cancelForOrder: jest.fn().mockResolvedValue({ cancelled: false }) };
-    return { service: new InventoryService(prisma, audit as never, referrals as never), audit, prisma, referrals };
+    const notifications = { notify: jest.fn().mockResolvedValue({}) };
+    return { service: new InventoryService(prisma, audit as never, referrals as never, notifications as never), audit, prisma, referrals, notifications };
   }
 
   it('rejects a unit reserved by another order', async () => {
@@ -155,7 +157,7 @@ describe('InventoryService.allocate race guard', () => {
 
   it('writes ORDER_ALLOCATED inside the same transaction with the admin actor', async () => {
     const tx = allocateTx('IN_STOCK', 1);
-    const { service, audit, prisma } = makeAllocateService(tx);
+    const { service, audit, prisma, notifications } = makeAllocateService(tx);
     await service.allocate('ord-1', 'unit-1', 'admin-1');
     expect(prisma.$transaction).toHaveBeenCalledTimes(1);
     expect(audit.record).toHaveBeenCalledTimes(1);
@@ -169,6 +171,7 @@ describe('InventoryService.allocate race guard', () => {
         meta: { orderId: 'ord-1', vehicleUnitId: 'unit-1' },
       }),
     );
+    expect(notifications.notify).toHaveBeenCalledWith('u1', 'ORDER_ALLOCATED', 'Xe đã được phân bổ', 'Đơn hàng ord-1 đã được phân bổ xe tại đại lý.', '/me?tab=orders', tx);
   });
 
   it('writes no audit row when the order claim loses the cancel race', async () => {

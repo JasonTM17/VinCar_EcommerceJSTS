@@ -2,6 +2,8 @@ import { BadRequestException, ConflictException, ForbiddenException, Injectable,
 import { Prisma } from '@prisma/client';
 import { AuditService } from '../audit/audit.service';
 import { resolveDealerId } from '../common/dealer-scope';
+import { formatVndVi } from '../notifications/notification-copy';
+import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import type { CreateTradeInRequestDto, PatchTradeInRequestDto } from './dto';
 import {
@@ -41,6 +43,7 @@ export class TradeInService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly notifications: NotificationsService,
   ) {}
 
   /** Customer submission. Photos stay as supplied http(s) URLs; binary upload/storage is outside this slice. */
@@ -251,7 +254,7 @@ export class TradeInService {
     return this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
       const request = await tx.tradeInRequest.findUnique({
         where: { id },
-        select: { id: true, dealerId: true, status: true },
+        select: { id: true, dealerId: true, status: true, userId: true, brand: true, model: true, year: true },
       });
       if (!request) throw new NotFoundException(TRADE_IN_ERRORS.notFound);
       if (scopedDealerId !== undefined && request.dealerId !== scopedDealerId) {
@@ -260,6 +263,7 @@ export class TradeInService {
 
       let auditAction: string;
       let auditMeta: Prisma.InputJsonValue;
+      let customerNotification: { type: string; title: string; body: string } | null = null;
       if (dto.action === 'ASSIGN_DEALER') {
         if (!STAFF_ASSIGNABLE_STATUSES.includes(request.status)) throw new ConflictException(TRADE_IN_ERRORS.invalidState);
         const dealerId = dto.dealerId!.trim();
@@ -303,6 +307,11 @@ export class TradeInService {
           offerVnd: offerVnd.toString(),
           creditApplicationAtCheckout: TRADE_IN_CREDIT_APPLICATION_AT_CHECKOUT,
         };
+        customerNotification = {
+          type: 'TRADE_IN_OFFERED',
+          title: 'Đã có báo giá xe cũ',
+          body: `Báo giá thu mua xe ${request.brand} ${request.model} ${request.year} là ${formatVndVi(offerVnd)}.`,
+        };
       } else if (dto.action === 'REJECT') {
         if (!STAFF_REJECTABLE_STATUSES.includes(request.status)) throw new ConflictException(TRADE_IN_ERRORS.invalidState);
         const reason = dto.reason!.trim();
@@ -313,6 +322,11 @@ export class TradeInService {
         if (claimed.count === 0) throw new ConflictException(TRADE_IN_ERRORS.invalidState);
         auditAction = 'TRADE_IN_REJECTED';
         auditMeta = { dealerId: request.dealerId, from: request.status, to: 'REJECTED', reason };
+        customerNotification = {
+          type: 'TRADE_IN_REJECTED',
+          title: 'Yêu cầu thu cũ bị từ chối',
+          body: `Yêu cầu thu cũ xe ${request.brand} ${request.model} ${request.year} đã bị từ chối.`,
+        };
       } else {
         throw new BadRequestException(TRADE_IN_ERRORS.actionInvalid);
       }
@@ -324,6 +338,16 @@ export class TradeInService {
         resourceId: id,
         meta: auditMeta,
       });
+      if (customerNotification) {
+        await this.notifications.notify(
+          request.userId,
+          customerNotification.type,
+          customerNotification.title,
+          customerNotification.body,
+          '/me?tab=tradein',
+          tx,
+        );
+      }
       return tx.tradeInRequest.findUniqueOrThrow({
         where: { id },
         include: scopedDealerId === undefined ? ADMIN_INCLUDE : SELLER_INCLUDE,

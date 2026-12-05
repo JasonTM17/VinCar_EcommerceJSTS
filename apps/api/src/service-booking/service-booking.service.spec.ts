@@ -63,8 +63,9 @@ function makeService() {
     $transaction: jest.fn((callback: (txArg: typeof tx) => unknown) => callback(tx)),
   } as unknown as PrismaService;
   const audit = { record: jest.fn().mockResolvedValue(undefined) };
-  const service = new ServiceBookingService(prisma, audit as never);
-  return { service, prisma, tx, audit };
+  const notifications = { notify: jest.fn().mockResolvedValue({}) };
+  const service = new ServiceBookingService(prisma, audit as never, notifications as never);
+  return { service, prisma, tx, audit, notifications };
 }
 
 function arrangeBookable(tx: ReturnType<typeof makeService>['tx'], slot = slotInDays(1)) {
@@ -338,8 +339,9 @@ describe('ServiceBookingService dealer status machine', () => {
     options: { userRecord?: unknown; booking?: unknown; claimCount?: number } = {},
   ) {
     (prisma.user.findUnique as jest.Mock).mockResolvedValue(options.userRecord === undefined ? { dealerId: 'dealer-own' } : options.userRecord);
+    const defaultBooking = { id: 'booking-1', dealerId: 'dealer-own', status: 'BOOKED', userId: 'customer-1', vehiclePlate: '30A-123.45' };
     tx.serviceAppointment.findUnique.mockResolvedValue(
-      options.booking === undefined ? { id: 'booking-1', dealerId: 'dealer-own', status: 'BOOKED' } : options.booking,
+      options.booking === undefined ? defaultBooking : options.booking && { ...defaultBooking, ...(options.booking as Record<string, unknown>) },
     );
     tx.serviceAppointment.updateMany.mockResolvedValue({ count: options.claimCount ?? 1 });
     tx.serviceAppointment.findUniqueOrThrow.mockImplementation(async () => ({ id: 'booking-1' }));
@@ -350,7 +352,7 @@ describe('ServiceBookingService dealer status machine', () => {
     ['start', 'CONFIRMED', 'IN_SERVICE', 'SERVICE_BOOKING_STARTED'],
     ['complete', 'IN_SERVICE', 'COMPLETED', 'SERVICE_BOOKING_COMPLETED'],
   ] as const)('claims the legal %s transition exactly once and audits it', async (method, from, to, action) => {
-    const { service, prisma, tx, audit } = makeService();
+    const { service, prisma, tx, audit, notifications } = makeService();
     arrangeTransition(prisma, tx, { booking: { id: 'booking-1', dealerId: 'dealer-own', status: from } });
     tx.serviceAppointment.findUniqueOrThrow.mockResolvedValue({ id: 'booking-1', status: to });
 
@@ -363,6 +365,13 @@ describe('ServiceBookingService dealer status machine', () => {
       expect.objectContaining({ actorId: SELLER.sub, action, resource: 'ServiceAppointment', resourceId: 'booking-1', meta: { dealerId: 'dealer-own', from, to } }),
     );
     expect(updated).toEqual(expect.objectContaining({ id: 'booking-1', status: to }));
+    if (to === 'CONFIRMED') {
+      expect(notifications.notify).toHaveBeenCalledWith('customer-1', 'SERVICE_CONFIRMED', 'Lịch bảo dưỡng đã xác nhận', 'Lịch bảo dưỡng xe 30A-123.45 đã được xác nhận.', '/me?tab=service', tx);
+    } else if (to === 'COMPLETED') {
+      expect(notifications.notify).toHaveBeenCalledWith('customer-1', 'SERVICE_COMPLETED', 'Bảo dưỡng hoàn tất', 'Lịch bảo dưỡng xe 30A-123.45 đã hoàn tất.', '/me?tab=service', tx);
+    } else {
+      expect(notifications.notify).not.toHaveBeenCalled();
+    }
   });
 
   it.each(['confirm', 'start', 'complete'] as const)('rejects an illegal %s transition without auditing or mutating further', async (method) => {

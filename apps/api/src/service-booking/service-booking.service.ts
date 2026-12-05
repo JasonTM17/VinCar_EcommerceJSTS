@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException, ForbiddenException, Injectable,
 import { Prisma } from '@prisma/client';
 import { AuditService } from '../audit/audit.service';
 import { resolveDealerId } from '../common/dealer-scope';
+import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import type { CreateServiceBookingDto, ServiceAppointmentStatus } from './dto';
 
@@ -47,6 +48,7 @@ export class ServiceBookingService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly notifications: NotificationsService,
   ) {}
 
   /**
@@ -262,7 +264,10 @@ export class ServiceBookingService {
   ) {
     const scopedDealerId = await resolveDealerId(this.prisma, user, dealerIdQuery);
     return this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
-      const booking = await tx.serviceAppointment.findUnique({ where: { id }, select: { id: true, dealerId: true, status: true } });
+      const booking = await tx.serviceAppointment.findUnique({
+        where: { id },
+        select: { id: true, dealerId: true, status: true, userId: true, vehiclePlate: true },
+      });
       if (!booking) throw new NotFoundException(SERVICE_BOOKING_ERRORS.notFound);
       if (booking.dealerId !== scopedDealerId) throw new ForbiddenException(SERVICE_BOOKING_ERRORS.outOfScope);
 
@@ -279,6 +284,18 @@ export class ServiceBookingService {
         resourceId: id,
         meta: { dealerId: scopedDealerId, from, to },
       });
+      if (to === 'CONFIRMED' || to === 'COMPLETED') {
+        await this.notifications.notify(
+          booking.userId,
+          to === 'CONFIRMED' ? 'SERVICE_CONFIRMED' : 'SERVICE_COMPLETED',
+          to === 'CONFIRMED' ? 'Lịch bảo dưỡng đã xác nhận' : 'Bảo dưỡng hoàn tất',
+          to === 'CONFIRMED'
+            ? `Lịch bảo dưỡng xe ${booking.vehiclePlate} đã được xác nhận.`
+            : `Lịch bảo dưỡng xe ${booking.vehiclePlate} đã hoàn tất.`,
+          '/me?tab=service',
+          tx,
+        );
+      }
       return tx.serviceAppointment.findUniqueOrThrow({
         where: { id },
         include: {

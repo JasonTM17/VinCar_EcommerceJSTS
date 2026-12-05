@@ -2,7 +2,7 @@ import { NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { PaymentsService } from './payments.service';
 
 function makeService(tx: Record<string, any>) {
-  const notifications = { publish: jest.fn().mockResolvedValue(undefined) };
+  const notifications = { publish: jest.fn().mockResolvedValue(undefined), notify: jest.fn().mockResolvedValue({}) };
   const audit = { record: jest.fn().mockResolvedValue(undefined) };
   const settlement = { accrueForOrder: jest.fn().mockResolvedValue(undefined), reverseForOrder: jest.fn() };
   const referrals = { qualifyForOrder: jest.fn().mockResolvedValue({ qualified: false }) };
@@ -83,7 +83,7 @@ describe('PaymentsService', () => {
       order: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
       paymentEvent: { create: jest.fn().mockResolvedValue({}) },
     };
-    const { svc: service, settlement: settlementMock, referrals: referralsMock } = makeService(tx);
+    const { svc: service, settlement: settlementMock, notifications: notificationsMock, referrals: referralsMock } = makeService(tx);
     const result = await service.completeMockPayment('u1', 'pay-1');
     expect(tx.payment.updateMany).toHaveBeenCalledWith({
       where: { id: 'pay-1', status: 'CREATED', order: { status: 'PENDING_DEPOSIT' } },
@@ -92,6 +92,7 @@ describe('PaymentsService', () => {
     expect(tx.order.updateMany).toHaveBeenCalledWith({ where: { id: 'ord-1', status: 'PENDING_DEPOSIT' }, data: { status: 'DEPOSIT_PAID' } });
     expect(settlementMock.accrueForOrder).toHaveBeenCalled();
     expect(referralsMock.qualifyForOrder).toHaveBeenCalledWith(tx, 'ord-1');
+    expect(notificationsMock.notify).toHaveBeenCalledWith('u1', 'ORDER_DEPOSIT_PAID', 'Đặt cọc thành công', 'Đơn hàng ord-1 đã được xác nhận đặt cọc 100.000 ₫.', '/me?tab=orders', tx);
     expect(result).toMatchObject({ ok: true, orderStatus: 'DEPOSIT_PAID' });
   });
 

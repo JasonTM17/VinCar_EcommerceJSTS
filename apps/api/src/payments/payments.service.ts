@@ -2,6 +2,7 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { NotificationsService } from '../notifications/notifications.service';
+import { formatVndVi } from '../notifications/notification-copy';
 import { AuditService } from '../audit/audit.service';
 import { SettlementService } from '../settlement/settlement.service';
 import { ReferralService } from '../referral/referral.service';
@@ -125,11 +126,14 @@ export class PaymentsService {
       await tx.paymentEvent.create({
         data: { paymentId: payment.id, providerEventId, type: 'payment.succeeded', raw },
       });
-      await this.notifications.publish(tx, 'PAYMENT_SUCCEEDED', {
+      await this.notifications.notify(
         userId,
-        orderId: payment.orderId,
-        amountVnd: payment.amountVnd.toString(),
-      });
+        'ORDER_DEPOSIT_PAID',
+        'Đặt cọc thành công',
+        `Đơn hàng ${payment.orderId} đã được xác nhận đặt cọc ${formatVndVi(payment.amountVnd)}.`,
+        '/me?tab=orders',
+        tx,
+      );
       await this.audit.record(tx, {
         actorId: userId,
         action: 'PAYMENT_SUCCEEDED',
@@ -156,8 +160,11 @@ export class PaymentsService {
         const payment = await tx.payment.findUnique({ where: { id: evt.paymentId }, include: { order: true } });
         if (!payment) throw new BadRequestException('Payment not found');
         // True only when THIS event captured the deposit (first-time claim);
-        // provider replays with a new event id must not re-notify.
+        // provider replays with a new event id must not re-notify. depositPaid is
+        // narrower still: the customer ORDER_DEPOSIT_PAID inbox row is written
+        // only when the order transition itself is claimed inside this transaction.
         let succeeded = false;
+        let depositPaid = false;
         if (evt.type === 'payment.succeeded') {
           if (BigInt(evt.amountVnd) !== payment.amountVnd) throw new BadRequestException('Amount mismatch');
           // Atomic claim tied to both states: only a CREATED payment can succeed
@@ -174,6 +181,7 @@ export class PaymentsService {
             // must never be resurrected by a late provider event.
             const transitioned = await tx.order.updateMany({ where: { id: payment.orderId, status: 'PENDING_DEPOSIT' }, data: { status: 'DEPOSIT_PAID' } });
             if (transitioned.count > 0) {
+              depositPaid = true;
               // Revenue realization point (webhook path): accrue commission and
               // credit the dealer ledger. Idempotent, so provider replays are safe.
               await this.settlement.accrueForOrder(tx, {
@@ -214,7 +222,16 @@ export class PaymentsService {
         }
         await tx.paymentEvent.create({ data: { paymentId: payment.id, providerEventId: evt.id, type: evt.type, raw: evt } });
         if (succeeded) {
-          await this.notifications.publish(tx, 'PAYMENT_SUCCEEDED', { userId: payment.order.userId, orderId: payment.orderId, amountVnd: evt.amountVnd });
+          if (depositPaid) {
+            await this.notifications.notify(
+              payment.order.userId,
+              'ORDER_DEPOSIT_PAID',
+              'Đặt cọc thành công',
+              `Đơn hàng ${payment.orderId} đã được xác nhận đặt cọc ${formatVndVi(evt.amountVnd)}.`,
+              '/me?tab=orders',
+              tx,
+            );
+          }
           await this.audit.record(tx, {
             actorId: payment.order.userId,
             action: 'PAYMENT_SUCCEEDED',

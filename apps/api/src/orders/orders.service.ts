@@ -2,6 +2,7 @@ import { BadRequestException, ForbiddenException, Injectable, NotFoundException 
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
+import { formatVndVi } from '../notifications/notification-copy';
 import { InventoryService } from '../inventory/inventory.service';
 import { AuditService } from '../audit/audit.service';
 import { MarketingService } from '../marketing/marketing.service';
@@ -192,7 +193,16 @@ export class OrdersService {
         data: {},
         include: { payments: true, refunds: true, reservation: { include: { vehicleUnit: true } } },
       });
-      await this.notifications.publish(tx, 'ORDER_CANCELLED', { userId, orderId: order.id, refundVnd: refundVnd.toString() });
+      // Notify the order owner (not necessarily the staff actor) in the same
+      // transaction as the cancellation claim.
+      await this.notifications.notify(
+        order.userId,
+        'ORDER_CANCELLED',
+        'Đơn hàng đã hủy',
+        `Đơn hàng ${order.id} đã được hủy.${refundVnd > 0n ? ` Khoản hoàn ${formatVndVi(refundVnd)} đang chờ xử lý.` : ''}`,
+        '/me?tab=orders',
+        tx,
+      );
       await this.audit.record(tx, {
         actorId: userId,
         action: 'ORDER_CANCELLED',

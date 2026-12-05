@@ -7,7 +7,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { OrdersService } from './orders.service';
 
 function makeServiceWithDeps(prisma: Record<string, any>) {
-  const notifications = { publish: jest.fn().mockResolvedValue(undefined) };
+  const notifications = { publish: jest.fn().mockResolvedValue(undefined), notify: jest.fn().mockResolvedValue({}) };
   const inventory = { reserveForOrder: jest.fn().mockResolvedValue({}) };
   const audit = { record: jest.fn().mockResolvedValue(undefined) };
   const marketing = {
@@ -210,13 +210,14 @@ describe('OrdersService', () => {
         marketingEvent: { deleteMany: jest.fn().mockResolvedValue({ count: 1 }) },
       };
       const prisma = { $transaction: jest.fn(async (cb: (tx: unknown) => unknown) => cb(tx)) };
-      const { service, referrals } = makeServiceWithDeps(prisma);
+      const { service, notifications, referrals } = makeServiceWithDeps(prisma);
       await service.cancel('u1', 'CUSTOMER', 'ord-1');
       // A cancelled order must not burn coupon usage limits, keep a
       // CONVERTED event inflating campaign attribution, or leave a payable referral.
       expect(tx.couponRedemption.deleteMany).toHaveBeenCalledWith({ where: { orderId: 'ord-1' } });
       expect(tx.marketingEvent.deleteMany).toHaveBeenCalledWith({ where: { orderId: 'ord-1', type: 'CONVERTED' } });
       expect(referrals.cancelForOrder).toHaveBeenCalledWith(tx, 'ord-1', undefined, 'u1');
+      expect(notifications.notify).toHaveBeenCalledWith('u1', 'ORDER_CANCELLED', 'Đơn hàng đã hủy', 'Đơn hàng ord-1 đã được hủy.', '/me?tab=orders', tx);
     });
   });
 

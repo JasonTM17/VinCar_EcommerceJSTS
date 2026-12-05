@@ -36,6 +36,7 @@ model User {
   consults         AssistantConsult[]
   savedVehicles    SavedVehicle[]
   vehicleReviews   VehicleReview[]
+  notifications    Notification[]
 }
 
 model Brand {
@@ -441,16 +442,26 @@ model PaymentEvent {
   @@index([paymentId])
 }
 
+/// Customer-facing inbox row. The table predates the full inbox contract with
+/// a nullable userId and a boolean read flag; the additive migration keeps both
+/// legacy shapes physically compatible while `readAt` is the API's read state
+/// and every new row is written for a concrete user.
 model Notification {
-  id        String   @id @default(cuid())
+  id        String    @id @default(cuid())
   userId    String?
+  user      User?     @relation(fields: [userId], references: [id], onDelete: Cascade)
   type      String
   title     String
   body      String
-  read      Boolean  @default(false)
-  createdAt DateTime @default(now())
+  href      String?
+  /// Legacy boolean mirror retained because the migration is additive only.
+  read      Boolean   @default(false)
+  readAt    DateTime?
+  createdAt DateTime  @default(now())
 
   @@index([userId, read, createdAt])
+  @@index([userId, readAt])
+  @@index([userId, createdAt])
 }
 
 /// Public/customer chat sessions are capability-bound by their random id when

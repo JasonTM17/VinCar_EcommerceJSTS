@@ -11,8 +11,9 @@ import {
 
 function makeService(prisma: Record<string, any>) {
   const audit = { record: jest.fn().mockResolvedValue(undefined) };
-  const service = new ReferralService(prisma as never, audit as never);
-  return { service, audit };
+  const notifications = { notify: jest.fn().mockResolvedValue({}) };
+  const service = new ReferralService(prisma as never, audit as never, notifications as never);
+  return { service, audit, notifications };
 }
 
 class FixedCodeReferralService extends ReferralService {
@@ -21,7 +22,7 @@ class FixedCodeReferralService extends ReferralService {
     audit: never,
     private readonly codes: string[],
   ) {
-    super(prisma, audit);
+    super(prisma, audit, { notify: jest.fn().mockResolvedValue({}) } as never);
   }
 
   protected override generateCode(): string {
@@ -194,7 +195,7 @@ describe('ReferralService qualification and cancellation', () => {
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       },
     };
-    const { service, audit } = makeService({});
+    const { service, audit, notifications } = makeService({});
 
     const result = await service.qualifyForOrder(tx as never, 'ord-1');
 
@@ -207,6 +208,8 @@ describe('ReferralService qualification and cancellation', () => {
       action: 'REFERRAL_QUALIFIED',
       meta: expect.objectContaining({ rewardVnd: REFERRAL_REWARD_VND.toString(), rewardVndPerSide: true, manualFulfilmentRequired: true }),
     }));
+    expect(notifications.notify).toHaveBeenCalledWith('referrer-1', 'REFERRAL_QUALIFIED', 'Giới thiệu đủ điều kiện', expect.stringContaining('LV-ABC123'), '/me?tab=referral', tx);
+    expect(notifications.notify).toHaveBeenCalledWith('referee-1', 'REFERRAL_QUALIFIED', 'Mã giới thiệu đủ điều kiện', expect.stringContaining('LV-ABC123'), '/me?tab=referral', tx);
   });
 
   it.each(['QUALIFIED', 'REWARDED', 'CANCELLED'])('is idempotent/non-resurrecting for status %s', async (status) => {

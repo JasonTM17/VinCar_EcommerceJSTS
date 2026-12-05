@@ -1,10 +1,13 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { AuditService } from '../audit/audit.service';
+import { NotificationsService } from '../notifications/notifications.service';
 import { ReferralService } from '../referral/referral.service';
 import { PrismaService } from '../prisma/prisma.service';
 
 const RESERVATION_TTL_MS = 30 * 60 * 1000; // a deposit hold lasts 30 minutes
+
+class ReservationReleaseConflictError extends Error {}
 
 @Injectable()
 export class InventoryService {
@@ -12,6 +15,7 @@ export class InventoryService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly referrals: ReferralService,
+    private readonly notifications: NotificationsService,
   ) {}
 
   /**
@@ -50,44 +54,57 @@ export class InventoryService {
 
     let released = 0;
     for (const reservation of expired) {
-      const didRelease = await this.prisma.$transaction(async (tx) => {
-        // Claim the cancellation atomically first: if the order moved on (e.g. the
-        // deposit was paid concurrently), the hold and the unit must stay untouched.
-        const cancelled = await tx.order.updateMany({
-          where: { id: reservation.orderId, status: 'PENDING_DEPOSIT' },
-          data: { status: 'CANCELLED' },
-        });
-        if (cancelled.count === 0) return false;
-        const result = await tx.$executeRaw`
-          UPDATE "InventoryReservation" SET "status" = 'RELEASED'
-          WHERE "id" = ${reservation.id} AND "status" = 'HELD'
-        `;
-        if (result === 0) return false;
-        if (reservation.vehicleUnitId) {
-          await tx.$executeRaw`
-            UPDATE "VehicleUnit" SET "status" = 'IN_STOCK'
-            WHERE "id" = ${reservation.vehicleUnitId} AND "status" = 'RESERVED'
+      let didRelease = false;
+      try {
+        didRelease = await this.prisma.$transaction(async (tx) => {
+          // Claim the cancellation atomically first: if the order moved on (e.g. the
+          // deposit was paid concurrently), the hold and the unit must stay untouched.
+          const cancelled = await tx.order.updateMany({
+            where: { id: reservation.orderId, status: 'PENDING_DEPOSIT' },
+            data: { status: 'CANCELLED' },
+          });
+          if (cancelled.count === 0) return false;
+          const result = await tx.$executeRaw`
+            UPDATE "InventoryReservation" SET "status" = 'RELEASED'
+            WHERE "id" = ${reservation.id} AND "status" = 'HELD'
           `;
-        }
-        // Expiry is an order cancellation too: referral promises must die in
-        // the same transaction, exactly as they do for customer/staff cancels.
-        await this.referrals.cancelForOrder(tx, reservation.orderId, 'Deposit reservation expired', null);
-        await tx.couponRedemption.deleteMany({ where: { orderId: reservation.orderId } });
-        await tx.marketingEvent.deleteMany({ where: { orderId: reservation.orderId, type: 'CONVERTED' } });
-        await tx.outboxEvent.create({
-          data: { type: 'ORDER_CANCELLED', payload: { userId: reservation.order?.userId ?? null, orderId: reservation.orderId, refundVnd: '0' } },
+          // Returning false here would still commit the earlier order cancellation.
+          // Throw instead so PostgreSQL rolls the whole transition back; the catch
+          // below treats only this race as a skipped reservation.
+          if (result === 0) throw new ReservationReleaseConflictError();
+          if (reservation.vehicleUnitId) {
+            await tx.$executeRaw`
+              UPDATE "VehicleUnit" SET "status" = 'IN_STOCK'
+              WHERE "id" = ${reservation.vehicleUnitId} AND "status" = 'RESERVED'
+            `;
+          }
+          // Expiry is an order cancellation too: referral promises must die in
+          // the same transaction, exactly as they do for customer/staff cancels.
+          await this.referrals.cancelForOrder(tx, reservation.orderId, 'Deposit reservation expired', null);
+          await tx.couponRedemption.deleteMany({ where: { orderId: reservation.orderId } });
+          await tx.marketingEvent.deleteMany({ where: { orderId: reservation.orderId, type: 'CONVERTED' } });
+          await this.notifications.notify(
+            reservation.order.userId,
+            'ORDER_CANCELLED',
+            'Đơn hàng đã hủy',
+            `Đơn hàng ${reservation.orderId} đã được hủy vì hết thời gian giữ xe.`,
+            '/me?tab=orders',
+            tx,
+          );
+          await tx.auditLog.create({
+            data: {
+              actorId: null,
+              action: 'ORDER_CANCELLED',
+              resource: 'Order',
+              resourceId: reservation.orderId,
+              meta: { reason: 'Deposit reservation expired', source: 'inventory-expiry' },
+            },
+          });
+          return true;
         });
-        await tx.auditLog.create({
-          data: {
-            actorId: null,
-            action: 'ORDER_CANCELLED',
-            resource: 'Order',
-            resourceId: reservation.orderId,
-            meta: { reason: 'Deposit reservation expired', source: 'inventory-expiry' },
-          },
-        });
-        return true;
-      });
+      } catch (error) {
+        if (!(error instanceof ReservationReleaseConflictError)) throw error;
+      }
       if (didRelease) released += 1;
     }
     const remaining = await this.prisma.inventoryReservation.count({ where });
@@ -144,6 +161,14 @@ export class InventoryService {
         resourceId: orderId,
         meta: { orderId, vehicleUnitId: unit.id },
       });
+      await this.notifications.notify(
+        order.userId,
+        'ORDER_ALLOCATED',
+        'Xe đã được phân bổ',
+        `Đơn hàng ${orderId} đã được phân bổ xe tại đại lý.`,
+        '/me?tab=orders',
+        tx,
+      );
 
       return tx.order.findUniqueOrThrow({ where: { id: orderId }, include: { reservation: { include: { vehicleUnit: true } } } });
     });
