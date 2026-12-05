@@ -12,7 +12,7 @@ import { securityHeaders } from './common/security-headers';
 const logger = new Logger('Bootstrap');
 
 async function bootstrap() {
-  assertRequiredEnv(process.env);
+  assertRequiredEnv(process.env, undefined, (message) => logger.warn(message));
   const app = await NestFactory.create<NestExpressApplication>(AppModule, { rawBody: true });
   const trustProxy = process.env.TRUST_PROXY ?? (process.env.NODE_ENV === 'production' ? '1' : 'false');
   if (!['0', 'false', 'off'].includes(trustProxy.toLowerCase())) {

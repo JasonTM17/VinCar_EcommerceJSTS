@@ -94,6 +94,39 @@ export class TestDriveService {
     return `Lịch lái thử ${modelSlug} tại ${dealerName} đã được xác nhận.`;
   }
 
+  /** Email facts are snapshotted into the outbox payload; later catalog/dealer edits cannot rewrite what the customer booked. */
+  private async publishConfirmationEmail(
+    tx: Prisma.TransactionClient,
+    userId: string,
+    booking: {
+      id: string;
+      modelSlug: string;
+      homeAddress: string | null;
+      homeWard: string | null;
+      homeDistrict: string | null;
+      homeCity: string | null;
+      dealer: { name: string; address: string; city: string };
+      slot: { date: Date; startTime: string };
+    },
+    deliveryMode: TestDriveDeliveryMode,
+  ) {
+    await this.notifications.publishEmail(tx, 'TEST_DRIVE_BOOKED', {
+      userId,
+      bookingId: booking.id,
+      modelSlug: booking.modelSlug,
+      dealerName: booking.dealer.name,
+      dealerAddress: booking.dealer.address,
+      dealerCity: booking.dealer.city,
+      slotDate: booking.slot.date.toISOString(),
+      startTime: booking.slot.startTime,
+      deliveryMode,
+      homeAddress: booking.homeAddress,
+      homeWard: booking.homeWard,
+      homeDistrict: booking.homeDistrict,
+      homeCity: booking.homeCity,
+    });
+  }
+
   async listSlots(dealerId: string, date?: string) {
     const day = date ? new Date(`${date}T00:00:00.000Z`) : undefined;
     if (day && Number.isNaN(day.getTime())) throw new NotFoundException('Invalid date');
@@ -153,6 +186,7 @@ export class TestDriveService {
           '/me?tab=testdrives',
           tx,
         );
+        await this.publishConfirmationEmail(tx, userId, reactivated, delivery.deliveryMode);
         await this.audit.record(tx, {
           actorId: userId,
           action: 'TEST_DRIVE_BOOKED',
@@ -176,6 +210,7 @@ export class TestDriveService {
           '/me?tab=testdrives',
           tx,
         );
+        await this.publishConfirmationEmail(tx, userId, booking, delivery.deliveryMode);
         await this.audit.record(tx, {
           actorId: userId,
           action: 'TEST_DRIVE_BOOKED',

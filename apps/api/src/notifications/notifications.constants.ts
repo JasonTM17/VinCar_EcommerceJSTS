@@ -1,3 +1,4 @@
+export const EMAIL_SENDER = 'EMAIL_SENDER';
 export const NOTIFICATION_DEFAULT_PAGE_SIZE = 20;
 export const NOTIFICATION_MAX_PAGE_SIZE = 50;
 

@@ -1,4 +1,4 @@
-// Tests for the outbox dispatcher's atomic claiming behavior.
+// Tests for the outbox dispatcher's atomic claiming and transactional-email behavior.
 //
 // This file is plain JS on purpose: the package has no @types/node dependency,
 // so a src/*.test.ts importing node:test would not typecheck. It runs against
@@ -6,7 +6,16 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const { dispatchOutbox } = require('../dist/index.js');
+const {
+  DisabledEmailSender,
+  EmailProviderError,
+  NoopEmailSender,
+  ResendEmailSender,
+  createEmailSenderFromEnv,
+  dispatchOutbox,
+  emailConfigurationWarnings,
+  renderTransactionalEmail,
+} = require('../dist/index.js');
 
 /**
  * Minimal in-memory Prisma stand-in covering the exact query shapes
@@ -34,16 +43,23 @@ function lazy(fn) {
   };
 }
 
-function createFakePrisma(seedEvents) {
+function createFakePrisma(seedEvents, seedUsers = [{ id: 'u1', email: 'khach@example.vn' }]) {
   const events = new Map();
   for (const e of seedEvents) {
     events.set(e.id, { attempts: 0, processedAt: null, createdAt: new Date(), ...e });
   }
+  const users = new Map(seedUsers.map((user) => [user.id, user]));
   const notifications = [];
   const prisma = {
     __failNotifications: false,
     __events: events,
     __notifications: notifications,
+    user: {
+      findUnique: async ({ where }) => {
+        const user = users.get(where.id);
+        return user ? { ...user } : null;
+      },
+    },
     outboxEvent: {
       findMany: async ({ where, orderBy, take }) =>
         [...events.values()]
@@ -100,14 +116,33 @@ function apply(row, data) {
   if (data.attempts?.increment !== undefined) row.attempts += data.attempts.increment;
 }
 
+function createEmailSender() {
+  const messages = [];
+  const sender = {
+    messages,
+    failWith: null,
+    send: async (message) => {
+      if (sender.failWith) throw sender.failWith;
+      messages.push(message);
+      return { provider: 'test', providerId: `email-${messages.length}` };
+    },
+  };
+  return sender;
+}
+
+function dispatch(prisma, sender = createEmailSender(), limit = 100) {
+  return dispatchOutbox(prisma, limit, undefined, { emailSender: sender });
+}
+
 const PAYLOAD = { userId: 'u1', orderId: 'ord-1', amountVnd: '1000' };
 
-test('pending events are claimed and processed into notifications', async () => {
+test('pending events are claimed and processed into notifications and emails', async () => {
   const prisma = createFakePrisma([
     { id: 'e1', type: 'ORDER_CREATED', payload: { userId: 'u1', orderId: 'ord-1' }, status: 'PENDING' },
     { id: 'e2', type: 'PAYMENT_SUCCEEDED', payload: PAYLOAD, status: 'PENDING' },
   ]);
-  const result = await dispatchOutbox(prisma);
+  const sender = createEmailSender();
+  const result = await dispatch(prisma, sender);
   assert.deepEqual(result, { pending: 2, processed: 2 });
   assert.equal(prisma.__notifications.length, 2);
   assert.equal(prisma.__events.get('e1').status, 'PROCESSED');
@@ -116,37 +151,81 @@ test('pending events are claimed and processed into notifications', async () => 
   const n = prisma.__notifications.find((x) => x.type === 'PAYMENT_SUCCEEDED');
   assert.equal(n.userId, 'u1');
   assert.match(n.body, /ord-1/);
+  assert.equal(sender.messages.length, 2);
+  assert.equal(sender.messages[0].to, 'khach@example.vn');
+  assert.equal(sender.messages[0].idempotencyKey, 'lacviet-outbox/e1');
+  assert.equal(sender.messages[1].idempotencyKey, 'lacviet-outbox/e2');
 });
 
 test('empty outbox is a no-op', async () => {
   const prisma = createFakePrisma([]);
-  assert.deepEqual(await dispatchOutbox(prisma), { pending: 0, processed: 0 });
+  assert.deepEqual(await dispatch(prisma), { pending: 0, processed: 0 });
   assert.equal(prisma.__notifications.length, 0);
+});
+
+test('permanent payload and recipient problems are quarantined instead of retried forever', async () => {
+  const prisma = createFakePrisma([
+    { id: 'bad-channels', type: 'ORDER_CREATED', payload: { ...PAYLOAD, channels: [] }, status: 'PENDING' },
+    { id: 'missing-user', type: 'ORDER_CREATED', payload: { ...PAYLOAD, userId: 'deleted-user' }, status: 'PENDING' },
+  ]);
+  const sender = createEmailSender();
+
+  assert.deepEqual(await dispatch(prisma, sender), { pending: 2, processed: 0 });
+  for (const id of ['bad-channels', 'missing-user']) {
+    assert.equal(prisma.__events.get(id).status, 'FAILED');
+    assert.equal(prisma.__events.get(id).attempts, 1);
+  }
+  assert.equal(sender.messages.length, 0);
+  assert.equal(prisma.__notifications.length, 0);
+});
+
+test('a permanent provider rejection is quarantined while rate-limit failures stay retryable', async () => {
+  const permanentPrisma = createFakePrisma([{ id: 'bad-recipient-address', type: 'ORDER_CREATED', payload: PAYLOAD, status: 'PENDING' }]);
+  const permanentSender = createEmailSender();
+  permanentSender.failWith = new EmailProviderError('Resend email send failed with HTTP 422', 422);
+  assert.deepEqual(await dispatch(permanentPrisma, permanentSender), { pending: 1, processed: 0 });
+  assert.equal(permanentPrisma.__events.get('bad-recipient-address').status, 'FAILED');
+  assert.equal(permanentPrisma.__events.get('bad-recipient-address').attempts, 1);
+
+  const retryablePrisma = createFakePrisma([{ id: 'rate-limited', type: 'ORDER_CREATED', payload: PAYLOAD, status: 'PENDING' }]);
+  const retryableSender = createEmailSender();
+  retryableSender.failWith = new EmailProviderError('Resend email send failed with HTTP 429', 429);
+  await assert.rejects(() => dispatch(retryablePrisma, retryableSender), /HTTP 429/);
+  assert.equal(retryablePrisma.__events.get('rate-limited').status, 'PENDING');
 });
 
 test('unknown event type is marked FAILED with attempts incremented, not processed', async () => {
   const prisma = createFakePrisma([{ id: 'e1', type: 'NOPE', payload: {}, status: 'PENDING' }]);
-  const result = await dispatchOutbox(prisma);
+  const sender = createEmailSender();
+  const result = await dispatch(prisma, sender);
   assert.deepEqual(result, { pending: 1, processed: 0 });
   const row = prisma.__events.get('e1');
   assert.equal(row.status, 'FAILED');
   assert.equal(row.attempts, 1);
   assert.equal(row.processedAt, null);
   assert.equal(prisma.__notifications.length, 0);
+  assert.equal(sender.messages.length, 0);
 });
 
-test('two concurrent dispatches cannot double-dispatch the same event', async () => {
+test('two concurrent dispatches cannot double-dispatch or double-email the same event', async () => {
   const prisma = createFakePrisma([{ id: 'e1', type: 'ORDER_CREATED', payload: { userId: 'u1', orderId: 'ord-1' }, status: 'PENDING' }]);
-  const [a, b] = await Promise.all([dispatchOutbox(prisma), dispatchOutbox(prisma)]);
+  const sender = createEmailSender();
+  const options = { emailSender: sender };
+  const [a, b] = await Promise.all([
+    dispatchOutbox(prisma, 100, undefined, options),
+    dispatchOutbox(prisma, 100, undefined, options),
+  ]);
   // Both dispatches observed the event as PENDING, but only one claim won.
   assert.equal(a.pending + b.pending >= 1, true);
   assert.equal(a.processed + b.processed, 1);
   assert.equal(prisma.__notifications.length, 1);
+  assert.equal(sender.messages.length, 1);
   assert.equal(prisma.__events.get('e1').status, 'PROCESSED');
 });
 
-test('a lost claim (count 0) skips the event without a notification', async () => {
+test('a lost claim (count 0) skips the event without a notification or email', async () => {
   const prisma = createFakePrisma([{ id: 'e1', type: 'ORDER_CREATED', payload: { userId: 'u1', orderId: 'ord-1' }, status: 'PENDING' }]);
+  const sender = createEmailSender();
   // Simulate another worker holding the claim: findMany snapshot still shows
   // PENDING, but the row is already PROCESSING when the claim UPDATE runs.
   const origFindMany = prisma.outboxEvent.findMany;
@@ -156,9 +235,10 @@ test('a lost claim (count 0) skips the event without a notification', async () =
     prisma.__events.get('e1').processedAt = new Date();
     return rows;
   };
-  const result = await dispatchOutbox(prisma);
+  const result = await dispatch(prisma, sender);
   assert.deepEqual(result, { pending: 1, processed: 0 });
   assert.equal(prisma.__notifications.length, 0);
+  assert.equal(sender.messages.length, 0);
   assert.equal(prisma.__events.get('e1').status, 'PROCESSING');
 });
 
@@ -166,7 +246,7 @@ test('stale PROCESSING claims are reclaimed and retried', async () => {
   const prisma = createFakePrisma([
     { id: 'e1', type: 'ORDER_CREATED', payload: { userId: 'u1', orderId: 'ord-1' }, status: 'PROCESSING', processedAt: new Date(Date.now() - 10 * 60_000) },
   ]);
-  const result = await dispatchOutbox(prisma);
+  const result = await dispatch(prisma);
   assert.deepEqual(result, { pending: 1, processed: 1 });
   assert.equal(prisma.__events.get('e1').status, 'PROCESSED');
   assert.equal(prisma.__notifications.length, 1);
@@ -176,26 +256,86 @@ test('fresh PROCESSING claims by another worker are left alone', async () => {
   const prisma = createFakePrisma([
     { id: 'e1', type: 'ORDER_CREATED', payload: { userId: 'u1', orderId: 'ord-1' }, status: 'PROCESSING', processedAt: new Date() },
   ]);
-  const result = await dispatchOutbox(prisma);
+  const sender = createEmailSender();
+  const result = await dispatch(prisma, sender);
   assert.deepEqual(result, { pending: 0, processed: 0 });
   assert.equal(prisma.__events.get('e1').status, 'PROCESSING');
   assert.equal(prisma.__notifications.length, 0);
+  assert.equal(sender.messages.length, 0);
 });
 
 test('a failed dispatch releases the claim so the event stays retryable', async () => {
   const prisma = createFakePrisma([{ id: 'e1', type: 'ORDER_CREATED', payload: { userId: 'u1', orderId: 'ord-1' }, status: 'PENDING' }]);
+  const sender = createEmailSender();
   prisma.__failNotifications = true;
-  await assert.rejects(() => dispatchOutbox(prisma), /notification insert failed/);
+  await assert.rejects(() => dispatch(prisma, sender), /notification insert failed/);
   const row = prisma.__events.get('e1');
   assert.equal(row.status, 'PENDING');
   assert.equal(row.processedAt, null);
   assert.equal(prisma.__notifications.length, 0);
-  // Next dispatch succeeds.
+  assert.equal(sender.messages.length, 1);
+
+  // Next dispatch succeeds. The retry carries the same stable provider
+  // idempotency key, so Resend would return the original send rather than
+  // delivering a second customer email for the crash-before-commit case.
   prisma.__failNotifications = false;
-  const result = await dispatchOutbox(prisma);
+  const result = await dispatch(prisma, sender);
   assert.deepEqual(result, { pending: 1, processed: 1 });
   assert.equal(prisma.__events.get('e1').status, 'PROCESSED');
   assert.equal(prisma.__notifications.length, 1);
+  assert.equal(sender.messages.length, 2);
+  assert.equal(sender.messages[0].idempotencyKey, sender.messages[1].idempotencyKey);
+
+  // Once the PROCESSED mark commits, normal outbox retries never even invoke
+  // the provider again.
+  const afterProcessed = await dispatch(prisma, sender);
+  assert.deepEqual(afterProcessed, { pending: 0, processed: 0 });
+  assert.equal(sender.messages.length, 2);
+});
+
+test('a Resend/provider failure leaves the event pending and unnotified for retry', async () => {
+  const prisma = createFakePrisma([{ id: 'e1', type: 'PAYMENT_SUCCEEDED', payload: PAYLOAD, status: 'PENDING' }]);
+  const sender = createEmailSender();
+  sender.failWith = new Error('resend unavailable');
+
+  await assert.rejects(() => dispatch(prisma, sender), /resend unavailable/);
+  assert.equal(prisma.__events.get('e1').status, 'PENDING');
+  assert.equal(prisma.__events.get('e1').processedAt, null);
+  assert.equal(prisma.__notifications.length, 0);
+  assert.equal(sender.messages.length, 0);
+
+  sender.failWith = null;
+  const result = await dispatch(prisma, sender);
+  assert.deepEqual(result, { pending: 1, processed: 1 });
+  assert.equal(prisma.__events.get('e1').status, 'PROCESSED');
+  assert.equal(prisma.__notifications.length, 1);
+  assert.equal(sender.messages.length, 1);
+});
+
+test('email-only events send email without duplicating the immediate inbox notification', async () => {
+  const prisma = createFakePrisma([
+    {
+      id: 'e1',
+      type: 'PAYMENT_SUCCEEDED',
+      payload: { ...PAYLOAD, channels: ['email'] },
+      status: 'PENDING',
+    },
+  ]);
+  const sender = createEmailSender();
+  const result = await dispatch(prisma, sender);
+  assert.deepEqual(result, { pending: 1, processed: 1 });
+  assert.equal(prisma.__notifications.length, 0);
+  assert.equal(sender.messages.length, 1);
+  assert.equal(sender.messages[0].to, 'khach@example.vn');
+  assert.match(sender.messages[0].subject, /đặt cọc/i);
+  assert.equal(prisma.__events.get('e1').status, 'PROCESSED');
+});
+
+test('email-capable events fail closed when dispatch is wired without an EmailSender', async () => {
+  const prisma = createFakePrisma([{ id: 'e1', type: 'ORDER_CREATED', payload: { userId: 'u1', orderId: 'ord-1' }, status: 'PENDING' }]);
+  await assert.rejects(() => dispatchOutbox(prisma), /requires an EmailSender/);
+  assert.equal(prisma.__events.get('e1').status, 'PENDING');
+  assert.equal(prisma.__notifications.length, 0);
 });
 
 test('limit caps how many events one dispatch handles', async () => {
@@ -203,7 +343,138 @@ test('limit caps how many events one dispatch handles', async () => {
     { id: 'e1', type: 'ORDER_CREATED', payload: { userId: 'u1', orderId: 'o1' }, status: 'PENDING' },
     { id: 'e2', type: 'ORDER_CREATED', payload: { userId: 'u1', orderId: 'o2' }, status: 'PENDING' },
   ]);
-  const result = await dispatchOutbox(prisma, 1);
+  const result = await dispatch(prisma, createEmailSender(), 1);
   assert.deepEqual(result, { pending: 1, processed: 1 });
   assert.equal(prisma.__events.get('e2').status, 'PENDING');
+});
+
+test('ResendEmailSender posts the exact Resend API payload and stable idempotency header', async () => {
+  const calls = [];
+  const sender = new ResendEmailSender({
+    apiKey: 're_test_secret',
+    from: 'Lạc Việt EV <no-reply@example.vn>',
+    fetchImpl: async (url, init) => {
+      calls.push({ url, init });
+      return { ok: true, status: 200, text: async () => JSON.stringify({ id: 'email-provider-1' }) };
+    },
+  });
+
+  const result = await sender.send({
+    to: 'khach@example.vn',
+    subject: 'Đặt cọc thành công',
+    html: '<p>Đã xác nhận</p>',
+    text: 'Đã xác nhận',
+    idempotencyKey: 'lacviet-outbox/e1',
+  });
+
+  assert.deepEqual(result, { provider: 'resend', providerId: 'email-provider-1' });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, 'https://api.resend.com/emails');
+  assert.equal(calls[0].init.method, 'POST');
+  assert.equal(calls[0].init.headers.Authorization, 'Bearer re_test_secret');
+  assert.equal(calls[0].init.headers['Content-Type'], 'application/json');
+  assert.equal(calls[0].init.headers['Idempotency-Key'], 'lacviet-outbox/e1');
+  assert.deepEqual(JSON.parse(calls[0].init.body), {
+    from: 'Lạc Việt EV <no-reply@example.vn>',
+    to: ['khach@example.vn'],
+    subject: 'Đặt cọc thành công',
+    html: '<p>Đã xác nhận</p>',
+    text: 'Đã xác nhận',
+  });
+});
+
+test('ResendEmailSender turns provider failure into a retryable error without exposing secrets', async () => {
+  const sender = new ResendEmailSender({
+    apiKey: 're_test_secret',
+    from: 'Lạc Việt EV <no-reply@example.vn>',
+    fetchImpl: async () => ({ ok: false, status: 500, text: async () => '{"error":"upstream"}' }),
+  });
+
+  await assert.rejects(
+    () => sender.send({ to: 'khach@example.vn', subject: 'x', html: '<p>x</p>', text: 'x', idempotencyKey: 'k' }),
+    (error) => {
+      assert.match(error.message, /HTTP 500/);
+      assert.equal(error.message.includes('re_test_secret'), false);
+      return true;
+    },
+  );
+});
+
+test('disabled dev/test email sender is a logging no-op and does not log recipient or body', async () => {
+  const logs = [];
+  const sender = createEmailSenderFromEnv({ NODE_ENV: 'test' }, { log: (message) => logs.push(message), warn: (message) => logs.push(message) });
+  assert.equal(sender instanceof NoopEmailSender, true);
+  const result = await sender.send({ to: 'secret-customer@example.vn', subject: 'Đặt cọc thành công', html: '<p>private</p>', text: 'private', idempotencyKey: 'k1' });
+  assert.equal(result.skipped, true);
+  assert.equal(logs.length, 1);
+  assert.match(logs[0], /email delivery is disabled/);
+  assert.equal(logs[0].includes('secret-customer@example.vn'), false);
+  assert.equal(logs[0].includes('private'), false);
+});
+
+test('production-ish email misconfiguration warns honestly and delivery fails closed', async () => {
+  const warnings = emailConfigurationWarnings({ NODE_ENV: 'production' });
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0], /EMAIL_ENABLED is not true/);
+  const disabled = createEmailSenderFromEnv({ NODE_ENV: 'production' }, {});
+  assert.equal(disabled instanceof DisabledEmailSender, true);
+  await assert.rejects(
+    () => disabled.send({ to: 'khach@example.vn', subject: 'x', html: '<p>x</p>', text: 'x', idempotencyKey: 'k' }),
+      /delivery is disabled outside development\/test/,
+  );
+  assert.throws(
+    () => createEmailSenderFromEnv({ NODE_ENV: 'production', EMAIL_ENABLED: 'true', EMAIL_FROM: 'Lạc Việt EV <no-reply@example.vn>' }),
+    /RESEND_API_KEY is required/,
+  );
+  assert.throws(() => createEmailSenderFromEnv({ NODE_ENV: 'test', EMAIL_ENABLED: 'maybe' }), /EMAIL_ENABLED must be a boolean/);
+});
+
+test('vi-VN order email keeps diacritics, formats money, escapes HTML, and links to the account', () => {
+  const email = renderTransactionalEmail('ORDER_CREATED', {
+    orderId: 'ord-1',
+    payableVnd: '123456789',
+    depositVnd: '12345678',
+    dealerName: 'Lạc Việt <Hà>Nội',
+    dealerAddress: '1 Đường Láng',
+    dealerCity: 'Hà Nội',
+  });
+
+  assert.match(email.subject, /Đơn đặt cọc ord-1 đã được tạo/);
+  assert.match(email.text, /Giá trị đơn hàng: 123\.456\.789 ₫/);
+  assert.match(email.text, /Tiền đặt cọc: 12\.345\.678 ₫/);
+  assert.match(email.text, /https:\/\/lacviet-ev\.vercel\.app\/me\?tab=orders/);
+  assert.match(email.html, /<meta charset="utf-8">/);
+  assert.match(email.html, /Lạc Việt &lt;Hà&gt;Nội/);
+  assert.equal(email.html.includes('Lạc Việt <Hà>Nội'), false);
+});
+
+test('vi-VN test-drive email renders confirmation time and delivery mode accurately', () => {
+  const email = renderTransactionalEmail('TEST_DRIVE_BOOKED', {
+    bookingId: 'td-1',
+    modelSlug: 'lac-viet-mpv',
+    dealerName: 'Lạc Việt Hà Nội',
+    slotDate: '2030-01-01T00:00:00.000Z',
+    startTime: '09:00',
+    deliveryMode: 'AT_DEALER',
+  });
+
+  assert.equal(email.subject, 'Lịch lái thử đã được xác nhận');
+  assert.match(email.text, /Thời gian: 09:00 ngày 01\/01\/2030/);
+  assert.match(email.text, /Hình thức: Lái thử tại đại lý/);
+  assert.match(email.html, /Lịch lái thử đã được xác nhận/);
+});
+
+test('AT_HOME test-drive email does not overpromise staff confirmation and escapes the supplied address', () => {
+  const email = renderTransactionalEmail('TEST_DRIVE_BOOKED', {
+    deliveryMode: 'AT_HOME',
+    homeAddress: '12 <script>alert(1)</script>',
+    homeWard: 'Phường Bến Nghé',
+    homeDistrict: 'Quận 1',
+    homeCity: 'Hồ Chí Minh',
+  });
+  assert.equal(email.subject, 'Đã ghi nhận lịch lái thử tại nhà');
+  assert.match(email.text, /sẽ liên hệ để xác nhận thời gian và khu vực phục vụ/);
+  assert.match(email.text, /Địa chỉ nhận xe: 12 <script>alert\(1\)<\/script>, Phường Bến Nghé/);
+  assert.match(email.html, /12 &lt;script&gt;alert\(1\)&lt;\/script&gt;/);
+  assert.equal(email.html.includes('<script>alert(1)</script>'), false);
 });

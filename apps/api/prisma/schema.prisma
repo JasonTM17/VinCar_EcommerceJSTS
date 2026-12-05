@@ -271,8 +271,12 @@ model ServiceAppointment {
 }
 
 /// Customer trade-in valuation request ("xe cũ đổi xe mới"). An ACCEPTED
-/// offer is an audited promise only; applying it as checkout credit requires
-/// the separate money-path ledger design and is intentionally not implemented here.
+/// positive offer becomes a one-time checkout credit exactly when an order
+/// consumes it. `appliedOrderId`/`appliedAt` are the current consumption
+/// marker; cancelled orders keep their own historical credit columns while
+/// this pair is cleared atomically so the credit can be used again.
+/// The hand-written migration also checks that the pair is either both null
+/// or both set because Prisma schema cannot express that invariant.
 model TradeInRequest {
   id              String   @id @default(cuid())
   userId          String
@@ -291,6 +295,12 @@ model TradeInRequest {
   offerVnd        BigInt?
   offerNote       String?  @db.Text
   rejectionReason String?  @db.Text
+  /// Unique current consumer: one order can never consume two trade-in credits,
+  /// and one credit has at most one unconsumed application at a time.
+  appliedOrderId  String?  @unique
+  appliedOrder    Order?   @relation("TradeInAppliedOrder", fields: [appliedOrderId], references: [id], onDelete: Restrict)
+  appliedAt       DateTime?
+  creditOrders    Order[]  @relation("OrderTradeInCredit")
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
 
@@ -326,6 +336,12 @@ model Order {
   amountVnd      BigInt
   /// Coupon discount deducted from amountVnd; what the buyer actually pays is amountVnd - discountVnd.
   discountVnd    BigInt   @default(0)
+  /// Exact accepted trade-in value already deducted from the quote total before
+  /// amountVnd was stored. Kept after cancellation as the order's historical
+  /// money breakdown; current usability lives only on TradeInRequest.appliedOrderId.
+  tradeInCreditVnd BigInt?
+  tradeInRequestId String?
+  tradeInRequest TradeInRequest? @relation("OrderTradeInCredit", fields: [tradeInRequestId], references: [id], onDelete: Restrict)
   depositVnd     BigInt
   /// Marketing attribution (utm_campaign code) captured when the order was placed.
   campaignCode   String?
@@ -343,11 +359,13 @@ model Order {
   reservation    InventoryReservation?
   couponRedemption CouponRedemption?
   referral       Referral?
+  appliedTradeInRequest TradeInRequest? @relation("TradeInAppliedOrder")
 
   @@index([userId, createdAt])
   @@index([status, createdAt])
   @@index([dealerId, createdAt])
   @@index([campaignCode, createdAt])
+  @@index([tradeInRequestId])
   /// Pure createdAt ranges power the finance reports, and `status: { not }`
   /// cannot use the status-prefixed index.
   @@index([createdAt])

@@ -7,7 +7,8 @@ import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import type { CreateTradeInRequestDto, PatchTradeInRequestDto } from './dto';
 import {
-  TRADE_IN_CREDIT_APPLICATION_AT_CHECKOUT,
+  TRADE_IN_CREDIT_APPLICATION_MODE,
+  TRADE_IN_CREDIT_EXCESS_POLICY,
   TRADE_IN_ERRORS,
   TRADE_IN_MAX_OFFER_VND,
   type TradeInRequestStatus,
@@ -120,8 +121,9 @@ export class TradeInService {
   }
 
   /**
-   * Customer acceptance of the staff offer. This deliberately records only the
-   * audited promise; checkout credit application is the documented follow-up.
+   * Customer acceptance of the staff offer. Acceptance does not consume the
+   * credit by itself: a later checkout transaction claims it atomically through
+   * appliedOrderId/appliedAt, and cancellation of that order releases it.
    */
   async accept(userId: string, id: string) {
     return this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
@@ -150,7 +152,8 @@ export class TradeInService {
           from: 'OFFERED',
           to: 'ACCEPTED',
           offerVnd: request.offerVnd.toString(),
-          creditApplicationAtCheckout: TRADE_IN_CREDIT_APPLICATION_AT_CHECKOUT,
+          creditApplicationMode: TRADE_IN_CREDIT_APPLICATION_MODE,
+          creditExcessPolicy: TRADE_IN_CREDIT_EXCESS_POLICY,
         },
       });
       return tx.tradeInRequest.findUniqueOrThrow({ where: { id }, include: CUSTOMER_INCLUDE });
@@ -305,7 +308,8 @@ export class TradeInService {
           from: 'REVIEWING',
           to: 'OFFERED',
           offerVnd: offerVnd.toString(),
-          creditApplicationAtCheckout: TRADE_IN_CREDIT_APPLICATION_AT_CHECKOUT,
+          creditApplicationMode: TRADE_IN_CREDIT_APPLICATION_MODE,
+          creditExcessPolicy: TRADE_IN_CREDIT_EXCESS_POLICY,
         };
         customerNotification = {
           type: 'TRADE_IN_OFFERED',

@@ -134,6 +134,11 @@ export class PaymentsService {
         '/me?tab=orders',
         tx,
       );
+      await this.notifications.publishEmail(tx, 'PAYMENT_SUCCEEDED', {
+        userId,
+        orderId: payment.orderId,
+        amountVnd: payment.amountVnd.toString(),
+      });
       await this.audit.record(tx, {
         actorId: userId,
         action: 'PAYMENT_SUCCEEDED',
@@ -231,6 +236,11 @@ export class PaymentsService {
               '/me?tab=orders',
               tx,
             );
+            await this.notifications.publishEmail(tx, 'PAYMENT_SUCCEEDED', {
+              userId: payment.order.userId,
+              orderId: payment.orderId,
+              amountVnd: evt.amountVnd,
+            });
           }
           await this.audit.record(tx, {
             actorId: payment.order.userId,

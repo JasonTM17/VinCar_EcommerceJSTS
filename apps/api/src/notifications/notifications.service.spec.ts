@@ -16,7 +16,8 @@ function makeService() {
       findFirst: jest.fn(),
     },
   };
-  return { service: new NotificationsService(prisma as unknown as PrismaService), prisma };
+  const emailSender = { send: jest.fn().mockResolvedValue({ provider: 'test' }) };
+  return { service: new NotificationsService(prisma as unknown as PrismaService, emailSender), prisma, emailSender };
 }
 
 const row = {
@@ -38,6 +39,20 @@ describe('NotificationsService inbox reads', () => {
 
     expect(tx.notification.create).toHaveBeenCalledWith({
       data: { userId: 'u1', type: 'ORDER_DEPOSIT_PAID', title: row.title, body: row.body, href: '/me?tab=orders' },
+    });
+  });
+
+  it('publishes email-only lifecycle events without letting a caller override the channel envelope', async () => {
+    const { service } = makeService();
+    const tx = { outboxEvent: { create: jest.fn().mockResolvedValue({}) } };
+
+    await service.publishEmail(tx as never, 'PAYMENT_SUCCEEDED', { userId: 'u1', orderId: 'ord-1', amountVnd: '100000' });
+
+    expect(tx.outboxEvent.create).toHaveBeenCalledWith({
+      data: {
+        type: 'PAYMENT_SUCCEEDED',
+        payload: { userId: 'u1', orderId: 'ord-1', amountVnd: '100000', channels: ['email'] },
+      },
     });
   });
 

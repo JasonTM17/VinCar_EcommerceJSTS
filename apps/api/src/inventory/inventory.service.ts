@@ -4,6 +4,7 @@ import { AuditService } from '../audit/audit.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { ReferralService } from '../referral/referral.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { releaseTradeInCreditForOrder } from '../trade-in/trade-in-credit';
 
 const RESERVATION_TTL_MS = 30 * 60 * 1000; // a deposit hold lasts 30 minutes
 
@@ -47,7 +48,7 @@ export class InventoryService {
     const where: Prisma.InventoryReservationWhereInput = { status: 'HELD', expiresAt: { lt: now }, order: { status: 'PENDING_DEPOSIT' } };
     const expired = await this.prisma.inventoryReservation.findMany({
       where,
-      include: { vehicleUnit: true, order: { select: { userId: true } } },
+      include: { vehicleUnit: true, order: { select: { userId: true, tradeInRequestId: true, tradeInCreditVnd: true } } },
       orderBy: { expiresAt: 'asc' },
       take: 500,
     });
@@ -83,6 +84,12 @@ export class InventoryService {
           await this.referrals.cancelForOrder(tx, reservation.orderId, 'Deposit reservation expired', null);
           await tx.couponRedemption.deleteMany({ where: { orderId: reservation.orderId } });
           await tx.marketingEvent.deleteMany({ where: { orderId: reservation.orderId, type: 'CONVERTED' } });
+          // Expiry is also cancellation for trade-in credit purposes. Only the
+          // live marker is cleared; the order row keeps its historical credit.
+          const tradeInCreditReleased = await releaseTradeInCreditForOrder(tx, {
+            orderId: reservation.orderId,
+            tradeInRequestId: reservation.order.tradeInRequestId,
+          });
           await this.notifications.notify(
             reservation.order.userId,
             'ORDER_CANCELLED',
@@ -91,13 +98,37 @@ export class InventoryService {
             '/me?tab=orders',
             tx,
           );
+          await this.notifications.publishEmail(tx, 'ORDER_CANCELLED', {
+            userId: reservation.order.userId,
+            orderId: reservation.orderId,
+          });
+          if (tradeInCreditReleased && reservation.order.tradeInRequestId) {
+            await this.audit.record(tx, {
+              actorId: null,
+              action: 'TRADE_IN_CREDIT_RELEASED',
+              resource: 'TradeInRequest',
+              resourceId: reservation.order.tradeInRequestId,
+              meta: {
+                orderId: reservation.orderId,
+                creditVnd: reservation.order.tradeInCreditVnd?.toString() ?? null,
+                reason: 'Deposit reservation expired',
+                source: 'inventory-expiry',
+              },
+            });
+          }
           await tx.auditLog.create({
             data: {
               actorId: null,
               action: 'ORDER_CANCELLED',
               resource: 'Order',
               resourceId: reservation.orderId,
-              meta: { reason: 'Deposit reservation expired', source: 'inventory-expiry' },
+              meta: {
+                reason: 'Deposit reservation expired',
+                source: 'inventory-expiry',
+                tradeInRequestId: reservation.order.tradeInRequestId ?? null,
+                tradeInCreditVnd: reservation.order.tradeInCreditVnd?.toString() ?? null,
+                tradeInCreditReleased,
+              },
             },
           });
           return true;

@@ -2,7 +2,7 @@ import { NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { PaymentsService } from './payments.service';
 
 function makeService(tx: Record<string, any>) {
-  const notifications = { publish: jest.fn().mockResolvedValue(undefined), notify: jest.fn().mockResolvedValue({}) };
+  const notifications = { publish: jest.fn().mockResolvedValue(undefined), publishEmail: jest.fn().mockResolvedValue(undefined), notify: jest.fn().mockResolvedValue({}) };
   const audit = { record: jest.fn().mockResolvedValue(undefined) };
   const settlement = { accrueForOrder: jest.fn().mockResolvedValue(undefined), reverseForOrder: jest.fn() };
   const referrals = { qualifyForOrder: jest.fn().mockResolvedValue({ qualified: false }) };
@@ -93,6 +93,7 @@ describe('PaymentsService', () => {
     expect(settlementMock.accrueForOrder).toHaveBeenCalled();
     expect(referralsMock.qualifyForOrder).toHaveBeenCalledWith(tx, 'ord-1');
     expect(notificationsMock.notify).toHaveBeenCalledWith('u1', 'ORDER_DEPOSIT_PAID', 'Đặt cọc thành công', 'Đơn hàng ord-1 đã được xác nhận đặt cọc 100.000 ₫.', '/me?tab=orders', tx);
+    expect(notificationsMock.publishEmail).toHaveBeenCalledWith(tx, 'PAYMENT_SUCCEEDED', { userId: 'u1', orderId: 'ord-1', amountVnd: '100000' });
     expect(result).toMatchObject({ ok: true, orderStatus: 'DEPOSIT_PAID' });
   });
 
@@ -108,7 +109,7 @@ describe('PaymentsService', () => {
       payment: { findUnique: jest.fn().mockResolvedValue(payment), updateMany: jest.fn() },
       order: { updateMany: jest.fn() },
     };
-    const { svc: service, settlement: settlementMock, referrals: referralsMock } = makeService(tx);
+    const { svc: service, settlement: settlementMock, referrals: referralsMock, notifications: notificationsMock } = makeService(tx);
 
     const result = await service.completeMockPayment('u1', 'pay-1');
 
@@ -117,6 +118,7 @@ describe('PaymentsService', () => {
     expect(tx.order.updateMany).not.toHaveBeenCalled();
     expect(settlementMock.accrueForOrder).not.toHaveBeenCalled();
     expect(referralsMock.qualifyForOrder).not.toHaveBeenCalled();
+    expect(notificationsMock.publishEmail).not.toHaveBeenCalled();
   });
 
   it('mock checkout cannot resurrect a cancelled order and routes the capture to refund review', async () => {

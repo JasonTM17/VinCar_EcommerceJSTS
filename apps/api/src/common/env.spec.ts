@@ -92,6 +92,81 @@ describe('assertRequiredEnv', () => {
     ).not.toThrow();
   });
 
+  it('fails fast when EMAIL_ENABLED=true is missing its provider configuration, even in development', () => {
+    expect(() =>
+      assertRequiredEnv(
+        {
+          DATABASE_URL: 'postgres://localhost/autonova',
+          JWT_SECRET: 'dev-secret',
+          PAYMENT_WEBHOOK_SECRET: 'mock-secret',
+          EMAIL_ENABLED: 'true',
+          EMAIL_FROM: 'Lạc Việt EV <no-reply@example.vn>',
+        },
+        'development',
+      ),
+    ).toThrow(/RESEND_API_KEY is required when EMAIL_ENABLED=true/);
+
+    expect(() =>
+      assertRequiredEnv(
+        {
+          DATABASE_URL: 'postgres://localhost/autonova',
+          JWT_SECRET: 'dev-secret',
+          PAYMENT_WEBHOOK_SECRET: 'mock-secret',
+          EMAIL_ENABLED: 'true',
+          RESEND_API_KEY: 're_test',
+        },
+        'development',
+      ),
+    ).toThrow(/EMAIL_FROM is required when EMAIL_ENABLED=true/);
+  });
+
+  it('rejects a non-boolean EMAIL_ENABLED instead of guessing', () => {
+    expect(() =>
+      assertRequiredEnv(
+        {
+          DATABASE_URL: 'postgres://localhost/autonova',
+          JWT_SECRET: 'dev-secret',
+          PAYMENT_WEBHOOK_SECRET: 'mock-secret',
+          EMAIL_ENABLED: 'maybe',
+        },
+        'test',
+      ),
+    ).toThrow(/EMAIL_ENABLED must be a boolean/);
+  });
+
+  it('accepts a complete Resend configuration without exposing the secret in validation errors', () => {
+    expect(() =>
+      assertRequiredEnv(
+        {
+          DATABASE_URL: 'postgres://user:pass@db:5432/autonova',
+          JWT_SECRET: 'a-real-random-secret',
+          PAYMENT_WEBHOOK_SECRET: 'another-real-random-secret',
+          EMAIL_ENABLED: 'true',
+          RESEND_API_KEY: 're_test_secret',
+          EMAIL_FROM: 'Lạc Việt EV <no-reply@example.vn>',
+        },
+        'production',
+      ),
+    ).not.toThrow();
+  });
+
+  it('warns honestly when a production-ish environment leaves transactional email disabled', () => {
+    const warnings: string[] = [];
+    assertRequiredEnv(
+      {
+        DATABASE_URL: 'postgres://user:pass@db:5432/autonova',
+        JWT_SECRET: 'a-real-random-secret',
+        PAYMENT_WEBHOOK_SECRET: 'another-real-random-secret',
+      },
+      'production',
+      (message) => warnings.push(message),
+    );
+
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toMatch(/EMAIL_ENABLED is not true/);
+    expect(warnings[0]).not.toMatch(/re_test|secret/);
+  });
+
   it.each(['prod', 'Production', 'PRODUCTION', 'staging'])(
     'rejects the insecure defaults for the non-exact NODE_ENV spelling %s',
     (nodeEnv) => {

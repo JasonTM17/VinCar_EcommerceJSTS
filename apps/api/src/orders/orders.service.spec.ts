@@ -4,11 +4,14 @@ import { Prisma } from '@prisma/client';
 
 import { PrismaService } from '../prisma/prisma.service';
 
+import { validate } from 'class-validator';
+
 import { OrderLifecycleController } from './order-lifecycle.controller';
+import { OrderDto } from './orders.controller';
 import { OrdersService } from './orders.service';
 
 function makeServiceWithDeps(prisma: Record<string, any>) {
-  const notifications = { publish: jest.fn().mockResolvedValue(undefined), notify: jest.fn().mockResolvedValue({}) };
+  const notifications = { publish: jest.fn().mockResolvedValue(undefined), publishEmail: jest.fn().mockResolvedValue(undefined), notify: jest.fn().mockResolvedValue({}) };
   const inventory = { reserveForOrder: jest.fn().mockResolvedValue({}) };
   const audit = { record: jest.fn().mockResolvedValue(undefined) };
   const marketing = {
@@ -219,6 +222,7 @@ describe('OrdersService', () => {
       expect(tx.marketingEvent.deleteMany).toHaveBeenCalledWith({ where: { orderId: 'ord-1', type: 'CONVERTED' } });
       expect(referrals.cancelForOrder).toHaveBeenCalledWith(tx, 'ord-1', undefined, 'u1');
       expect(notifications.notify).toHaveBeenCalledWith('u1', 'ORDER_CANCELLED', 'Đơn hàng đã hủy', 'Đơn hàng ord-1 đã được hủy.', '/me?tab=orders', tx);
+      expect(notifications.publishEmail).toHaveBeenCalledWith(tx, 'ORDER_CANCELLED', { userId: 'u1', orderId: 'ord-1' });
     });
   });
 
@@ -412,6 +416,119 @@ describe('OrdersService', () => {
       await controller.deliver(seller, 'ord-1', { note: 'Đã ký biên bản' }, { dealerId: 'dealer-1' });
 
       expect(orders.deliver).toHaveBeenCalledWith(seller, 'ord-1', 'dealer-1', 'Đã ký biên bản');
+    });
+  });
+
+  describe('trade-in credit order DTO boundary', () => {
+    function orderDto(extra: Record<string, unknown>) {
+      return Object.assign(new OrderDto(), {
+        quoteId: 'q1',
+        dealerId: 'd1',
+        idempotencyKey: 'key-valid-1',
+        ...extra,
+      });
+    }
+
+    it('accepts an omitted or conservative string tradeInRequestId', async () => {
+      expect(await validate(orderDto({}))).toHaveLength(0);
+      expect(await validate(orderDto({ tradeInRequestId: 'trade-1' }))).toHaveLength(0);
+    });
+
+    it('rejects a non-string or oversized tradeInRequestId before service code', async () => {
+      expect(await validate(orderDto({ tradeInRequestId: 42 }))).not.toHaveLength(0);
+      expect(await validate(orderDto({ tradeInRequestId: 'x'.repeat(65) }))).not.toHaveLength(0);
+    });
+  });
+
+  describe('trade-in credit order money path', () => {
+    function arrangeCreditCreate(options: { credit?: bigint; total?: bigint; discount?: bigint; consumeCount?: number } = {}) {
+      const credit = options.credit ?? 150_000_000n;
+      const total = options.total ?? 908_750_000n;
+      const discount = options.discount ?? 0n;
+      const orderCreate = jest.fn().mockResolvedValue({ id: 'ord-credit', payments: [] });
+      const tx = {
+        quote: { findUnique: jest.fn().mockResolvedValue({ id: 'q1', userId: 'u1', expiresAt: new Date(Date.now() + 60_000), totalVnd: total, config: null }) },
+        dealer: { findUnique: jest.fn().mockResolvedValue({ id: 'd1', status: 'ACTIVE', name: 'Showroom', address: '1 A', city: 'HCM' }) },
+        tradeInRequest: {
+          findUnique: jest.fn().mockResolvedValue({ id: 'trade-1', userId: 'u1', status: 'ACCEPTED', offerVnd: credit, appliedOrderId: null }),
+          updateMany: jest.fn().mockResolvedValue({ count: options.consumeCount ?? 1 }),
+        },
+        order: { create: orderCreate },
+        vehicleTrim: { findUnique: jest.fn().mockResolvedValue(null) },
+      };
+      const prisma = { order: { findUnique: jest.fn().mockResolvedValue(null) }, $transaction: jest.fn(async (cb: (tx2: unknown) => unknown) => cb(tx)) };
+      const deps = makeServiceWithDeps(prisma);
+      if (discount > 0n) deps.marketing.validateCoupon.mockResolvedValue({ coupon: { id: 'coupon-1' }, discountVnd: discount });
+      return { ...deps, prisma, tx, orderCreate };
+    }
+
+    it('reduces amount, deposit and the created payment with exact BigInt math', async () => {
+      const { service, tx, orderCreate, audit } = arrangeCreditCreate();
+      await service.create('u1', { quoteId: 'q1', dealerId: 'd1', idempotencyKey: 'key-credit-1', tradeInRequestId: 'trade-1' });
+      const data = orderCreate.mock.calls[0][0].data;
+      expect(data.amountVnd).toBe(758_750_000n);
+      expect(data.tradeInCreditVnd).toBe(150_000_000n);
+      expect(data.tradeInRequestId).toBe('trade-1');
+      expect(data.depositVnd).toBe(75_875_000n);
+      expect(data.payments.create.amountVnd).toBe(75_875_000n);
+      expect(tx.tradeInRequest.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+        where: expect.objectContaining({ id: 'trade-1', userId: 'u1', status: 'ACCEPTED', appliedOrderId: null, offerVnd: 150_000_000n }),
+      }));
+      expect(audit.record).toHaveBeenCalledWith(tx, expect.objectContaining({ action: 'TRADE_IN_CREDIT_APPLIED', resourceId: 'trade-1' }));
+    });
+
+    it('applies coupon first, rejects one VND of excess credit, and never caps silently', async () => {
+      const { service, tx, orderCreate } = arrangeCreditCreate({ total: 1_000_000n, discount: 100_000n, credit: 900_001n });
+      await expect(service.create('u1', { quoteId: 'q1', dealerId: 'd1', idempotencyKey: 'key-credit-2', couponCode: 'SALE', tradeInRequestId: 'trade-1' })).rejects.toThrow('TRADE_IN_CREDIT_EXCEEDS_ORDER');
+      expect(orderCreate).not.toHaveBeenCalled();
+      expect(tx.tradeInRequest.updateMany).not.toHaveBeenCalled();
+    });
+
+    it('computes deposit after coupon and credit; exact equality may produce a zero deposit', async () => {
+      const { service, orderCreate } = arrangeCreditCreate({ total: 1_000_000n, discount: 100_000n, credit: 900_000n });
+      await service.create('u1', { quoteId: 'q1', dealerId: 'd1', idempotencyKey: 'key-credit-3', couponCode: 'SALE', tradeInRequestId: 'trade-1' });
+      const data = orderCreate.mock.calls[0][0].data;
+      expect(data.amountVnd).toBe(100_000n);
+      expect(data.discountVnd).toBe(100_000n);
+      expect(data.depositVnd).toBe(0n);
+      expect(data.payments.create.amountVnd).toBe(0n);
+    });
+
+    it('rejects a lost consumption race before downstream side effects', async () => {
+      const { service, tx, audit, notifications, referrals } = arrangeCreditCreate({ consumeCount: 0 });
+      await expect(service.create('u1', { quoteId: 'q1', dealerId: 'd1', idempotencyKey: 'key-credit-4', tradeInRequestId: 'trade-1' })).rejects.toThrow('TRADE_IN_CREDIT_UNAVAILABLE');
+      expect(audit.record).not.toHaveBeenCalled();
+      expect(notifications.publish).not.toHaveBeenCalled();
+      expect(referrals.createForOrder).not.toHaveBeenCalled();
+    });
+
+    it('does not consume again on an exact idempotent replay naming the credit', async () => {
+      const existing = { id: 'ord-credit', userId: 'u1' };
+      const prisma = { order: { findUnique: jest.fn().mockResolvedValue(existing) }, $transaction: jest.fn() };
+      const service = makeService(prisma);
+      await expect(service.create('u1', { quoteId: 'q1', dealerId: 'd1', idempotencyKey: 'key-credit-5', tradeInRequestId: 'trade-1' })).resolves.toBe(existing);
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+    });
+
+    it('customer cancellation releases the exact consumed credit and audits it without clearing order history', async () => {
+      const tx = {
+        order: {
+          findUnique: jest.fn().mockResolvedValue({ id: 'ord-credit', userId: 'u1', dealerId: 'd1', status: 'PENDING_DEPOSIT', payments: [], tradeInRequestId: 'trade-1', tradeInCreditVnd: 150_000_000n }),
+          updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+          update: jest.fn().mockResolvedValue({ id: 'ord-credit', status: 'CANCELLED', payments: [], refunds: [] }),
+        },
+        tradeInRequest: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+        refund: { findFirst: jest.fn(), create: jest.fn() },
+        inventoryReservation: { findUnique: jest.fn().mockResolvedValue(null) },
+        couponRedemption: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
+        marketingEvent: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
+      };
+      const prisma = { $transaction: jest.fn(async (cb: (tx2: unknown) => unknown) => cb(tx)) };
+      const { service, audit } = makeServiceWithDeps(prisma);
+      await service.cancel('u1', 'CUSTOMER', 'ord-credit', 'Đổi ý');
+      expect(tx.tradeInRequest.updateMany).toHaveBeenCalledWith({ where: { id: 'trade-1', appliedOrderId: 'ord-credit' }, data: { appliedOrderId: null, appliedAt: null } });
+      expect(audit.record).toHaveBeenCalledWith(tx, expect.objectContaining({ action: 'TRADE_IN_CREDIT_RELEASED', resourceId: 'trade-1' }));
+      expect(audit.record).toHaveBeenCalledWith(tx, expect.objectContaining({ action: 'ORDER_CANCELLED', meta: expect.objectContaining({ tradeInCreditReleased: true, tradeInCreditVnd: '150000000' }) }));
     });
   });
 });

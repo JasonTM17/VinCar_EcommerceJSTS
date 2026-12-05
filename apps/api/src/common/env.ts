@@ -1,3 +1,5 @@
+import { emailConfigurationProblems, emailConfigurationWarnings } from '@autonova/outbox';
+
 /**
  * Startup environment validation.
  *
@@ -15,12 +17,22 @@ const INSECURE_DEFAULTS: Record<string, string> = {
   PAYMENT_WEBHOOK_SECRET: 'mock-secret',
 };
 
-export function assertRequiredEnv(env: NodeJS.ProcessEnv, nodeEnv: string | undefined = env.NODE_ENV): void {
+export function assertRequiredEnv(
+  env: NodeJS.ProcessEnv,
+  nodeEnv: string | undefined = env.NODE_ENV,
+  warn: (message: string) => void = () => undefined,
+): void {
   const problems: string[] = [];
 
   if (!env.DATABASE_URL) {
     problems.push('DATABASE_URL is required but not set');
   }
+
+  // EMAIL_ENABLED=false/unset is the deliberate no-op mode only in exact
+  // development/test; outside those environments delivery fails closed. Once an
+  // operator opts in, missing provider configuration is a boot-time error
+  // everywhere — never a silent loss of transactional customer email.
+  problems.push(...emailConfigurationProblems(env));
 
   const insecureDefaultsAllowed = nodeEnv === 'development' || nodeEnv === 'test';
   if (!insecureDefaultsAllowed) {
@@ -39,4 +51,6 @@ export function assertRequiredEnv(env: NodeJS.ProcessEnv, nodeEnv: string | unde
   if (problems.length > 0) {
     throw new Error(`Invalid environment configuration: ${problems.join('; ')}`);
   }
+
+  for (const warning of emailConfigurationWarnings(env)) warn(warning);
 }

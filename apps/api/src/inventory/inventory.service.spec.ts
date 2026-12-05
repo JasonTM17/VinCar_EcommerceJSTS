@@ -12,8 +12,9 @@ function makeService(expired: unknown[], tx: Record<string, any>) {
     $transaction: jest.fn(async (cb: (tx: unknown) => unknown) => cb(tx)),
   } as unknown as PrismaService;
   const referrals = { cancelForOrder: jest.fn().mockResolvedValue({ cancelled: false }) };
-  const notifications = { notify: jest.fn().mockResolvedValue({}) };
-  return { service: new InventoryService(prisma, { record: jest.fn() } as never, referrals as never, notifications as never), referrals, notifications, vehicleUnitFindMany, reservationFindMany, reservationCount };
+  const notifications = { notify: jest.fn().mockResolvedValue({}), publishEmail: jest.fn().mockResolvedValue(undefined) };
+  const audit = { record: jest.fn().mockResolvedValue(undefined) };
+  return { service: new InventoryService(prisma, audit as never, referrals as never, notifications as never), audit, referrals, notifications, vehicleUnitFindMany, reservationFindMany, reservationCount };
 }
 
 describe('InventoryService.releaseExpired race guard', () => {
@@ -38,8 +39,39 @@ describe('InventoryService.releaseExpired race guard', () => {
     expect(tx.couponRedemption.deleteMany).toHaveBeenCalledWith({ where: { orderId: 'ord-1' } });
     expect(tx.marketingEvent.deleteMany).toHaveBeenCalledWith({ where: { orderId: 'ord-1', type: 'CONVERTED' } });
     expect(notifications.notify).toHaveBeenCalledWith('u1', 'ORDER_CANCELLED', 'Đơn hàng đã hủy', 'Đơn hàng ord-1 đã được hủy vì hết thời gian giữ xe.', '/me?tab=orders', tx);
+    expect(notifications.publishEmail).toHaveBeenCalledWith(tx, 'ORDER_CANCELLED', { userId: 'u1', orderId: 'ord-1' });
     expect(tx.auditLog.create).toHaveBeenCalled();
     expect(result).toEqual({ expired: 1, released: 1, remaining: 0 });
+  });
+
+  it('expiry cancellation releases the consumed trade-in credit in the same claimed transaction', async () => {
+    const creditReservation = {
+      ...reservation,
+      order: { userId: 'u1', tradeInRequestId: 'trade-1', tradeInCreditVnd: 150_000_000n },
+    };
+    const tx = {
+      order: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+      tradeInRequest: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+      couponRedemption: { deleteMany: jest.fn().mockResolvedValue({ count: 1 }) },
+      marketingEvent: { deleteMany: jest.fn().mockResolvedValue({ count: 1 }) },
+      auditLog: { create: jest.fn().mockResolvedValue({}) },
+      $executeRaw: jest.fn().mockResolvedValue(1),
+    };
+    const { service, audit } = makeService([creditReservation], tx);
+
+    const result = await service.releaseExpired();
+
+    expect(result.released).toBe(1);
+    expect(tx.tradeInRequest.updateMany).toHaveBeenCalledWith({
+      where: { id: 'trade-1', appliedOrderId: 'ord-1' },
+      data: { appliedOrderId: null, appliedAt: null },
+    });
+    expect(audit.record).toHaveBeenCalledWith(tx, expect.objectContaining({ action: 'TRADE_IN_CREDIT_RELEASED', resourceId: 'trade-1' }));
+    expect(tx.auditLog.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({
+        meta: expect.objectContaining({ tradeInCreditReleased: true, tradeInCreditVnd: '150000000' }),
+      }),
+    }));
   });
 
   it('does not touch the reservation or unit when the order already moved on (e.g. paid concurrently)', async () => {
@@ -99,7 +131,7 @@ describe('InventoryService.allocate race guard', () => {
     const audit = { record: jest.fn().mockResolvedValue(undefined) };
     const prisma = { $transaction: jest.fn(async (cb: (client: unknown) => unknown) => cb(tx)) } as unknown as PrismaService;
     const referrals = { cancelForOrder: jest.fn().mockResolvedValue({ cancelled: false }) };
-    const notifications = { notify: jest.fn().mockResolvedValue({}) };
+    const notifications = { notify: jest.fn().mockResolvedValue({}), publishEmail: jest.fn().mockResolvedValue(undefined) };
     return { service: new InventoryService(prisma, audit as never, referrals as never, notifications as never), audit, prisma, referrals, notifications };
   }
 

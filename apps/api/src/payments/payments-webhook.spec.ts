@@ -5,7 +5,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { PaymentsService } from './payments.service';
 
 function makeService(tx: Record<string, any>) {
-  const notifications = { publish: jest.fn().mockResolvedValue(undefined), notify: jest.fn().mockResolvedValue({}) };
+  const notifications = { publish: jest.fn().mockResolvedValue(undefined), publishEmail: jest.fn().mockResolvedValue(undefined), notify: jest.fn().mockResolvedValue({}) };
   const audit = { record: jest.fn().mockResolvedValue(undefined) };
   const settlement = { accrueForOrder: jest.fn().mockResolvedValue(undefined), reverseForOrder: jest.fn() };
   const referrals = { qualifyForOrder: jest.fn().mockResolvedValue({ qualified: false }) };
@@ -47,11 +47,12 @@ describe('PaymentsService.handleWebhook state guards', () => {
 
   it('treats a replayed provider event as a duplicate without mutating state', async () => {
     const tx = makeTx({ paymentEvent: { findUnique: jest.fn().mockResolvedValue({ id: 'evt-1' }), create: jest.fn() } });
-    const { svc } = makeService(tx);
+    const { svc, notifications } = makeService(tx);
     const { body, signature } = signed(svc, baseEvent);
     await expect(svc.handleWebhook(body, signature)).resolves.toEqual({ duplicate: true });
     expect(tx.payment.updateMany).not.toHaveBeenCalled();
     expect(tx.order.updateMany).not.toHaveBeenCalled();
+    expect(notifications.publishEmail).not.toHaveBeenCalled();
   });
 
   it('rejects an amount mismatch', async () => {
@@ -76,6 +77,7 @@ describe('PaymentsService.handleWebhook state guards', () => {
     expect(tx.order.updateMany).toHaveBeenCalledWith({ where: { id: 'ord-1', status: 'PENDING_DEPOSIT' }, data: { status: 'DEPOSIT_PAID' } });
     expect(referrals.qualifyForOrder).toHaveBeenCalledWith(tx, 'ord-1');
     expect(notifications.notify).toHaveBeenCalledWith('u1', 'ORDER_DEPOSIT_PAID', 'Đặt cọc thành công', 'Đơn hàng ord-1 đã được xác nhận đặt cọc 100.000 ₫.', '/me?tab=orders', tx);
+    expect(notifications.publishEmail).toHaveBeenCalledWith(tx, 'PAYMENT_SUCCEEDED', { userId: 'u1', orderId: 'ord-1', amountVnd: '100000' });
   });
 
   it('routes a late capture for a CANCELLED order into the refund pipeline, never SUCCEEDED', async () => {

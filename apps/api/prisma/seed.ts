@@ -580,6 +580,32 @@ async function main() {
     });
   }
 
+  // Demo checkout credit: one customer-owned accepted offer. It is deliberately
+  // unconsumed; order creation is the only path allowed to set appliedOrderId.
+  await prisma.tradeInRequest.upsert({
+    where: { id: 'seed-trade-in-credit-demo' },
+    update: {
+      status: 'ACCEPTED',
+      offerVnd: 120_000_000n,
+      dealerId: dealer.id,
+    },
+    create: {
+      id: 'seed-trade-in-credit-demo',
+      userId: customer.id,
+      dealerId: dealer.id,
+      brand: 'Toyota',
+      model: 'Vios G',
+      year: 2020,
+      mileageKm: 48_000,
+      plate: '51H-12345',
+      conditionNotes: 'Xe gia đình, bảo dưỡng định kỳ đầy đủ.',
+      photos: [],
+      status: 'ACCEPTED',
+      offerVnd: 120_000_000n,
+      offerNote: 'Báo giá trưng bày để kiểm thử trừ giá xe cũ khi đặt cọc.',
+    },
+  });
+
   // 3b. Showroom vehicle units across all 6 Lạc Việt EV models
   const unitSpecs: Array<{ slug: string; trimIndex: 0 | 1; dealerId: string; vin: string; status: string }> = [
     { slug: 'lv-mini-m4', trimIndex: 0, dealerId: 'dealer-hcm', vin: 'LV-M4-HCM-001', status: 'IN_STOCK' },

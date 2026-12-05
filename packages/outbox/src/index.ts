@@ -1,8 +1,25 @@
 import type { PrismaClient } from '@prisma/client';
+import { EmailProviderError, type EmailSender } from './email';
+import { renderTransactionalEmail } from './email-templates';
+
+export type { EmailSender, EmailLogSink, EmailSendResult, TransactionalEmailMessage } from './email';
+export { DisabledEmailSender, EmailProviderError, NoopEmailSender, ResendEmailSender, createEmailSenderFromEnv, emailConfigurationProblems, emailConfigurationWarnings, parseEmailEnabled } from './email';
+export { renderTransactionalEmail } from './email-templates';
+export type { RenderedTransactionalEmail } from './email-templates';
 
 type OutboxEvent = { id: string; type: string; payload: unknown };
+type Payload = Record<string, unknown>;
 
-const TITLES: Record<string, (payload: Record<string, unknown>) => { title: string; body: string }> = {
+export interface DispatchOutboxOptions {
+  /**
+   * Required whenever a claimed event carries the email channel. Keeping this
+   * explicit prevents an accidental bare dispatchOutbox() call from silently
+   * dropping customer-facing email in production.
+   */
+  emailSender?: EmailSender;
+}
+
+const TITLES: Record<string, (payload: Payload) => { title: string; body: string }> = {
   TEST_DRIVE_BOOKED: (p) => ({
     title: 'Đăng ký lái thử thành công',
     body: `Lịch hẹn ${p.bookingId ?? ''} của bạn đã được xác nhận.`,
@@ -40,21 +57,81 @@ const TITLES: Record<string, (payload: Record<string, unknown>) => { title: stri
  */
 const DEFAULT_CLAIM_LEASE_MS = 5 * 60_000;
 
+type DeliveryChannel = 'inbox' | 'email';
+
+/** Payload/address contract violations can never succeed by retrying the same event. */
+class PermanentOutboxError extends Error {}
+
+function isPermanentFailure(error: unknown): boolean {
+  if (error instanceof PermanentOutboxError) return true;
+  // Provider validation/idempotency-conflict responses will not change by
+  // retrying the identical event. Timeouts, rate limits, and 5xx stay retryable.
+  return error instanceof EmailProviderError && typeof error.status === 'number' && error.status >= 400 && error.status < 500 && error.status !== 408 && error.status !== 429;
+}
+
 /**
- * Turns pending outbox events into notifications.
+ * Outbox-native events default to both customer channels. Some legacy flows
+ * already write their immediate inbox row inside the domain transaction; those
+ * callers publish the same lifecycle event with `channels: ['email']` so the
+ * asynchronous processor can deliver email without duplicating the inbox row.
+ */
+function deliveryChannels(payload: Payload): { channels: Set<DeliveryChannel>; explicit: boolean } {
+  const raw = payload.channels;
+  if (raw === undefined) return { channels: new Set<DeliveryChannel>(['inbox', 'email']), explicit: false };
+  if (!Array.isArray(raw) || raw.length === 0) throw new PermanentOutboxError('Outbox payload channels must be a non-empty array');
+  const channels = new Set<DeliveryChannel>();
+  for (const value of raw) {
+    if (value !== 'inbox' && value !== 'email') throw new PermanentOutboxError(`Unsupported outbox delivery channel: ${String(value)}`);
+    channels.add(value);
+  }
+  return { channels, explicit: true };
+}
+
+async function sendEventEmail(prisma: PrismaClient, event: OutboxEvent, payload: Payload, emailSender: EmailSender | undefined, required: boolean) {
+  const rendered = renderTransactionalEmail(event.type, payload);
+  if (!rendered) {
+    if (required) throw new PermanentOutboxError(`No transactional email template exists for outbox event type ${event.type}`);
+    return;
+  }
+  if (!emailSender) throw new Error('dispatchOutbox requires an EmailSender for email-capable events');
+
+  const userId = typeof payload.userId === 'string' && payload.userId.trim() ? payload.userId : null;
+  if (!userId) throw new PermanentOutboxError(`Outbox event ${event.id} cannot be emailed without payload.userId`);
+  const recipient = await prisma.user.findUnique({ where: { id: userId }, select: { email: true } });
+  if (!recipient?.email) throw new PermanentOutboxError(`Outbox event ${event.id} recipient user is missing or has no email`);
+
+  await emailSender.send({
+    to: recipient.email,
+    subject: rendered.subject,
+    html: rendered.html,
+    text: rendered.text,
+    // Stable for every retry of this logical event. Resend deduplicates the key
+    // for 24h, closing the crash window between a provider send and the DB mark.
+    idempotencyKey: `lacviet-outbox/${event.id}`,
+  });
+}
+
+/**
+ * Turns pending outbox events into customer notifications.
  *
  * Each event is first claimed atomically: a single `updateMany` flips the row
  * from PENDING to PROCESSING only while it is still PENDING, so when several
  * workers (or the admin endpoint) dispatch at the same time, exactly one of them
- * wins each event and no notification is ever duplicated. While PROCESSING the
- * row's `processedAt` doubles as the claim timestamp; it is cleared again if the
- * event fails or the claim is released.
+ * wins each event. While PROCESSING the row's `processedAt` doubles as the claim
+ * timestamp; it is cleared again if the event fails or the claim is released.
  *
- * A claimed event is only marked PROCESSED after its notification row exists, and
- * the two writes share one transaction. Both the API's admin endpoint and the
- * background worker call this same function.
+ * Email is sent after the atomic claim and before the final database mark. The
+ * inbox row and PROCESSED mark still commit in one transaction. If the provider
+ * call fails, neither write happens and the event returns to PENDING; if the
+ * process crashes after a provider success but before that commit, retrying with
+ * the event-stable Resend Idempotency-Key prevents a duplicate customer email.
  */
-export async function dispatchOutbox(prisma: PrismaClient, limit = 100, claimLeaseMs = DEFAULT_CLAIM_LEASE_MS): Promise<{ pending: number; processed: number }> {
+export async function dispatchOutbox(
+  prisma: PrismaClient,
+  limit = 100,
+  claimLeaseMs = DEFAULT_CLAIM_LEASE_MS,
+  options: DispatchOutboxOptions = {},
+): Promise<{ pending: number; processed: number }> {
   // Reclaim claims abandoned by a crashed worker (lease expired).
   await prisma.outboxEvent.updateMany({
     where: { status: 'PROCESSING', processedAt: { lt: new Date(Date.now() - claimLeaseMs) } },
@@ -82,16 +159,34 @@ export async function dispatchOutbox(prisma: PrismaClient, limit = 100, claimLea
       await prisma.outboxEvent.update({ where: { id: event.id }, data: { status: 'FAILED', attempts: { increment: 1 }, processedAt: null } });
       continue;
     }
-    const payload = (event.payload ?? {}) as Record<string, unknown>;
+    const payload = (event.payload ?? {}) as Payload;
     const { title, body } = builder(payload);
     try {
-      await prisma.$transaction([
-        prisma.notification.create({ data: { userId: (payload.userId as string) ?? null, type: event.type, title, body } }),
-        prisma.outboxEvent.update({ where: { id: event.id }, data: { status: 'PROCESSED', processedAt: new Date() } }),
-      ]);
+      const delivery = deliveryChannels(payload);
+      if (delivery.channels.has('email')) {
+        await sendEventEmail(prisma, event, payload, options.emailSender, delivery.explicit);
+      }
+
+      const markProcessed = prisma.outboxEvent.update({ where: { id: event.id }, data: { status: 'PROCESSED', processedAt: new Date() } });
+      if (delivery.channels.has('inbox')) {
+        await prisma.$transaction([
+          prisma.notification.create({ data: { userId: (payload.userId as string) ?? null, type: event.type, title, body } }),
+          markProcessed,
+        ]);
+      } else {
+        await prisma.$transaction([markProcessed]);
+      }
       processed += 1;
     } catch (error) {
-      // Release the claim (best effort) so the event goes back to PENDING and is retried.
+      if (isPermanentFailure(error)) {
+        // Bad channel metadata, a missing template/recipient, or a permanent
+        // provider rejection can never be fixed by re-sending the same payload. Quarantine the poison
+        // event instead of letting it occupy the head of every retry batch.
+        await prisma.outboxEvent.update({ where: { id: event.id }, data: { status: 'FAILED', attempts: { increment: 1 }, processedAt: null } });
+        continue;
+      }
+      // Release the claim (best effort) so transient provider/database failures
+      // go back to PENDING and are retried.
       await prisma.outboxEvent
         .updateMany({ where: { id: event.id, status: 'PROCESSING' }, data: { status: 'PENDING', processedAt: null } })
         .catch(() => undefined);

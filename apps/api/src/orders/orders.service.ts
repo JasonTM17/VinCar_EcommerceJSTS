@@ -9,6 +9,8 @@ import { MarketingService } from '../marketing/marketing.service';
 import { SettlementService } from '../settlement/settlement.service';
 import { normalizeReferralCode, ReferralService } from '../referral/referral.service';
 import { resolveDealerId } from '../common/dealer-scope';
+import { consumeTradeInCreditForOrder, releaseTradeInCreditForOrder, validateTradeInCreditForOrder } from '../trade-in/trade-in-credit';
+import { TRADE_IN_CREDIT_APPLICATION_MODE, TRADE_IN_CREDIT_EXCESS_POLICY } from '../trade-in/trade-in.constants';
 
 const ADMIN_ROLES = ['ADMIN', 'DEALER_MANAGER'];
 
@@ -30,7 +32,18 @@ export class OrdersService {
     return { id: user.id, email: user.email, name: user.name, role: user.role };
   }
 
-  async create(userId: string, input: { quoteId: string; dealerId: string; idempotencyKey: string; couponCode?: string; campaignCode?: string; referralCode?: string }) {
+  async create(
+    userId: string,
+    input: {
+      quoteId: string;
+      dealerId: string;
+      idempotencyKey: string;
+      couponCode?: string;
+      campaignCode?: string;
+      referralCode?: string;
+      tradeInRequestId?: string;
+    },
+  ) {
     const existing = await this.prisma.order.findUnique({ where: { idempotencyKey: input.idempotencyKey }, include: { payments: true } });
     if (existing) {
       if (existing.userId !== userId) throw new BadRequestException('Idempotency key conflict');
@@ -57,15 +70,34 @@ export class OrdersService {
         coupon = validated.coupon;
         discountVnd = validated.discountVnd;
       }
-      const netAmountVnd = quote.totalVnd - discountVnd;
-      const depositVnd = (netAmountVnd * 10n) / 100n; // 10% demo deposit on the discounted amount
+      // The order's payable total before trade-in is the existing post-coupon
+      // total. A larger credit is rejected inside validation: silently capping
+      // it would turn the audited offer into a different amount of money.
+      // Equality is legal and produces a zero deposit.
+      const payableBeforeCreditVnd = quote.totalVnd - discountVnd;
+      const tradeInCredit = input.tradeInRequestId
+        ? await validateTradeInCreditForOrder(tx, {
+            tradeInRequestId: input.tradeInRequestId,
+            userId,
+            payableBeforeCreditVnd,
+          })
+        : null;
+      const tradeInCreditVnd = tradeInCredit?.offerVnd ?? 0n;
+      // amountVnd is the quote total after trade-in credit. The coupon stays a
+      // separate discount column, so the existing payable derivation
+      // amountVnd - discountVnd automatically becomes the final reduced amount.
+      const amountVnd = quote.totalVnd - tradeInCreditVnd;
+      const netAmountVnd = amountVnd - discountVnd;
+      const depositVnd = (netAmountVnd * 10n) / 100n; // 10% demo deposit on the final credit-reduced amount
       const order = await tx.order.create({
         data: {
           userId,
           quoteId: quote.id,
           dealerId: dealer.id,
-          amountVnd: quote.totalVnd,
+          amountVnd,
           discountVnd,
+          tradeInCreditVnd: tradeInCredit ? tradeInCreditVnd : null,
+          tradeInRequestId: tradeInCredit?.id ?? null,
           campaignCode: input.campaignCode || null,
           referralCode,
           depositVnd,
@@ -75,6 +107,12 @@ export class OrdersService {
         },
         include: { payments: true },
       });
+      if (tradeInCredit) {
+        // The foreign key requires the order row first. Because both writes are
+        // in this transaction, losing the atomic consumption race rolls back
+        // the tentative order as well; no half-consumed credit can commit.
+        await consumeTradeInCreditForOrder(tx, { credit: tradeInCredit, orderId: order.id });
+      }
       if (referralCode) {
         // Unlike campaign attribution, referrals carry a future reward promise:
         // invalid, self-referred, or duplicate use must fail the order transaction.
@@ -87,8 +125,46 @@ export class OrdersService {
         // Attribution is best-effort: an unknown or inactive campaign is ignored.
         await this.marketing.recordConversion(tx, input.campaignCode, order.id, netAmountVnd);
       }
-      await this.notifications.publish(tx, 'ORDER_CREATED', { userId, orderId: order.id });
-      await this.audit.record(tx, { actorId: userId, action: 'ORDER_CREATED', resource: 'Order', resourceId: order.id });
+      await this.notifications.publish(tx, 'ORDER_CREATED', {
+        userId,
+        orderId: order.id,
+        payableVnd: netAmountVnd.toString(),
+        depositVnd: depositVnd.toString(),
+        dealerName: dealer.name,
+        dealerAddress: dealer.address,
+        dealerCity: dealer.city,
+      });
+      await this.audit.record(tx, {
+        actorId: userId,
+        action: 'ORDER_CREATED',
+        resource: 'Order',
+        resourceId: order.id,
+        meta: {
+          quoteTotalVnd: quote.totalVnd.toString(),
+          couponDiscountVnd: discountVnd.toString(),
+          tradeInCreditVnd: tradeInCreditVnd.toString(),
+          tradeInRequestId: tradeInCredit?.id ?? null,
+          payableAmountVnd: netAmountVnd.toString(),
+          depositVnd: depositVnd.toString(),
+        },
+      });
+      if (tradeInCredit) {
+        await this.audit.record(tx, {
+          actorId: userId,
+          action: 'TRADE_IN_CREDIT_APPLIED',
+          resource: 'TradeInRequest',
+          resourceId: tradeInCredit.id,
+          meta: {
+            orderId: order.id,
+            creditVnd: tradeInCreditVnd.toString(),
+            quoteTotalVnd: quote.totalVnd.toString(),
+            couponDiscountVnd: discountVnd.toString(),
+            payableAmountVnd: netAmountVnd.toString(),
+            creditApplicationMode: TRADE_IN_CREDIT_APPLICATION_MODE,
+            creditExcessPolicy: TRADE_IN_CREDIT_EXCESS_POLICY,
+          },
+        });
+      }
 
       // Reserve physical stock in the same transaction as the order, so a hold can
       // never exist without an order or an order without a hold decision.
@@ -248,6 +324,14 @@ export class OrdersService {
       await tx.couponRedemption.deleteMany({ where: { orderId: order.id } });
       await tx.marketingEvent.deleteMany({ where: { orderId: order.id, type: 'CONVERTED' } });
 
+      // Cancellation releases only the live consumption marker. The cancelled
+      // order deliberately keeps tradeInRequestId/tradeInCreditVnd as its
+      // historical money breakdown, so audit never loses the original amount.
+      const tradeInCreditReleased = await releaseTradeInCreditForOrder(tx, {
+        orderId: order.id,
+        tradeInRequestId: order.tradeInRequestId,
+      });
+
       const cancelled = await tx.order.update({
         where: { id: order.id },
         data: {},
@@ -263,12 +347,39 @@ export class OrdersService {
         '/me?tab=orders',
         tx,
       );
+      await this.notifications.publishEmail(tx, 'ORDER_CANCELLED', {
+        userId: order.userId,
+        orderId: order.id,
+        ...(refundVnd > 0n ? { refundVnd: refundVnd.toString() } : {}),
+      });
+      if (tradeInCreditReleased && order.tradeInRequestId) {
+        await this.audit.record(tx, {
+          actorId: userId,
+          action: 'TRADE_IN_CREDIT_RELEASED',
+          resource: 'TradeInRequest',
+          resourceId: order.tradeInRequestId,
+          meta: {
+            orderId: order.id,
+            creditVnd: order.tradeInCreditVnd?.toString() ?? null,
+            reason: reason ?? null,
+            source: 'order-cancel',
+          },
+        });
+      }
       await this.audit.record(tx, {
         actorId: userId,
         action: 'ORDER_CANCELLED',
         resource: 'Order',
         resourceId: order.id,
-        meta: { reason: reason ?? null, refundVnd: refundVnd.toString(), releasedUnitId, byAdmin: ADMIN_ROLES.includes(role) },
+        meta: {
+          reason: reason ?? null,
+          refundVnd: refundVnd.toString(),
+          releasedUnitId,
+          byAdmin: ADMIN_ROLES.includes(role),
+          tradeInRequestId: order.tradeInRequestId ?? null,
+          tradeInCreditVnd: order.tradeInCreditVnd?.toString() ?? null,
+          tradeInCreditReleased,
+        },
       });
       return cancelled;
     });

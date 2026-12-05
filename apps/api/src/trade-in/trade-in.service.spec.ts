@@ -4,7 +4,7 @@ import { PrismaService } from '../prisma/prisma.service';
 
 import type { CreateTradeInRequestDto, PatchTradeInRequestDto } from './dto';
 import { TradeInModule } from './trade-in.module';
-import { TRADE_IN_CREDIT_APPLICATION_AT_CHECKOUT, TRADE_IN_ERRORS, type TradeInStaffAction } from './trade-in.constants';
+import { TRADE_IN_CREDIT_APPLICATION_MODE, TRADE_IN_CREDIT_EXCESS_POLICY, TRADE_IN_ERRORS, type TradeInStaffAction } from './trade-in.constants';
 import { TradeInService } from './trade-in.service';
 
 const CUSTOMER = { sub: 'customer-1', email: 'customer@example.vn', role: 'CUSTOMER' };
@@ -239,7 +239,8 @@ describe('TradeInService customer offer acceptance', () => {
           from: 'OFFERED',
           to: 'ACCEPTED',
           offerVnd: '150000000',
-          creditApplicationAtCheckout: TRADE_IN_CREDIT_APPLICATION_AT_CHECKOUT,
+          creditApplicationMode: TRADE_IN_CREDIT_APPLICATION_MODE,
+          creditExcessPolicy: TRADE_IN_CREDIT_EXCESS_POLICY,
         }),
       }),
     );
@@ -389,7 +390,11 @@ describe('TradeInService staff state machine valid transitions', () => {
       tx,
       expect.objectContaining({
         action: 'TRADE_IN_OFFERED',
-        meta: expect.objectContaining({ offerVnd: '150000000', creditApplicationAtCheckout: TRADE_IN_CREDIT_APPLICATION_AT_CHECKOUT }),
+        meta: expect.objectContaining({
+          offerVnd: '150000000',
+          creditApplicationMode: TRADE_IN_CREDIT_APPLICATION_MODE,
+          creditExcessPolicy: TRADE_IN_CREDIT_EXCESS_POLICY,
+        }),
       }),
     );
     expect(notifications.notify).toHaveBeenCalledWith(

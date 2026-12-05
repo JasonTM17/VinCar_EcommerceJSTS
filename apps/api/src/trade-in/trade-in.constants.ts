@@ -14,12 +14,13 @@ export const TRADE_IN_MAX_PHOTOS = 12;
 export const TRADE_IN_MAX_OFFER_VND = 9_223_372_036_854_775_807n;
 
 /**
- * Honest scope boundary for this slice: an ACCEPTED trade-in offer is an
- * audited promise of credit, not money movement. Applying that credit to
- * order/checkout pricing is a deliberate follow-up because it needs a careful
- * BigInt ledger and order-money design; OrdersService/Payments are untouched here.
+ * Checkout consumption semantics for an ACCEPTED trade-in offer. The credit is
+ * consumed by at most one active order at a time; cancelling that order (or
+ * expiry-cancelling it) releases the same credit. A credit larger than the
+ * post-coupon order total is rejected explicitly — never silently capped.
  */
-export const TRADE_IN_CREDIT_APPLICATION_AT_CHECKOUT = 'FOLLOW_UP_NOT_IMPLEMENTED' as const;
+export const TRADE_IN_CREDIT_APPLICATION_MODE = 'ONE_TIME_ORDER_CREDIT' as const;
+export const TRADE_IN_CREDIT_EXCESS_POLICY = 'REJECT_ORDER' as const;
 
 export const TRADE_IN_ERRORS = {
   notFound: 'TRADE_IN_NOT_FOUND: Không tìm thấy yêu cầu xe cũ đổi xe mới.',
@@ -29,4 +30,6 @@ export const TRADE_IN_ERRORS = {
   dealerInvalid: 'TRADE_IN_DEALER_INVALID: Đại lý không tồn tại hoặc đang ngừng hoạt động.',
   actionInvalid: 'TRADE_IN_ACTION_INVALID: Thao tác hoặc dữ liệu đi kèm không hợp lệ.',
   reasonRequired: 'TRADE_IN_REASON_REQUIRED: Vui lòng nhập lý do từ chối.',
+  creditUnavailable: 'TRADE_IN_CREDIT_UNAVAILABLE: Giá trị xe cũ đã được áp dụng hoặc không còn khả dụng cho đơn hàng này.',
+  creditExceedsOrder: 'TRADE_IN_CREDIT_EXCEEDS_ORDER: Giá trị xe cũ không được vượt quá tổng giá trị đơn hàng sau ưu đãi.',
 } as const;

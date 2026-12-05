@@ -9,7 +9,7 @@ describe('TestDriveService list caps', () => {
     testDriveSlot: { findMany: slotFindMany },
     testDrive: { findMany: bookingFindMany },
   } as unknown as PrismaService;
-  const notifications = { publish: jest.fn(), notify: jest.fn() } as never;
+  const notifications = { publish: jest.fn(), publishEmail: jest.fn(), notify: jest.fn() } as never;
   const audit = { record: jest.fn() } as never;
   const service = new TestDriveService(prisma, notifications, audit);
 
@@ -71,7 +71,7 @@ describe('TestDriveService transactional flows', () => {
   const prisma = {
     $transaction: jest.fn((cb: (txArg: typeof tx) => unknown) => cb(tx)),
   } as unknown as PrismaService;
-  const notifications = { publish: jest.fn(), notify: jest.fn() } as never;
+  const notifications = { publish: jest.fn(), publishEmail: jest.fn(), notify: jest.fn() } as never;
   const audit = { record: jest.fn() } as never;
   const service = new TestDriveService(prisma, notifications, audit);
 
@@ -88,7 +88,13 @@ describe('TestDriveService transactional flows', () => {
     tx.testDriveSlot.findUnique.mockResolvedValue({ id: 'slot-1', dealerId: 'dealer-1', date: startOfTodayUtc() });
     tx.testDrive.findUnique.mockResolvedValue(null);
     tx.$executeRaw.mockResolvedValue(1);
-    tx.testDrive.create.mockResolvedValue({ id: 'booking-1', status: 'CONFIRMED', modelSlug: 'nova-gt', dealer: { name: 'Lạc Việt Hà Nội' } });
+    tx.testDrive.create.mockResolvedValue({
+      id: 'booking-1',
+      status: 'CONFIRMED',
+      modelSlug: 'nova-gt',
+      dealer: { name: 'Lạc Việt Hà Nội', address: '1 Đường Láng', city: 'Hà Nội' },
+      slot: { date: new Date('2030-01-01T00:00:00.000Z'), startTime: '09:00' },
+    });
 
     const booking = await service.book('u1', { dealerId: 'dealer-1', slotId: 'slot-1', modelSlug: 'nova-gt' });
 
@@ -102,6 +108,17 @@ describe('TestDriveService transactional flows', () => {
       'Lịch lái thử nova-gt tại Lạc Việt Hà Nội đã được xác nhận.',
       '/me?tab=testdrives',
       tx,
+    );
+    expect((notifications as unknown as { publishEmail: jest.Mock }).publishEmail).toHaveBeenCalledWith(
+      tx,
+      'TEST_DRIVE_BOOKED',
+      expect.objectContaining({
+        userId: 'u1',
+        bookingId: 'booking-1',
+        modelSlug: 'nova-gt',
+        dealerName: 'Lạc Việt Hà Nội',
+        deliveryMode: 'AT_DEALER',
+      }),
     );
   });
 
@@ -149,7 +166,7 @@ describe('TestDriveService home delivery validation matrix', () => {
   };
   const transaction = jest.fn((cb: (txArg: typeof tx) => unknown) => cb(tx));
   const prisma = { $transaction: transaction } as unknown as PrismaService;
-  const notifications = { publish: jest.fn(), notify: jest.fn() } as never;
+  const notifications = { publish: jest.fn(), publishEmail: jest.fn(), notify: jest.fn() } as never;
   const audit = { record: jest.fn() } as never;
   const service = new TestDriveService(prisma, notifications, audit);
 
@@ -206,7 +223,13 @@ describe('TestDriveService home delivery validation matrix', () => {
 
   it('persists a trimmed AT_HOME booking with all four address parts', async () => {
     arrangeBookableSlot();
-    tx.testDrive.create.mockResolvedValue({ id: 'booking-1', status: 'CONFIRMED', modelSlug: 'nova-gt', dealer: { name: 'Lạc Việt Hà Nội' } });
+    tx.testDrive.create.mockResolvedValue({
+      id: 'booking-1',
+      status: 'CONFIRMED',
+      modelSlug: 'nova-gt',
+      dealer: { name: 'Lạc Việt Hà Nội', address: '1 Đường Láng', city: 'Hà Nội' },
+      slot: { date: new Date('2030-01-01T00:00:00.000Z'), startTime: '09:00' },
+    });
 
     await service.book('u1', { ...homeInput, homeAddress: '  Số 12 ngõ 34 đường Láng  ' });
 
@@ -233,7 +256,13 @@ describe('TestDriveService home delivery validation matrix', () => {
 
   it('strips every address part to null when AT_DEALER is explicit but an address was sent anyway', async () => {
     arrangeBookableSlot();
-    tx.testDrive.create.mockResolvedValue({ id: 'booking-1', status: 'CONFIRMED', modelSlug: 'nova-gt', dealer: { name: 'Lạc Việt Hà Nội' } });
+    tx.testDrive.create.mockResolvedValue({
+      id: 'booking-1',
+      status: 'CONFIRMED',
+      modelSlug: 'nova-gt',
+      dealer: { name: 'Lạc Việt Hà Nội', address: '1 Đường Láng', city: 'Hà Nội' },
+      slot: { date: new Date('2030-01-01T00:00:00.000Z'), startTime: '09:00' },
+    });
 
     await service.book('u1', { ...homeInput, deliveryMode: 'AT_DEALER' });
 
@@ -261,7 +290,13 @@ describe('TestDriveService home delivery validation matrix', () => {
 
   it('defaults a legacy payload without deliveryMode to AT_DEALER with null address parts', async () => {
     arrangeBookableSlot();
-    tx.testDrive.create.mockResolvedValue({ id: 'booking-1', status: 'CONFIRMED', modelSlug: 'nova-gt', dealer: { name: 'Lạc Việt Hà Nội' } });
+    tx.testDrive.create.mockResolvedValue({
+      id: 'booking-1',
+      status: 'CONFIRMED',
+      modelSlug: 'nova-gt',
+      dealer: { name: 'Lạc Việt Hà Nội', address: '1 Đường Láng', city: 'Hà Nội' },
+      slot: { date: new Date('2030-01-01T00:00:00.000Z'), startTime: '09:00' },
+    });
 
     await service.book('u1', baseInput);
 
@@ -281,7 +316,13 @@ describe('TestDriveService home delivery validation matrix', () => {
   it('rewrites the delivery fields when reactivating a cancelled booking', async () => {
     arrangeBookableSlot();
     tx.testDrive.findUnique.mockResolvedValue({ id: 'b-old', userId: 'u1', slotId: 'slot-1', status: 'CANCELLED' });
-    tx.testDrive.update.mockResolvedValue({ id: 'b-old', status: 'CONFIRMED', modelSlug: 'nova-gt', dealer: { name: 'Lạc Việt Hà Nội' } });
+    tx.testDrive.update.mockResolvedValue({
+      id: 'b-old',
+      status: 'CONFIRMED',
+      modelSlug: 'nova-gt',
+      dealer: { name: 'Lạc Việt Hà Nội', address: '1 Đường Láng', city: 'Hà Nội' },
+      slot: { date: new Date('2030-01-01T00:00:00.000Z'), startTime: '09:00' },
+    });
 
     await service.book('u1', homeInput);
 
@@ -303,7 +344,13 @@ describe('TestDriveService home delivery validation matrix', () => {
   it('clears a previously stored home address when the customer rebooks AT_DEALER', async () => {
     arrangeBookableSlot();
     tx.testDrive.findUnique.mockResolvedValue({ id: 'b-old', userId: 'u1', slotId: 'slot-1', status: 'CANCELLED' });
-    tx.testDrive.update.mockResolvedValue({ id: 'b-old', status: 'CONFIRMED', modelSlug: 'nova-gt', dealer: { name: 'Lạc Việt Hà Nội' } });
+    tx.testDrive.update.mockResolvedValue({
+      id: 'b-old',
+      status: 'CONFIRMED',
+      modelSlug: 'nova-gt',
+      dealer: { name: 'Lạc Việt Hà Nội', address: '1 Đường Láng', city: 'Hà Nội' },
+      slot: { date: new Date('2030-01-01T00:00:00.000Z'), startTime: '09:00' },
+    });
 
     await service.book('u1', baseInput);
 

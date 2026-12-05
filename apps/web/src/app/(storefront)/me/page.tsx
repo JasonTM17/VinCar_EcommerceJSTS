@@ -154,6 +154,7 @@ interface TradeInRequestItem {
   offerVnd?: string | null;
   offerNote?: string | null;
   rejectionReason?: string | null;
+  appliedOrderId?: string | null;
   createdAt: string;
   updatedAt?: string;
   dealer?: {
@@ -1332,10 +1333,11 @@ export default function CustomerPortalPage() {
                               <strong className="text-base text-slate-950">{formatVND(request.offerVnd)}</strong>
                             </div>
                             {request.offerNote && <p className="mt-2 text-slate-600">{request.offerNote}</p>}
-                            {request.status === "ACCEPTED" && (
-                              <p className="mt-2 text-[11px] font-semibold text-emerald-700">
-                                Nhân viên sẽ liên hệ hoàn tất thủ tục.
-                              </p>
+                            {request.status === "ACCEPTED" && request.appliedOrderId && (
+                              <p className="mt-2 text-[11px] font-semibold text-emerald-700">Đang trừ vào đơn hàng {request.appliedOrderId}</p>
+                            )}
+                            {request.status === "ACCEPTED" && !request.appliedOrderId && (
+                              <p className="mt-2 text-[11px] font-semibold text-emerald-700">Có thể áp dụng khi đặt cọc</p>
                             )}
                           </div>
                         )}

@@ -1,10 +1,10 @@
 import { Body, Controller, Get, Post, UseGuards } from '@nestjs/common';
-import { IsOptional, IsString, Matches, MaxLength } from 'class-validator';
+import { IsOptional, IsString, Matches, MaxLength, ValidateIf } from 'class-validator';
 import { AuthGuard } from '../auth/auth.guard';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { REFERRAL_CODE_INPUT_PATTERN, REFERRAL_ERRORS } from '../referral/referral.constants';
 import { OrdersService } from './orders.service';
-class OrderDto {
+export class OrderDto {
   @IsString() @MaxLength(64) quoteId!: string;
   @IsString() @MaxLength(64) dealerId!: string;
   /** Client-generated retry key; the pattern matches UUIDs and slug-style keys. */
@@ -16,6 +16,11 @@ class OrderDto {
   @IsOptional() @IsString() @MaxLength(64) campaignCode?: string;
   /** Optional friend-referral code; lowercase input is accepted and canonicalized server-side. */
   @IsOptional() @IsString() @Matches(REFERRAL_CODE_INPUT_PATTERN, { message: REFERRAL_ERRORS.invalidFormat }) referralCode?: string;
+  /** Optional customer-owned accepted trade-in request; the amount is never client input. */
+  @ValidateIf((_object, value) => value !== undefined)
+  @IsString()
+  @MaxLength(64)
+  tradeInRequestId?: string;
 }
 @Controller('orders')
 @UseGuards(AuthGuard)

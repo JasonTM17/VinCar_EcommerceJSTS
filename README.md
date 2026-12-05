@@ -119,6 +119,7 @@ VinCar_Ecommerce/
    - Thông tin hợp đồng chủ xe: Họ tên, Số CCCD/Hộ chiếu, SĐT, Email, Địa chỉ.
    - Lựa chọn Showroom/Đại lý bàn giao xe trên toàn quốc.
    - Phương thức thanh toán: VNPAY-QR, Thẻ ATM nội địa, Thẻ quốc tế Visa/Mastercard.
+   - Có thể áp dụng một báo giá thu cũ đổi mới đã chấp nhận như khoản giảm trực tiếp của đơn; hệ thống tính số tiền cọc sau khoản giảm, ngăn dùng trùng bằng giao dịch nguyên tử và hoàn lại khả năng sử dụng khi đơn bị hủy hoặc hết hạn giữ xe.
    - Xác nhận đơn hàng cọc tức thì với mã đơn hàng duy nhất và chứng nhận đặt cọc thành công.
 
 6. **Mạng Lưới Showroom & Trạm Sạc V-GREEN Phủ Sóng Toàn Quốc:**
@@ -185,6 +186,7 @@ Quản trị: `/admin/assistant` (Trợ lý AI) và `/admin/feature-flags` (Feat
 - `MAINTENANCE_ENABLED` / `MAINTENANCE_INTERVAL_MS` — vòng maintenance nhúng trong API. Production mặc định bật, mỗi 15s–5 phút (mặc định 60s) giải phóng giữ chỗ hết hạn và dispatch outbox một cách nguyên tử; có thể tắt khi vận hành worker riêng.
 - `PORT` — cổng lắng nghe của API (mặc định `4000`).
 - `OUTBOX_POLL_MS` — chu kỳ poll của worker outbox tính bằng ms (mặc định `15000`, cộng thêm jitter ngẫu nhiên nhỏ mỗi lượt).
+- `EMAIL_ENABLED`, `RESEND_API_KEY`, `EMAIL_FROM` — gửi email giao dịch qua HTTPS API của Resend. Ở `development`/`test`, có thể để tắt: email chỉ được ghi log dạng no-op. Ngoài hai môi trường đó, boot cảnh báo nếu `EMAIL_ENABLED` không phải true và việc gửi fail-closed (event outbox ở lại trạng thái retryable); bật `EMAIL_ENABLED=true` mà thiếu `RESEND_API_KEY` hoặc `EMAIL_FROM` là lỗi cấu hình lúc khởi động. Mỗi lần gửi dùng `Idempotency-Key` ổn định theo outbox event id để retry không nhân đôi email.
 - `DEEPSEEK_API_KEY` — tùy chọn; bật sinh câu trả lời LLM cho cả hai bề mặt RAG (chatbot + trợ lý quản trị) qua endpoint tương thích OpenAI của DeepSeek. Có thể chỉnh `DEEPSEEK_MODEL` (mặc định `deepseek-chat`), `DEEPSEEK_BASE_URL`, `DEEPSEEK_TIMEOUT_MS` (3–15s, mặc định 12s).
 - `LONGCAT_API_KEY` — tùy chọn; chỉ dùng cho recommendations và làm fallback của RAG khi `DEEPSEEK_API_KEY` bỏ trống. Thiếu cả hai key, RAG tự chuyển sang chế độ trích xuất deterministic với citations như nhau.
 - `RAG_CHAT_ENABLED` / `RAG_ADMIN_ASSISTANT_ENABLED` — tùy chọn; chỉ đặt giá trị khởi tạo khi seed cho hai feature flag (`true`/`false`). Bật/tắt runtime thực hiện qua trang quản trị Feature flags.

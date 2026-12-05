@@ -55,6 +55,9 @@ services:
       # The dedicated worker service dispatches the outbox; disable the
       # in-process maintenance loop to avoid duplicate dispatchers.
       MAINTENANCE_ENABLED: "false"
+      EMAIL_ENABLED: ${EMAIL_ENABLED:-false}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      EMAIL_FROM: ${EMAIL_FROM:-}
       # RAG generation: DeepSeek first, legacy LongCat key as fallback, and
       # deterministic extractive answers when neither key is set.
       DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
@@ -77,6 +80,9 @@ services:
     environment:
       DATABASE_URL: postgresql://${DB_USER:-autonova}:${DB_PASSWORD:?DB_PASSWORD is required}@db:5432/${DB_NAME:-autonova}?schema=public
       OUTBOX_POLL_MS: ${OUTBOX_POLL_MS:-15000}
+      EMAIL_ENABLED: ${EMAIL_ENABLED:-false}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      EMAIL_FROM: ${EMAIL_FROM:-}
     depends_on:
       db:
         condition: service_healthy

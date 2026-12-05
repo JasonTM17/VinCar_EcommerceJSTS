@@ -1,10 +1,25 @@
+import { existsSync } from 'node:fs';
+import { resolve } from 'node:path';
+
 import { Logger } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
 
-import { dispatchOutbox } from '@autonova/outbox';
+import { createEmailSenderFromEnv, dispatchOutbox } from '@autonova/outbox';
+
+// The plain worker shares the API's local env file during `pnpm dev`. Node does
+// not load it automatically outside Nest, and existing process env always wins.
+if (!process.env.NODE_ENV) {
+  for (const candidate of [resolve(process.cwd(), '../api/.env'), resolve(process.cwd(), 'apps/api/.env')]) {
+    if (existsSync(candidate)) {
+      process.loadEnvFile(candidate);
+      break;
+    }
+  }
+}
 
 const prisma = new PrismaClient();
 const logger = new Logger('Worker');
+const emailSender = createEmailSenderFromEnv(process.env, logger);
 
 const INTERVAL_MS = Number(process.env.OUTBOX_POLL_MS ?? 15_000);
 
@@ -19,7 +34,7 @@ async function tick() {
   if (inFlight) return;
   inFlight = true;
   try {
-    const result = await dispatchOutbox(prisma);
+    const result = await dispatchOutbox(prisma, 100, undefined, { emailSender });
     if (result.processed > 0) logger.log(`[worker] dispatched ${result.processed} outbox event(s)`);
   } catch (error) {
     // A failed dispatch leaves events retryable (back to PENDING, or reclaimed

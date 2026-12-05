@@ -11,6 +11,7 @@ import { idempotencyKeyForAttempt } from "@/lib/idempotency";
 import { formatVND } from "@/lib/formatters";
 import { getCarImage, getDisplayColorName, getDisplayVehicleName } from "@/lib/car-assets";
 import { STORAGE_KEYS } from "@/lib/storage-keys";
+import { applyTradeInCreditVnd, eligibleTradeInCredits, type TradeInCreditRequest } from "@/lib/trade-in-credit";
 
 interface Dealer {
   id: string;
@@ -117,6 +118,9 @@ export default function Checkout() {
   const [referralResult, setReferralResult] = useState<ReferralValidationResponse | null>(null);
   const [referralError, setReferralError] = useState("");
   const [validatingReferral, setValidatingReferral] = useState(false);
+  const [tradeInRequests, setTradeInRequests] = useState<TradeInCreditRequest[]>([]);
+  const [tradeInLoadState, setTradeInLoadState] = useState<"idle" | "loading" | "ready" | "error">("idle");
+  const [selectedTradeInId, setSelectedTradeInId] = useState("");
   const referralValidationSeqRef = useRef(0);
   const referralValidationFlightRef = useRef<{ code: string; promise: Promise<void> } | null>(null);
   const referralValidatedCodeRef = useRef("");
@@ -133,6 +137,26 @@ export default function Checkout() {
     apiFetch<Dealer[]>("/dealers")
       .then((data) => setDealers(Array.isArray(data) ? data : []))
       .catch(() => setDealersError(true));
+  }
+
+  function loadTradeInCredits() {
+    const token = localStorage.getItem(STORAGE_KEYS.token);
+    if (!token) {
+      setTradeInRequests([]);
+      setTradeInLoadState("idle");
+      return;
+    }
+    setTradeInLoadState("loading");
+    apiFetch<TradeInCreditRequest[]>("/me/trade-in-requests", { token })
+      .then((data) => {
+        setTradeInRequests(Array.isArray(data) ? data : []);
+        setTradeInLoadState("ready");
+      })
+      .catch(() => {
+        setTradeInRequests([]);
+        setSelectedTradeInId("");
+        setTradeInLoadState("error");
+      });
   }
 
   useEffect(() => {
@@ -166,6 +190,7 @@ export default function Checkout() {
     const needsCatalogLookup = Boolean(asTrimmedString(parsedCar?.slug)) && (!hasStoredColorHex || !hasStoredTrimId);
 
     loadDealers();
+    loadTradeInCredits();
     if (needsCatalogLookup) {
       apiFetch<{ data: Vehicle[] }>("/vehicles?limit=50")
         .then((data) => setCatalogVehicles(Array.isArray(data?.data) ? data.data : []))
@@ -333,14 +358,15 @@ export default function Checkout() {
             ...(couponResult?.code ? { couponCode: couponResult.code } : {}),
             ...(campaignCode.trim() ? { campaignCode: campaignCode.trim() } : {}),
             ...(referralCode ? { referralCode } : {}),
+            ...(selectedTradeIn ? { tradeInRequestId: selectedTradeIn.id } : {}),
           }),
         });
       } catch (err) {
         // The order was NOT created — report it as an order-creation failure.
-        // Referral validation is the explicit exception that surfaces the
-        // server's exact Vietnamese machine-prefixed message verbatim.
+        // Referral and trade-in validation surface the server's exact
+        // Vietnamese machine-prefixed message verbatim.
         const serverMessage = apiServerMessage(err);
-        if (serverMessage?.startsWith("REFERRAL_")) {
+        if (serverMessage?.startsWith("REFERRAL_") || serverMessage?.startsWith("TRADE_IN_")) {
           setError(serverMessage);
         } else {
           setError(
@@ -428,9 +454,16 @@ export default function Checkout() {
   // null means "unknown" and renders as an updating state, never a hardcoded price.
   const grossTotal = toBigIntOrNull(couponResult?.grossAmountVnd ?? configuredCar?.totalVnd);
   const discountVnd = toBigIntOrNull(couponResult?.discountVnd) ?? 0n;
-  const netTotal = toBigIntOrNull(couponResult?.netAmountVnd) ?? (grossTotal != null ? grossTotal - discountVnd : null);
-  const depositAmount =
-    toBigIntOrNull(orderSuccess?.depositVnd) ?? (netTotal != null ? (netTotal * 10n) / 100n : null);
+  const totalBeforeTradeInCredit =
+    toBigIntOrNull(couponResult?.netAmountVnd) ?? (grossTotal != null ? grossTotal - discountVnd : null);
+  const tradeInCredits = eligibleTradeInCredits(tradeInRequests);
+  const selectedTradeIn = tradeInCredits.find((request) => request.id === selectedTradeInId) ?? null;
+  const tradeInApplication =
+    totalBeforeTradeInCredit !== null ? applyTradeInCreditVnd(totalBeforeTradeInCredit, selectedTradeIn?.creditVnd) : null;
+  const tradeInCreditExceedsOrder = Boolean(selectedTradeIn && tradeInApplication?.exceedsOrder);
+  const netTotal = tradeInApplication?.totalAfterCreditVnd ?? totalBeforeTradeInCredit;
+  const depositAmount = toBigIntOrNull(orderSuccess?.depositVnd) ?? tradeInApplication?.depositVnd ?? null;
+  const orderTradeInCreditVnd = orderSuccess ? toBigIntOrNull(orderSuccess.tradeInCreditVnd) : null;
   const carSlug = asTrimmedString(configuredCar?.slug) ?? "";
   const fallbackName = asTrimmedString(configuredCar?.vehicleName) ?? "Xe điện Lạc Việt";
   const carName = carSlug ? getDisplayVehicleName(carSlug, fallbackName) : fallbackName;
@@ -585,6 +618,13 @@ export default function Checkout() {
               <div className="flex justify-between border-b border-slate-200 pb-2 text-emerald-700">
                 <span>Ưu đãi mã giảm giá ({couponResult?.code}):</span>
                 <strong>-{formatVND(orderSuccess.discountVnd ?? discountVnd)}</strong>
+              </div>
+            )}
+
+            {orderTradeInCreditVnd !== null && orderTradeInCreditVnd > 0n && (
+              <div className="flex justify-between border-b border-slate-200 pb-2 text-emerald-700">
+                <span>Giá trị xe cũ đã trừ:</span>
+                <strong>-{formatVND(orderTradeInCreditVnd)}</strong>
               </div>
             )}
 
@@ -841,6 +881,65 @@ export default function Checkout() {
                 {referralError && <p role="alert" className="text-[11px] text-red-600">{referralError}</p>}
               </div>
 
+              {(tradeInLoadState === "loading" || tradeInLoadState === "error" || tradeInCredits.length > 0) && (
+                <div className="p-3.5 rounded-2xl bg-[#FAFAFA] border border-slate-200 space-y-2">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-bold text-slate-700">Áp dụng giá trị xe cũ</span>
+                    {tradeInLoadState === "loading" && <span className="text-[10px] text-slate-400">Đang tải...</span>}
+                  </div>
+                  {tradeInLoadState === "error" ? (
+                    <div className="flex items-center justify-between gap-3 text-[11px] text-red-600">
+                      <span>Không tải được giá trị xe cũ.</span>
+                      <button type="button" onClick={loadTradeInCredits} className="font-semibold text-[#0066CC] underline cursor-pointer">
+                        Thử lại
+                      </button>
+                    </div>
+                  ) : tradeInCredits.length > 0 ? (
+                    <div className="space-y-2" role="radiogroup" aria-label="Áp dụng giá trị xe cũ">
+                      <label className="flex min-h-8 items-center gap-2 rounded-xl px-2 py-1.5 text-xs text-slate-600 cursor-pointer">
+                        <input
+                          type="radio"
+                          name="trade-in-credit"
+                          checked={selectedTradeInId === ""}
+                          onChange={() => setSelectedTradeInId("")}
+                          disabled={loading}
+                          className="accent-[#0066CC]"
+                        />
+                        Không áp dụng
+                      </label>
+                      {tradeInCredits.map((request) => (
+                        <label
+                          key={request.id}
+                          className={`flex min-h-11 items-start gap-3 rounded-xl border p-2.5 text-xs cursor-pointer ${
+                            selectedTradeInId === request.id ? "border-[#0066CC] bg-blue-50/60" : "border-slate-200 bg-white"
+                          }`}
+                        >
+                          <input
+                            type="radio"
+                            name="trade-in-credit"
+                            checked={selectedTradeInId === request.id}
+                            onChange={() => setSelectedTradeInId(request.id)}
+                            disabled={loading}
+                            className="mt-0.5 accent-[#0066CC]"
+                          />
+                          <span className="min-w-0 flex-1">
+                            <span className="block font-semibold text-slate-800">
+                              {request.brand ?? "Xe cũ"} {request.model ?? ""} {request.year ?? ""}
+                            </span>
+                            <span className="mt-0.5 block font-bold text-emerald-700">-{formatVND(request.creditVnd)}</span>
+                          </span>
+                        </label>
+                      ))}
+                    </div>
+                  ) : null}
+                  {tradeInCreditExceedsOrder && (
+                    <p role="alert" className="text-[11px] text-red-600">
+                      Giá trị xe cũ không được vượt quá tổng giá trị đơn hàng sau ưu đãi.
+                    </p>
+                  )}
+                </div>
+              )}
+
               <div className="space-y-2 text-xs text-slate-600">
                 {rentalActive && grossBeforeBatteryDeduction !== null && (
                   <>
@@ -865,6 +964,19 @@ export default function Checkout() {
                     <span>Giảm giá mã ưu đãi:</span>
                     <strong>-{formatVND(discountVnd)}</strong>
                   </div>
+                )}
+
+                {selectedTradeIn && !tradeInCreditExceedsOrder && tradeInApplication && tradeInApplication.creditVnd > 0n && (
+                  <>
+                    <div className="flex justify-between text-emerald-700">
+                      <span>Giá trị xe cũ trừ vào đơn:</span>
+                      <strong>-{formatVND(tradeInApplication.creditVnd)}</strong>
+                    </div>
+                    <div className="flex justify-between font-semibold text-slate-800">
+                      <span>Tổng đơn sau xe cũ:</span>
+                      <strong>{netTotal !== null ? formatVND(netTotal) : "Đang cập nhật..."}</strong>
+                    </div>
+                  </>
                 )}
 
                 <div className="flex justify-between">
@@ -906,7 +1018,7 @@ export default function Checkout() {
               <button
                 type="button"
                 onClick={handleConfirmOrderAndPay}
-                disabled={loading}
+                disabled={loading || tradeInCreditExceedsOrder}
                 className="w-full bg-[#0066CC] hover:bg-[#0055B3] text-white text-sm font-semibold py-4 rounded-full shadow-md hover:shadow-lg transition-all flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer"
               >
                 {loading ? (

@@ -1,8 +1,9 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { dispatchOutbox } from '@autonova/outbox';
+import { dispatchOutbox, type EmailSender } from '@autonova/outbox';
 import { PrismaService } from '../prisma/prisma.service';
 import {
+  EMAIL_SENDER,
   NOTIFICATION_DEFAULT_PAGE_SIZE,
   NOTIFICATION_ERRORS,
   NOTIFICATION_MAX_PAGE_SIZE,
@@ -54,11 +55,21 @@ function normalizePagination(pageInput?: number, limitInput?: number) {
 
 @Injectable()
 export class NotificationsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(private readonly prisma: PrismaService, @Inject(EMAIL_SENDER) private readonly emailSender: EmailSender) {}
 
   /** Writes an outbox event inside the caller's transaction. */
   async publish(tx: Prisma.TransactionClient, type: string, payload: Prisma.InputJsonValue) {
     await tx.outboxEvent.create({ data: { type, payload } });
+  }
+
+  /**
+   * Writes an email-only lifecycle event inside the caller's transaction. Use
+   * this when the same transaction already creates the immediate inbox row via
+   * notify(): the asynchronous outbox processor then sends email without
+   * creating a duplicate inbox notification.
+   */
+  async publishEmail(tx: Prisma.TransactionClient, type: string, payload: Prisma.InputJsonObject) {
+    await this.publish(tx, type, { ...payload, channels: ['email'] });
   }
 
   /**
@@ -77,7 +88,7 @@ export class NotificationsService {
 
   /** Shared with the background worker so both paths apply identical rules. */
   dispatch() {
-    return dispatchOutbox(this.prisma);
+    return dispatchOutbox(this.prisma, 100, undefined, { emailSender: this.emailSender });
   }
 
   /** Owner-scoped inbox page with exact total and cross-page unread count. */
