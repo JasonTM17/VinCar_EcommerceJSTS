@@ -18,6 +18,7 @@ import { ColorStage } from "@/components/vehicles/ColorStage";
 import { PaintStage3D } from "@/components/vehicles/PaintStage3D";
 import { RelatedVehicles } from "@/components/vehicles/RelatedVehicles";
 import { SaveVehicleButton } from "@/components/vehicles/SaveVehicleButton";
+import { ReviewsSection } from "@/components/reviews/ReviewsSection";
 import { swatchInk } from "@/lib/color-stage";
 import { hasGlbModel } from "@/lib/vehicle-3d";
 
@@ -372,6 +373,7 @@ export function VehicleDetailClient({ vehicle }: VehicleDetailClientProps) {
           )}
         </div>
       </section>
+      <ReviewsSection key={vehicle.id} modelId={vehicle.id} vehicleSlug={vehicle.slug} />
       <RelatedVehicles slug={vehicle.slug} />
       <VehicleAiPanel name={displayName} slug={vehicle.slug} />
     </div>
