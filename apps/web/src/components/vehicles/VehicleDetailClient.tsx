@@ -6,7 +6,7 @@ import { ArrowLeft, ArrowRight, Check, ChevronLeft, ChevronRight } from "lucide-
 import type { Vehicle } from "@/lib/api";
 import { getDisplayColorName, getDisplayVehicleName, getEditorialVehicle } from "@/lib/car-assets";
 import { formatVND } from "@/lib/formatters";
-import {
+import { powertrainLabelVi,
   detailHeroImage,
   detailHeroStats,
   detailReadout,
@@ -82,7 +82,7 @@ export function VehicleDetailClient({ vehicle }: VehicleDetailClientProps) {
             id: "powertrain",
             title: "Động cơ & Pin",
             rows: [
-              { label: "Hệ truyền động", value: vehicle.powertrain || "—" },
+              { label: "Hệ truyền động", value: powertrainLabelVi(vehicle.powertrain) },
               { label: "Công suất cực đại", value: readout.powerLabel ?? "—" },
               {
                 label: "Dung lượng pin",

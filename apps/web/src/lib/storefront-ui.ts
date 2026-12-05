@@ -208,6 +208,22 @@ export type ToolContext = {
   costTab: "finance";
 };
 
+/** vi-VN display label for stored powertrain machine values. Unknown values
+ * pass through verbatim so future hybrid/range-extended entries stay readable. */
+export function powertrainLabelVi(value: string | null | undefined): string {
+  if (!value) return "—";
+  const key = value.trim().toLowerCase();
+  const map: Record<string, string> = {
+    electric: "Điện",
+    ev: "Điện",
+    bev: "Điện thuần điện",
+    hybrid: "Hybrid",
+    "plug-in hybrid": "Hybrid cắm sạc",
+    phev: "Hybrid cắm sạc",
+  };
+  return map[key] ?? value;
+}
+
 export function closedOverlay(): OverlayState {
   return { menuId: null, dialogId: null, narrowOpen: false, scrollLocked: false };
 }

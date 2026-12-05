@@ -4,6 +4,7 @@ import { useState, type FormEvent } from "react";
 import Link from "next/link";
 import { apiFetch, type RecommendationReasonCode, type VehicleRecommendationResponse } from "@/lib/api";
 import { getCarImage } from "@/lib/car-assets";
+import { powertrainLabelVi } from "@/lib/storefront-ui";
 
 const REASON_LABELS: Record<RecommendationReasonCode, string> = {
   WITHIN_BASE_PRICE_BUDGET: "Phù hợp ngân sách dự kiến",
@@ -183,7 +184,7 @@ export default function RecommendPage() {
                       </div>
                       <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-100">
                         <span className="text-slate-400 block text-[10px]">Hệ truyền động:</span>
-                        <strong className="text-slate-800">{vehicle.powertrain}</strong>
+                        <strong className="text-slate-800">{powertrainLabelVi(vehicle.powertrain)}</strong>
                       </div>
                     </div>
 
