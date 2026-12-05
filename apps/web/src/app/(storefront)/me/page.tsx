@@ -26,6 +26,7 @@ import { formatVND } from "@/lib/formatters";
 import { getCarImage, getDisplayColorName, getDisplayVehicleName } from "@/lib/car-assets";
 import { RoleConsultPanel } from "@/components/consult/RoleConsultPanel";
 import { SavedVehicles } from "@/components/customer/SavedVehicles";
+import { OrderTimeline } from "@/components/customer/OrderTimeline";
 import { apiErrorMessageVi } from "@/lib/api-error-vi";
 
 interface OrderItem {
@@ -59,7 +60,13 @@ interface OrderItem {
   dealer?: {
     name: string;
     address: string;
+    phone?: string | null;
   };
+  payments?: Array<{
+    id: string;
+    status: string;
+    amountVnd?: string;
+  }>;
   refunds?: Array<{
     id: string;
     amountVnd: string;
@@ -127,21 +134,6 @@ const TEST_DRIVE_STATUS_LABEL: Record<string, string> = {
   CANCELLED: "Đã hủy",
 };
 
-function stepLevel(status: string): number {
-  switch (status) {
-    case "PENDING_DEPOSIT":
-      return 1;
-    case "DEPOSIT_PAID":
-      return 2;
-    case "ALLOCATED":
-      return 3;
-    case "DELIVERED":
-      return 4;
-    default:
-      return 0;
-  }
-}
-
 export default function CustomerPortalPage() {
   const { user, token, isLoggedIn, logout, loading: authLoading } = useAuth();
   const [activeTab, setActiveTab] = useState<"orders" | "testdrives" | "notifications" | "club">("orders");
@@ -153,6 +145,10 @@ export default function CustomerPortalPage() {
   const [cancelOrderTarget, setCancelOrderTarget] = useState<OrderItem | null>(null);
   const [cancelReason, setCancelReason] = useState("");
   const [cancelBusy, setCancelBusy] = useState(false);
+  // Deposit completion from the orders tab: one payment in flight at a time,
+  // and the error is pinned to its order card so it never confuses another one.
+  const [payingDepositOrderId, setPayingDepositOrderId] = useState<string | null>(null);
+  const [depositPayError, setDepositPayError] = useState<{ orderId: string; message: string } | null>(null);
   const [banner, setBanner] = useState<{ type: "success" | "error"; text: string } | null>(null);
   const [finance, setFinance] = useState<FinanceSummary | null>(null);
   // "API failed" must not look like "no data": each section tracks its own error
@@ -275,6 +271,54 @@ export default function CustomerPortalPage() {
       });
     } finally {
       setCancelBusy(false);
+    }
+  }
+
+  /**
+   * Completes the deposit for a PENDING_DEPOSIT order straight from the orders
+   * tab, reusing the exact same mock-checkout endpoint and semantics as the
+   * checkout page (server validates ownership and order state; a late capture
+   * on a cancelled order is reflected through the returned orderStatus).
+   */
+  async function payDeposit(order: OrderItem) {
+    if (!token) return;
+    const payment = order.payments?.find((p) => p.status === "CREATED") ?? order.payments?.[0];
+    if (!payment?.id) return;
+    setPayingDepositOrderId(order.id);
+    setDepositPayError(null);
+    setBanner(null);
+    try {
+      const result = await apiFetch<{ orderStatus?: string; alreadyPaid?: boolean }>(`/payments/${payment.id}/mock-pay`, {
+        method: "POST",
+        token,
+      });
+      const nextStatus = result.orderStatus ?? (result.alreadyPaid ? "DEPOSIT_PAID" : order.status);
+      setOrders((prev) =>
+        prev.map((o) =>
+          o.id === order.id
+            ? {
+                ...o,
+                status: nextStatus,
+                payments: o.payments?.map((p) =>
+                  p.id === payment.id && nextStatus === "DEPOSIT_PAID" ? { ...p, status: "SUCCEEDED" } : p,
+                ),
+              }
+            : o,
+        ),
+      );
+      if (nextStatus === "DEPOSIT_PAID") {
+        setBanner({ type: "success", text: "Thanh toán cọc thành công. Đơn hàng của bạn đã được ghi nhận và đang chờ showroom xác nhận." });
+      } else {
+        // e.g. a late capture on an order that was already cancelled: the card
+        // re-renders from the returned status, but the customer still needs the
+        // outcome spelled out.
+        setBanner({ type: "success", text: "Thanh toán đã được ghi nhận. Trạng thái đơn hàng đã được cập nhật." });
+      }
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) logout();
+      setDepositPayError({ orderId: order.id, message: apiErrorMessageVi(err) });
+    } finally {
+      setPayingDepositOrderId(null);
     }
   }
 
@@ -525,8 +569,11 @@ export default function CustomerPortalPage() {
                   label: "Đang xử lý",
                   badgeClass: "bg-slate-100 text-slate-700 border-slate-200",
                 };
-                const level = stepLevel(order.status);
                 const canCancel = ["PENDING_DEPOSIT", "DEPOSIT_PAID", "ALLOCATED"].includes(order.status);
+                // The deposit payment row is created with the order and stays
+                // CREATED until paid; only then can the timeline offer the CTA.
+                const depositPayment =
+                  order.payments?.find((payment) => payment.status === "CREATED") ?? order.payments?.[0] ?? null;
 
                 return (
                   <div
@@ -569,6 +616,18 @@ export default function CustomerPortalPage() {
                         {order.dealer && (
                           <p className="text-xs text-slate-500">
                             Showroom nhận xe: <strong>{order.dealer.name}</strong>
+                            {order.dealer.phone && (
+                              <>
+                                {" "}
+                                — Hotline:{" "}
+                                <a
+                                  href={`tel:${order.dealer.phone.replace(/[^0-9+]/g, "")}`}
+                                  className="font-semibold text-[#0066CC] hover:underline"
+                                >
+                                  {order.dealer.phone}
+                                </a>
+                              </>
+                            )}
                           </p>
                         )}
                         {order.refunds && order.refunds.length > 0 && (
@@ -619,42 +678,18 @@ export default function CustomerPortalPage() {
                       </div>
                     </div>
 
-                    {order.status === "CANCELLED" ? (
-                      <div className="mt-6 pt-4 border-t border-slate-100 text-xs text-red-700 flex items-center gap-2">
-                        <XCircle className="w-4 h-4 shrink-0" />
-                        <span>
-                          Đơn hàng đã được hủy.{" "}
-                          {order.refunds && order.refunds.length > 0
-                            ? `Yêu cầu hoàn cọc (${REFUND_STATUS_LABEL[order.refunds[0].status] ?? "Đang xử lý"}) đang được xử lý.`
-                            : "Không có khoản tiền cọc cần hoàn."}
-                        </span>
-                      </div>
-                    ) : (
-                      <div className="mt-6 pt-6 border-t border-slate-100">
-                        <div className="grid grid-cols-2 min-[480px]:grid-cols-4 gap-2 text-center text-[11px]">
-                          {[
-                            { step: 1, label: "1. Khởi tạo cọc" },
-                            { step: 2, label: "2. Xác nhận hợp đồng" },
-                            { step: 3, label: "3. Gán số khung VIN" },
-                            { step: 4, label: "4. Bàn giao xe" },
-                          ].map((s) => {
-                            const active = level >= s.step;
-                            return (
-                              <div key={s.step} className={active ? "text-[#0066CC] font-bold" : "text-slate-400 font-medium"}>
-                                <div
-                                  className={`w-6 h-6 rounded-full flex items-center justify-center mx-auto mb-1 ${
-                                    active ? "bg-[#0066CC] text-white" : "bg-slate-200 text-slate-500"
-                                  }`}
-                                >
-                                  {active ? "✓" : s.step}
-                                </div>
-                                <span>{s.label}</span>
-                              </div>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    )}
+                    <div className="mt-6 pt-6 border-t border-slate-100">
+                      <OrderTimeline
+                        status={order.status}
+                        createdAt={order.createdAt}
+                        depositVnd={order.depositVnd}
+                        depositPaymentId={depositPayment?.id ?? null}
+                        paying={payingDepositOrderId === order.id}
+                        payError={depositPayError?.orderId === order.id ? depositPayError.message : null}
+                        onPayDeposit={() => void payDeposit(order)}
+                        refunds={order.refunds}
+                      />
+                    </div>
                   </div>
                 );
               })
