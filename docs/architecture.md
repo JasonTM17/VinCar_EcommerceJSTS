@@ -2,7 +2,7 @@
 
 Modular monolith: Next.js (apps/web) → NestJS REST API (apps/api) → PostgreSQL (Prisma) + Redis; BullMQ worker later. Shared pure-TS logic in packages/pricing + shared-js (JS/ESM with JSDoc).
 
-Modules in api (see `apps/api/src/app.module.ts`): health, auth, audit, catalog, recommendations, dealers, test-drives, quotes, orders, payments, notifications, admin, promotions, marketing, settlement, selling, inventory, analytics, finance, pricing, my-finance, cms, chat, rag. `docs/engineering.md` is the authoritative invariant list; this document describes the contracts behind them.
+Modules in api (see `apps/api/src/app.module.ts`): health, auth, audit, catalog, recommendations, pricing, promotions, battery-rental, notifications, inventory, analytics, finance, quotes, orders, payments, dealers, test-drives, chat, cms, rag, marketing, settlement, selling, service-booking, trade-in, my-finance, referral, reviews, admin. `docs/engineering.md` is the authoritative invariant list; this document describes the contracts behind them.
 
 ## Web design system
 
@@ -27,6 +27,10 @@ When an order's deposit succeeds (the only PENDING_DEPOSIT → DEPOSIT_PAID tran
 ## Refund lifecycle
 
 Cancellations of paid orders (and provider captures arriving after cancellation, which flip the payment to REFUND_PENDING instead of SUCCEEDED) produce `Refund` rows in REQUESTED. Staff resolves them via `GET /admin/refunds`, `POST /admin/refunds/:id/approve` (REQUESTED → PROCESSED; the held payment becomes REFUNDED; buyer notified via the outbox) or `POST /admin/refunds/:id/reject` (the deposit returns to SUCCEEDED). Both are audited.
+
+## Verified-purchase vehicle reviews
+
+`VehicleReview` holds one rating/text review per `(userId, vehicleModelId)`. There is intentionally no `OrderItem` table in this schema, so review eligibility never trusts a client-supplied vehicle id: PostgreSQL proves the buyer has an `Order` whose `Quote.config.trimId` joins to a `VehicleTrim` of that model, with current order status `DEPOSIT_PAID`, `ALLOCATED`, or `DELIVERED` (`PENDING_DEPOSIT` and `CANCELLED` never qualify). Public review reads are limited to `PUBLISHED` reviews on `PUBLISHED` models, paginate the list, aggregate all visible ratings into count/average/per-star distribution, and expose only the referral-style masked reviewer name — never email or user id. Owners can edit text/rating without changing moderation state or hard-delete their own row; only ADMIN can transition `PUBLISHED ↔ HIDDEN`, and each moderation edge is conditional and audited in the same transaction.
 
 ## Seller role and portal
 

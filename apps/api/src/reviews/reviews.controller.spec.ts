@@ -1,0 +1,187 @@
+import { BadRequestException, ValidationPipe } from '@nestjs/common';
+
+import { CreateReviewDto, ListReviewsQueryDto, UpdateReviewDto } from './dto';
+import { AdminReviewsController } from './reviews-admin.controller';
+import { ReviewsController } from './reviews.controller';
+import { REVIEW_BODY_MAX_LENGTH, REVIEW_ERRORS, REVIEW_MAX_PAGE_SIZE, REVIEW_TITLE_MAX_LENGTH } from './reviews.constants';
+import { ReviewsService } from './reviews.service';
+
+const pipe = new ValidationPipe({ whitelist: true, transform: true, forbidNonWhitelisted: true });
+
+const validCreatePayload = {
+  rating: 5,
+  title: 'Xe rất êm',
+  body: 'Sau hai tháng sử dụng, xe vận hành ổn định, trợ lý lái hoạt động tốt và chi phí sạc thấp.',
+};
+
+function transform(payload: unknown, metatype: unknown, type: 'body' | 'query' = 'body') {
+  return pipe.transform(payload, { type, metatype: metatype as never });
+}
+
+async function expectBadRequest(payload: unknown, metatype: unknown, type: 'body' | 'query' = 'body') {
+  const error: unknown = await transform(payload, metatype, type).then(
+    () => null,
+    (thrown: unknown) => thrown,
+  );
+  expect(error).toBeInstanceOf(BadRequestException);
+  expect((error as BadRequestException).getStatus()).toBe(400);
+  return error as BadRequestException;
+}
+
+describe('CreateReviewDto validation', () => {
+  it('accepts a valid payload and trims title/body at the trust boundary', async () => {
+    const transformed = (await transform(
+      { ...validCreatePayload, title: '  Xe rất êm  ', body: `  ${validCreatePayload.body}  ` },
+      CreateReviewDto,
+    )) as CreateReviewDto;
+
+    expect(transformed).toBeInstanceOf(CreateReviewDto);
+    expect(transformed.title).toBe('Xe rất êm');
+    expect(transformed.body).toBe(validCreatePayload.body);
+  });
+
+  it('accepts a review without the optional title', async () => {
+    const payload: Record<string, unknown> = { ...validCreatePayload };
+    delete payload.title;
+    await expect(transform(payload, CreateReviewDto)).resolves.toBeInstanceOf(CreateReviewDto);
+  });
+
+  it.each(['rating', 'body'])('rejects missing required field %s', async (field) => {
+    const payload: Record<string, unknown> = { ...validCreatePayload };
+    delete payload[field];
+    await expectBadRequest(payload, CreateReviewDto);
+  });
+
+  it.each([1, 5])('accepts rating edge %s', async (rating) => {
+    await expect(transform({ ...validCreatePayload, rating }, CreateReviewDto)).resolves.toBeInstanceOf(CreateReviewDto);
+  });
+
+  it.each([0, 6, -1, 4.5, Number.NaN, '5', null])('rejects invalid rating %s with REVIEW_RATING_INVALID', async (rating) => {
+    const error = await expectBadRequest({ ...validCreatePayload, rating }, CreateReviewDto);
+    expect(JSON.stringify(error.getResponse())).toContain('REVIEW_RATING_INVALID');
+  });
+
+  it(`accepts title/body length edges ${REVIEW_TITLE_MAX_LENGTH}/${REVIEW_BODY_MAX_LENGTH}`, async () => {
+    await expect(
+      transform(
+        { ...validCreatePayload, title: 't'.repeat(REVIEW_TITLE_MAX_LENGTH), body: 'n'.repeat(REVIEW_BODY_MAX_LENGTH) },
+        CreateReviewDto,
+      ),
+    ).resolves.toBeInstanceOf(CreateReviewDto);
+  });
+
+  it('rejects oversize or blank title/body with machine-prefixed vi-VN errors', async () => {
+    const longTitle = await expectBadRequest({ ...validCreatePayload, title: 't'.repeat(REVIEW_TITLE_MAX_LENGTH + 1) }, CreateReviewDto);
+    expect(JSON.stringify(longTitle.getResponse())).toContain('REVIEW_TITLE_INVALID');
+    const blankTitle = await expectBadRequest({ ...validCreatePayload, title: '   ' }, CreateReviewDto);
+    expect(JSON.stringify(blankTitle.getResponse())).toContain('REVIEW_TITLE_INVALID');
+    const longBody = await expectBadRequest({ ...validCreatePayload, body: 'n'.repeat(REVIEW_BODY_MAX_LENGTH + 1) }, CreateReviewDto);
+    expect(JSON.stringify(longBody.getResponse())).toContain('REVIEW_BODY_INVALID');
+    const blankBody = await expectBadRequest({ ...validCreatePayload, body: '   ' }, CreateReviewDto);
+    expect(JSON.stringify(blankBody.getResponse())).toContain('REVIEW_BODY_INVALID');
+  });
+
+  it('rejects explicit null for optional title and non-string body', async () => {
+    await expectBadRequest({ ...validCreatePayload, title: null }, CreateReviewDto);
+    await expectBadRequest({ ...validCreatePayload, body: 42 }, CreateReviewDto);
+  });
+
+  it('rejects forged ownership, target and moderation fields as non-whitelisted input', async () => {
+    const error = await expectBadRequest(
+      { ...validCreatePayload, userId: 'victim-user', vehicleModelId: 'other-model', status: 'HIDDEN' },
+      CreateReviewDto,
+    );
+    expect(JSON.stringify(error.getResponse())).toMatch(/userId|vehicleModelId|status/);
+  });
+});
+
+describe('UpdateReviewDto validation', () => {
+  it('accepts partial rating/title/body patches and trims strings', async () => {
+    const transformed = (await transform({ rating: 4, title: '  Tiêu đề mới ', body: '  Nội dung mới ' }, UpdateReviewDto)) as UpdateReviewDto;
+    expect(transformed).toBeInstanceOf(UpdateReviewDto);
+    expect(transformed).toEqual(expect.objectContaining({ rating: 4, title: 'Tiêu đề mới', body: 'Nội dung mới' }));
+  });
+
+  it('allows an empty object at DTO level so the service can return the domain REVIEW_NOTHING_TO_UPDATE error', async () => {
+    await expect(transform({}, UpdateReviewDto)).resolves.toBeInstanceOf(UpdateReviewDto);
+  });
+
+  it.each([0, 6, 4.5, '4', null])('rejects invalid patch rating %s', async (rating) => {
+    const error = await expectBadRequest({ rating }, UpdateReviewDto);
+    expect(JSON.stringify(error.getResponse())).toContain('REVIEW_RATING_INVALID');
+  });
+
+  it('rejects explicit null for optional patch strings and forged moderation/ownership fields', async () => {
+    await expectBadRequest({ title: null }, UpdateReviewDto);
+    await expectBadRequest({ body: null }, UpdateReviewDto);
+    const error = await expectBadRequest({ rating: 4, status: 'PUBLISHED', userId: 'victim-user' }, UpdateReviewDto);
+    expect(JSON.stringify(error.getResponse())).toMatch(/status|userId/);
+  });
+});
+
+describe('ListReviewsQueryDto validation', () => {
+  it('transforms numeric query strings and accepts the page/limit edges', async () => {
+    const transformed = (await transform({ page: '1', limit: String(REVIEW_MAX_PAGE_SIZE) }, ListReviewsQueryDto, 'query')) as ListReviewsQueryDto;
+    expect(transformed).toBeInstanceOf(ListReviewsQueryDto);
+    expect(transformed.page).toBe(1);
+    expect(transformed.limit).toBe(REVIEW_MAX_PAGE_SIZE);
+  });
+
+  it('leaves omitted pagination undefined so the service applies defaults', async () => {
+    const transformed = (await transform({}, ListReviewsQueryDto, 'query')) as ListReviewsQueryDto;
+    expect(transformed.page).toBeUndefined();
+    expect(transformed.limit).toBeUndefined();
+  });
+
+  it.each([
+    [{ page: '0' }],
+    [{ page: '-1' }],
+    [{ page: '1.5' }],
+    [{ page: 'abc' }],
+    [{ limit: '0' }],
+    [{ limit: String(REVIEW_MAX_PAGE_SIZE + 1) }],
+    [{ limit: '1.5' }],
+    [{ limit: 'abc' }],
+  ])('rejects invalid pagination query %s with REVIEW_PAGINATION_INVALID', async (query) => {
+    const error = await expectBadRequest(query, ListReviewsQueryDto, 'query');
+    expect(JSON.stringify(error.getResponse())).toContain('REVIEW_PAGINATION_INVALID');
+  });
+});
+
+describe('reviews controllers forward the authenticated user and validated input', () => {
+  const customer = { sub: 'customer-1', email: 'customer@example.vn', role: 'CUSTOMER' };
+  const admin = { sub: 'admin-1', email: 'admin@example.vn', role: 'ADMIN' };
+
+  it('forwards customer create/list/edit/delete calls', async () => {
+    const service = {
+      create: jest.fn().mockResolvedValue({ id: 'review-1' }),
+      listPublic: jest.fn().mockResolvedValue({ data: [] }),
+      updateOwn: jest.fn().mockResolvedValue({ id: 'review-1' }),
+      deleteOwn: jest.fn().mockResolvedValue({ id: 'review-1', deleted: true }),
+    } as unknown as ReviewsService;
+    const controller = new ReviewsController(service);
+    const patch = { rating: 4 } as UpdateReviewDto;
+
+    await controller.create(customer, 'model-1', validCreatePayload as CreateReviewDto);
+    expect(service.create).toHaveBeenCalledWith(customer.sub, 'model-1', validCreatePayload);
+    await controller.listPublic('model-1', { page: 2, limit: 20 } as ListReviewsQueryDto);
+    expect(service.listPublic).toHaveBeenCalledWith('model-1', 2, 20);
+    await controller.updateOwn(customer, 'review-1', patch);
+    expect(service.updateOwn).toHaveBeenCalledWith(customer.sub, 'review-1', patch);
+    await controller.deleteOwn(customer, 'review-1');
+    expect(service.deleteOwn).toHaveBeenCalledWith(customer.sub, 'review-1');
+  });
+
+  it('forwards admin hide/publish moderation calls', async () => {
+    const service = {
+      hideForAdmin: jest.fn().mockResolvedValue({ status: 'HIDDEN' }),
+      publishForAdmin: jest.fn().mockResolvedValue({ status: 'PUBLISHED' }),
+    } as unknown as ReviewsService;
+    const controller = new AdminReviewsController(service);
+
+    await controller.hide(admin, 'review-1');
+    expect(service.hideForAdmin).toHaveBeenCalledWith(admin, 'review-1');
+    await controller.publish(admin, 'review-1');
+    expect(service.publishForAdmin).toHaveBeenCalledWith(admin, 'review-1');
+  });
+});

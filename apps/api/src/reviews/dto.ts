@@ -1,0 +1,67 @@
+import { Transform, Type } from 'class-transformer';
+import { IsInt, IsString, Max, MaxLength, Min, MinLength, ValidateIf } from 'class-validator';
+import {
+  REVIEW_BODY_MAX_LENGTH,
+  REVIEW_ERRORS,
+  REVIEW_MAX_PAGE_SIZE,
+  REVIEW_TITLE_MAX_LENGTH,
+} from './reviews.constants';
+
+const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
+
+export class CreateReviewDto {
+  @IsInt({ message: REVIEW_ERRORS.ratingInvalid })
+  @Min(1, { message: REVIEW_ERRORS.ratingInvalid })
+  @Max(5, { message: REVIEW_ERRORS.ratingInvalid })
+  rating!: number;
+
+  @ValidateIf((_object, value) => value !== undefined)
+  @Transform(trim)
+  @IsString({ message: REVIEW_ERRORS.titleInvalid })
+  @MinLength(1, { message: REVIEW_ERRORS.titleInvalid })
+  @MaxLength(REVIEW_TITLE_MAX_LENGTH, { message: REVIEW_ERRORS.titleInvalid })
+  title?: string;
+
+  @Transform(trim)
+  @IsString({ message: REVIEW_ERRORS.bodyInvalid })
+  @MinLength(1, { message: REVIEW_ERRORS.bodyInvalid })
+  @MaxLength(REVIEW_BODY_MAX_LENGTH, { message: REVIEW_ERRORS.bodyInvalid })
+  body!: string;
+}
+
+export class UpdateReviewDto {
+  @ValidateIf((_object, value) => value !== undefined)
+  @IsInt({ message: REVIEW_ERRORS.ratingInvalid })
+  @Min(1, { message: REVIEW_ERRORS.ratingInvalid })
+  @Max(5, { message: REVIEW_ERRORS.ratingInvalid })
+  rating?: number;
+
+  @ValidateIf((_object, value) => value !== undefined)
+  @Transform(trim)
+  @IsString({ message: REVIEW_ERRORS.titleInvalid })
+  @MinLength(1, { message: REVIEW_ERRORS.titleInvalid })
+  @MaxLength(REVIEW_TITLE_MAX_LENGTH, { message: REVIEW_ERRORS.titleInvalid })
+  title?: string;
+
+  @ValidateIf((_object, value) => value !== undefined)
+  @Transform(trim)
+  @IsString({ message: REVIEW_ERRORS.bodyInvalid })
+  @MinLength(1, { message: REVIEW_ERRORS.bodyInvalid })
+  @MaxLength(REVIEW_BODY_MAX_LENGTH, { message: REVIEW_ERRORS.bodyInvalid })
+  body?: string;
+}
+
+export class ListReviewsQueryDto {
+  @ValidateIf((_object, value) => value !== undefined)
+  @Type(() => Number)
+  @IsInt({ message: REVIEW_ERRORS.paginationInvalid })
+  @Min(1, { message: REVIEW_ERRORS.paginationInvalid })
+  page?: number;
+
+  @ValidateIf((_object, value) => value !== undefined)
+  @Type(() => Number)
+  @IsInt({ message: REVIEW_ERRORS.paginationInvalid })
+  @Min(1, { message: REVIEW_ERRORS.paginationInvalid })
+  @Max(REVIEW_MAX_PAGE_SIZE, { message: REVIEW_ERRORS.paginationInvalid })
+  limit?: number;
+}

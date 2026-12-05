@@ -1,0 +1,365 @@
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+import { AuditService } from '../audit/audit.service';
+import { PrismaService } from '../prisma/prisma.service';
+import { maskReferralDisplayName } from '../referral/referral.service';
+import type { CreateReviewDto, UpdateReviewDto } from './dto';
+import {
+  REVIEW_BODY_MAX_LENGTH,
+  REVIEW_DEFAULT_PAGE_SIZE,
+  REVIEW_ELIGIBLE_ORDER_STATUSES,
+  REVIEW_ERRORS,
+  REVIEW_MAX_PAGE_SIZE,
+  REVIEW_TITLE_MAX_LENGTH,
+} from './reviews.constants';
+
+export interface AuthUser {
+  sub: string;
+  email: string;
+  role: string;
+}
+
+type ReviewWithReviewer = {
+  id: string;
+  vehicleModelId: string;
+  rating: number;
+  title: string | null;
+  body: string;
+  status: string;
+  createdAt: Date;
+  updatedAt: Date;
+  user: { name: string };
+};
+
+const REVIEWER_SELECT = {
+  id: true,
+  vehicleModelId: true,
+  rating: true,
+  title: true,
+  body: true,
+  status: true,
+  createdAt: true,
+  updatedAt: true,
+  user: { select: { name: true } },
+} satisfies Prisma.VehicleReviewSelect;
+
+function serializePublicReview(review: ReviewWithReviewer) {
+  // Public reviews deliberately carry no userId, email, or even a user object:
+  // the buyer's identity is reduced to the same privacy-first mask used by referrals.
+  return {
+    id: review.id,
+    rating: review.rating,
+    title: review.title,
+    body: review.body,
+    reviewerDisplayName: maskReferralDisplayName(review.user.name),
+    createdAt: review.createdAt,
+    updatedAt: review.updatedAt,
+  };
+}
+
+function serializeOwnedReview(review: ReviewWithReviewer) {
+  return {
+    ...serializePublicReview(review),
+    vehicleModelId: review.vehicleModelId,
+    status: review.status,
+  };
+}
+
+function cleanCreateInput(input: CreateReviewDto) {
+  if (!Number.isInteger(input.rating) || input.rating < 1 || input.rating > 5) {
+    throw new BadRequestException(REVIEW_ERRORS.ratingInvalid);
+  }
+  if (typeof input.body !== 'string') throw new BadRequestException(REVIEW_ERRORS.bodyInvalid);
+  const body = input.body.trim();
+  if (body.length < 1 || body.length > REVIEW_BODY_MAX_LENGTH) throw new BadRequestException(REVIEW_ERRORS.bodyInvalid);
+
+  let title: string | null = null;
+  if (input.title !== undefined) {
+    if (typeof input.title !== 'string') throw new BadRequestException(REVIEW_ERRORS.titleInvalid);
+    const trimmed = input.title.trim();
+    if (trimmed.length < 1 || trimmed.length > REVIEW_TITLE_MAX_LENGTH) throw new BadRequestException(REVIEW_ERRORS.titleInvalid);
+    title = trimmed;
+  }
+  return { rating: input.rating, title, body };
+}
+
+function cleanPatchInput(input: UpdateReviewDto) {
+  const data: { rating?: number; title?: string; body?: string } = {};
+  if (input.rating !== undefined) {
+    if (!Number.isInteger(input.rating) || input.rating < 1 || input.rating > 5) {
+      throw new BadRequestException(REVIEW_ERRORS.ratingInvalid);
+    }
+    data.rating = input.rating;
+  }
+  if (input.title !== undefined) {
+    if (typeof input.title !== 'string') throw new BadRequestException(REVIEW_ERRORS.titleInvalid);
+    const title = input.title.trim();
+    if (title.length < 1 || title.length > REVIEW_TITLE_MAX_LENGTH) throw new BadRequestException(REVIEW_ERRORS.titleInvalid);
+    data.title = title;
+  }
+  if (input.body !== undefined) {
+    if (typeof input.body !== 'string') throw new BadRequestException(REVIEW_ERRORS.bodyInvalid);
+    const body = input.body.trim();
+    if (body.length < 1 || body.length > REVIEW_BODY_MAX_LENGTH) throw new BadRequestException(REVIEW_ERRORS.bodyInvalid);
+    data.body = body;
+  }
+  if (Object.keys(data).length === 0) throw new BadRequestException(REVIEW_ERRORS.nothingToUpdate);
+  return data;
+}
+
+function normalizePagination(page: number | undefined, limit: number | undefined) {
+  const normalizedPage = page ?? 1;
+  const normalizedLimit = limit ?? REVIEW_DEFAULT_PAGE_SIZE;
+  const valid =
+    Number.isSafeInteger(normalizedPage) &&
+    normalizedPage >= 1 &&
+    Number.isSafeInteger(normalizedLimit) &&
+    normalizedLimit >= 1 &&
+    normalizedLimit <= REVIEW_MAX_PAGE_SIZE;
+  if (!valid) throw new BadRequestException(REVIEW_ERRORS.paginationInvalid);
+  const skip = (normalizedPage - 1) * normalizedLimit;
+  if (!Number.isSafeInteger(skip)) throw new BadRequestException(REVIEW_ERRORS.paginationInvalid);
+  return { page: normalizedPage, limit: normalizedLimit, skip };
+}
+
+function summarizeRatingGroups(groups: Array<{ rating: number; _count: { _all: number } }>) {
+  const distribution: Record<'1' | '2' | '3' | '4' | '5', number> = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
+  let count = 0;
+  let ratingSum = 0;
+  for (const group of groups) {
+    if (!Number.isInteger(group.rating) || group.rating < 1 || group.rating > 5) continue;
+    const bucket = String(group.rating) as keyof typeof distribution;
+    distribution[bucket] += group._count._all;
+    count += group._count._all;
+    ratingSum += group.rating * group._count._all;
+  }
+  return {
+    averageRating: count === 0 ? 0 : ratingSum / count,
+    count,
+    distribution,
+  };
+}
+
+@Injectable()
+export class ReviewsService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly audit: AuditService,
+  ) {}
+
+  /**
+   * Creates the customer's single review for a model only when their own order
+   * reached a deposit-backed state. There is no OrderItem table in this schema:
+   * the honest purchase linkage is Order -> Quote.config.trimId -> VehicleTrim.modelId,
+   * resolved in SQL rather than trusting client-supplied identifiers.
+   */
+  async create(userId: string, vehicleModelId: string, input: CreateReviewDto) {
+    const cleaned = cleanCreateInput(input);
+    return this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+      const vehicleModel = await tx.vehicleModel.findUnique({
+        where: { id: vehicleModelId },
+        select: { id: true },
+      });
+      if (!vehicleModel) throw new NotFoundException(REVIEW_ERRORS.vehicleNotFound);
+
+      const existing = await tx.vehicleReview.findUnique({
+        where: { userId_vehicleModelId: { userId, vehicleModelId } },
+        select: { id: true },
+      });
+      if (existing) throw new ConflictException(REVIEW_ERRORS.alreadyExists);
+
+      if (!(await this.hasEligiblePurchase(tx, userId, vehicleModelId))) {
+        throw new ForbiddenException(REVIEW_ERRORS.notEligible);
+      }
+
+      let review: ReviewWithReviewer;
+      try {
+        review = await tx.vehicleReview.create({
+          data: {
+            userId,
+            vehicleModelId,
+            rating: cleaned.rating,
+            title: cleaned.title,
+            body: cleaned.body,
+            status: 'PUBLISHED',
+          },
+          select: REVIEWER_SELECT,
+        });
+      } catch (error) {
+        // The composite unique key is the final guard for concurrent first reviews.
+        if (this.isUniqueConflict(error)) throw new ConflictException(REVIEW_ERRORS.alreadyExists);
+        throw error;
+      }
+
+      await this.audit.record(tx, {
+        actorId: userId,
+        action: 'REVIEW_CREATED',
+        resource: 'VehicleReview',
+        resourceId: review.id,
+        meta: { vehicleModelId, rating: cleaned.rating },
+      });
+      return serializeOwnedReview(review);
+    });
+  }
+
+  /** Public paginated reviews plus exact all-page aggregates for one published model. */
+  async listPublic(vehicleModelId: string, pageInput?: number, limitInput?: number) {
+    const { page, limit, skip } = normalizePagination(pageInput, limitInput);
+    const vehicleModel = await this.prisma.vehicleModel.findUnique({
+      where: { id: vehicleModelId },
+      select: { id: true, status: true },
+    });
+    if (!vehicleModel || vehicleModel.status !== 'PUBLISHED') {
+      throw new NotFoundException(REVIEW_ERRORS.vehicleNotFound);
+    }
+
+    const where = { vehicleModelId, status: 'PUBLISHED' } satisfies Prisma.VehicleReviewWhereInput;
+    const [reviews, total, ratingGroups] = await Promise.all([
+      this.prisma.vehicleReview.findMany({
+        where,
+        select: REVIEWER_SELECT,
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        skip,
+        take: limit,
+      }),
+      this.prisma.vehicleReview.count({ where }),
+      this.prisma.vehicleReview.groupBy({
+        by: ['rating'],
+        where,
+        _count: { _all: true },
+      }),
+    ]);
+
+    return {
+      data: reviews.map(serializePublicReview),
+      aggregate: summarizeRatingGroups(ratingGroups),
+      meta: { page, limit, total, pages: Math.ceil(total / limit) },
+    };
+  }
+
+  /** Owner edit. Moderation state is deliberately untouched: editing a HIDDEN review never republishes it. */
+  async updateOwn(userId: string, id: string, input: UpdateReviewDto) {
+    const data = cleanPatchInput(input);
+    return this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+      const existing = await tx.vehicleReview.findUnique({
+        where: { id },
+        select: { id: true, userId: true, status: true, vehicleModelId: true },
+      });
+      if (!existing) throw new NotFoundException(REVIEW_ERRORS.notFound);
+      if (existing.userId !== userId) throw new ForbiddenException(REVIEW_ERRORS.forbidden);
+
+      const claimed = await tx.vehicleReview.updateMany({
+        where: { id, userId },
+        data,
+      });
+      if (claimed.count === 0) throw new NotFoundException(REVIEW_ERRORS.notFound);
+
+      const updated = await tx.vehicleReview.findUniqueOrThrow({
+        where: { id },
+        select: REVIEWER_SELECT,
+      });
+      await this.audit.record(tx, {
+        actorId: userId,
+        action: 'REVIEW_UPDATED',
+        resource: 'VehicleReview',
+        resourceId: id,
+        meta: { vehicleModelId: existing.vehicleModelId, status: existing.status, fields: Object.keys(data) },
+      });
+      return serializeOwnedReview(updated);
+    });
+  }
+
+  /** Owner hard delete. The audit row is not a copy of the review, so deletion stays a real deletion. */
+  async deleteOwn(userId: string, id: string) {
+    return this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+      const existing = await tx.vehicleReview.findUnique({
+        where: { id },
+        select: { id: true, userId: true, status: true, vehicleModelId: true },
+      });
+      if (!existing) throw new NotFoundException(REVIEW_ERRORS.notFound);
+      if (existing.userId !== userId) throw new ForbiddenException(REVIEW_ERRORS.forbidden);
+
+      const deleted = await tx.vehicleReview.deleteMany({ where: { id, userId } });
+      if (deleted.count === 0) throw new NotFoundException(REVIEW_ERRORS.notFound);
+
+      await this.audit.record(tx, {
+        actorId: userId,
+        action: 'REVIEW_DELETED',
+        resource: 'VehicleReview',
+        resourceId: id,
+        meta: { vehicleModelId: existing.vehicleModelId, status: existing.status },
+      });
+      return { id, deleted: true as const };
+    });
+  }
+
+  hideForAdmin(user: AuthUser, id: string) {
+    return this.moderateForAdmin(user, id, 'HIDE');
+  }
+
+  publishForAdmin(user: AuthUser, id: string) {
+    return this.moderateForAdmin(user, id, 'PUBLISH');
+  }
+
+  private async moderateForAdmin(user: AuthUser, id: string, action: 'HIDE' | 'PUBLISH') {
+    this.requireAdmin(user);
+    return this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+      const existing = await tx.vehicleReview.findUnique({
+        where: { id },
+        select: { id: true, status: true, vehicleModelId: true },
+      });
+      if (!existing) throw new NotFoundException(REVIEW_ERRORS.notFound);
+
+      const from = action === 'HIDE' ? 'PUBLISHED' : 'HIDDEN';
+      const to = action === 'HIDE' ? 'HIDDEN' : 'PUBLISHED';
+      if (existing.status !== from) throw new ConflictException(REVIEW_ERRORS.invalidState);
+
+      // The source state is part of the conditional write, so two moderators can
+      // never both claim the same edge and write duplicate lifecycle audits.
+      const claimed = await tx.vehicleReview.updateMany({
+        where: { id, status: from },
+        data: { status: to },
+      });
+      if (claimed.count === 0) throw new ConflictException(REVIEW_ERRORS.invalidState);
+
+      const updated = await tx.vehicleReview.findUniqueOrThrow({
+        where: { id },
+        select: REVIEWER_SELECT,
+      });
+      await this.audit.record(tx, {
+        actorId: user.sub,
+        action: action === 'HIDE' ? 'REVIEW_HIDDEN' : 'REVIEW_PUBLISHED',
+        resource: 'VehicleReview',
+        resourceId: id,
+        meta: { vehicleModelId: existing.vehicleModelId, from, to },
+      });
+      return serializeOwnedReview(updated);
+    });
+  }
+
+  /**
+   * Exact purchase test without loading a customer's unbounded order history:
+   * PostgreSQL joins the immutable quote configuration trim id to the catalog trim.
+   */
+  private async hasEligiblePurchase(tx: Prisma.TransactionClient, userId: string, vehicleModelId: string) {
+    const rows = await tx.$queryRaw<Array<{ orderId: string }>>`
+      SELECT o."id" AS "orderId"
+      FROM "Order" o
+      JOIN "Quote" q ON q."id" = o."quoteId"
+      JOIN "VehicleTrim" vt ON vt."id" = (q."config" ->> 'trimId')
+      WHERE o."userId" = ${userId}
+        AND o."status" IN (${Prisma.join(REVIEW_ELIGIBLE_ORDER_STATUSES)})
+        AND vt."modelId" = ${vehicleModelId}
+      LIMIT 1
+    `;
+    return rows.length > 0;
+  }
+
+  private requireAdmin(user: Pick<AuthUser, 'role'>) {
+    if (user.role !== 'ADMIN') throw new ForbiddenException(REVIEW_ERRORS.forbidden);
+  }
+
+  private isUniqueConflict(error: unknown): boolean {
+    return error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002';
+  }
+}

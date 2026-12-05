@@ -1,0 +1,33 @@
+import { Body, Controller, Delete, Get, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
+import { AuthGuard } from '../auth/auth.guard';
+import { CurrentUser } from '../auth/current-user.decorator';
+import { CreateReviewDto, ListReviewsQueryDto, UpdateReviewDto } from './dto';
+import { ReviewsService } from './reviews.service';
+
+@Controller()
+export class ReviewsController {
+  constructor(private readonly reviews: ReviewsService) {}
+
+  @Post('vehicles/:modelId/reviews')
+  @UseGuards(AuthGuard)
+  create(@CurrentUser() user: { sub: string }, @Param('modelId') modelId: string, @Body() dto: CreateReviewDto) {
+    return this.reviews.create(user.sub, modelId, dto);
+  }
+
+  @Get('vehicles/:modelId/reviews')
+  listPublic(@Param('modelId') modelId: string, @Query() query: ListReviewsQueryDto) {
+    return this.reviews.listPublic(modelId, query.page, query.limit);
+  }
+
+  @Patch('reviews/:id')
+  @UseGuards(AuthGuard)
+  updateOwn(@CurrentUser() user: { sub: string }, @Param('id') id: string, @Body() dto: UpdateReviewDto) {
+    return this.reviews.updateOwn(user.sub, id, dto);
+  }
+
+  @Delete('reviews/:id')
+  @UseGuards(AuthGuard)
+  deleteOwn(@CurrentUser() user: { sub: string }, @Param('id') id: string) {
+    return this.reviews.deleteOwn(user.sub, id);
+  }
+}

@@ -31,6 +31,7 @@ import { ServiceBookingModule } from './service-booking/service-booking.module';
 import { TradeInModule } from './trade-in/trade-in.module';
 import { MyFinanceModule } from './my-finance/my-finance.module';
 import { ReferralModule } from './referral/referral.module';
+import { ReviewsModule } from './reviews/reviews.module';
 import { MaintenanceService } from './maintenance.service';
 
 @Module({
@@ -64,6 +65,7 @@ import { MaintenanceService } from './maintenance.service';
     TradeInModule,
     MyFinanceModule,
     ReferralModule,
+    ReviewsModule,
     AdminModule,
   ],
   controllers: [HealthController],

@@ -35,6 +35,7 @@ model User {
   flagsUpdated     FeatureFlag[] @relation("FeatureFlagUpdatedBy")
   consults         AssistantConsult[]
   savedVehicles    SavedVehicle[]
+  vehicleReviews   VehicleReview[]
 }
 
 model Brand {
@@ -67,6 +68,7 @@ model VehicleModel {
   promotions PromotionModel[]
   units      VehicleUnit[]
   savedBy    SavedVehicle[]
+  reviews    VehicleReview[]
 
   @@index([status, category])
 }
@@ -80,6 +82,30 @@ model SavedVehicle {
   createdAt DateTime     @default(now())
 
   @@unique([userId, modelId])
+  @@index([userId, createdAt])
+}
+
+/// One verified-purchase review per customer per vehicle model. Purchase
+/// eligibility is derived at write time from Order -> Quote.config.trimId ->
+/// VehicleTrim.modelId because orders intentionally have no OrderItem rows.
+/// Statuses are strings like the rest of the schema: PUBLISHED | HIDDEN.
+/// The hand-written migration adds CHECK constraints for rating 1-5 and those
+/// two statuses because Prisma schema cannot express them.
+model VehicleReview {
+  id             String       @id @default(cuid())
+  userId         String
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  vehicleModelId String
+  vehicleModel   VehicleModel @relation(fields: [vehicleModelId], references: [id], onDelete: Cascade)
+  rating         Int
+  title          String?
+  body           String       @db.Text
+  status         String       @default("PUBLISHED") // PUBLISHED | HIDDEN
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  @@unique([userId, vehicleModelId])
+  @@index([vehicleModelId, status, createdAt])
   @@index([userId, createdAt])
 }
 

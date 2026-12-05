@@ -1,0 +1,562 @@
+import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+
+import { PrismaService } from '../prisma/prisma.service';
+
+import type { CreateReviewDto, UpdateReviewDto } from './dto';
+import {
+  REVIEW_BODY_MAX_LENGTH,
+  REVIEW_ELIGIBLE_ORDER_STATUSES,
+  REVIEW_ERRORS,
+  REVIEW_TITLE_MAX_LENGTH,
+} from './reviews.constants';
+import { ReviewsService } from './reviews.service';
+
+const CUSTOMER = { sub: 'customer-1', email: 'customer@example.vn', role: 'CUSTOMER' };
+const OTHER_CUSTOMER = 'customer-2';
+const ADMIN = { sub: 'admin-1', email: 'admin@example.vn', role: 'ADMIN' };
+const MODEL_ID = 'model-1';
+const REVIEW_ID = 'review-1';
+const NOW = new Date('2026-12-05T16:00:00.000Z');
+
+const createInput = {
+  rating: 5,
+  title: 'Xe rất êm',
+  body: 'Sau hai tháng sử dụng, xe vận hành ổn định và chi phí sạc thấp.',
+} as CreateReviewDto;
+
+function makeService() {
+  const tx = {
+    vehicleModel: { findUnique: jest.fn() },
+    vehicleReview: {
+      findUnique: jest.fn(),
+      create: jest.fn(),
+      updateMany: jest.fn(),
+      findUniqueOrThrow: jest.fn(),
+      deleteMany: jest.fn(),
+    },
+    $queryRaw: jest.fn(),
+  };
+  const prisma = {
+    vehicleModel: { findUnique: jest.fn() },
+    vehicleReview: {
+      findMany: jest.fn(),
+      count: jest.fn(),
+      groupBy: jest.fn(),
+    },
+    $transaction: jest.fn((callback: (txArg: typeof tx) => unknown) => callback(tx)),
+  } as unknown as PrismaService;
+  const audit = { record: jest.fn().mockResolvedValue(undefined) };
+  const service = new ReviewsService(prisma, audit as never);
+  return { service, prisma, tx, audit };
+}
+
+async function captureError(promise: Promise<unknown>) {
+  try {
+    await promise;
+    return null;
+  } catch (error) {
+    return error;
+  }
+}
+
+function reviewRow(overrides: Record<string, unknown> = {}) {
+  return {
+    id: REVIEW_ID,
+    userId: CUSTOMER.sub,
+    vehicleModelId: MODEL_ID,
+    rating: 5,
+    title: 'Xe rất êm',
+    body: 'Sau hai tháng sử dụng, xe vận hành ổn định và chi phí sạc thấp.',
+    status: 'PUBLISHED',
+    createdAt: NOW,
+    updatedAt: NOW,
+    user: { name: 'Nguyễn Văn An', email: 'secret@example.vn' },
+    ...overrides,
+  };
+}
+
+function arrangeCreateEligible(tx: ReturnType<typeof makeService>['tx']) {
+  tx.vehicleModel.findUnique.mockResolvedValue({ id: MODEL_ID });
+  tx.vehicleReview.findUnique.mockResolvedValue(null);
+  tx.$queryRaw.mockResolvedValue([{ orderId: 'order-1' }]);
+  tx.vehicleReview.create.mockImplementation(async (args: { data: Record<string, unknown> }) => reviewRow({ id: 'review-new', ...args.data }));
+}
+
+const p2002 = new Prisma.PrismaClientKnownRequestError('Unique constraint failed', { code: 'P2002', clientVersion: '6.19.0' });
+
+describe('ReviewsService verified-purchase creation', () => {
+  it('creates a PUBLISHED review for a deposit-backed order and returns only a masked reviewer identity', async () => {
+    const { service, tx, audit } = makeService();
+    arrangeCreateEligible(tx);
+
+    const created = await service.create(CUSTOMER.sub, MODEL_ID, {
+      ...createInput,
+      title: '  Xe rất êm  ',
+      body: '  Sau hai tháng sử dụng, xe vận hành ổn định và chi phí sạc thấp.  ',
+    } as CreateReviewDto);
+
+    expect(tx.vehicleModel.findUnique).toHaveBeenCalledWith({ where: { id: MODEL_ID }, select: { id: true } });
+    expect(tx.vehicleReview.findUnique).toHaveBeenCalledWith({
+      where: { userId_vehicleModelId: { userId: CUSTOMER.sub, vehicleModelId: MODEL_ID } },
+      select: { id: true },
+    });
+    expect(tx.$queryRaw).toHaveBeenCalledTimes(1);
+    expect(tx.vehicleReview.create).toHaveBeenCalledTimes(1);
+    const createArgs = tx.vehicleReview.create.mock.calls[0][0];
+    expect(createArgs.data).toEqual({
+      userId: CUSTOMER.sub,
+      vehicleModelId: MODEL_ID,
+      rating: 5,
+      title: 'Xe rất êm',
+      body: 'Sau hai tháng sử dụng, xe vận hành ổn định và chi phí sạc thấp.',
+      status: 'PUBLISHED',
+    });
+    expect(createArgs.select.user).toEqual({ select: { name: true } });
+    expect(createArgs.select).not.toHaveProperty('userId');
+    expect(created).toEqual(
+      expect.objectContaining({
+        id: 'review-new',
+        rating: 5,
+        title: 'Xe rất êm',
+        status: 'PUBLISHED',
+        reviewerDisplayName: 'Nguyễn V. A***',
+      }),
+    );
+    expect(created).not.toHaveProperty('userId');
+    expect(created).not.toHaveProperty('user');
+    expect(JSON.stringify(created)).not.toContain(CUSTOMER.sub);
+    expect(JSON.stringify(created)).not.toContain(CUSTOMER.email);
+    expect(JSON.stringify(created)).not.toContain('secret@example.vn');
+    expect(JSON.stringify(created)).not.toContain('Văn');
+    expect(audit.record).toHaveBeenCalledWith(
+      tx,
+      expect.objectContaining({
+        actorId: CUSTOMER.sub,
+        action: 'REVIEW_CREATED',
+        resource: 'VehicleReview',
+        resourceId: 'review-new',
+        meta: { vehicleModelId: MODEL_ID, rating: 5 },
+      }),
+    );
+  });
+
+  it('uses the exact Order -> Quote.config.trimId -> VehicleTrim.modelId purchase linkage and only deposit-backed states', async () => {
+    const { service, tx } = makeService();
+    arrangeCreateEligible(tx);
+
+    await service.create(CUSTOMER.sub, MODEL_ID, createInput);
+
+    const call = tx.$queryRaw.mock.calls[0];
+    const sqlText = (call[0] as TemplateStringsArray).join(' ');
+    expect(sqlText).toContain('FROM "Order" o');
+    expect(sqlText).toContain('JOIN "Quote" q ON q."id" = o."quoteId"');
+    expect(sqlText).toContain('JOIN "VehicleTrim" vt ON vt."id" = (q."config" ->> \'trimId\')');
+    expect(sqlText).toContain('vt."modelId"');
+    expect(sqlText).not.toContain('OrderItem');
+    expect(call[1]).toBe(CUSTOMER.sub);
+    const nestedStatuses = call[2] as { values?: unknown[] };
+    expect(nestedStatuses.values).toEqual([...REVIEW_ELIGIBLE_ORDER_STATUSES]);
+    expect(nestedStatuses.values).toEqual(['DEPOSIT_PAID', 'ALLOCATED', 'DELIVERED']);
+    expect(nestedStatuses.values).not.toContain('PENDING_DEPOSIT');
+    expect(nestedStatuses.values).not.toContain('CANCELLED');
+    expect(call[3]).toBe(MODEL_ID);
+  });
+
+  function arrangeOrderStatusMatrix(tx: ReturnType<typeof makeService>['tx'], orderStatus: string) {
+    tx.vehicleModel.findUnique.mockResolvedValue({ id: MODEL_ID });
+    tx.vehicleReview.findUnique.mockResolvedValue(null);
+    tx.$queryRaw.mockImplementation(async (_strings: TemplateStringsArray, ...values: unknown[]) => {
+      // The nested Prisma.join object carries exactly what the SQL IN (...) list
+      // will contain. This miniature executor therefore keys the matrix off the
+      // implementation's own parameters rather than a copied test constant.
+      const nestedStatuses = values[1] as { values?: string[] };
+      return nestedStatuses.values?.includes(orderStatus) ? [{ orderId: 'order-1' }] : [];
+    });
+    tx.vehicleReview.create.mockImplementation(async (args: { data: Record<string, unknown> }) => reviewRow({ id: `review-${orderStatus}`, ...args.data }));
+  }
+
+  it.each(['DEPOSIT_PAID', 'ALLOCATED', 'DELIVERED'])('permits review creation when the buyer order is %s', async (orderStatus) => {
+    const { service, tx } = makeService();
+    arrangeOrderStatusMatrix(tx, orderStatus);
+
+    await service.create(CUSTOMER.sub, MODEL_ID, createInput);
+
+    expect(tx.vehicleReview.create).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['PENDING_DEPOSIT', 'CANCELLED'])('rejects review creation when the buyer order is %s', async (orderStatus) => {
+    const { service, tx, audit } = makeService();
+    arrangeOrderStatusMatrix(tx, orderStatus);
+
+    const error = await captureError(service.create(CUSTOMER.sub, MODEL_ID, createInput));
+
+    expect(error).toBeInstanceOf(ForbiddenException);
+    expect((error as Error).message).toBe(REVIEW_ERRORS.notEligible);
+    expect((error as Error).message).toContain('REVIEW_NOT_ELIGIBLE');
+    expect(tx.vehicleReview.create).not.toHaveBeenCalled();
+    expect(audit.record).not.toHaveBeenCalled();
+  });
+
+  it('rejects a duplicate review with REVIEW_ALREADY_EXISTS before spending the purchase-eligibility query', async () => {
+    const { service, tx, audit } = makeService();
+    tx.vehicleModel.findUnique.mockResolvedValue({ id: MODEL_ID });
+    tx.vehicleReview.findUnique.mockResolvedValue({ id: 'existing-review' });
+
+    const error = await captureError(service.create(CUSTOMER.sub, MODEL_ID, createInput));
+
+    expect(error).toBeInstanceOf(ConflictException);
+    expect((error as Error).message).toBe(REVIEW_ERRORS.alreadyExists);
+    expect(tx.$queryRaw).not.toHaveBeenCalled();
+    expect(tx.vehicleReview.create).not.toHaveBeenCalled();
+    expect(audit.record).not.toHaveBeenCalled();
+  });
+
+  it('translates a concurrent first-review unique race into REVIEW_ALREADY_EXISTS', async () => {
+    const { service, tx } = makeService();
+    arrangeCreateEligible(tx);
+    tx.vehicleReview.create.mockRejectedValue(p2002);
+
+    const error = await captureError(service.create(CUSTOMER.sub, MODEL_ID, createInput));
+
+    expect(error).toBeInstanceOf(ConflictException);
+    expect((error as Error).message).toBe(REVIEW_ERRORS.alreadyExists);
+  });
+
+  it('returns the machine-prefixed Vietnamese 404 when the vehicle model does not exist', async () => {
+    const { service, tx } = makeService();
+    tx.vehicleModel.findUnique.mockResolvedValue(null);
+
+    const error = await captureError(service.create(CUSTOMER.sub, 'missing-model', createInput));
+
+    expect(error).toBeInstanceOf(NotFoundException);
+    expect((error as Error).message).toBe(REVIEW_ERRORS.vehicleNotFound);
+    expect(tx.vehicleReview.findUnique).not.toHaveBeenCalled();
+    expect(tx.$queryRaw).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [{ ...createInput, rating: 0 }, REVIEW_ERRORS.ratingInvalid],
+    [{ ...createInput, rating: 6 }, REVIEW_ERRORS.ratingInvalid],
+    [{ ...createInput, rating: 4.5 }, REVIEW_ERRORS.ratingInvalid],
+    [{ ...createInput, body: '   ' }, REVIEW_ERRORS.bodyInvalid],
+    [{ ...createInput, body: 'x'.repeat(REVIEW_BODY_MAX_LENGTH + 1) }, REVIEW_ERRORS.bodyInvalid],
+    [{ ...createInput, title: 'x'.repeat(REVIEW_TITLE_MAX_LENGTH + 1) }, REVIEW_ERRORS.titleInvalid],
+  ])('fails closed on invalid service input %# before opening a transaction', async (input, message) => {
+    const { service, prisma } = makeService();
+
+    const error = await captureError(service.create(CUSTOMER.sub, MODEL_ID, input as CreateReviewDto));
+
+    expect(error).toBeInstanceOf(BadRequestException);
+    expect((error as Error).message).toBe(message);
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+});
+
+describe('ReviewsService public listing, masking and aggregation', () => {
+  function arrangePublic(rows: unknown[], groups: Array<{ rating: number; _count: { _all: number } }>, total = rows.length) {
+    const { service, prisma } = makeService();
+    (prisma.vehicleModel.findUnique as unknown as jest.Mock).mockResolvedValue({ id: MODEL_ID, status: 'PUBLISHED' });
+    (prisma.vehicleReview.findMany as unknown as jest.Mock).mockImplementation(async (args: { where: { status: string }; skip?: number; take?: number }) => {
+      const visible = rows.filter((row) => (row as { status: string }).status === args.where.status);
+      return visible.slice(args.skip ?? 0, (args.skip ?? 0) + (args.take ?? visible.length));
+    });
+    (prisma.vehicleReview.count as unknown as jest.Mock).mockResolvedValue(total);
+    (prisma.vehicleReview.groupBy as unknown as jest.Mock).mockResolvedValue(groups);
+    return { service, prisma };
+  }
+
+  it('returns paginated PUBLISHED reviews with exact all-page aggregate math and masked names', async () => {
+    const rows = [
+      reviewRow({ id: 'review-5a', rating: 5, user: { name: 'Nguyễn Văn An', email: 'a@example.vn' } }),
+      reviewRow({ id: 'review-hidden', rating: 1, status: 'HIDDEN', user: { name: 'Hidden Person', email: 'hidden@example.vn' } }),
+      reviewRow({ id: 'review-4', rating: 4, user: { name: 'Trần Thị Bích Ngọc', email: 'b@example.vn' } }),
+    ];
+    const groups = [
+      { rating: 5, _count: { _all: 2 } },
+      { rating: 4, _count: { _all: 1 } },
+      { rating: 1, _count: { _all: 1 } },
+    ];
+    const { service, prisma } = arrangePublic(rows, groups, 4);
+
+    const result = await service.listPublic(MODEL_ID, 1, 2);
+
+    const expectedWhere = { vehicleModelId: MODEL_ID, status: 'PUBLISHED' };
+    expect(prisma.vehicleReview.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expectedWhere,
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        skip: 0,
+        take: 2,
+      }),
+    );
+    expect(prisma.vehicleReview.count).toHaveBeenCalledWith({ where: expectedWhere });
+    expect(prisma.vehicleReview.groupBy).toHaveBeenCalledWith({ by: ['rating'], where: expectedWhere, _count: { _all: true } });
+    expect(result.meta).toEqual({ page: 1, limit: 2, total: 4, pages: 2 });
+    expect(result.data.map((review: { id: string }) => review.id)).toEqual(['review-5a', 'review-4']);
+    expect(result.data.map((review: { id: string }) => review.id)).not.toContain('review-hidden');
+    expect(result.data[0].reviewerDisplayName).toBe('Nguyễn V. A***');
+    expect(result.data[1].reviewerDisplayName).toBe('Trần T. B. N***');
+    expect(result.aggregate).toEqual({
+      averageRating: 3.75,
+      count: 4,
+      distribution: { 1: 1, 2: 0, 3: 0, 4: 1, 5: 2 },
+    });
+    expect(Object.values(result.aggregate.distribution).reduce((sum, count) => sum + count, 0)).toBe(result.aggregate.count);
+
+    const serialized = JSON.stringify(result);
+    for (const leaked of ['userId', 'customer-1', 'a@example.vn', 'b@example.vn', 'hidden@example.vn', 'Hidden Person']) {
+      expect(serialized).not.toContain(leaked);
+    }
+    expect(serialized).not.toContain('Văn An');
+    expect(serialized).not.toContain('Bích Ngọc');
+  });
+
+  it('uses the requested page window and returns zeroed aggregate math when there are no reviews', async () => {
+    const { service, prisma } = arrangePublic([], [], 0);
+
+    const result = await service.listPublic(MODEL_ID, 3, 20);
+
+    expect(prisma.vehicleReview.findMany).toHaveBeenCalledWith(expect.objectContaining({ skip: 40, take: 20 }));
+    expect(result).toEqual({
+      data: [],
+      aggregate: { averageRating: 0, count: 0, distribution: { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 } },
+      meta: { page: 3, limit: 20, total: 0, pages: 0 },
+    });
+  });
+
+  it.each([null, { id: MODEL_ID, status: 'DRAFT' }, { id: MODEL_ID, status: 'ARCHIVED' }])(
+    'does not expose reviews through the public endpoint for missing/unpublished model %s',
+    async (model) => {
+      const { service, prisma } = makeService();
+      (prisma.vehicleModel.findUnique as unknown as jest.Mock).mockResolvedValue(model);
+
+      const error = await captureError(service.listPublic(MODEL_ID));
+
+      expect(error).toBeInstanceOf(NotFoundException);
+      expect((error as Error).message).toBe(REVIEW_ERRORS.vehicleNotFound);
+      expect(prisma.vehicleReview.findMany).not.toHaveBeenCalled();
+      expect(prisma.vehicleReview.groupBy).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    [0, 10],
+    [-1, 10],
+    [1.5, 10],
+    [Number.NaN, 10],
+    [1, 0],
+    [1, 51],
+    [1, 1.5],
+  ])('rejects invalid pagination page=%s limit=%s', async (page, limit) => {
+    const { service, prisma } = makeService();
+
+    const error = await captureError(service.listPublic(MODEL_ID, page, limit));
+
+    expect(error).toBeInstanceOf(BadRequestException);
+    expect((error as Error).message).toBe(REVIEW_ERRORS.paginationInvalid);
+    expect(prisma.vehicleModel.findUnique).not.toHaveBeenCalled();
+  });
+});
+
+describe('ReviewsService owner edit and delete isolation', () => {
+  function arrangeOwned(tx: ReturnType<typeof makeService>['tx'], overrides: Record<string, unknown> = {}) {
+    tx.vehicleReview.findUnique.mockResolvedValue({ id: REVIEW_ID, userId: CUSTOMER.sub, status: 'PUBLISHED', vehicleModelId: MODEL_ID, ...overrides });
+  }
+
+  it('edits rating/title/body atomically for the owner without changing moderation status', async () => {
+    const { service, tx, audit } = makeService();
+    arrangeOwned(tx, { status: 'HIDDEN' });
+    tx.vehicleReview.updateMany.mockResolvedValue({ count: 1 });
+    tx.vehicleReview.findUniqueOrThrow.mockResolvedValue(reviewRow({ status: 'HIDDEN', rating: 4, title: 'Cập nhật', body: 'Nội dung mới' }));
+
+    const updated = await service.updateOwn(CUSTOMER.sub, REVIEW_ID, {
+      rating: 4,
+      title: '  Cập nhật  ',
+      body: '  Nội dung mới  ',
+    } as UpdateReviewDto);
+
+    expect(tx.vehicleReview.updateMany).toHaveBeenCalledWith({
+      where: { id: REVIEW_ID, userId: CUSTOMER.sub },
+      data: { rating: 4, title: 'Cập nhật', body: 'Nội dung mới' },
+    });
+    const data = tx.vehicleReview.updateMany.mock.calls[0][0].data as Record<string, unknown>;
+    expect(data).not.toHaveProperty('status');
+    expect(updated).toEqual(expect.objectContaining({ status: 'HIDDEN', rating: 4, reviewerDisplayName: 'Nguyễn V. A***' }));
+    expect(updated).not.toHaveProperty('userId');
+    expect(audit.record).toHaveBeenCalledWith(
+      tx,
+      expect.objectContaining({
+        actorId: CUSTOMER.sub,
+        action: 'REVIEW_UPDATED',
+        resource: 'VehicleReview',
+        resourceId: REVIEW_ID,
+        meta: expect.objectContaining({ vehicleModelId: MODEL_ID, status: 'HIDDEN', fields: ['rating', 'title', 'body'] }),
+      }),
+    );
+  });
+
+  it('does not expose or mutate another customer review on edit', async () => {
+    const { service, tx, audit } = makeService();
+    arrangeOwned(tx, { userId: OTHER_CUSTOMER });
+
+    const error = await captureError(service.updateOwn(CUSTOMER.sub, REVIEW_ID, { rating: 4 } as UpdateReviewDto));
+
+    expect(error).toBeInstanceOf(ForbiddenException);
+    expect((error as Error).message).toBe(REVIEW_ERRORS.forbidden);
+    expect(tx.vehicleReview.updateMany).not.toHaveBeenCalled();
+    expect(audit.record).not.toHaveBeenCalled();
+  });
+
+  it('returns REVIEW_NOT_FOUND for a missing edit target and REVIEW_NOTHING_TO_UPDATE for an empty patch', async () => {
+    const { service, tx, prisma } = makeService();
+    tx.vehicleReview.findUnique.mockResolvedValue(null);
+
+    const missing = await captureError(service.updateOwn(CUSTOMER.sub, 'missing', { rating: 4 } as UpdateReviewDto));
+    expect(missing).toBeInstanceOf(NotFoundException);
+    expect((missing as Error).message).toBe(REVIEW_ERRORS.notFound);
+
+    const empty = await captureError(service.updateOwn(CUSTOMER.sub, REVIEW_ID, {} as UpdateReviewDto));
+    expect(empty).toBeInstanceOf(BadRequestException);
+    expect((empty as Error).message).toBe(REVIEW_ERRORS.nothingToUpdate);
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1); // only the missing-target call opened a transaction
+  });
+
+  it('hard-deletes only the owner row and audits the deletion inside the same transaction', async () => {
+    const { service, tx, audit } = makeService();
+    arrangeOwned(tx);
+    tx.vehicleReview.deleteMany.mockResolvedValue({ count: 1 });
+
+    const result = await service.deleteOwn(CUSTOMER.sub, REVIEW_ID);
+
+    expect(tx.vehicleReview.deleteMany).toHaveBeenCalledWith({ where: { id: REVIEW_ID, userId: CUSTOMER.sub } });
+    expect(tx.vehicleReview.updateMany).not.toHaveBeenCalled();
+    expect(result).toEqual({ id: REVIEW_ID, deleted: true });
+    expect(audit.record).toHaveBeenCalledWith(
+      tx,
+      expect.objectContaining({
+        actorId: CUSTOMER.sub,
+        action: 'REVIEW_DELETED',
+        resource: 'VehicleReview',
+        resourceId: REVIEW_ID,
+        meta: { vehicleModelId: MODEL_ID, status: 'PUBLISHED' },
+      }),
+    );
+  });
+
+  it('does not expose or mutate another customer review on delete', async () => {
+    const { service, tx, audit } = makeService();
+    arrangeOwned(tx, { userId: OTHER_CUSTOMER });
+
+    const error = await captureError(service.deleteOwn(CUSTOMER.sub, REVIEW_ID));
+
+    expect(error).toBeInstanceOf(ForbiddenException);
+    expect((error as Error).message).toBe(REVIEW_ERRORS.forbidden);
+    expect(tx.vehicleReview.deleteMany).not.toHaveBeenCalled();
+    expect(audit.record).not.toHaveBeenCalled();
+  });
+
+  it('fails closed when a concurrent delete wins the owner delete race', async () => {
+    const { service, tx, audit } = makeService();
+    arrangeOwned(tx);
+    tx.vehicleReview.deleteMany.mockResolvedValue({ count: 0 });
+
+    const error = await captureError(service.deleteOwn(CUSTOMER.sub, REVIEW_ID));
+
+    expect(error).toBeInstanceOf(NotFoundException);
+    expect((error as Error).message).toBe(REVIEW_ERRORS.notFound);
+    expect(audit.record).not.toHaveBeenCalled();
+  });
+});
+
+describe('ReviewsService admin moderation', () => {
+  function arrangeModeration(tx: ReturnType<typeof makeService>['tx'], status: string, claimCount = 1) {
+    tx.vehicleReview.findUnique.mockResolvedValue({ id: REVIEW_ID, status, vehicleModelId: MODEL_ID });
+    tx.vehicleReview.updateMany.mockResolvedValue({ count: claimCount });
+    tx.vehicleReview.findUniqueOrThrow.mockImplementation(async () => reviewRow({ status: status === 'PUBLISHED' ? 'HIDDEN' : 'PUBLISHED' }));
+  }
+
+  it('hides a PUBLISHED review through one conditional transition and writes REVIEW_HIDDEN audit', async () => {
+    const { service, tx, audit } = makeService();
+    arrangeModeration(tx, 'PUBLISHED');
+
+    const result = await service.hideForAdmin(ADMIN, REVIEW_ID);
+
+    expect(tx.vehicleReview.updateMany).toHaveBeenCalledWith({ where: { id: REVIEW_ID, status: 'PUBLISHED' }, data: { status: 'HIDDEN' } });
+    expect(result).toEqual(expect.objectContaining({ id: REVIEW_ID, status: 'HIDDEN' }));
+    expect(result).not.toHaveProperty('userId');
+    expect(audit.record).toHaveBeenCalledWith(
+      tx,
+      expect.objectContaining({
+        actorId: ADMIN.sub,
+        action: 'REVIEW_HIDDEN',
+        resource: 'VehicleReview',
+        resourceId: REVIEW_ID,
+        meta: { vehicleModelId: MODEL_ID, from: 'PUBLISHED', to: 'HIDDEN' },
+      }),
+    );
+  });
+
+  it('publishes a HIDDEN review through one conditional transition and writes REVIEW_PUBLISHED audit', async () => {
+    const { service, tx, audit } = makeService();
+    arrangeModeration(tx, 'HIDDEN');
+
+    const result = await service.publishForAdmin(ADMIN, REVIEW_ID);
+
+    expect(tx.vehicleReview.updateMany).toHaveBeenCalledWith({ where: { id: REVIEW_ID, status: 'HIDDEN' }, data: { status: 'PUBLISHED' } });
+    expect(result).toEqual(expect.objectContaining({ id: REVIEW_ID, status: 'PUBLISHED' }));
+    expect(audit.record).toHaveBeenCalledWith(
+      tx,
+      expect.objectContaining({ actorId: ADMIN.sub, action: 'REVIEW_PUBLISHED', meta: { vehicleModelId: MODEL_ID, from: 'HIDDEN', to: 'PUBLISHED' } }),
+    );
+  });
+
+  it.each(['CUSTOMER', 'SELLER', 'DEALER_MANAGER'])('fails closed for moderation role %s before querying', async (role) => {
+    const { service, prisma, tx } = makeService();
+
+    const error = await captureError(service.hideForAdmin({ ...ADMIN, role }, REVIEW_ID));
+
+    expect(error).toBeInstanceOf(ForbiddenException);
+    expect((error as Error).message).toBe(REVIEW_ERRORS.forbidden);
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+    expect(tx.vehicleReview.findUnique).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['hide', 'HIDDEN'],
+    ['publish', 'PUBLISHED'],
+  ])('rejects a repeated %s transition from %s with REVIEW_INVALID_STATE', async (operation, status) => {
+    const { service, tx, audit } = makeService();
+    arrangeModeration(tx, status);
+
+    const error = await captureError(operation === 'hide' ? service.hideForAdmin(ADMIN, REVIEW_ID) : service.publishForAdmin(ADMIN, REVIEW_ID));
+
+    expect(error).toBeInstanceOf(ConflictException);
+    expect((error as Error).message).toBe(REVIEW_ERRORS.invalidState);
+    expect(tx.vehicleReview.updateMany).not.toHaveBeenCalled();
+    expect(audit.record).not.toHaveBeenCalled();
+  });
+
+  it('does not audit when a concurrent moderator wins the transition race', async () => {
+    const { service, tx, audit } = makeService();
+    arrangeModeration(tx, 'PUBLISHED', 0);
+
+    const error = await captureError(service.hideForAdmin(ADMIN, REVIEW_ID));
+
+    expect(error).toBeInstanceOf(ConflictException);
+    expect((error as Error).message).toBe(REVIEW_ERRORS.invalidState);
+    expect(tx.vehicleReview.findUniqueOrThrow).not.toHaveBeenCalled();
+    expect(audit.record).not.toHaveBeenCalled();
+  });
+
+  it('returns the machine-prefixed Vietnamese 404 for a missing moderation target', async () => {
+    const { service, tx } = makeService();
+    tx.vehicleReview.findUnique.mockResolvedValue(null);
+
+    const error = await captureError(service.hideForAdmin(ADMIN, 'missing'));
+
+    expect(error).toBeInstanceOf(NotFoundException);
+    expect((error as Error).message).toBe(REVIEW_ERRORS.notFound);
+    expect(tx.vehicleReview.updateMany).not.toHaveBeenCalled();
+  });
+});
