@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Calendar, LogOut, Menu, Moon, ReceiptText, Search, ShieldCheck, Store, Sun, User as UserIcon, X } from "lucide-react";
 import { useStorefront } from "@/components/storefront/storefront-context";
+import { NotificationBell } from "@/components/notifications/NotificationBell";
 import { BRAND_MARK_IMAGE } from "@/lib/car-assets";
 import { useAuth } from "@/hooks/useAuth";
 import {
@@ -19,7 +20,7 @@ import { STORAGE_KEYS } from "@/lib/storage-keys";
 
 export function Header() {
   const pathname = usePathname() ?? "/";
-  const { user, isLoggedIn, logout } = useAuth();
+  const { user, token, isLoggedIn, logout } = useAuth();
   const { overlay, theme, vehicles, openMenu, toggleNarrow, openTool, dismiss, toggleTheme } = useStorefront();
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
@@ -73,6 +74,8 @@ export function Header() {
           Đặt lái thử
         </Link>
         {isLoggedIn ? (
+          <>
+          <NotificationBell token={token} />
           <div className="relative" ref={dropdownRef}>
             <button type="button" aria-expanded={userMenuOpen} aria-label="Tài khoản" onClick={() => setUserMenuOpen((open) => !open)} className={`rounded-full px-2 py-1 text-xs font-semibold ${dark ? "bg-white/10" : "bg-slate-100"}`}>
               {user?.name?.[0]?.toUpperCase() ?? "U"}
@@ -102,6 +105,7 @@ export function Header() {
               </div>
             )}
           </div>
+          </>
         ) : (
           <Link href="/login" aria-label="Đăng nhập Lạc Việt ID" className={`flex h-8 w-8 items-center justify-center rounded-full ${dark ? "bg-white/10" : "bg-slate-100"}`}>
             <UserIcon className="h-4 w-4" />

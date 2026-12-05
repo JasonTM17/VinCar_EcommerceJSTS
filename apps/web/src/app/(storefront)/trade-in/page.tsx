@@ -1,12 +1,22 @@
 "use client";
 
-import { use, useEffect, useMemo, useState } from "react";
+import { use, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { AlertCircle, ArrowLeftRight, CheckCircle2, Loader2 } from "lucide-react";
+import { AlertCircle, ArrowLeftRight, CheckCircle2, ImagePlus, Loader2, X } from "lucide-react";
+import { upload } from "@vercel/blob/client";
 import { apiFetch } from "@/lib/api";
 import { apiErrorMessageVi } from "@/lib/api-error-vi";
 import { STORAGE_KEYS } from "@/lib/storage-keys";
+import {
+  TRADE_IN_UPLOAD_ACCEPT,
+  TRADE_IN_UPLOAD_MAX_FILES,
+  detectImageTypeFromMagicBytes,
+  extensionForImageType,
+  tradeInFileRejectionVi,
+  tradeInUploadCountRejection,
+  validateTradeInFileMeta,
+} from "@/lib/trade-in-upload.ts";
 
 type Dealer = { id: string; name: string; province: string; city: string; address: string; phone: string };
 type TradeInCreated = {
@@ -44,6 +54,21 @@ function parsePhotoInput(value: string): string[] {
     .filter(Boolean);
 }
 
+type PhotoItem = {
+  /** React key and the uuid inside the blob pathname — one random mint per file. */
+  key: string;
+  fileName: string;
+  status: "uploading" | "confirming" | "ready" | "error";
+  /** 0–100 while status is "uploading". */
+  progress: number;
+  /** Local object URL for the thumbnail; revoked on removal. Absent on pre-rejected files. */
+  previewUrl: string | null;
+  /** Confirmed blob URL once status is "ready". */
+  url?: string;
+  /** vi-VN per-file failure copy once status is "error". */
+  error?: string;
+};
+
 export default function TradeInPage({
   searchParams,
 }: {
@@ -67,6 +92,14 @@ export default function TradeInPage({
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
+  // Photo upload state. `uploadAvailable` is tri-state: null while the probe is
+  // in flight so the picker never flashes in and out, false when the server
+  // reports the feature unconfigured — the manual URL input below stays either way.
+  const [uploadAvailable, setUploadAvailable] = useState<boolean | null>(null);
+  const [photoItems, setPhotoItems] = useState<PhotoItem[]>([]);
+  const [photoError, setPhotoError] = useState("");
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
   function loadDealers() {
     setDealersError(false);
     apiFetch<Dealer[]>("/dealers")
@@ -84,7 +117,131 @@ export default function TradeInPage({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sp?.dealerId]);
 
+  // One availability probe per mount against our own server route (never the
+  // Nest API). Any failure means "unavailable": the picker stays hidden and the
+  // manual URL input — always rendered — is the honest fallback.
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/uploads/trade-in")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { available?: unknown } | null) => {
+        if (!cancelled) setUploadAvailable(data?.available === true);
+      })
+      .catch(() => {
+        if (!cancelled) setUploadAvailable(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  function patchPhotoItem(key: string, patch: Partial<PhotoItem>) {
+    setPhotoItems((items) => items.map((item) => (item.key === key ? { ...item, ...patch } : item)));
+  }
+
+  function removePhotoItem(key: string) {
+    setPhotoItems((items) => {
+      const target = items.find((item) => item.key === key);
+      if (target?.previewUrl) URL.revokeObjectURL(target.previewUrl);
+      return items.filter((item) => item.key !== key);
+    });
+  }
+
+  /**
+   * Per-file pipeline: magic bytes are read locally first (instant honest
+   * feedback — the detected type, never the browser-reported MIME, decides the
+   * extension and content type), then the bytes travel straight to blob storage
+   * with a server-minted constrained token, then the server confirm endpoint
+   * re-validates the stored bytes before the URL may join the photos array.
+   */
+  async function uploadOneFile(file: File, key: string, token: string) {
+    const fail = (message: string) => patchPhotoItem(key, { status: "error", error: message });
+    try {
+      const head = new Uint8Array(await file.slice(0, 12).arrayBuffer());
+      const detected = detectImageTypeFromMagicBytes(head);
+      if (!detected) {
+        fail(tradeInFileRejectionVi("MAGIC"));
+        return;
+      }
+      const pathname = `trade-in/${key}.${extensionForImageType(detected)}`;
+      const result = await upload(pathname, file, {
+        access: "public",
+        handleUploadUrl: "/api/uploads/trade-in",
+        headers: { authorization: `Bearer ${token}` },
+        contentType: detected,
+        onUploadProgress: ({ percentage }) => {
+          patchPhotoItem(key, { progress: Math.round(percentage) });
+        },
+      });
+      patchPhotoItem(key, { status: "confirming", progress: 100 });
+      const res = await fetch("/api/uploads/trade-in/confirm", {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
+        body: JSON.stringify({ url: result.url }),
+      });
+      if (!res.ok) {
+        // UI copy stays client-controlled per the repo's vi-VN error policy; the
+        // route's own vi-VN body serves non-browser API consumers.
+        if (res.status === 401) {
+          fail("Phiên đăng nhập không hợp lệ hoặc đã hết hạn. Vui lòng đăng nhập lại.");
+        } else if (res.status === 422) {
+          fail(tradeInFileRejectionVi("MAGIC"));
+        } else {
+          fail("Không xác nhận được ảnh vừa tải lên. Vui lòng thử lại.");
+        }
+        return;
+      }
+      patchPhotoItem(key, { status: "ready", url: result.url });
+    } catch {
+      fail("Không tải được ảnh lên. Vui lòng kiểm tra kết nối mạng rồi thử lại.");
+    }
+  }
+
+  function handleFilesSelected(fileList: FileList | null) {
+    setPhotoError("");
+    if (!fileList || fileList.length === 0) return;
+    const token = localStorage.getItem(STORAGE_KEYS.token);
+    if (!token) {
+      setPhotoError("Vui lòng đăng nhập để tải ảnh xe lên.");
+      return;
+    }
+    const files = Array.from(fileList);
+    // Error tiles are not photos — only in-flight and successful uploads consume the cap.
+    const activeCount = photoItems.filter((item) => item.status !== "error").length;
+    if (tradeInUploadCountRejection(activeCount, files.length)) {
+      setPhotoError(tradeInFileRejectionVi("COUNT"));
+      return;
+    }
+    for (const file of files) {
+      const key = crypto.randomUUID();
+      const rejection = validateTradeInFileMeta({ size: file.size, type: file.type });
+      if (rejection) {
+        setPhotoItems((items) => [
+          ...items,
+          { key, fileName: file.name, status: "error", progress: 0, previewUrl: null, error: tradeInFileRejectionVi(rejection) },
+        ]);
+        continue;
+      }
+      setPhotoItems((items) => [
+        ...items,
+        { key, fileName: file.name, status: "uploading", progress: 0, previewUrl: URL.createObjectURL(file) },
+      ]);
+      void uploadOneFile(file, key, token);
+    }
+  }
+
   const photoUrls = useMemo(() => parsePhotoInput(photosText), [photosText]);
+  const uploadedPhotoUrls = useMemo(
+    () => photoItems.flatMap((item) => (item.status === "ready" && item.url ? [item.url] : [])),
+    [photoItems],
+  );
+  const uploadsInFlight = photoItems.some((item) => item.status === "uploading" || item.status === "confirming");
+  /**
+   * Everything the API receives: confirmed uploads first, then the manual lines.
+   * Intentionally NOT pre-deduped — duplicate detection stays a validation error
+   * so a mistyped repeated line is never silently dropped from the submission.
+   */
+  const allPhotoUrls = useMemo(() => [...uploadedPhotoUrls, ...photoUrls], [uploadedPhotoUrls, photoUrls]);
   const selectedDealer = dealers.find((dealer) => dealer.id === dealerId);
   const mileageDisplay = useMemo(() => {
     if (!/^\d+$/.test(mileageKm.trim())) return mileageKm.trim() || "—";
@@ -156,15 +313,20 @@ export default function TradeInPage({
         return;
       }
 
-      if (photoUrls.length > MAX_PHOTOS) {
-        setError(`Vui lòng nhập tối đa ${MAX_PHOTOS} đường dẫn ảnh.`);
+      if (uploadsInFlight) {
+        setError("Vui lòng đợi các ảnh tải lên xong rồi gửi yêu cầu.");
         return;
       }
-      if (new Set(photoUrls).size !== photoUrls.length) {
+
+      if (allPhotoUrls.length > MAX_PHOTOS) {
+        setError(`Tổng số ảnh (tải lên và đường dẫn) tối đa ${MAX_PHOTOS} ảnh.`);
+        return;
+      }
+      if (new Set(allPhotoUrls).size !== allPhotoUrls.length) {
         setError("Các đường dẫn ảnh không được trùng nhau.");
         return;
       }
-      if (photoUrls.some((url) => !isHttpUrl(url))) {
+      if (allPhotoUrls.some((url) => !isHttpUrl(url))) {
         setError("Mỗi đường dẫn ảnh phải bắt đầu bằng http:// hoặc https://.");
         return;
       }
@@ -179,7 +341,7 @@ export default function TradeInPage({
           mileageKm: mileageNumber,
           ...(plateValue ? { plate: plateValue } : {}),
           ...(notesValue ? { conditionNotes: notesValue } : {}),
-          ...(photoUrls.length > 0 ? { photos: photoUrls } : {}),
+          ...(allPhotoUrls.length > 0 ? { photos: allPhotoUrls } : {}),
           ...(dealerId ? { dealerId } : {}),
         }),
       });
@@ -367,13 +529,104 @@ export default function TradeInPage({
                 </div>
               </div>
 
-              <div className="bg-white p-6 rounded-3xl border border-slate-200 space-y-3 shadow-sm">
+              <div className="bg-white p-6 rounded-3xl border border-slate-200 space-y-4 shadow-sm">
                 <h3 className="text-xs font-bold text-slate-950 uppercase tracking-wider flex items-center gap-2">
                   <span className="w-5 h-5 rounded-full bg-slate-950 text-white text-[11px] flex items-center justify-center">
                     2
                   </span>
                   Ảnh xe
                 </h3>
+
+                {uploadAvailable && (
+                  <div>
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      accept={TRADE_IN_UPLOAD_ACCEPT}
+                      multiple
+                      className="hidden"
+                      aria-hidden="true"
+                      tabIndex={-1}
+                      onChange={(e) => {
+                        handleFilesSelected(e.target.files);
+                        // Same-file reselection must fire onChange again.
+                        e.target.value = "";
+                      }}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => fileInputRef.current?.click()}
+                      disabled={loading}
+                      className="w-full border-2 border-dashed border-slate-300 hover:border-[#0066CC] rounded-2xl px-4 py-5 text-xs font-semibold text-slate-700 hover:text-[#0066CC] transition-colors flex flex-col items-center gap-2 cursor-pointer disabled:opacity-50"
+                    >
+                      <ImagePlus className="w-6 h-6" />
+                      <span>Chọn hoặc chụp ảnh xe</span>
+                      <span className="text-[11px] font-normal text-slate-500">
+                        Tối đa {TRADE_IN_UPLOAD_MAX_FILES} ảnh, mỗi ảnh 5MB — JPEG, PNG hoặc WebP
+                      </span>
+                    </button>
+                  </div>
+                )}
+
+                {uploadAvailable === false && (
+                  <p className="text-[11px] text-slate-500">
+                    Tải ảnh trực tiếp tạm thời chưa khả dụng — bạn vẫn có thể dán đường dẫn ảnh bên dưới.
+                  </p>
+                )}
+
+                {photoItems.length > 0 && (
+                  <ul className="grid grid-cols-3 sm:grid-cols-4 gap-3">
+                    {photoItems.map((item) => (
+                      <li key={item.key} className="relative aspect-square">
+                        <div
+                          className={`w-full h-full rounded-xl border overflow-hidden bg-slate-100 flex items-center justify-center ${
+                            item.status === "error" ? "border-red-300" : "border-slate-200"
+                          }`}
+                        >
+                          {item.previewUrl ? (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img src={item.previewUrl} alt={item.fileName} className="w-full h-full object-cover" />
+                          ) : (
+                            <AlertCircle className="w-6 h-6 text-red-400" />
+                          )}
+                          {(item.status === "uploading" || item.status === "confirming") && (
+                            <div className="absolute inset-0 bg-slate-950/55 flex flex-col items-center justify-center gap-1 text-white">
+                              <Loader2 className="w-5 h-5 animate-spin" />
+                              <span className="text-[10px] font-semibold">
+                                {item.status === "uploading" ? `${item.progress}%` : "Đang kiểm tra..."}
+                              </span>
+                            </div>
+                          )}
+                          {item.status === "error" && item.previewUrl && (
+                            <div className="absolute inset-0 bg-red-950/55 flex items-center justify-center">
+                              <AlertCircle className="w-6 h-6 text-red-200" />
+                            </div>
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => removePhotoItem(item.key)}
+                          aria-label={`Xóa ảnh ${item.fileName}`}
+                          className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-slate-950 text-white flex items-center justify-center hover:bg-red-600 transition-colors cursor-pointer"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                        {item.status === "error" && item.error && (
+                          <p className="absolute inset-x-0 bottom-0 bg-red-600/90 text-white text-[9px] leading-tight font-semibold px-1.5 py-1 rounded-b-xl">
+                            {item.error}
+                          </p>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+
+                {photoError && (
+                  <p className="text-[11px] text-red-600 font-semibold flex items-center gap-1.5">
+                    <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                    <span>{photoError}</span>
+                  </p>
+                )}
 
                 <div>
                   <label htmlFor="tradein-photos" className="block text-[11px] text-slate-600 mb-1 font-semibold">
@@ -387,7 +640,7 @@ export default function TradeInPage({
                     rows={4}
                     className="w-full bg-slate-50 border border-slate-300 rounded-xl px-4 py-2.5 text-xs text-slate-800 focus:border-[#0066CC] outline-none resize-none font-mono"
                   />
-                  <p className="mt-1 text-[11px] text-slate-500">Mỗi dòng một đường dẫn http(s), tối đa 12 ảnh.</p>
+                  <p className="mt-1 text-[11px] text-slate-500">Mỗi dòng một đường dẫn http(s) — tổng cộng tối đa 12 ảnh.</p>
                 </div>
               </div>
 
@@ -443,7 +696,7 @@ export default function TradeInPage({
                 <button
                   type="button"
                   onClick={submit}
-                  disabled={loading}
+                  disabled={loading || uploadsInFlight}
                   className="w-full bg-slate-950 hover:bg-[#0066CC] text-white text-xs font-semibold py-3.5 rounded-full shadow transition-all disabled:opacity-50 flex items-center justify-center gap-2 cursor-pointer"
                 >
                   {loading ? (
@@ -490,7 +743,7 @@ export default function TradeInPage({
               </div>
               <div className="flex justify-between gap-3">
                 <span className="text-slate-500">Ảnh:</span>
-                <strong className="text-right">{photoUrls.length.toLocaleString("vi-VN")}</strong>
+                <strong className="text-right">{allPhotoUrls.length.toLocaleString("vi-VN")}</strong>
               </div>
               <div className="flex justify-between gap-3">
                 <span className="text-slate-500">Đại lý:</span>

@@ -28,7 +28,10 @@ function contentSecurityPolicy() {
     "frame-ancestors 'none'",
     "form-action 'self'",
     "object-src 'none'",
-    `connect-src 'self' blob: ${apiOrigin()}`,
+    // https://vercel.com is the Vercel Blob client-upload data plane: trade-in
+    // photo bytes travel browser → that API directly (never through this
+    // server), so the exact host is whitelisted next to the app API origin.
+    `connect-src 'self' blob: ${apiOrigin()} https://vercel.com`,
     "img-src 'self' data: blob: https:",
     // 'wasm-unsafe-eval' (not 'unsafe-eval') — the GLB viewer's Draco/meshopt
     // decoders instantiate WebAssembly; full JS eval stays blocked.

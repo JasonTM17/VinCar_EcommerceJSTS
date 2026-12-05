@@ -1,20 +1,40 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { Loader2, PenLine } from "lucide-react";
+import { Loader2, PenLine, Pencil, Trash2 } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
-import { apiFetch } from "@/lib/api";
+import { ApiError, apiFetch } from "@/lib/api";
 import { apiErrorMessageVi } from "@/lib/api-error-vi";
 import { ReviewForm } from "./ReviewForm";
+import { ReviewEditForm } from "./ReviewEditForm";
+import { ReviewDeleteConfirm } from "./ReviewDeleteConfirm";
 import { ReviewList, ReviewPagination } from "./ReviewList";
 import { ReviewSummary } from "./ReviewSummary";
-import { REVIEW_PAGE_SIZE, type ReviewListResponse } from "./review-types";
+import { reviewMutationErrorMessageVi } from "./review-utils";
+import {
+  REVIEW_PAGE_SIZE,
+  type OwnedReviewListItem,
+  type OwnedReviewResponse,
+  type ReviewListResponse,
+  type VehicleReview,
+} from "./review-types";
 
 interface ReviewsSectionProps {
   modelId: string;
   vehicleSlug: string;
 }
+
+const OWN_REVIEW_STATUS_STYLE: Record<string, { label: string; badgeClass: string }> = {
+  PUBLISHED: {
+    label: "Đang hiển thị",
+    badgeClass: "border-emerald-200 bg-emerald-50 text-emerald-700",
+  },
+  HIDDEN: {
+    label: "Đang ẩn",
+    badgeClass: "border-black/10 bg-black/[0.04] text-[#666666]",
+  },
+};
 
 function ReviewSummarySkeleton() {
   return (
@@ -43,6 +63,18 @@ export function ReviewsSection({ modelId, vehicleSlug }: ReviewsSectionProps) {
   const [reloadKey, setReloadKey] = useState(0);
   const [formOpen, setFormOpen] = useState(false);
   const [notice, setNotice] = useState("");
+  // Owner identification: GET /me/reviews is the only honest ownership source —
+  // the public list deliberately exposes masked names and no user ids.
+  // `null` means "unknown yet" (still loading or never fetched); a failed fetch
+  // degrades the section to the legacy create-only surface instead of guessing.
+  const [ownReviews, setOwnReviews] = useState<OwnedReviewListItem[] | null>(null);
+  const [ownResolved, setOwnResolved] = useState(false);
+  const [ownReloadKey, setOwnReloadKey] = useState(0);
+  const [editingOwn, setEditingOwn] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<VehicleReview | null>(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
+  const formCardRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -70,13 +102,53 @@ export function ReviewsSection({ modelId, vehicleSlug }: ReviewsSectionProps) {
     };
   }, [modelId, page, reloadKey]);
 
+  useEffect(() => {
+    if (!token) {
+      setOwnReviews(null);
+      setOwnResolved(false);
+      return;
+    }
+    let cancelled = false;
+    apiFetch<OwnedReviewListItem[]>("/me/reviews", { token })
+      .then((rows) => {
+        if (cancelled) return;
+        setOwnReviews(Array.isArray(rows) ? rows : []);
+        setOwnResolved(true);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        // Ownership stays unknown: the section keeps the legacy create-only
+        // surface, and a duplicate create still fails honestly with the
+        // server's verbatim REVIEW_ALREADY_EXISTS message.
+        setOwnReviews(null);
+        setOwnResolved(true);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [token, ownReloadKey]);
+
+  useEffect(() => {
+    if (editingOwn) formCardRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }, [editingOwn]);
+
   function retry() {
     setReloadKey((current) => current + 1);
+  }
+
+  function reloadOwn() {
+    setOwnReloadKey((current) => current + 1);
   }
 
   function handleCreated() {
     setFormOpen(false);
     setNotice("Đã gửi đánh giá.");
+    // Until the owner refetch resolves, the card falls back to its spinner —
+    // showing the "Viết đánh giá" button again for a user who just reviewed
+    // would be a lie the server would reject with REVIEW_ALREADY_EXISTS.
+    setOwnResolved(false);
+    reloadOwn();
     if (page !== 1) setPage(1);
     else retry();
   }
@@ -86,11 +158,64 @@ export function ReviewsSection({ modelId, vehicleSlug }: ReviewsSectionProps) {
     logout();
   }
 
-  const loginHref = `/login?next=${encodeURIComponent(`/vehicles/${vehicleSlug}`)}`;
+  // The composite unique key caps ownership at one review per model, so the
+  // first match is the only possible one.
+  const ownReview = ownReviews?.find((review) => review.vehicleModelId === modelId) ?? null;
+  const ownReviewIds = ownReview ? new Set([ownReview.id]) : undefined;
 
-  // The public list deliberately exposes only masked reviewer names, and the API
-  // has no /me/reviews own-list endpoint. Owner edit/delete controls therefore
-  // cannot be identified honestly on this page and are intentionally absent.
+  function startEditOwn() {
+    setNotice("");
+    setFormOpen(false);
+    setEditingOwn(true);
+  }
+
+  function handleUpdated(updated: OwnedReviewResponse) {
+    // The PATCH response is authoritative but does not embed the vehicle model;
+    // merging preserves it. Moderation status is part of the response, so a
+    // HIDDEN review never flips to looking published after an edit.
+    setOwnReviews((current) =>
+      current ? current.map((row) => (row.id === updated.id ? { ...row, ...updated } : row)) : current,
+    );
+    setEditingOwn(false);
+    setNotice("Đã cập nhật đánh giá.");
+    retry();
+  }
+
+  function requestDeleteOwn(review: VehicleReview) {
+    setNotice("");
+    setDeleteError("");
+    setDeleteTarget(review);
+  }
+
+  async function confirmDeleteOwn() {
+    if (!token || !deleteTarget) return;
+    setDeleteBusy(true);
+    setDeleteError("");
+    try {
+      await apiFetch(`/reviews/${encodeURIComponent(deleteTarget.id)}`, { method: "DELETE", token });
+      setOwnReviews((current) => (current ? current.filter((row) => row.id !== deleteTarget.id) : current));
+      setEditingOwn(false);
+      setDeleteTarget(null);
+      setNotice("Đã xóa đánh giá.");
+      retry();
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) handleAuthExpired();
+      setDeleteError(reviewMutationErrorMessageVi(error));
+    } finally {
+      setDeleteBusy(false);
+    }
+  }
+
+  const loginHref = `/login?next=${encodeURIComponent(`/vehicles/${vehicleSlug}`)}`;
+  const ownStatusBadge = ownReview
+    ? (OWN_REVIEW_STATUS_STYLE[ownReview.status] ?? {
+        // Unknown future moderation states degrade to a Vietnamese generic —
+        // never render the raw API enum customer-facing.
+        label: "Đang xử lý",
+        badgeClass: "border-black/10 bg-black/[0.04] text-[#666666]",
+      })
+    : null;
+
   return (
     <section id="reviews" className="border-t border-black/[0.04] bg-[#F2F2F2] px-4 py-20 sm:px-6 lg:px-8 lg:py-24">
       <div className="mx-auto max-w-[1280px]">
@@ -112,8 +237,8 @@ export function ReviewsSection({ modelId, vehicleSlug }: ReviewsSectionProps) {
             {payload ? <ReviewSummary aggregate={payload.aggregate} /> : null}
             {!payload && !listError ? <ReviewSummarySkeleton /> : null}
 
-            <div className="mt-6 rounded-[24px] bg-white p-5 shadow-[0_18px_48px_-22px_rgba(0,0,0,0.08)] sm:p-6">
-              {authLoading ? (
+            <div ref={formCardRef} className="mt-6 rounded-[24px] bg-white p-5 shadow-[0_18px_48px_-22px_rgba(0,0,0,0.08)] sm:p-6">
+              {authLoading || (token && !ownResolved) ? (
                 <div className="flex min-h-12 items-center justify-center" aria-live="polite">
                   <Loader2 className="h-5 w-5 animate-spin text-[#FF1B2D]" aria-hidden="true" />
                   <span className="sr-only">Đang kiểm tra đăng nhập</span>
@@ -125,7 +250,53 @@ export function ReviewsSection({ modelId, vehicleSlug }: ReviewsSectionProps) {
                       {notice}
                     </p>
                   ) : null}
-                  {formOpen ? (
+                  {ownReview && editingOwn ? (
+                    <ReviewEditForm
+                      reviewId={ownReview.id}
+                      token={token}
+                      initialRating={ownReview.rating}
+                      initialTitle={ownReview.title}
+                      initialBody={ownReview.body}
+                      onUpdated={handleUpdated}
+                      onCancel={() => setEditingOwn(false)}
+                      onAuthExpired={handleAuthExpired}
+                    />
+                  ) : ownReview ? (
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="text-xs font-bold tracking-[0.04em] text-[#666666]">Đánh giá của bạn</p>
+                        {ownStatusBadge ? (
+                          <span className={`rounded-full border px-2.5 py-1 text-[10px] font-bold tracking-[0.02em] ${ownStatusBadge.badgeClass}`}>
+                            {ownStatusBadge.label}
+                          </span>
+                        ) : null}
+                      </div>
+                      {ownReview.title ? (
+                        <p className="mt-3 break-words text-sm font-extrabold leading-snug text-[#111111]">{ownReview.title}</p>
+                      ) : null}
+                      <p className="mt-2 line-clamp-4 whitespace-pre-line break-words text-sm leading-relaxed text-[#555555]">
+                        {ownReview.body}
+                      </p>
+                      <div className="mt-4 flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={startEditOwn}
+                          className="inline-flex items-center gap-1.5 rounded-full border border-black/15 px-4 py-2.5 text-xs font-bold tracking-[0.03em] transition hover:border-[#111111] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF1B2D] focus-visible:ring-offset-2"
+                        >
+                          <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                          Sửa
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => requestDeleteOwn(ownReview)}
+                          className="inline-flex items-center gap-1.5 rounded-full border border-red-200 px-4 py-2.5 text-xs font-bold tracking-[0.03em] text-red-600 transition hover:bg-red-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF1B2D] focus-visible:ring-offset-2"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                          Xóa
+                        </button>
+                      </div>
+                    </div>
+                  ) : formOpen ? (
                     <ReviewForm
                       modelId={modelId}
                       token={token}
@@ -175,7 +346,13 @@ export function ReviewsSection({ modelId, vehicleSlug }: ReviewsSectionProps) {
               </div>
             ) : payload ? (
               <>
-                <ReviewList reviews={payload.data} loading={listLoading} />
+                <ReviewList
+                  reviews={payload.data}
+                  loading={listLoading}
+                  ownReviewIds={ownReviewIds}
+                  onEditOwn={startEditOwn}
+                  onDeleteOwn={requestDeleteOwn}
+                />
                 <ReviewPagination
                   page={payload.meta.page}
                   pages={payload.meta.pages}
@@ -192,6 +369,20 @@ export function ReviewsSection({ modelId, vehicleSlug }: ReviewsSectionProps) {
           </div>
         </div>
       </div>
+
+      {deleteTarget ? (
+        <ReviewDeleteConfirm
+          busy={deleteBusy}
+          errorText={deleteError}
+          onCancel={() => {
+            if (!deleteBusy) {
+              setDeleteTarget(null);
+              setDeleteError("");
+            }
+          }}
+          onConfirm={() => void confirmDeleteOwn()}
+        />
+      ) : null}
     </section>
   );
 }

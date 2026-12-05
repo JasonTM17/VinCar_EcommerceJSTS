@@ -180,6 +180,7 @@ Quản trị: `/admin/assistant` (Trợ lý AI) và `/admin/feature-flags` (Feat
 - `MOCK_PAYMENTS_ENABLED` — nút gạt thanh toán demo/sandbox **chỉ có tác dụng ở production**: ngoài production endpoint mock-pay luôn sẵn dùng; ở production endpoint này 404 trừ khi biến được đặt đúng `'true'`. Để trống/tắt khi vận hành thanh toán thật.
 - `WEB_ORIGIN` — danh sách origin storefront được phép qua CORS, phân tách bằng dấu phẩy (mặc định `http://localhost:3000`).
 - `API_INTERNAL_URL` — tùy chọn, chỉ đọc phía server Next.js; base URL API cho server-side fetch và sitemap, ghi đè `NEXT_PUBLIC_API_URL` ở server khi đường nội bộ khác URL public. Trình duyệt vẫn chỉ dùng `NEXT_PUBLIC_API_URL`.
+- `BLOB_READ_WRITE_TOKEN` — tùy chọn, chỉ đọc phía server Next.js (web/Vercel, **không** phải API Render); token read-write của Vercel Blob store cho tính năng tải ảnh xe thu cũ trực tiếp từ điện thoại. Fail-closed: thiếu biến thì route `POST /api/uploads/trade-in` trả 503 và form thu cũ tự xuống chế độ dán đường dẫn ảnh thủ công như trước — không có upload giả. Khi deploy Vercel có Blob store kết nối project thì biến được inject tự động; trình duyệt upload thẳng lên Blob bằng client token ngắn hạn do server ký (ràng buộc JPEG/PNG/WebP, tối đa 5MiB, hết hạn 10 phút, không ghi đè), server xác thực magic bytes sau upload trước khi URL được chấp nhận. Hợp đồng API không đổi: `photos` vẫn là mảng URL.
 - `REDIS_URL` — hiện **reserved/infra-only**: `render.yaml` có thể cấp biến này cho topology có Redis, nhưng code API/worker/web hiện không đọc nó; đổi giá trị không làm runtime thay đổi.
 - `TRUST_PROXY` — cấu hình trusted proxy của Express; mặc định `1` ở production và tắt ngoài production.
 - `SWAGGER_ENABLED` — chỉ đặt `true` nếu thực sự muốn mở `/docs` ở production; ngoài production `/docs` luôn bật.
@@ -212,7 +213,7 @@ curl http://127.0.0.1:4000/api/v1/health && curl http://127.0.0.1:3000/
 
 `docker-compose.prod.yml` bắt buộc (`:?`) các biến `DB_PASSWORD`, `JWT_SECRET`, `PAYMENT_WEBHOOK_SECRET`, `WEB_ORIGIN`, `NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_SITE_URL` — thiếu là fail-fast ngay lúc `config`. `NEXT_PUBLIC_*` phải truyền bằng build arg vì bị inline vào client bundle lúc build. Volume `pgdata` được đặt tên riêng (`autonova_prod_pgdata`) để không reuse volume dev.
 
-**2. Web lên Vercel** — project kết nối GitHub repo với Root Directory `apps/web` (root `vercel.json` đã bị xoá cố ý vì xung đột với setting này), set env project: `NEXT_PUBLIC_API_URL` = URL public của API trên Render, `NEXT_PUBLIC_SITE_URL` = URL Vercel của web. Deploy:
+**2. Web lên Vercel** — project kết nối GitHub repo với Root Directory `apps/web` (root `vercel.json` đã bị xoá cố ý vì xung đột với setting này), set env project: `NEXT_PUBLIC_API_URL` = URL public của API trên Render, `NEXT_PUBLIC_SITE_URL` = URL Vercel của web. Muốn bật tải ảnh thu cũ trực tiếp thì tạo thêm Blob store trong cùng project (Vercel tự inject `BLOB_READ_WRITE_TOKEN`); không có store thì form vẫn hoạt động bình thường ở chế độ dán đường dẫn. Deploy:
 
 ```bash
 set -a; . ./.env; set +a   # nạp VERCEL_TOKEN

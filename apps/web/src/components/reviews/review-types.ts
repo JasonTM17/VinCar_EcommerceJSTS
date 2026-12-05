@@ -33,3 +33,16 @@ export type OwnedReviewResponse = VehicleReview & {
   vehicleModelId: string;
   status: string;
 };
+
+/**
+ * Row of GET /me/reviews: the owned review plus the vehicle model it belongs
+ * to. The composite unique key caps ownership at one review per model, and
+ * HIDDEN rows stay visible here with their honest moderation status.
+ */
+export type OwnedReviewListItem = OwnedReviewResponse & {
+  vehicleModel: {
+    id: string;
+    name: string;
+    slug: string;
+  };
+};

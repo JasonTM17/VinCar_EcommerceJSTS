@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import {
   ArrowLeftRight,
   BadgeCheck,
@@ -12,14 +13,22 @@ import {
   Loader2,
   LockKeyhole,
   ParkingCircle,
+  Pencil,
   Printer,
   Share2,
+  Star,
   Tag,
+  Trash2,
   Wrench,
   X,
   XCircle,
   Zap,
 } from "lucide-react";
+import { ReviewEditForm } from "@/components/reviews/ReviewEditForm";
+import { ReviewDeleteConfirm } from "@/components/reviews/ReviewDeleteConfirm";
+import { StarRating } from "@/components/reviews/StarRating";
+import { formatReviewDateVi, reviewMutationErrorMessageVi } from "@/components/reviews/review-utils";
+import type { OwnedReviewListItem, OwnedReviewResponse } from "@/components/reviews/review-types";
 import {
   FinanceSummaryCard,
   FinanceSummaryCardSkeleton,
@@ -274,17 +283,63 @@ const REFERRAL_STATUS_STYLE: Record<string, { label: string; badgeClass: string 
   },
 };
 
+const REVIEW_STATUS_STYLE: Record<string, { label: string; badgeClass: string }> = {
+  PUBLISHED: {
+    label: "Đang hiển thị",
+    badgeClass: "bg-emerald-50 text-emerald-700 border-emerald-200",
+  },
+  HIDDEN: {
+    label: "Đang ẩn",
+    badgeClass: "bg-slate-100 text-slate-600 border-slate-200",
+  },
+};
+
+type CustomerTab = "orders" | "testdrives" | "service" | "tradein" | "referral" | "reviews" | "notifications" | "club";
+
+const CUSTOMER_TABS: readonly CustomerTab[] = [
+  "orders",
+  "testdrives",
+  "service",
+  "tradein",
+  "referral",
+  "reviews",
+  "notifications",
+  "club",
+];
+
+/**
+ * Keeps the active tab in sync with the ?tab= query param. Unlike the old
+ * mount-only window.location read, useSearchParams re-fires on in-place
+ * client navigation — so deep links like /me?tab=notifications from the
+ * header bell work even when the customer is already on /me. Wrapped in
+ * Suspense by the page as required for prerendering.
+ */
+function TabParamSync({ onTab }: { onTab: (tab: CustomerTab) => void }) {
+  const searchParams = useSearchParams();
+  useEffect(() => {
+    const raw = searchParams.get("tab");
+    const normalized = raw === "vinclub" ? "club" : raw;
+    if (normalized && (CUSTOMER_TABS as readonly string[]).includes(normalized)) {
+      onTab(normalized as CustomerTab);
+    } else if (!normalized) {
+      // Landing on plain /me is the default orders surface — e.g. the
+      // "Đơn đặt cọc của tôi" entry in the header account menu.
+      onTab("orders");
+    }
+  }, [searchParams, onTab]);
+  return null;
+}
+
 export default function CustomerPortalPage() {
   const { user, token, isLoggedIn, logout, loading: authLoading } = useAuth();
-  const [activeTab, setActiveTab] = useState<
-    "orders" | "testdrives" | "service" | "tradein" | "referral" | "notifications" | "club"
-  >("orders");
+  const [activeTab, setActiveTab] = useState<CustomerTab>("orders");
   const [orders, setOrders] = useState<OrderItem[]>([]);
   const [testDrives, setTestDrives] = useState<TestDriveBooking[]>([]);
   const [serviceBookings, setServiceBookings] = useState<ServiceBookingItem[]>([]);
   const [tradeIns, setTradeIns] = useState<TradeInRequestItem[]>([]);
   const [referral, setReferral] = useState<ReferralSummary | null>(null);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+  const [reviews, setReviews] = useState<OwnedReviewListItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [selectedOrderForCert, setSelectedOrderForCert] = useState<OrderItem | null>(null);
   const [cancelOrderTarget, setCancelOrderTarget] = useState<OrderItem | null>(null);
@@ -311,6 +366,13 @@ export default function CustomerPortalPage() {
   const [tradeInsError, setTradeInsError] = useState(false);
   const [referralError, setReferralError] = useState("");
   const [notificationsError, setNotificationsError] = useState(false);
+  const [reviewsError, setReviewsError] = useState(false);
+  // One review at a time is edited inline inside its own card; delete is a
+  // destructive edge and therefore goes through the shared confirm dialog.
+  const [editingReviewId, setEditingReviewId] = useState<string | null>(null);
+  const [deleteReviewTarget, setDeleteReviewTarget] = useState<OwnedReviewListItem | null>(null);
+  const [deleteReviewBusy, setDeleteReviewBusy] = useState(false);
+  const [deleteReviewError, setDeleteReviewError] = useState("");
   const [copiedReferral, setCopiedReferral] = useState<"code" | "share" | null>(null);
   // Same policy for the finance summary: a failed /me/finance fetch must not
   // silently hide the card — the customer sees the error and a retry instead.
@@ -318,22 +380,6 @@ export default function CustomerPortalPage() {
   // Maps quote.snapshot.configuration.trimId -> vehicle slug via GET /vehicles,
   // so the ordered car is identified from server data, never a hardcoded slug.
   const [trimSlugMap, setTrimSlugMap] = useState<Record<string, string>>({});
-
-  useEffect(() => {
-    const tab = new URLSearchParams(window.location.search).get("tab");
-    if (
-      tab === "testdrives" ||
-      tab === "service" ||
-      tab === "tradein" ||
-      tab === "referral" ||
-      tab === "notifications" ||
-      tab === "club" ||
-      tab === "vinclub" ||
-      tab === "orders"
-    ) {
-      setActiveTab(tab === "vinclub" ? "club" : tab);
-    }
-  }, []);
 
   useEffect(() => {
     if (!tradeInActionTarget) return;
@@ -358,6 +404,7 @@ export default function CustomerPortalPage() {
     setTradeInsError(false);
     setReferralError("");
     setNotificationsError(false);
+    setReviewsError(false);
     setFinanceError("");
     Promise.all([
       apiFetch<OrderItem[]>("/orders", { token })
@@ -406,6 +453,12 @@ export default function CustomerPortalPage() {
         .catch((err) => {
           onAuthFailure(err);
           setNotificationsError(true);
+        }),
+      apiFetch<OwnedReviewListItem[]>("/me/reviews", { token })
+        .then((res) => setReviews(Array.isArray(res) ? res : []))
+        .catch((err) => {
+          onAuthFailure(err);
+          setReviewsError(true);
         }),
       // Catalog lookup for trimId -> slug; failure only degrades labels to neutral text.
       apiFetch<{ data: Vehicle[] }>("/vehicles?limit=50")
@@ -599,6 +652,44 @@ export default function CustomerPortalPage() {
     }
   }
 
+  /**
+   * Merges the PATCH response into the owned list. The update endpoint does
+   * not embed the vehicle model, so the existing row keeps its vehicleModel —
+   * everything else (including the unchanged moderation status) is server truth.
+   */
+  function handleReviewUpdated(updated: OwnedReviewResponse) {
+    setReviews((prev) => prev.map((r) => (r.id === updated.id ? { ...r, ...updated } : r)));
+    setEditingReviewId(null);
+    setBanner({ type: "success", text: "Đã cập nhật đánh giá." });
+  }
+
+  function handleReviewAuthExpired() {
+    setBanner(null);
+    logout();
+  }
+
+  /** Owner hard delete behind the shared Vietnamese confirm dialog. The dialog
+   * stays open with the server error inside when the edge fails, so retrying
+   * never costs another click path. */
+  async function confirmDeleteReview() {
+    if (!token || !deleteReviewTarget) return;
+    setDeleteReviewBusy(true);
+    setDeleteReviewError("");
+    setBanner(null);
+    try {
+      await apiFetch(`/reviews/${encodeURIComponent(deleteReviewTarget.id)}`, { method: "DELETE", token });
+      setReviews((prev) => prev.filter((r) => r.id !== deleteReviewTarget.id));
+      if (editingReviewId === deleteReviewTarget.id) setEditingReviewId(null);
+      setBanner({ type: "success", text: "Đã xóa đánh giá." });
+      setDeleteReviewTarget(null);
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 401) logout();
+      setDeleteReviewError(reviewMutationErrorMessageVi(e));
+    } finally {
+      setDeleteReviewBusy(false);
+    }
+  }
+
   async function copyReferralText(kind: "code" | "share", text: string) {
     try {
       if (navigator.clipboard?.writeText) {
@@ -663,6 +754,9 @@ export default function CustomerPortalPage() {
 
   return (
     <div className="min-h-screen bg-[#FAFAFA] pb-20">
+      <Suspense fallback={null}>
+        <TabParamSync onTab={setActiveTab} />
+      </Suspense>
       <div className="bg-gradient-to-r from-[#0B0B0C] via-[#121826] to-[#0E2444] text-white">
         <div className="max-w-[1440px] mx-auto px-6 lg:px-16 py-12">
           <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
@@ -779,6 +873,15 @@ export default function CustomerPortalPage() {
               }`}
             >
               Giới thiệu bạn bè
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab("reviews")}
+              className={`px-4 py-2 rounded-full text-xs font-semibold transition-all cursor-pointer ${
+                activeTab === "reviews" ? "bg-white text-slate-950 shadow" : "text-slate-300 hover:bg-white/10"
+              }`}
+            >
+              Đánh giá của tôi ({reviews.length})
             </button>
             <button
               type="button"
@@ -1524,6 +1627,113 @@ export default function CustomerPortalPage() {
               </>
             )}
           </div>
+        ) : activeTab === "reviews" ? (
+          <div className="space-y-4">
+            {reviewsError ? (
+              <div className="bg-white rounded-3xl p-12 text-center border border-red-200">
+                <XCircle className="w-12 h-12 text-red-300 mx-auto mb-3" />
+                <h3 className="text-base font-bold text-slate-900 mb-1">Không tải được dữ liệu, vui lòng thử lại</h3>
+                <p className="text-xs text-slate-500 mb-6">
+                  Không kết nối được tới máy chủ để lấy danh sách đánh giá của bạn.
+                </p>
+                <button
+                  type="button"
+                  onClick={loadAll}
+                  className="bg-slate-950 text-white text-xs font-semibold px-6 py-3 rounded-full hover:bg-[#0066CC] transition-colors cursor-pointer"
+                >
+                  Thử lại
+                </button>
+              </div>
+            ) : reviews.length === 0 ? (
+              <div className="bg-white rounded-3xl p-12 text-center border border-slate-200">
+                <Star className="w-12 h-12 text-slate-300 mx-auto mb-3" />
+                <h3 className="text-base font-bold text-slate-900 mb-1">Chưa có đánh giá nào</h3>
+                <p className="text-xs text-slate-500">
+                  Sau khi đơn đặt cọc được thanh toán, bạn có thể viết đánh giá trên trang của mẫu xe.
+                </p>
+              </div>
+            ) : (
+              reviews.map((review) => {
+                const badge = REVIEW_STATUS_STYLE[review.status] ?? {
+                  label: "Đang xử lý",
+                  badgeClass: "bg-slate-100 text-slate-700 border-slate-200",
+                };
+                const dateLabel = formatReviewDateVi(review.createdAt);
+                return (
+                  <div key={review.id} className="bg-white rounded-2xl p-5 border border-slate-200">
+                    {editingReviewId === review.id && token ? (
+                      <div>
+                        <p className="text-xs font-bold text-slate-900">
+                          Chỉnh sửa đánh giá {review.vehicleModel.name}
+                        </p>
+                        <ReviewEditForm
+                          reviewId={review.id}
+                          token={token}
+                          initialRating={review.rating}
+                          initialTitle={review.title}
+                          initialBody={review.body}
+                          onUpdated={handleReviewUpdated}
+                          onCancel={() => setEditingReviewId(null)}
+                          onAuthExpired={handleReviewAuthExpired}
+                        />
+                      </div>
+                    ) : (
+                      <>
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+                          <Link
+                            href={`/vehicles/${review.vehicleModel.slug}`}
+                            className="text-sm font-bold text-slate-900 hover:text-[#0066CC] transition-colors"
+                          >
+                            {review.vehicleModel.name}
+                          </Link>
+                          <span className={`inline-flex text-[10px] font-bold px-2.5 py-1 rounded-full border ${badge.badgeClass}`}>
+                            {badge.label}
+                          </span>
+                          {dateLabel ? (
+                            <time dateTime={review.createdAt} className="ml-auto text-[11px] tabular-nums text-slate-400">
+                              {dateLabel}
+                            </time>
+                          ) : null}
+                        </div>
+                        <StarRating rating={review.rating} className="mt-2" />
+                        {review.title ? (
+                          <h4 className="mt-2 break-words text-sm font-bold text-slate-900">{review.title}</h4>
+                        ) : null}
+                        <p className="mt-1.5 whitespace-pre-line break-words text-xs leading-relaxed text-slate-600">
+                          {review.body}
+                        </p>
+                        <div className="mt-3 flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setBanner(null);
+                              setEditingReviewId(review.id);
+                            }}
+                            className="inline-flex items-center gap-1.5 rounded-full border border-slate-300 px-3.5 py-1.5 text-[11px] font-semibold text-slate-700 hover:border-[#0066CC] hover:text-[#0066CC] transition-colors cursor-pointer"
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                            Sửa
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setBanner(null);
+                              setDeleteReviewError("");
+                              setDeleteReviewTarget(review);
+                            }}
+                            className="inline-flex items-center gap-1.5 rounded-full border border-red-200 px-3.5 py-1.5 text-[11px] font-semibold text-red-600 hover:bg-red-50 transition-colors cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            Xóa
+                          </button>
+                        </div>
+                      </>
+                    )}
+                  </div>
+                );
+              })
+            )}
+          </div>
         ) : activeTab === "notifications" ? (
           <div className="space-y-4">
             {notificationsError ? (
@@ -1889,6 +2099,20 @@ export default function CustomerPortalPage() {
             </div>
           </div>
         </div>
+      )}
+
+      {deleteReviewTarget && (
+        <ReviewDeleteConfirm
+          busy={deleteReviewBusy}
+          errorText={deleteReviewError}
+          onCancel={() => {
+            if (!deleteReviewBusy) {
+              setDeleteReviewTarget(null);
+              setDeleteReviewError("");
+            }
+          }}
+          onConfirm={() => void confirmDeleteReview()}
+        />
       )}
     </div>
   );
