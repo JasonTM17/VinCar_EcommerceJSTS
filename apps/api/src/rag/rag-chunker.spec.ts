@@ -63,6 +63,44 @@ describe('vehicleFactSheet', () => {
     expect(sheet).toContain('Eco giá từ 850.000.000 ₫, tầm di chuyển 431 km');
     expect(sheet).toContain('Plus giá từ 999.000.000 ₫');
   });
+
+  it('lists distinct exterior colors across trims with the lowest surcharge', () => {
+    const withColors = {
+      ...vehicle,
+      trims: [
+        {
+          name: 'Eco',
+          basePriceVnd: 850_000_000n,
+          rangeKm: 431,
+          colors: [
+            { name: 'Trắng', surchargeVnd: 0n },
+            { name: 'Đỏ', surchargeVnd: 15_000_000n },
+          ],
+        },
+        {
+          name: 'Plus',
+          basePriceVnd: 999_000_000n,
+          rangeKm: 431,
+          colors: [
+            { name: 'Trắng', surchargeVnd: 0n },
+            { name: 'Đỏ', surchargeVnd: 20_000_000n },
+            { name: 'Đen', surchargeVnd: 0n },
+          ],
+        },
+      ],
+    };
+    const sheet = vehicleFactSheet(withColors);
+    expect(sheet).toContain('Màu ngoại thất:');
+    expect(sheet).toContain('Trắng');
+    expect(sheet).toContain('Đen');
+    // deduped across trims — appears exactly once, annotated with the lowest surcharge
+    expect(sheet.match(/Đỏ/g)).toHaveLength(1);
+    expect(sheet).toContain('Đỏ (phụ thu 15.000.000 ₫)');
+  });
+
+  it('omits the colors line when no trim carries colors', () => {
+    expect(vehicleFactSheet(vehicle)).not.toContain('Màu ngoại thất');
+  });
 });
 
 describe('builtinSupportFacts', () => {

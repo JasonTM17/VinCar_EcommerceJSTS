@@ -217,7 +217,12 @@ export class RagIndexService implements OnModuleInit, OnModuleDestroy {
           brand: { select: { name: true } },
           trims: {
             orderBy: [{ basePriceVnd: 'asc' }, { rangeKm: 'desc' }],
-            select: { name: true, basePriceVnd: true, rangeKm: true },
+            select: {
+              name: true,
+              basePriceVnd: true,
+              rangeKm: true,
+              colors: { select: { name: true, surchargeVnd: true } },
+            },
           },
         },
         orderBy: { slug: 'asc' },

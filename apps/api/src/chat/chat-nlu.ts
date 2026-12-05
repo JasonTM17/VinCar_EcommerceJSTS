@@ -24,7 +24,12 @@ export interface CatalogVehicle {
   seats: number;
   powertrain: string;
   brand: { name: string };
-  trims: ReadonlyArray<{ name: string; basePriceVnd: bigint; rangeKm: number }>;
+  trims: ReadonlyArray<{
+    name: string;
+    basePriceVnd: bigint;
+    rangeKm: number;
+    colors?: ReadonlyArray<{ name: string; surchargeVnd?: bigint | number }>;
+  }>;
 }
 
 export interface ChatUnderstanding {

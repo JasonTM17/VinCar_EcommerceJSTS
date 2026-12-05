@@ -50,9 +50,24 @@ export function vehicleFactSheet(vehicle: CatalogVehicle): string {
   const trims = vehicle.trims
     .map((trim) => `${trim.name} giá từ ${formatVnd(trim.basePriceVnd)} ₫, tầm di chuyển ${trim.rangeKm} km`)
     .join('; ');
+  // Distinct exterior colors across trims, annotated with the lowest surcharge
+  // when one applies — color availability is the most common showroom question.
+  const surchargeByColor = new Map<string, bigint>();
+  for (const trim of vehicle.trims) {
+    for (const color of trim.colors ?? []) {
+      const surcharge = BigInt(color.surchargeVnd ?? 0);
+      const current = surchargeByColor.get(color.name);
+      if (current === undefined || surcharge < current) surchargeByColor.set(color.name, surcharge);
+    }
+  }
+  const colors = [...surchargeByColor.entries()]
+    .sort(([a], [b]) => a.localeCompare(b, 'vi'))
+    .map(([name, surcharge]) => (surcharge > 0n ? `${name} (phụ thu ${formatVnd(surcharge)} ₫)` : name))
+    .join(', ');
   return [
     `${vehicle.name} — phân khúc ${vehicle.category}, ${vehicle.seats} chỗ, vận hành ${vehicle.powertrain}, thương hiệu ${vehicle.brand.name}.`,
     trims.length > 0 ? `Các phiên bản đang mở bán: ${trims}.` : '',
+    colors.length > 0 ? `Màu ngoại thất: ${colors}.` : '',
   ]
     .filter((line) => line.length > 0)
     .join('\n');
