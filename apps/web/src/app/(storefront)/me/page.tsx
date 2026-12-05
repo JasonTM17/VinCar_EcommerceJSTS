@@ -107,6 +107,8 @@ interface NotificationItem {
   title: string;
   body: string;
   read: boolean;
+  readAt?: string | null;
+  href?: string | null;
   createdAt: string;
 }
 
@@ -387,8 +389,12 @@ export default function CustomerPortalPage() {
           setFinance(null);
           setFinanceError(apiErrorMessageVi(err));
         }),
-      apiFetch<NotificationItem[]>("/me/notifications", { token })
-        .then((res) => setNotifications(Array.isArray(res) ? res : []))
+      apiFetch<{ data?: NotificationItem[]; unreadCount?: number } | NotificationItem[]>("/me/notifications?limit=50", { token })
+        .then((res) => {
+          const rows = Array.isArray(res) ? res : Array.isArray(res?.data) ? res.data : [];
+          // `readAt` is the canonical server state; legacy rows may only carry the boolean.
+          setNotifications(rows.map((n) => ({ ...n, read: n.read ?? n.readAt != null })));
+        })
         .catch((err) => {
           onAuthFailure(err);
           setNotificationsError(true);
@@ -1520,7 +1526,17 @@ export default function CustomerPortalPage() {
                   <div className="space-y-1">
                     <div className="flex items-center gap-2">
                       {!n.read && <span className="w-2 h-2 rounded-full bg-[#0066CC]" />}
-                      <h4 className="text-sm font-bold text-slate-900">{n.title}</h4>
+                      {n.href ? (
+                        <Link
+                          href={n.href}
+                          onClick={() => void markNotificationRead(n.id)}
+                          className="text-sm font-bold text-slate-900 hover:text-[#0066CC] transition-colors"
+                        >
+                          {n.title}
+                        </Link>
+                      ) : (
+                        <h4 className="text-sm font-bold text-slate-900">{n.title}</h4>
+                      )}
                       <span className="text-[10px] text-slate-400">
                         {new Date(n.createdAt).toLocaleString("vi-VN")}
                       </span>
