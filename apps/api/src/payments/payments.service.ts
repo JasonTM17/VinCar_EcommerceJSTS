@@ -4,6 +4,7 @@ import { Prisma } from '@prisma/client';
 import { NotificationsService } from '../notifications/notifications.service';
 import { AuditService } from '../audit/audit.service';
 import { SettlementService } from '../settlement/settlement.service';
+import { ReferralService } from '../referral/referral.service';
 import { PrismaService } from '../prisma/prisma.service';
 
 const MOCK_PAYMENTS_DISABLED_RESPONSE = {
@@ -22,6 +23,7 @@ export class PaymentsService {
     private readonly notifications: NotificationsService,
     private readonly audit: AuditService,
     private readonly settlement: SettlementService,
+    private readonly referrals: ReferralService,
   ) {}
   sign(body: string) { return createHmac('sha256', this.webhookSecret()).update(body).digest('hex'); }
 
@@ -115,6 +117,9 @@ export class PaymentsService {
         dealerId: payment.order.dealerId,
         netAmountVnd: payment.order.amountVnd - payment.order.discountVnd,
       });
+      // Referral qualification rides the same atomic deposit-paid transition;
+      // without a successful order transition above this line is never reached.
+      await this.referrals.qualifyForOrder(tx, payment.orderId);
       const providerEventId = `mock-checkout-${payment.id}`;
       const raw = { id: providerEventId, type: 'payment.succeeded', paymentId: payment.id, amountVnd: payment.amountVnd.toString(), source: 'mock-checkout' };
       await tx.paymentEvent.create({
@@ -176,6 +181,10 @@ export class PaymentsService {
                 dealerId: payment.order.dealerId,
                 netAmountVnd: payment.order.amountVnd - payment.order.discountVnd,
               });
+              // Provider replays are safe here: ReferralService only claims a
+              // row that is still PENDING, and late captures on cancelled orders
+              // never reach this branch because the order transition failed.
+              await this.referrals.qualifyForOrder(tx, payment.orderId);
             }
           } else if (payment.status === 'CREATED') {
             // The order moved on (e.g. cancelled) while the provider held the

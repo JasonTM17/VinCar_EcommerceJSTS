@@ -6,6 +6,7 @@ import { InventoryService } from '../inventory/inventory.service';
 import { AuditService } from '../audit/audit.service';
 import { MarketingService } from '../marketing/marketing.service';
 import { SettlementService } from '../settlement/settlement.service';
+import { normalizeReferralCode, ReferralService } from '../referral/referral.service';
 
 const ADMIN_ROLES = ['ADMIN', 'DEALER_MANAGER'];
 
@@ -18,6 +19,7 @@ export class OrdersService {
     private readonly audit: AuditService,
     private readonly marketing: MarketingService,
     private readonly settlement: SettlementService,
+    private readonly referrals: ReferralService,
   ) {}
 
   async profile(userId: string) {
@@ -26,7 +28,7 @@ export class OrdersService {
     return { id: user.id, email: user.email, name: user.name, role: user.role };
   }
 
-  async create(userId: string, input: { quoteId: string; dealerId: string; idempotencyKey: string; couponCode?: string; campaignCode?: string }) {
+  async create(userId: string, input: { quoteId: string; dealerId: string; idempotencyKey: string; couponCode?: string; campaignCode?: string; referralCode?: string }) {
     const existing = await this.prisma.order.findUnique({ where: { idempotencyKey: input.idempotencyKey }, include: { payments: true } });
     if (existing) {
       if (existing.userId !== userId) throw new BadRequestException('Idempotency key conflict');
@@ -39,6 +41,10 @@ export class OrdersService {
       if (quote.expiresAt < new Date()) throw new BadRequestException('Quote expired — re-price required');
       const dealer = await tx.dealer.findUnique({ where: { id: input.dealerId } });
       if (!dealer || dealer.status !== 'ACTIVE') throw new BadRequestException('Dealer unavailable');
+
+      // Referral codes are canonicalized before persistence; existence,
+      // self-referral and one-per-referee checks run atomically below.
+      const referralCode = input.referralCode ? normalizeReferralCode(input.referralCode) : null;
 
       // Coupon discount is resolved server-side from the coupon table; the
       // client can only name a code, never an amount.
@@ -59,6 +65,7 @@ export class OrdersService {
           amountVnd: quote.totalVnd,
           discountVnd,
           campaignCode: input.campaignCode || null,
+          referralCode,
           depositVnd,
           status: 'PENDING_DEPOSIT',
           idempotencyKey: input.idempotencyKey,
@@ -66,6 +73,11 @@ export class OrdersService {
         },
         include: { payments: true },
       });
+      if (referralCode) {
+        // Unlike campaign attribution, referrals carry a future reward promise:
+        // invalid, self-referred, or duplicate use must fail the order transaction.
+        await this.referrals.createForOrder(tx, { code: referralCode, orderId: order.id, refereeUserId: userId });
+      }
       if (coupon) {
         await this.marketing.recordRedemption(tx, { couponId: coupon.id, orderId: order.id, userId, discountVnd });
       }
@@ -164,6 +176,10 @@ export class OrdersService {
       // A cancelled order must not leave an accrued dealer balance behind.
       // No-ops when the order never reached DEPOSIT_PAID (nothing was accrued).
       await this.settlement.reverseForOrder(tx, order.id, reason ?? 'Order cancelled');
+
+      // A cancelled referee order can never remain a payable referral promise,
+      // even if payment qualification committed moments earlier.
+      await this.referrals.cancelForOrder(tx, order.id, reason, userId);
 
       // Release the buyer's coupon capacity and the campaign conversion: a
       // cancelled order must never burn usage limits or keep inflating

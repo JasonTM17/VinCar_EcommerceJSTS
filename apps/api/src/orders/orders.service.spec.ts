@@ -6,17 +6,34 @@ import { PrismaService } from '../prisma/prisma.service';
 
 import { OrdersService } from './orders.service';
 
-function makeService(prisma: Record<string, any>) {
-  const notifications = { publish: jest.fn().mockResolvedValue(undefined) } as never;
-  const inventory = { reserveForOrder: jest.fn().mockResolvedValue({}) } as never;
-  const audit = { record: jest.fn().mockResolvedValue(undefined) } as never;
+function makeServiceWithDeps(prisma: Record<string, any>) {
+  const notifications = { publish: jest.fn().mockResolvedValue(undefined) };
+  const inventory = { reserveForOrder: jest.fn().mockResolvedValue({}) };
+  const audit = { record: jest.fn().mockResolvedValue(undefined) };
   const marketing = {
     validateCoupon: jest.fn(),
     recordRedemption: jest.fn().mockResolvedValue(undefined),
     recordConversion: jest.fn().mockResolvedValue(undefined),
-  } as never;
-  const settlement = { reverseForOrder: jest.fn().mockResolvedValue(undefined) } as never;
-  return new OrdersService(prisma as unknown as PrismaService, notifications, inventory, audit, marketing, settlement);
+  };
+  const settlement = { reverseForOrder: jest.fn().mockResolvedValue(undefined) };
+  const referrals = {
+    createForOrder: jest.fn().mockResolvedValue({ id: 'ref-1' }),
+    cancelForOrder: jest.fn().mockResolvedValue({ cancelled: false }),
+  };
+  const service = new OrdersService(
+    prisma as unknown as PrismaService,
+    notifications as never,
+    inventory as never,
+    audit as never,
+    marketing as never,
+    settlement as never,
+    referrals as never,
+  );
+  return { service, notifications, inventory, audit, marketing, settlement, referrals };
+}
+
+function makeService(prisma: Record<string, any>) {
+  return makeServiceWithDeps(prisma).service;
 }
 
 const p2002 = new Prisma.PrismaClientKnownRequestError('Unique constraint failed', { code: 'P2002', clientVersion: '6.19.0' });
@@ -65,6 +82,47 @@ describe('OrdersService', () => {
     });
   });
 
+  describe('create referral hook', () => {
+    it('persists the canonical referral code and creates the PENDING referral inside the order transaction', async () => {
+      const tx = {
+        quote: {
+          findUnique: jest.fn().mockResolvedValue({
+            id: 'q1',
+            userId: 'u1',
+            expiresAt: new Date(Date.now() + 60_000),
+            totalVnd: 1_000_000n,
+            config: null,
+          }),
+        },
+        dealer: { findUnique: jest.fn().mockResolvedValue({ id: 'd1', status: 'ACTIVE' }) },
+        order: { create: jest.fn().mockResolvedValue({ id: 'ord-1', payments: [] }) },
+      };
+      const prisma = {
+        order: { findUnique: jest.fn().mockResolvedValue(null) },
+        $transaction: jest.fn(async (cb: (tx2: unknown) => unknown) => cb(tx)),
+      };
+      const { service, referrals } = makeServiceWithDeps(prisma);
+
+      await service.create('u1', { quoteId: 'q1', dealerId: 'd1', idempotencyKey: 'key-referral-1', referralCode: 'lv-abc123' });
+
+      expect(tx.order.create).toHaveBeenCalledWith(expect.objectContaining({
+        data: expect.objectContaining({ referralCode: 'LV-ABC123' }),
+      }));
+      expect(referrals.createForOrder).toHaveBeenCalledWith(tx, { code: 'LV-ABC123', orderId: 'ord-1', refereeUserId: 'u1' });
+    });
+
+    it('does not revalidate or duplicate the referral on an exact idempotent replay', async () => {
+      const existing = { id: 'ord-1', userId: 'u1' };
+      const prisma = { order: { findUnique: jest.fn().mockResolvedValue(existing) }, $transaction: jest.fn() };
+      const { service, referrals } = makeServiceWithDeps(prisma);
+
+      await expect(service.create('u1', { quoteId: 'q1', dealerId: 'd1', idempotencyKey: 'key-1', referralCode: 'LV-ABC123' })).resolves.toBe(existing);
+
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+      expect(referrals.createForOrder).not.toHaveBeenCalled();
+    });
+  });
+
   describe('cancel race guard', () => {
     it('refuses a second concurrent cancel before any refund is created', async () => {
       const tx = {
@@ -105,12 +163,13 @@ describe('OrdersService', () => {
         marketingEvent: { deleteMany: jest.fn().mockResolvedValue({ count: 1 }) },
       };
       const prisma = { $transaction: jest.fn(async (cb: (tx: unknown) => unknown) => cb(tx)) };
-      const service = makeService(prisma);
+      const { service, referrals } = makeServiceWithDeps(prisma);
       await service.cancel('u1', 'CUSTOMER', 'ord-1');
-      // A cancelled order must not burn coupon usage limits or keep a
-      // CONVERTED event inflating campaign attribution.
+      // A cancelled order must not burn coupon usage limits, keep a
+      // CONVERTED event inflating campaign attribution, or leave a payable referral.
       expect(tx.couponRedemption.deleteMany).toHaveBeenCalledWith({ where: { orderId: 'ord-1' } });
       expect(tx.marketingEvent.deleteMany).toHaveBeenCalledWith({ where: { orderId: 'ord-1', type: 'CONVERTED' } });
+      expect(referrals.cancelForOrder).toHaveBeenCalledWith(tx, 'ord-1', undefined, 'u1');
     });
   });
 

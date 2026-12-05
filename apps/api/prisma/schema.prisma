@@ -15,8 +15,13 @@ model User {
   role             String        @default("CUSTOMER")
   dealerId         String?
   dealer           Dealer?       @relation("SellerDealers", fields: [dealerId], references: [id])
+  /// Nullable by design: pre-referral users are backfilled lazily on their first
+  /// /me/referral read, never by a table-scanning data backfill in the additive migration.
+  referralCode     String?       @unique
   createdAt        DateTime      @default(now())
   orders           Order[]
+  referralsMade    Referral[]    @relation("ReferralReferrer")
+  referralReceived Referral?     @relation("ReferralReferee")
   testDrives       TestDrive[]
   serviceAppointments ServiceAppointment[]
   quotes           Quote[]
@@ -247,6 +252,9 @@ model Order {
   depositVnd     BigInt
   /// Marketing attribution (utm_campaign code) captured when the order was placed.
   campaignCode   String?
+  /// Friend-referral code captured when the order was placed. The Referral row
+  /// owns lifecycle/reward state; this snapshot preserves exactly what the buyer used.
+  referralCode   String?
   /// Platform commission snapshot taken when the deposit was paid, in basis points and VND.
   commissionRateBps Int   @default(0)
   commissionVnd  BigInt   @default(0)
@@ -257,6 +265,7 @@ model Order {
   refunds        Refund[]
   reservation    InventoryReservation?
   couponRedemption CouponRedemption?
+  referral       Referral?
 
   @@index([userId, createdAt])
   @@index([status, createdAt])
@@ -265,6 +274,38 @@ model Order {
   /// Pure createdAt ranges power the finance reports, and `status: { not }`
   /// cannot use the status-prefixed index.
   @@index([createdAt])
+}
+
+/// One friend referral, keyed to the referee exactly once. `rewardVnd` is the
+/// promised CREDIT amount for EACH side (the same amount is promised to the
+/// referrer and the referee) once the referee's deposit is paid. It is only a
+/// trackable operations note for manual fulfilment: this schema intentionally
+/// has no wallet, payout, ledger posting, or other money movement for referrals.
+/// REWARDED/rewardedAt are therefore operational states a staff process can mark
+/// later; the customer flow itself never moves money or claims fulfilment.
+model Referral {
+  id             String    @id @default(cuid())
+  referrerUserId String
+  referrer       User      @relation("ReferralReferrer", fields: [referrerUserId], references: [id])
+  /// One referral per referee, even if the first order is later cancelled.
+  refereeUserId  String    @unique
+  referee        User      @relation("ReferralReferee", fields: [refereeUserId], references: [id])
+  orderId        String?   @unique
+  order          Order?    @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  /// Normalized LV-XXXXXX code presented by the referee at order time.
+  code           String
+  status         String    @default("PENDING") // PENDING | QUALIFIED | REWARDED | CANCELLED
+  rewardType     String    @default("CREDIT")
+  rewardVnd      BigInt    @default(0)
+  qualifiedAt    DateTime?
+  rewardedAt     DateTime?
+  cancelledAt    DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@index([referrerUserId, status, createdAt])
+  @@index([code, createdAt])
+  @@index([status, createdAt])
 }
 
 /// A physical car at a dealer. VIN is optional until a unit is actually allocated.

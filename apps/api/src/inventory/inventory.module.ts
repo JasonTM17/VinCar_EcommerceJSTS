@@ -1,12 +1,13 @@
 import { Module } from '@nestjs/common';
 import { AuditModule } from '../audit/audit.module';
 import { AuthModule } from '../auth/auth.module';
+import { ReferralModule } from '../referral/referral.module';
 import { PrismaService } from '../prisma/prisma.service';
 import { AdminInventoryController } from './admin-inventory.controller';
 import { InventoryService } from './inventory.service';
 
 @Module({
-  imports: [AuthModule, AuditModule],
+  imports: [AuthModule, AuditModule, ReferralModule],
   controllers: [AdminInventoryController],
   providers: [InventoryService, PrismaService],
   exports: [InventoryService],

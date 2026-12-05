@@ -8,9 +8,10 @@ function makeService(tx: Record<string, any>) {
   const notifications = { publish: jest.fn().mockResolvedValue(undefined) };
   const audit = { record: jest.fn().mockResolvedValue(undefined) };
   const settlement = { accrueForOrder: jest.fn().mockResolvedValue(undefined), reverseForOrder: jest.fn() };
+  const referrals = { qualifyForOrder: jest.fn().mockResolvedValue({ qualified: false }) };
   const prisma = { $transaction: jest.fn(async (cb: (tx: unknown) => unknown) => cb(tx)) } as unknown as PrismaService;
-  const svc = new PaymentsService(prisma, notifications as never, audit as never, settlement as never);
-  return { svc, prisma, notifications, audit, settlement };
+  const svc = new PaymentsService(prisma, notifications as never, audit as never, settlement as never, referrals as never);
+  return { svc, prisma, notifications, audit, settlement, referrals };
 }
 
 function signed(svc: PaymentsService, evt: object) {
@@ -63,7 +64,7 @@ describe('PaymentsService.handleWebhook state guards', () => {
 
   it('claims the payment with a conditional update and only moves a PENDING_DEPOSIT order', async () => {
     const tx = makeTx();
-    const { svc, notifications } = makeService(tx);
+    const { svc, notifications, referrals } = makeService(tx);
     const { body, signature } = signed(svc, baseEvent);
     await expect(svc.handleWebhook(body, signature)).resolves.toEqual({ ok: true });
     // The claim is tied to BOTH states: the payment must be CREATED and its
@@ -73,6 +74,7 @@ describe('PaymentsService.handleWebhook state guards', () => {
       data: { status: 'SUCCEEDED' },
     });
     expect(tx.order.updateMany).toHaveBeenCalledWith({ where: { id: 'ord-1', status: 'PENDING_DEPOSIT' }, data: { status: 'DEPOSIT_PAID' } });
+    expect(referrals.qualifyForOrder).toHaveBeenCalledWith(tx, 'ord-1');
     expect(notifications.publish).toHaveBeenCalledWith(tx, 'PAYMENT_SUCCEEDED', { userId: 'u1', orderId: 'ord-1', amountVnd: '100000' });
   });
 
@@ -90,7 +92,7 @@ describe('PaymentsService.handleWebhook state guards', () => {
       refund: { findFirst: jest.fn().mockResolvedValue(null), create: refundCreate },
       order: { updateMany: jest.fn() },
     });
-    const { svc, notifications } = makeService(tx);
+    const { svc, notifications, referrals } = makeService(tx);
     const { body, signature } = signed(svc, baseEvent);
     await expect(svc.handleWebhook(body, signature)).resolves.toEqual({ ok: true });
     // The captured money is never counted as collected: the payment flips to
@@ -98,6 +100,7 @@ describe('PaymentsService.handleWebhook state guards', () => {
     expect(tx.payment.updateMany).toHaveBeenLastCalledWith({ where: { id: 'pay-1', status: 'CREATED' }, data: { status: 'REFUND_PENDING' } });
     expect(refundCreate).toHaveBeenCalledWith({ data: { orderId: 'ord-1', amountVnd: 100000n, reason: 'Captured after order cancellation', status: 'REQUESTED' } });
     expect(tx.order.updateMany).not.toHaveBeenCalled();
+    expect(referrals.qualifyForOrder).not.toHaveBeenCalled();
     expect(notifications.publish).toHaveBeenCalledWith(tx, 'REFUND_REQUESTED', { userId: 'u1', orderId: 'ord-1', amountVnd: '100000' });
   });
 

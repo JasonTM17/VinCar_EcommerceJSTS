@@ -29,6 +29,7 @@ import { SettlementModule } from './settlement/settlement.module';
 import { SellingModule } from './selling/selling.module';
 import { ServiceBookingModule } from './service-booking/service-booking.module';
 import { MyFinanceModule } from './my-finance/my-finance.module';
+import { ReferralModule } from './referral/referral.module';
 import { MaintenanceService } from './maintenance.service';
 
 @Module({
@@ -60,6 +61,7 @@ import { MaintenanceService } from './maintenance.service';
     SellingModule,
     ServiceBookingModule,
     MyFinanceModule,
+    ReferralModule,
     AdminModule,
   ],
   controllers: [HealthController],

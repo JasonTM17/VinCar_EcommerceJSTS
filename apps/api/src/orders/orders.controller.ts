@@ -2,6 +2,7 @@ import { Body, Controller, Get, Post, UseGuards } from '@nestjs/common';
 import { IsOptional, IsString, Matches, MaxLength } from 'class-validator';
 import { AuthGuard } from '../auth/auth.guard';
 import { CurrentUser } from '../auth/current-user.decorator';
+import { REFERRAL_CODE_INPUT_PATTERN, REFERRAL_ERRORS } from '../referral/referral.constants';
 import { OrdersService } from './orders.service';
 class OrderDto {
   @IsString() @MaxLength(64) quoteId!: string;
@@ -13,6 +14,8 @@ class OrderDto {
   @IsOptional() @IsString() @Matches(/^[A-Za-z0-9_-]{3,32}$/) couponCode?: string;
   /** Optional utm_campaign code captured for marketing attribution. */
   @IsOptional() @IsString() @MaxLength(64) campaignCode?: string;
+  /** Optional friend-referral code; lowercase input is accepted and canonicalized server-side. */
+  @IsOptional() @IsString() @Matches(REFERRAL_CODE_INPUT_PATTERN, { message: REFERRAL_ERRORS.invalidFormat }) referralCode?: string;
 }
 @Controller('orders')
 @UseGuards(AuthGuard)

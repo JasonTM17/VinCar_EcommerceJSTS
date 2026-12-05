@@ -5,16 +5,18 @@ function makeService(tx: Record<string, any>) {
   const notifications = { publish: jest.fn().mockResolvedValue(undefined) };
   const audit = { record: jest.fn().mockResolvedValue(undefined) };
   const settlement = { accrueForOrder: jest.fn().mockResolvedValue(undefined), reverseForOrder: jest.fn() };
+  const referrals = { qualifyForOrder: jest.fn().mockResolvedValue({ qualified: false }) };
   const prisma = { $transaction: jest.fn(async (cb: (tx: unknown) => unknown) => cb(tx)) };
-  const svc = new PaymentsService(prisma as never, notifications as never, audit as never, settlement as never);
-  return { svc, notifications, audit, settlement, prisma };
+  const svc = new PaymentsService(prisma as never, notifications as never, audit as never, settlement as never, referrals as never);
+  return { svc, notifications, audit, settlement, referrals, prisma };
 }
 
 describe('PaymentsService', () => {
   const notifications = { publish: jest.fn() } as never;
   const audit = { record: jest.fn() } as never;
   const settlement = { accrueForOrder: jest.fn(), reverseForOrder: jest.fn() } as never;
-  const svc = new PaymentsService({} as never, notifications, audit, settlement);
+  const referrals = { qualifyForOrder: jest.fn() } as never;
+  const svc = new PaymentsService({} as never, notifications, audit, settlement, referrals);
 
   it('sign + verify roundtrip', () => {
     const body = '{"id":"e1"}';
@@ -81,7 +83,7 @@ describe('PaymentsService', () => {
       order: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
       paymentEvent: { create: jest.fn().mockResolvedValue({}) },
     };
-    const { svc: service, settlement: settlementMock } = makeService(tx);
+    const { svc: service, settlement: settlementMock, referrals: referralsMock } = makeService(tx);
     const result = await service.completeMockPayment('u1', 'pay-1');
     expect(tx.payment.updateMany).toHaveBeenCalledWith({
       where: { id: 'pay-1', status: 'CREATED', order: { status: 'PENDING_DEPOSIT' } },
@@ -89,6 +91,7 @@ describe('PaymentsService', () => {
     });
     expect(tx.order.updateMany).toHaveBeenCalledWith({ where: { id: 'ord-1', status: 'PENDING_DEPOSIT' }, data: { status: 'DEPOSIT_PAID' } });
     expect(settlementMock.accrueForOrder).toHaveBeenCalled();
+    expect(referralsMock.qualifyForOrder).toHaveBeenCalledWith(tx, 'ord-1');
     expect(result).toMatchObject({ ok: true, orderStatus: 'DEPOSIT_PAID' });
   });
 
@@ -104,7 +107,7 @@ describe('PaymentsService', () => {
       payment: { findUnique: jest.fn().mockResolvedValue(payment), updateMany: jest.fn() },
       order: { updateMany: jest.fn() },
     };
-    const { svc: service, settlement: settlementMock } = makeService(tx);
+    const { svc: service, settlement: settlementMock, referrals: referralsMock } = makeService(tx);
 
     const result = await service.completeMockPayment('u1', 'pay-1');
 
@@ -112,6 +115,7 @@ describe('PaymentsService', () => {
     expect(tx.payment.updateMany).not.toHaveBeenCalled();
     expect(tx.order.updateMany).not.toHaveBeenCalled();
     expect(settlementMock.accrueForOrder).not.toHaveBeenCalled();
+    expect(referralsMock.qualifyForOrder).not.toHaveBeenCalled();
   });
 
   it('mock checkout cannot resurrect a cancelled order and routes the capture to refund review', async () => {
@@ -131,11 +135,12 @@ describe('PaymentsService', () => {
       order: { updateMany: jest.fn() },
       refund: { findFirst: jest.fn().mockResolvedValue(null), create: jest.fn().mockResolvedValue({}) },
     };
-    const { svc: service, settlement: settlementMock, notifications: notificationsMock } = makeService(tx);
+    const { svc: service, settlement: settlementMock, notifications: notificationsMock, referrals: referralsMock } = makeService(tx);
     const result = await service.completeMockPayment('u1', 'pay-1');
     expect(result).toMatchObject({ ok: true, orderStatus: 'CANCELLED', refundRequested: true });
     expect(tx.order.updateMany).not.toHaveBeenCalled();
     expect(settlementMock.accrueForOrder).not.toHaveBeenCalled();
+    expect(referralsMock.qualifyForOrder).not.toHaveBeenCalled();
     expect(tx.refund.create).toHaveBeenCalledWith({
       data: { orderId: 'ord-1', amountVnd: 100000n, reason: 'Captured after order cancellation', status: 'REQUESTED' },
     });

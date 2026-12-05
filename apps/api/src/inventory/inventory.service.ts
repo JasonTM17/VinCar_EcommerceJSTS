@@ -1,13 +1,18 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { AuditService } from '../audit/audit.service';
+import { ReferralService } from '../referral/referral.service';
 import { PrismaService } from '../prisma/prisma.service';
 
 const RESERVATION_TTL_MS = 30 * 60 * 1000; // a deposit hold lasts 30 minutes
 
 @Injectable()
 export class InventoryService {
-  constructor(private readonly prisma: PrismaService, private readonly audit: AuditService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly audit: AuditService,
+    private readonly referrals: ReferralService,
+  ) {}
 
   /**
    * Holds stock for a new order. A single atomic conditional UPDATE claims the unit,
@@ -64,6 +69,9 @@ export class InventoryService {
             WHERE "id" = ${reservation.vehicleUnitId} AND "status" = 'RESERVED'
           `;
         }
+        // Expiry is an order cancellation too: referral promises must die in
+        // the same transaction, exactly as they do for customer/staff cancels.
+        await this.referrals.cancelForOrder(tx, reservation.orderId, 'Deposit reservation expired', null);
         await tx.couponRedemption.deleteMany({ where: { orderId: reservation.orderId } });
         await tx.marketingEvent.deleteMany({ where: { orderId: reservation.orderId, type: 'CONVERTED' } });
         await tx.outboxEvent.create({
