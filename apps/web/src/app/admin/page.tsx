@@ -7,13 +7,11 @@ import {
   App,
   Button,
   Card,
-  Col,
   Form,
   Input,
   InputNumber,
   Modal,
   Progress,
-  Row,
   Segmented,
   Select,
   Space,
@@ -22,16 +20,16 @@ import {
   Typography,
 } from "antd";
 import type { TableProps } from "antd";
-import { BarChartOutlined, DownloadOutlined, RiseOutlined, ShopOutlined } from "@ant-design/icons";
+import { BarChart3, Download, Store, TrendingUp, TriangleAlert } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { apiErrorMessageVi } from "@/lib/api-error-vi";
 import { STORAGE_KEYS } from "@/lib/storage-keys";
-import { StatusTag, statusLabelVi } from "@/components/admin/antd/StatusTag";
+import { statusLabelVi } from "@/components/admin/antd/StatusTag";
 import { TableEmpty } from "@/components/admin/antd/TableEmpty";
-import { KpiCard } from "@/components/admin/antd/KpiCard";
-import { StatDeltaCard, DeltaPctChip } from "@/components/finance/StatDeltaCard";
-import { RatioChip } from "@/components/finance/RatioChip";
-import { TrendChart } from "@/components/finance/TrendChart";
+import { CockpitKpiCard } from "@/components/admin/cockpit/CockpitKpiCard";
+import { CockpitRatioChip } from "@/components/admin/cockpit/CockpitRatioChip";
+import { DarkTrendChart } from "@/components/admin/cockpit/DarkTrendChart";
+import { StatusDotChip } from "@/components/admin/cockpit/StatusDotChip";
 import { CsvDownloadButton } from "@/components/finance/CsvDownloadButton";
 import { downloadCsvFile } from "@/app/seller/_shared";
 
@@ -443,9 +441,9 @@ export default function Admin() {
       (settlementStats?.series ?? []).map((row) => ({
         bucket: row.bucket,
         values: [
-          { label: "Giá trị giao dịch", value: Number(row.gmvVnd ?? 0), color: "#003F87" },
-          { label: "Doanh thu thuần", value: Number(row.netRevenueVnd ?? 0), color: "#00B4D8" },
-          { label: "Hoa hồng", value: Number(row.commissionVnd ?? 0), color: "#F59E0B" },
+          { label: "Giá trị giao dịch", value: Number(row.gmvVnd ?? 0), color: "#3b9dff" },
+          { label: "Doanh thu thuần", value: Number(row.netRevenueVnd ?? 0), color: "#22d3ee" },
+          { label: "Hoa hồng", value: Number(row.commissionVnd ?? 0), color: "#c0c1ff" },
         ],
       })),
     [settlementStats],
@@ -456,9 +454,9 @@ export default function Admin() {
       (managerStats?.series ?? []).map((row) => ({
         bucket: row.month,
         values: [
-          { label: "Giá trị giao dịch", value: Number(row.gmvVnd ?? 0), color: "#003F87" },
-          { label: "Doanh thu thuần", value: Number(row.netRevenueVnd ?? 0), color: "#00B4D8" },
-          { label: "Hoa hồng", value: Number(row.commissionVnd ?? 0), color: "#F59E0B" },
+          { label: "Giá trị giao dịch", value: Number(row.gmvVnd ?? 0), color: "#3b9dff" },
+          { label: "Doanh thu thuần", value: Number(row.netRevenueVnd ?? 0), color: "#22d3ee" },
+          { label: "Hoa hồng", value: Number(row.commissionVnd ?? 0), color: "#c0c1ff" },
         ],
       })),
     [managerStats],
@@ -466,11 +464,59 @@ export default function Admin() {
 
   const totalPlatformGmv = Number(settlementStats?.totals.gmvVnd ?? 0);
 
+  const settlementSparklines = useMemo(() => {
+    const series = settlementStats?.series ?? [];
+    return {
+      gmv: series.map((row) => Number(row.gmvVnd ?? 0)),
+      netRevenue: series.map((row) => Number(row.netRevenueVnd ?? 0)),
+      commission: series.map((row) => Number(row.commissionVnd ?? 0)),
+      orders: series.map((row) => Number(row.orders ?? 0)),
+    };
+  }, [settlementStats]);
+
+  const managerSparklines = useMemo(() => {
+    const series = managerStats?.series ?? [];
+    return {
+      gmv: series.map((row) => Number(row.gmvVnd ?? 0)),
+      netRevenue: series.map((row) => Number(row.netRevenueVnd ?? 0)),
+      commission: series.map((row) => Number(row.commissionVnd ?? 0)),
+      orders: series.map((row) => Number(row.orders ?? 0)),
+    };
+  }, [managerStats]);
+
+  const recentOrders = useMemo(
+    () =>
+      [...orders]
+        .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+        .slice(0, 4),
+    [orders],
+  );
+
+  const lowStockGroups = useMemo(() => {
+    const grouped = new Map<string, { key: string; label: string; count: number }>();
+    let totalInStock = 0;
+    for (const unit of units) {
+      if (unit.status !== "IN_STOCK") continue;
+      totalInStock += 1;
+      const modelName = unit.model?.name ?? "Xe chưa phân loại";
+      const trimName = unit.trim?.name ? ` (${unit.trim.name})` : "";
+      const label = `${modelName}${trimName}`;
+      const key = `${unit.model?.name ?? "unknown"}:${unit.trim?.name ?? "base"}`;
+      const current = grouped.get(key) ?? { key, label, count: 0 };
+      current.count += 1;
+      grouped.set(key, current);
+    }
+    return [...grouped.values()]
+      .sort((a, b) => a.count - b.count || a.label.localeCompare(b.label, "vi-VN"))
+      .slice(0, 3)
+      .map((item) => ({ ...item, percent: totalInStock > 0 ? (item.count / totalInStock) * 100 : 0 }));
+  }, [units]);
+
   const orderColumns: TableProps<Order>["columns"] = [
     {
       title: "Đơn hàng",
       dataIndex: "id",
-      render: (value: string) => <span className="font-mono text-xs">{value.slice(-8)}</span>,
+      render: (value: string) => <span className="text-xs font-semibold tracking-[0.04em] text-[#a2c9ff]">{value.slice(-8)}</span>,
     },
     {
       title: "Khách hàng",
@@ -507,8 +553,8 @@ export default function Admin() {
         <Space orientation="vertical" size={2}>
           {order.payments.map((p) => (
             <span key={p.id} className="inline-flex items-center gap-1.5">
-              <StatusTag status={p.status} />
-              <span className="text-[10px] uppercase tracking-wide text-slate-400">{p.provider}</span>
+              <StatusDotChip status={p.status} />
+              <span className="text-[10px] uppercase tracking-wide text-[#8a919e]">{p.provider}</span>
             </span>
           ))}
         </Space>
@@ -518,9 +564,18 @@ export default function Admin() {
       title: "Trạng thái",
       render: (_, order) => (
         <Space orientation="vertical" size={2}>
-          <StatusTag status={order.status} />
+          <StatusDotChip status={order.status} />
           {order.reservation?.vehicleUnit?.vin && (
-            <Tag color="blue" style={{ marginInlineEnd: 0, fontFamily: "monospace", fontSize: 11 }}>
+            <Tag
+              style={{
+                marginInlineEnd: 0,
+                fontSize: 11,
+                color: "#a2c9ff",
+                background: "rgba(59, 157, 255, 0.1)",
+                borderColor: "rgba(59, 157, 255, 0.25)",
+                fontVariantNumeric: "tabular-nums",
+              }}
+            >
               {order.reservation.vehicleUnit.vin}
             </Tag>
           )}
@@ -536,7 +591,7 @@ export default function Admin() {
           <Space orientation="vertical" size={2}>
             {order.refunds.map((r) => (
               <span key={r.id} className="inline-flex items-center gap-1.5" title={r.reason ?? undefined}>
-                <StatusTag status={r.status} />
+                <StatusDotChip status={r.status} />
                 <span className="text-xs">{vnd(r.amountVnd)}</span>
               </span>
             ))}
@@ -567,7 +622,7 @@ export default function Admin() {
       title: "Showroom / Đại lý",
       render: (_, d) => (
         <Space orientation="vertical" size={0}>
-          <span className="font-semibold text-slate-900">{d.dealerName ?? d.dealerId}</span>
+          <span className="font-semibold text-[#d4e4fa]">{d.dealerName ?? d.dealerId}</span>
           <Typography.Text type="secondary" style={{ fontSize: 11 }}>{d.dealerId}</Typography.Text>
         </Space>
       ),
@@ -586,7 +641,7 @@ export default function Admin() {
       title: "Tỷ trọng giao dịch",
       render: (_, d) => {
         const share = totalPlatformGmv > 0 ? Math.round((Number(d.gmvVnd ?? 0) / totalPlatformGmv) * 100) : 0;
-        return <Progress percent={share} size="small" strokeColor="#0066CC" style={{ minWidth: 90 }} />;
+        return <Progress percent={share} size="small" strokeColor="#3b9dff" style={{ minWidth: 90 }} />;
       },
     },
     { title: "Số dư công nợ", dataIndex: "balanceVnd", align: "right", render: (v: string) => vnd(v) },
@@ -594,7 +649,7 @@ export default function Admin() {
       title: "Chi tiết",
       render: (_, d) => (
         <Link href={`/seller?dealerId=${encodeURIComponent(d.dealerId)}`}>
-          <Button size="small" icon={<BarChartOutlined />}>Xem KPI</Button>
+          <Button size="small" icon={<BarChart3 size={15} />}>Xem KPI</Button>
         </Link>
       ),
     },
@@ -602,18 +657,20 @@ export default function Admin() {
 
   if (error) {
     return (
-      <div className="mx-auto max-w-3xl space-y-4 py-10">
-        <Typography.Title level={4} style={{ marginTop: 0 }}>
-          Bảng điều hành quản trị
-        </Typography.Title>
-        <Alert type="error" showIcon message={error} />
-        <Space>
-          <Button type="primary" onClick={() => void load()}>
-            Thử lại
-          </Button>
-          <Button href="/login?next=/admin">Đăng nhập lại</Button>
-          <Button href="/">Về trang chủ</Button>
-        </Space>
+      <div className="mx-auto max-w-3xl py-10">
+        <div className="admin-glass-card rounded-xl p-6 sm:p-8">
+          <h1 className="text-[22px] font-semibold leading-7 tracking-[-0.01em] text-[#d4e4fa]">Bảng điều hành quản trị</h1>
+          <div className="mt-5">
+            <Alert type="error" showIcon message={error} />
+          </div>
+          <div className="mt-5 flex flex-wrap gap-3">
+            <Button type="primary" onClick={() => void load()}>
+              Thử lại
+            </Button>
+            <Button href="/login?next=/admin">Đăng nhập lại</Button>
+            <Button href="/">Về trang chủ</Button>
+          </div>
+        </div>
       </div>
     );
   }
@@ -626,27 +683,27 @@ export default function Admin() {
 
   return (
     <div className="space-y-6">
-      {/* Header Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <Space align="center" wrap>
-            <Typography.Title level={3} style={{ marginTop: 0, marginBottom: 0 }}>
+      {/* Command header — data and actions unchanged, visual system replaced. */}
+      <section className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-3">
+            <h1 className="text-[22px] font-semibold leading-7 tracking-[-0.01em] text-[#d4e4fa] sm:text-[28px] sm:leading-9 sm:tracking-[-0.015em]">
               {role === "ADMIN" ? "Trung tâm Điều hành & Chỉ số Bán hàng" : "Bảng điều hành Quản lý Đại lý"}
-            </Typography.Title>
-            {role && (
-              <Tag color={role === "ADMIN" ? "blue" : "cyan"}>
+            </h1>
+            {role ? (
+              <Tag color={role === "ADMIN" ? "blue" : "cyan"} className="m-0">
                 {role === "ADMIN" ? "Quản trị viên · Toàn hệ thống" : "Quản lý đại lý · Khu vực"}
               </Tag>
-            )}
-          </Space>
-          <Typography.Text type="secondary" style={{ display: "block", marginTop: 4 }}>
+            ) : null}
+          </div>
+          <p className="mt-1 max-w-3xl text-[13px] leading-[18px] text-[#c0c7d4]">
             {role === "ADMIN"
               ? "Giám sát doanh số đa showroom, phễu chuyển đổi đơn hàng, hoa hồng và tồn kho toàn quốc."
               : "Theo dõi doanh số theo từng Showroom, hiệu suất chuyển đổi đặt cọc và điều phối lịch lái thử."}
-          </Typography.Text>
+          </p>
         </div>
-        <Space wrap>
-          {role === "ADMIN" && (
+        <div className="flex flex-wrap items-center gap-2 sm:justify-end">
+          {role === "ADMIN" ? (
             <>
               <Segmented
                 aria-label="Kỳ phân tích"
@@ -654,13 +711,17 @@ export default function Admin() {
                 value={periodKey}
                 onChange={(v) => setPeriodKey(v as PeriodKey)}
               />
-              <Button href="/admin/finance" icon={<RiseOutlined />}>Tài chính</Button>
+              <Button href="/admin/finance" icon={<TrendingUp size={16} />}>
+                Tài chính
+              </Button>
               <Button href="/admin/operations">Vận hành &amp; Tồn kho</Button>
             </>
-          )}
-          <Button href="/seller" icon={<ShopOutlined />}>KPI từng Showroom</Button>
-        </Space>
-      </div>
+          ) : null}
+          <Button href="/seller" icon={<Store size={16} />}>
+            KPI từng Showroom
+          </Button>
+        </div>
+      </section>
 
       {(Object.keys(SECTION_ERROR_TITLES) as SectionErrorKey[]).map((key) =>
         sectionErrors[key] ? (
@@ -679,128 +740,219 @@ export default function Admin() {
         ) : null,
       )}
 
-      {/* ADMIN Executive Sales Cockpit */}
+      {/* ADMIN executive cockpit */}
       {role === "ADMIN" && (
-        <>
-          {settlementStats && (
-            <section className="space-y-4">
-              <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-                <StatDeltaCard label="Tổng giá trị giao dịch" value={vnd(settlementStats.totals.gmvVnd)} deltaPct={settlementStats.deltas.gmvPct} />
-                <StatDeltaCard label="Doanh thu thuần" value={vnd(settlementStats.totals.netRevenueVnd)} deltaPct={settlementStats.deltas.netRevenuePct} />
-                <StatDeltaCard label="Hoa hồng nền tảng" value={vnd(settlementStats.totals.commissionVnd)} deltaPct={settlementStats.deltas.commissionPct} />
-                <StatDeltaCard label="Đơn hàng hợp lệ" value={Number(settlementStats.totals.orders).toLocaleString("vi-VN")} deltaPct={settlementStats.deltas.ordersPct} />
+        <div className="space-y-5">
+          {settlementStats ? (
+            <section className="space-y-4" aria-label="Chỉ số tài chính nền tảng">
+              <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-4">
+                <CockpitKpiCard
+                  title="Tổng giá trị giao dịch"
+                  value={vnd(settlementStats.totals.gmvVnd)}
+                  deltaPct={settlementStats.deltas.gmvPct}
+                  deltaHint="(kỳ trước)"
+                  sparkline="revenue"
+                  sparklineValues={settlementSparklines.gmv}
+                />
+                <CockpitKpiCard
+                  title="Doanh thu thuần"
+                  value={vnd(settlementStats.totals.netRevenueVnd)}
+                  deltaPct={settlementStats.deltas.netRevenuePct}
+                  deltaHint="(kỳ trước)"
+                  sparkline="orders"
+                  sparklineValues={settlementSparklines.netRevenue}
+                />
+                <CockpitKpiCard
+                  title="Hoa hồng nền tảng"
+                  value={vnd(settlementStats.totals.commissionVnd)}
+                  deltaPct={settlementStats.deltas.commissionPct}
+                  deltaHint="(kỳ trước)"
+                  sparkline="inventory"
+                  sparklineValues={settlementSparklines.commission}
+                />
+                <CockpitKpiCard
+                  title="Đơn hàng hợp lệ"
+                  value={Number(settlementStats.totals.orders).toLocaleString("vi-VN")}
+                  deltaPct={settlementStats.deltas.ordersPct}
+                  deltaHint="(kỳ trước)"
+                  sparkline="testDrive"
+                  sparklineValues={settlementSparklines.orders}
+                />
               </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <RatioChip label="Tỷ lệ hoa hồng" bps={settlementStats.totals.takeRateBps} />
-                <RatioChip label="Gánh nặng mã giảm giá" bps={settlementStats.totals.discountBurdenBps} />
-                <RatioChip label="Tỉ lệ hoàn cọc" bps={settlementStats.totals.refundRateBps} />
-                <RatioChip label="Tỉ lệ huỷ" bps={settlementStats.totals.cancelRateBps} />
-                <span className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white px-3 py-1.5">
-                  <span className="text-xs font-bold uppercase tracking-wide text-slate-500">Giá trị đơn TB</span>
-                  <strong className="text-sm font-extrabold text-slate-900">{vnd(settlementStats.totals.avgOrderValueVnd)}</strong>
+              <div className="admin-glass-card flex flex-wrap items-center gap-2 rounded-xl p-3 sm:p-4">
+                <CockpitRatioChip label="Tỷ lệ hoa hồng" bps={settlementStats.totals.takeRateBps} />
+                <CockpitRatioChip label="Gánh nặng mã giảm giá" bps={settlementStats.totals.discountBurdenBps} />
+                <CockpitRatioChip label="Tỉ lệ hoàn cọc" bps={settlementStats.totals.refundRateBps} />
+                <CockpitRatioChip label="Tỉ lệ huỷ" bps={settlementStats.totals.cancelRateBps} />
+                <span className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.04] px-3 py-1.5">
+                  <span className="text-[11px] font-medium uppercase leading-[14px] tracking-[0.04em] text-[#8a919e]">Giá trị đơn TB</span>
+                  <strong className="text-[13px] font-semibold leading-[18px] text-[#d4e4fa]">{vnd(settlementStats.totals.avgOrderValueVnd)}</strong>
                 </span>
               </div>
             </section>
-          )}
+          ) : null}
 
-          {analytics && (
-            <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              <KpiCard title="Tổng đơn toàn sàn" value={analytics.orders.total} />
-              <KpiCard title="Tiền cọc đã thu" value={vnd(analytics.money.depositsCollectedVnd)} />
-              <KpiCard title="Tỉ lệ chốt cọc" value={`${analytics.orders.conversionRate}%`} />
-              <KpiCard title="Lịch hẹn lái thử" value={analytics.testDrives.total} />
+          {analytics ? (
+            <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4" aria-label="Chỉ số vận hành nền tảng">
+              <CockpitKpiCard title="Tổng đơn toàn sàn" value={analytics.orders.total} meta="Toàn sàn" sparkline="orders" />
+              <CockpitKpiCard title="Tiền cọc đã thu" value={vnd(analytics.money.depositsCollectedVnd)} meta="Đã ghi nhận" sparkline="revenue" />
+              <CockpitKpiCard title="Tỉ lệ chốt cọc" value={`${analytics.orders.conversionRate}%`} meta="Phễu đặt cọc" sparkline="inventory" />
+              <CockpitKpiCard title="Lịch hẹn lái thử" value={analytics.testDrives.total} meta="Showroom" sparkline="testDrive" />
             </section>
-          )}
+          ) : null}
 
-          <Row gutter={[16, 16]}>
-            <Col xs={24} lg={15}>
+          <section className="grid grid-cols-1 gap-5 xl:grid-cols-12">
+            <div className="xl:col-span-8">
               <Card
                 title="Biểu đồ doanh số & Hoa hồng toàn nền tảng"
                 extra={
-                  <Space>
-                    <CsvDownloadButton
-                      path={`/admin/reports/finance.csv?from=${encodeURIComponent(computePeriodRange(periodKey).from)}&to=${encodeURIComponent(computePeriodRange(periodKey).to)}`}
-                      label="CSV Tài chính"
-                    />
-                  </Space>
+                  <CsvDownloadButton
+                    path={`/admin/reports/finance.csv?from=${encodeURIComponent(computePeriodRange(periodKey).from)}&to=${encodeURIComponent(computePeriodRange(periodKey).to)}`}
+                    label="CSV Tài chính"
+                  />
                 }
               >
-                <TrendChart data={adminTrendData} height={270} />
+                <DarkTrendChart data={adminTrendData} height={270} />
               </Card>
-            </Col>
-            <Col xs={24} lg={9}>
-              <Card title="Phễu chuyển đổi & tác động tiếp thị (30N)" style={{ height: "100%" }}>
-                {analytics ? (
-                  <div className="space-y-4">
-                    <div className="space-y-2.5 text-xs">
-                      {[
-                        { label: "Chờ đặt cọc", countVal: funnelPending, val: settlementStats?.funnel.pendingValueVnd, color: "#f59e0b" },
-                        { label: "Đã đặt cọc", countVal: funnelPaid, val: settlementStats?.funnel.depositPaidValueVnd, color: "#0066CC" },
-                        { label: "Đã bàn giao", countVal: funnelDelivered, val: settlementStats?.funnel.deliveredValueVnd, color: "#10b981" },
-                        { label: "Đã huỷ", countVal: funnelCancelled, val: settlementStats?.funnel.cancelledValueVnd, color: "#ef4444" },
-                      ].map((stage) => {
-                        const pct = funnelTotalOrders > 0 ? Math.round((stage.countVal / funnelTotalOrders) * 100) : 0;
-                        return (
-                          <div key={stage.label}>
-                            <div className="flex justify-between mb-1">
-                              <span>{stage.label}: <strong>{stage.countVal}</strong> đơn ({pct}%)</span>
-                              {stage.val && <span className="text-slate-500">{vnd(stage.val)}</span>}
-                            </div>
-                            <Progress percent={pct} strokeColor={stage.color} showInfo={false} size="small" />
-                          </div>
-                        );
-                      })}
-                    </div>
+            </div>
 
-                    {analytics.marketing && (
-                      <div className="pt-3 border-t border-slate-100 grid grid-cols-2 gap-2 text-xs">
-                        <div className="rounded-lg bg-slate-50 p-2.5">
-                          <span className="text-slate-500 block">Mã giảm giá đã dùng (30N)</span>
-                          <strong className="text-sm text-slate-900">{analytics.marketing.couponRedemptions30d} lượt</strong>
-                        </div>
-                        <div className="rounded-lg bg-slate-50 p-2.5">
-                          <span className="text-slate-500 block">Giá trị ưu đãi (30N)</span>
-                          <strong className="text-sm text-slate-900">{vnd(analytics.marketing.couponDiscountVnd30d)}</strong>
-                        </div>
-                        <div className="rounded-lg bg-slate-50 p-2.5">
-                          <span className="text-slate-500 block">Đăng ký bản tin</span>
-                          <strong className="text-sm text-slate-900">{analytics.marketing.newsletterSubscribers} khách</strong>
-                        </div>
-                        <div className="rounded-lg bg-slate-50 p-2.5">
-                          <span className="text-slate-500 block">Xe sẵn kho</span>
-                          <strong className="text-sm text-emerald-700">{inventorySummary.IN_STOCK ?? 0} xe</strong>
-                        </div>
-                        <div className="rounded-lg bg-slate-50 p-2.5">
-                          <span className="text-slate-500 block">Chi tiếp thị (30N)</span>
-                          <strong className="text-sm text-slate-900">
-                            {analytics.marketing.spendVnd30d == null ? "—" : vnd(analytics.marketing.spendVnd30d)}
-                          </strong>
-                        </div>
-                        <div className="rounded-lg bg-slate-50 p-2.5">
-                          <span className="text-slate-500 block">Giá trị quy đổi (30N)</span>
-                          <strong className="text-sm text-slate-900">
-                            {analytics.marketing.attributedValueVnd30d == null ? "—" : vnd(analytics.marketing.attributedValueVnd30d)}
-                          </strong>
-                        </div>
-                        <div className="rounded-lg bg-slate-50 p-2.5">
-                          <span className="text-slate-500 block">Doanh thu/chi phí quảng cáo (30N)</span>
-                          <strong className="text-sm text-slate-900">
-                            {analytics.marketing.roas30d == null
-                              ? "—"
-                              : `${analytics.marketing.roas30d.toLocaleString("vi-VN", { maximumFractionDigits: 2 })}×`}
-                          </strong>
-                        </div>
-                      </div>
-                    )}
-                  </div>
+            <div className="flex flex-col gap-5 xl:col-span-4">
+              <div className="admin-glass-card rounded-xl p-5">
+                <div className="mb-4 flex items-center justify-between gap-3">
+                  <h2 className="text-[15px] font-semibold leading-[22px] text-[#d4e4fa]">Đơn hàng gần đây</h2>
+                  <a className="text-[11px] font-medium leading-[14px] text-[#a2c9ff] hover:underline" href="#admin-orders">
+                    Xem tất cả
+                  </a>
+                </div>
+                {recentOrders.length === 0 ? (
+                  <p className="rounded-lg border border-dashed border-[#404752]/70 px-3 py-4 text-[13px] leading-[18px] text-[#8a919e]">
+                    Chưa có đơn hàng nào.
+                  </p>
                 ) : (
-                  <TableEmpty title="Đang tổng hợp dữ liệu phễu" hint="Số liệu sẽ hiển thị sau khi tải analytics." />
+                  <div>
+                    {recentOrders.map((order, index) => (
+                      <div
+                        key={order.id}
+                        className={`flex min-h-[52px] items-center justify-between gap-3 py-2 ${index < recentOrders.length - 1 ? "border-b border-[#404752]/15" : ""}`}
+                      >
+                        <div className="min-w-0">
+                          <div className="truncate text-[14px] font-medium leading-5 text-[#d4e4fa]">Đơn #{order.id.slice(-8)}</div>
+                          <div className="truncate text-[11px] leading-[14px] text-[#8a919e]">
+                            {order.user?.name ?? "Khách hàng"} · {new Date(order.createdAt).toLocaleDateString("vi-VN")}
+                          </div>
+                        </div>
+                        <StatusDotChip status={order.status} />
+                      </div>
+                    ))}
+                  </div>
                 )}
-              </Card>
-            </Col>
-          </Row>
+              </div>
 
-          {settlementStats && (
+              <div className="admin-glass-card rounded-xl p-5">
+                <div className="mb-4 flex items-center justify-between gap-3">
+                  <h2 className="text-[15px] font-semibold leading-[22px] text-[#d4e4fa]">Xe sắp hết trong kho</h2>
+                  <TriangleAlert aria-hidden size={20} className="text-[#ffb4ab]" />
+                </div>
+                {lowStockGroups.length === 0 ? (
+                  <p className="rounded-lg border border-dashed border-[#404752]/70 px-3 py-4 text-[13px] leading-[18px] text-[#8a919e]">
+                    Chưa có xe sẵn kho để theo dõi.
+                  </p>
+                ) : (
+                  <div className="space-y-4">
+                    {lowStockGroups.map((item) => {
+                      const color = item.count <= 3 ? "#ffb4ab" : item.count <= 6 ? "#8c8fff" : "#3b9dff";
+                      return (
+                        <div key={item.key}>
+                          <div className="mb-1.5 flex justify-between gap-3 text-[13px] leading-[18px]">
+                            <span className="min-w-0 truncate font-medium text-[#d4e4fa]">{item.label}</span>
+                            <span className="shrink-0 font-semibold" style={{ color }}>
+                              {item.count} xe
+                            </span>
+                          </div>
+                          <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#273647]">
+                            <div className="h-full rounded-full" style={{ width: `${item.percent}%`, backgroundColor: color }} />
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </div>
+          </section>
+
+          <Card title="Phễu chuyển đổi & tác động tiếp thị (30N)">
+            {analytics ? (
+              <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+                <div className="space-y-3 lg:col-span-5">
+                  {[
+                    { label: "Chờ đặt cọc", countVal: funnelPending, val: settlementStats?.funnel.pendingValueVnd, color: "#fbbf24" },
+                    { label: "Đã đặt cọc", countVal: funnelPaid, val: settlementStats?.funnel.depositPaidValueVnd, color: "#8c8fff" },
+                    { label: "Đã bàn giao", countVal: funnelDelivered, val: settlementStats?.funnel.deliveredValueVnd, color: "#34d399" },
+                    { label: "Đã huỷ", countVal: funnelCancelled, val: settlementStats?.funnel.cancelledValueVnd, color: "#ffb4ab" },
+                  ].map((stage) => {
+                    const pct = funnelTotalOrders > 0 ? Math.round((stage.countVal / funnelTotalOrders) * 100) : 0;
+                    return (
+                      <div key={stage.label}>
+                        <div className="mb-1 flex flex-wrap justify-between gap-2 text-[12px] leading-4">
+                          <span className="text-[#d4e4fa]">
+                            {stage.label}: <strong>{stage.countVal}</strong> đơn ({pct}%)
+                          </span>
+                          {stage.val ? <span className="text-[#8a919e]">{vnd(stage.val)}</span> : null}
+                        </div>
+                        <Progress percent={pct} strokeColor={stage.color} showInfo={false} size="small" />
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {analytics.marketing ? (
+                  <div className="grid grid-cols-1 gap-2 text-xs sm:grid-cols-2 lg:col-span-7 xl:grid-cols-3">
+                    <div className="rounded-lg border border-white/5 bg-[#010f1f]/50 p-3">
+                      <span className="block text-[#8a919e]">Mã giảm giá đã dùng (30N)</span>
+                      <strong className="mt-1 block text-sm font-semibold text-[#d4e4fa]">{analytics.marketing.couponRedemptions30d} lượt</strong>
+                    </div>
+                    <div className="rounded-lg border border-white/5 bg-[#010f1f]/50 p-3">
+                      <span className="block text-[#8a919e]">Giá trị ưu đãi (30N)</span>
+                      <strong className="mt-1 block text-sm font-semibold text-[#d4e4fa]">{vnd(analytics.marketing.couponDiscountVnd30d)}</strong>
+                    </div>
+                    <div className="rounded-lg border border-white/5 bg-[#010f1f]/50 p-3">
+                      <span className="block text-[#8a919e]">Đăng ký bản tin</span>
+                      <strong className="mt-1 block text-sm font-semibold text-[#d4e4fa]">{analytics.marketing.newsletterSubscribers} khách</strong>
+                    </div>
+                    <div className="rounded-lg border border-white/5 bg-[#010f1f]/50 p-3">
+                      <span className="block text-[#8a919e]">Xe sẵn kho</span>
+                      <strong className="mt-1 block text-sm font-semibold text-[#34d399]">{inventorySummary.IN_STOCK ?? 0} xe</strong>
+                    </div>
+                    <div className="rounded-lg border border-white/5 bg-[#010f1f]/50 p-3">
+                      <span className="block text-[#8a919e]">Chi tiếp thị (30N)</span>
+                      <strong className="mt-1 block text-sm font-semibold text-[#d4e4fa]">
+                        {analytics.marketing.spendVnd30d == null ? "—" : vnd(analytics.marketing.spendVnd30d)}
+                      </strong>
+                    </div>
+                    <div className="rounded-lg border border-white/5 bg-[#010f1f]/50 p-3">
+                      <span className="block text-[#8a919e]">Giá trị quy đổi (30N)</span>
+                      <strong className="mt-1 block text-sm font-semibold text-[#d4e4fa]">
+                        {analytics.marketing.attributedValueVnd30d == null ? "—" : vnd(analytics.marketing.attributedValueVnd30d)}
+                      </strong>
+                    </div>
+                    <div className="rounded-lg border border-white/5 bg-[#010f1f]/50 p-3 sm:col-span-2 xl:col-span-1">
+                      <span className="block text-[#8a919e]">Doanh thu/chi phí quảng cáo (30N)</span>
+                      <strong className="mt-1 block text-sm font-semibold text-[#d4e4fa]">
+                        {analytics.marketing.roas30d == null
+                          ? "—"
+                          : `${analytics.marketing.roas30d.toLocaleString("vi-VN", { maximumFractionDigits: 2 })}×`}
+                      </strong>
+                    </div>
+                  </div>
+                ) : null}
+              </div>
+            ) : (
+              <TableEmpty title="Đang tổng hợp dữ liệu phễu" hint="Số liệu sẽ hiển thị sau khi tải analytics." />
+            )}
+          </Card>
+
+          {settlementStats ? (
             <Card
               title="Bảng xếp hạng hiệu suất Showroom / Đại lý"
               extra={<Typography.Text type="secondary">Sắp xếp theo đóng góp giá trị giao dịch</Typography.Text>}
@@ -822,13 +974,13 @@ export default function Admin() {
                 dataSource={settlementStats.dealers}
               />
             </Card>
-          )}
-        </>
+          ) : null}
+        </div>
       )}
 
-      {/* DEALER_MANAGER Regional Cockpit */}
+      {/* DEALER_MANAGER regional cockpit */}
       {role === "DEALER_MANAGER" && (
-        <section className="space-y-4">
+        <section className="space-y-5">
           <Card size="small">
             {dealers.length === 0 ? (
               <Typography.Text type="secondary">
@@ -842,68 +994,80 @@ export default function Admin() {
                     value={managerDealerId}
                     onChange={(v) => setManagerDealerId(v)}
                     options={dealers.map((d) => ({ label: d.name, value: d.id }))}
-                    style={{ minWidth: 260 }}
+                    style={{ width: "min(100%, 260px)", minWidth: 220 }}
                     disabled={dealers.length <= 1}
                     aria-label="Chọn phòng trưng bày giám sát"
                   />
                 </Space>
-                {managerDealerId && (
+                {managerDealerId ? (
                   <Link href={`/seller?dealerId=${encodeURIComponent(managerDealerId)}`}>
-                    <Button type="primary" icon={<BarChartOutlined />}>
+                    <Button type="primary" icon={<BarChart3 size={16} />}>
                       Mở chi tiết Showroom này
                     </Button>
                   </Link>
-                )}
+                ) : null}
               </div>
             )}
           </Card>
 
-          {managerOverview && (
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
-              <KpiCard title="Giá trị giao dịch showroom" value={vnd(managerOverview.money.gmvVnd)} />
-              <Card size="small" styles={{ body: { padding: 16 } }}>
-                <div className="flex items-center justify-between gap-2">
-                  <Typography.Text type="secondary" style={{ fontSize: 12 }}>Doanh thu thuần</Typography.Text>
-                  <DeltaPctChip deltaPct={managerStats?.growth.netRevenueMoMPct} />
-                </div>
-                <div className="mt-1 text-xl font-extrabold text-slate-900">
-                  {vnd(managerOverview.money.netRevenueVnd)}
-                </div>
-              </Card>
-              <KpiCard title="Hoa hồng nền tảng" value={vnd(managerOverview.money.commissionVnd)} />
-              <KpiCard title="Số dư đối soát" value={vnd(managerOverview.money.balanceVnd)} />
-              <KpiCard title="Lái thử sắp tới" value={`${managerOverview.testDrives.upcoming} / ${managerOverview.testDrives.total}`} />
+          {managerOverview ? (
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-5">
+              <CockpitKpiCard
+                title="Giá trị giao dịch showroom"
+                value={vnd(managerOverview.money.gmvVnd)}
+                sparkline="revenue"
+                sparklineValues={managerSparklines.gmv}
+              />
+              <CockpitKpiCard
+                title="Doanh thu thuần"
+                value={vnd(managerOverview.money.netRevenueVnd)}
+                deltaPct={managerStats?.growth.netRevenueMoMPct}
+                sparkline="orders"
+                sparklineValues={managerSparklines.netRevenue}
+              />
+              <CockpitKpiCard
+                title="Hoa hồng nền tảng"
+                value={vnd(managerOverview.money.commissionVnd)}
+                sparkline="inventory"
+                sparklineValues={managerSparklines.commission}
+              />
+              <CockpitKpiCard title="Số dư đối soát" value={vnd(managerOverview.money.balanceVnd)} sparkline="none" />
+              <CockpitKpiCard
+                title="Lái thử sắp tới"
+                value={`${managerOverview.testDrives.upcoming} / ${managerOverview.testDrives.total}`}
+                sparkline="none"
+              />
             </div>
-          )}
+          ) : null}
 
-          {managerStats && (
+          {managerStats ? (
             <Card title="Biểu đồ doanh số 6 tháng — Showroom đang chọn">
-              <TrendChart data={managerTrendData} height={240} />
+              <DarkTrendChart data={managerTrendData} height={240} />
             </Card>
-          )}
+          ) : null}
         </section>
       )}
 
-      {/* Shared Test-Drive Slot Management */}
+      {/* Shared test-drive slot management */}
       <Card title="Mở khung giờ lái thử">
         <Typography.Paragraph type="secondary" style={{ margin: 0, fontSize: 12 }}>
           Chọn showroom đại lý và khung giờ để khách hàng đặt lịch lái thử trực tuyến
         </Typography.Paragraph>
-        {dealers.length === 0 && (
+        {dealers.length === 0 ? (
           <Alert
             className="mt-3"
             type="warning"
             showIcon
             message="Chưa có đại lý/showroom nào trong hệ thống — không thể tạo khung giờ lái thử."
           />
-        )}
+        ) : null}
         <Form layout="vertical" className="mt-4 flex flex-wrap items-end gap-3">
           <Form.Item label="Đại lý" style={{ marginBottom: 0 }}>
             <Select
               value={dealerId}
               onChange={(value) => setDealerId(value)}
               options={dealers.map((d) => ({ label: d.name, value: d.id }))}
-              style={{ minWidth: 230 }}
+              style={{ width: "min(100%, 230px)", minWidth: 210 }}
               disabled={role === "DEALER_MANAGER" || dealers.length === 0}
               aria-label="Chọn đại lý mở khung giờ lái thử"
             />
@@ -944,93 +1108,95 @@ export default function Admin() {
         </Form>
       </Card>
 
-      {/* Filterable Orders Table */}
-      <Card
-        title="Đơn hàng gần đây"
-        extra={
-          <Space wrap>
-            <Typography.Text type="secondary">
-              {loaded ? `${filteredOrders.length}/${orders.length} đơn hàng` : "Đang tải dữ liệu…"}
-            </Typography.Text>
-            {role === "ADMIN" ? (
-              <CsvDownloadButton path="/admin/reports/orders.csv" label="Xuất CSV toàn sàn" />
-            ) : (
-              <Button
-                size="small"
-                icon={<DownloadOutlined />}
-                disabled={filteredOrders.length === 0}
-                onClick={() =>
-                  downloadCsvFile(
-                    "lacviet-orders-manager.csv",
-                    ["Ma_Don", "Khach_Hang", "Thu_Dien_Tu", "Dai_Ly", "Trang_Thai", "Gia_Tri_VND", "Dat_Coc_VND", "Ngay_Tao"],
-                    filteredOrders.map((o) => [
-                      o.id,
-                      o.user?.name ?? "",
-                      o.user?.email ?? "",
-                      o.dealer?.name ?? "",
-                      o.status,
-                      o.amountVnd,
-                      o.depositVnd,
-                      o.createdAt,
-                    ]),
-                  )
-                }
-              >
-                Xuất CSV
-              </Button>
-            )}
-          </Space>
-        }
-      >
-        <div className="mb-4 flex flex-wrap items-center gap-3">
-          <Input.Search
-            aria-label="Tìm kiếm đơn hàng"
-            allowClear
-            placeholder="Tìm theo mã đơn, tên khách, thư điện tử hoặc số VIN..."
-            value={orderSearch}
-            onChange={(e) => setOrderSearch(e.target.value)}
-            style={{ width: 280 }}
-          />
-          <Select
-            value={orderStatusFilter}
-            onChange={(v) => setOrderStatusFilter(v)}
-            style={{ width: 190 }}
-            aria-label="Lọc đơn hàng theo trạng thái"
-            options={[
-              { label: "Tất cả trạng thái", value: "" },
-              { label: statusLabelVi("PENDING_DEPOSIT"), value: "PENDING_DEPOSIT" },
-              { label: statusLabelVi("DEPOSIT_PAID"), value: "DEPOSIT_PAID" },
-              { label: statusLabelVi("DELIVERED"), value: "DELIVERED" },
-              { label: statusLabelVi("CANCELLED"), value: "CANCELLED" },
-            ]}
-          />
-          <Select
-            value={orderDealerFilter}
-            onChange={(v) => setOrderDealerFilter(v)}
-            style={{ minWidth: 230 }}
-            aria-label="Lọc đơn hàng theo đại lý"
-            options={[{ label: "Tất cả đại lý / phòng trưng bày", value: "" }, ...dealers.map((d) => ({ label: d.name, value: d.id }))]}
-          />
-        </div>
+      {/* Filterable orders table */}
+      <section id="admin-orders" className="scroll-mt-24">
+        <Card
+          title="Đơn hàng gần đây"
+          extra={
+            <Space wrap>
+              <Typography.Text type="secondary">
+                {loaded ? `${filteredOrders.length}/${orders.length} đơn hàng` : "Đang tải dữ liệu…"}
+              </Typography.Text>
+              {role === "ADMIN" ? (
+                <CsvDownloadButton path="/admin/reports/orders.csv" label="Xuất CSV toàn sàn" />
+              ) : (
+                <Button
+                  size="small"
+                  icon={<Download size={15} />}
+                  disabled={filteredOrders.length === 0}
+                  onClick={() =>
+                    downloadCsvFile(
+                      "lacviet-orders-manager.csv",
+                      ["Ma_Don", "Khach_Hang", "Thu_Dien_Tu", "Dai_Ly", "Trang_Thai", "Gia_Tri_VND", "Dat_Coc_VND", "Ngay_Tao"],
+                      filteredOrders.map((o) => [
+                        o.id,
+                        o.user?.name ?? "",
+                        o.user?.email ?? "",
+                        o.dealer?.name ?? "",
+                        o.status,
+                        o.amountVnd,
+                        o.depositVnd,
+                        o.createdAt,
+                      ]),
+                    )
+                  }
+                >
+                  Xuất CSV
+                </Button>
+              )}
+            </Space>
+          }
+        >
+          <div className="mb-4 flex flex-wrap items-center gap-3">
+            <Input.Search
+              aria-label="Tìm kiếm đơn hàng"
+              allowClear
+              placeholder="Tìm theo mã đơn, tên khách, thư điện tử hoặc số VIN..."
+              value={orderSearch}
+              onChange={(e) => setOrderSearch(e.target.value)}
+              style={{ width: "min(100%, 280px)" }}
+            />
+            <Select
+              value={orderStatusFilter}
+              onChange={(v) => setOrderStatusFilter(v)}
+              style={{ width: "min(100%, 190px)" }}
+              aria-label="Lọc đơn hàng theo trạng thái"
+              options={[
+                { label: "Tất cả trạng thái", value: "" },
+                { label: statusLabelVi("PENDING_DEPOSIT"), value: "PENDING_DEPOSIT" },
+                { label: statusLabelVi("DEPOSIT_PAID"), value: "DEPOSIT_PAID" },
+                { label: statusLabelVi("DELIVERED"), value: "DELIVERED" },
+                { label: statusLabelVi("CANCELLED"), value: "CANCELLED" },
+              ]}
+            />
+            <Select
+              value={orderDealerFilter}
+              onChange={(v) => setOrderDealerFilter(v)}
+              style={{ width: "min(100%, 230px)" }}
+              aria-label="Lọc đơn hàng theo đại lý"
+              options={[{ label: "Tất cả đại lý / phòng trưng bày", value: "" }, ...dealers.map((d) => ({ label: d.name, value: d.id }))]}
+            />
+          </div>
 
-        <Table<Order>
-          size="middle"
-          rowKey="id"
-          loading={!loaded}
-          pagination={{ pageSize: 10, hideOnSinglePage: true }}
-          scroll={{ x: 960 }}
-          locale={{
-            emptyText: (
-              <TableEmpty
-                title="Chưa có đơn hàng khớp bộ lọc"
-                hint="Đơn hàng mới sẽ xuất hiện tại đây khi khách hàng hoàn tất đặt cọc."
-              />
-            ),
-          }}
-          columns={orderColumns}
-          dataSource={filteredOrders}
-        />
-      </Card>
+          <Table<Order>
+            size="middle"
+            rowKey="id"
+            loading={!loaded}
+            pagination={{ pageSize: 10, hideOnSinglePage: true }}
+            scroll={{ x: 960 }}
+            locale={{
+              emptyText: (
+                <TableEmpty
+                  title="Chưa có đơn hàng khớp bộ lọc"
+                  hint="Đơn hàng mới sẽ xuất hiện tại đây khi khách hàng hoàn tất đặt cọc."
+                />
+              ),
+            }}
+            columns={orderColumns}
+            dataSource={filteredOrders}
+          />
+        </Card>
+      </section>
 
       <Modal
         open={Boolean(allocOrder)}
@@ -1042,7 +1208,7 @@ export default function Admin() {
         onCancel={() => setAllocOrder(null)}
         okButtonProps={{ disabled: !allocUnitId }}
       >
-        {allocOrder && (
+        {allocOrder ? (
           <div className="space-y-4">
             <Typography.Paragraph style={{ marginBottom: 8 }}>
               Đại lý tiếp nhận: <strong>{allocOrder.dealer?.name ?? allocOrder.dealerId}</strong>
@@ -1069,7 +1235,7 @@ export default function Admin() {
               </Form>
             )}
           </div>
-        )}
+        ) : null}
       </Modal>
     </div>
   );

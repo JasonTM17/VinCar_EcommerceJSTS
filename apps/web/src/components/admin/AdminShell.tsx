@@ -1,35 +1,73 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { Avatar, Button, Card, Grid, Layout, Menu, Spin, Tag, Typography } from "antd";
-import { LockOutlined, LogoutOutlined, MenuFoldOutlined, MenuUnfoldOutlined, ShopOutlined, WarningOutlined } from "@ant-design/icons";
+import { Button, Card, Spin, Typography } from "antd";
+import {
+  Bell,
+  CarFront,
+  Lock,
+  LogOut,
+  Menu,
+  Search,
+  ShoppingBag,
+  TriangleAlert,
+  X,
+} from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
 import { apiFetch, ApiError } from "@/lib/api";
 import { apiErrorMessageVi } from "@/lib/api-error-vi";
-import { ADMIN_NAV_ITEMS } from "./admin-nav";
-
-const { Header, Sider, Content } = Layout;
-
-function pageTitle(pathname: string): string {
-  const item = [...ADMIN_NAV_ITEMS]
-    .sort((a, b) => b.href.length - a.href.length)
-    .find((entry) => (entry.exact ? pathname === entry.href : pathname === entry.href || pathname.startsWith(`${entry.href}/`)));
-  return item?.label ?? "Quản trị";
-}
+import { ADMIN_NAV_ITEMS, type AdminNavItem } from "./admin-nav";
+import { AdminVisualStyles } from "./AdminVisualStyles";
 
 function isActive(pathname: string, href: string, exact?: boolean) {
   return exact ? pathname === href : pathname === href || pathname.startsWith(`${href}/`);
+}
+
+function normalizeSearchText(value: string) {
+  return value
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .trim();
+}
+
+function FullscreenAdminState({ children }: { children: ReactNode }) {
+  return (
+    <main className="admin-command admin-ambient-mesh flex min-h-screen items-center justify-center bg-[#051424] px-4 text-[#d4e4fa]">
+      <AdminVisualStyles />
+      {children}
+    </main>
+  );
+}
+
+function NavLink({ item, pathname, onNavigate }: { item: AdminNavItem; pathname: string; onNavigate: () => void }) {
+  const active = isActive(pathname, item.href, item.exact);
+  const Icon = item.icon;
+  return (
+    <Link
+      href={item.href}
+      aria-current={active ? "page" : undefined}
+      onClick={onNavigate}
+      className={`group flex min-h-11 items-center gap-3 rounded-lg px-3 py-2.5 text-[12px] leading-4 tracking-[0.02em] transition-all duration-200 ${
+        active
+          ? "admin-nav-active-glow font-semibold text-[#a2c9ff]"
+          : "font-medium text-[#c0c7d4] hover:bg-[#1c2b3c]/50 hover:text-[#d4e4fa]"
+      }`}
+    >
+      <Icon aria-hidden size={20} strokeWidth={active ? 2.35 : 2} className="shrink-0 transition-transform duration-200 group-hover:scale-[1.04]" />
+      <span className="truncate">{item.label}</span>
+    </Link>
+  );
 }
 
 export function AdminShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const { user, token, loading, logout } = useAuth();
-  const [collapsed, setCollapsed] = useState(false);
-  const screens = Grid.useBreakpoint();
-  const isMobile = screens.lg === false;
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const [navQuery, setNavQuery] = useState("");
   // Fail-closed: the shell renders only after the server confirms the token
   // belongs to an admin role. localStorage alone is never trusted.
   const [verifyState, setVerifyState] = useState<"checking" | "ok" | "forbidden" | "error">("checking");
@@ -69,69 +107,83 @@ export function AdminShell({ children }: { children: ReactNode }) {
     if (!loading && token) void verifyAdmin();
   }, [loading, token, verifyAdmin]);
 
+  useEffect(() => {
+    setMobileOpen(false);
+  }, [pathname]);
+
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const originalOverflow = document.body.style.overflow;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setMobileOpen(false);
+    };
+    document.body.style.overflow = "hidden";
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.body.style.overflow = originalOverflow;
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [mobileOpen]);
+
   const visibleNavItems = useMemo(
     () => ADMIN_NAV_ITEMS.filter((item) => !item.roles || (user?.role ? item.roles.includes(user.role) : false)),
     [user?.role],
   );
 
-  const menuItems = useMemo(
-    () => [
-      ...visibleNavItems.map((item) => ({
-        key: item.href,
-        icon: <item.antdIcon />,
-        label: <Link href={item.href}>{item.label}</Link>,
-      })),
-      { type: "divider" as const, key: "admin-nav-divider" },
-      {
-        key: "/",
-        icon: <ShopOutlined />,
-        label: <Link href="/">Cửa hàng</Link>,
-      },
-    ],
-    [visibleNavItems],
-  );
+  const normalizedQuery = normalizeSearchText(navQuery);
+  const filteredNavItems = useMemo(() => {
+    if (!normalizedQuery) return visibleNavItems;
+    return visibleNavItems.filter((item) => normalizeSearchText(item.label).includes(normalizedQuery));
+  }, [visibleNavItems, normalizedQuery]);
 
-  const selectedKey = useMemo(() => {
-    const item = [...ADMIN_NAV_ITEMS]
-      .sort((a, b) => b.href.length - a.href.length)
-      .find((entry) => isActive(pathname, entry.href, entry.exact));
-    return item?.href ?? "";
-  }, [pathname]);
+  const storeMatchesQuery = normalizedQuery.length > 0 && normalizeSearchText("Cửa hàng").includes(normalizedQuery);
+  const firstSearchTarget = normalizedQuery ? filteredNavItems[0] ?? (storeMatchesQuery ? { href: "/", label: "Cửa hàng" } : null) : null;
+
+  function submitNavSearch(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!firstSearchTarget) return;
+    router.push(firstSearchTarget.href);
+    setMobileOpen(false);
+  }
+
+  const closeMobileNav = useCallback(() => setMobileOpen(false), []);
 
   if (loading || (!token && typeof window === "undefined")) {
     return (
-      <main className="flex min-h-screen items-center justify-center bg-slate-100">
+      <FullscreenAdminState>
         <Spin size="large" aria-label="Đang tải" />
-      </main>
+      </FullscreenAdminState>
     );
   }
 
   if (!token) {
     return (
-      <main className="flex min-h-screen items-center justify-center bg-slate-100 px-4">
+      <FullscreenAdminState>
         <Typography.Text type="secondary" strong>
           Đang chuyển đến đăng nhập…
         </Typography.Text>
-      </main>
+      </FullscreenAdminState>
     );
   }
 
   if (verifyState === "checking") {
     return (
-      <main className="flex min-h-screen flex-col items-center justify-center gap-3 bg-slate-100 px-4">
-        <Spin size="large" aria-label="Đang xác minh quyền quản trị" />
-        <Typography.Text type="secondary" strong>
-          Đang xác minh quyền quản trị với máy chủ…
-        </Typography.Text>
-      </main>
+      <FullscreenAdminState>
+        <div className="flex flex-col items-center justify-center gap-3">
+          <Spin size="large" aria-label="Đang xác minh quyền quản trị" />
+          <Typography.Text type="secondary" strong>
+            Đang xác minh quyền quản trị với máy chủ…
+          </Typography.Text>
+        </div>
+      </FullscreenAdminState>
     );
   }
 
   if (verifyState === "error") {
     return (
-      <main className="flex min-h-screen items-center justify-center bg-slate-100 px-4">
+      <FullscreenAdminState>
         <Card className="w-full max-w-md text-center" styles={{ body: { padding: 32 } }}>
-          <WarningOutlined style={{ fontSize: 48, color: "#d97706" }} aria-hidden="true" />
+          <TriangleAlert size={48} color="#fbbf24" aria-hidden className="mx-auto" />
           <Typography.Title level={4} style={{ marginTop: 16, marginBottom: 4 }}>
             Không thể xác minh quyền quản trị
           </Typography.Title>
@@ -157,15 +209,15 @@ export function AdminShell({ children }: { children: ReactNode }) {
             </Button>
           </div>
         </Card>
-      </main>
+      </FullscreenAdminState>
     );
   }
 
   if (verifyState === "forbidden") {
     return (
-      <main className="flex min-h-screen items-center justify-center bg-slate-100 px-4">
+      <FullscreenAdminState>
         <Card className="w-full max-w-md text-center" styles={{ body: { padding: 32 } }}>
-          <LockOutlined style={{ fontSize: 48, color: "#94a3b8" }} aria-hidden="true" />
+          <Lock size={48} color="#8a919e" aria-hidden className="mx-auto" />
           <Typography.Title level={4} style={{ marginTop: 16, marginBottom: 4 }}>
             Không có quyền truy cập
           </Typography.Title>
@@ -185,75 +237,157 @@ export function AdminShell({ children }: { children: ReactNode }) {
             </Button>
           </div>
         </Card>
-      </main>
+      </FullscreenAdminState>
     );
   }
 
+  const notificationHref = user?.role === "ADMIN" ? "/admin/operations" : "/seller";
+  const notificationLabel = user?.role === "ADMIN" ? "Mở thông báo vận hành" : "Mở tổng quan đại lý";
+  const userInitial = user?.name?.trim().charAt(0).toUpperCase() || "A";
+
   return (
-    <Layout style={{ background: "#f1f5f9", minHeight: "100vh" }}>
-      <Sider
-        theme="dark"
-        width={224}
-        collapsible
-        collapsed={collapsed}
-        onCollapse={(value) => setCollapsed(value)}
-        breakpoint="lg"
-        collapsedWidth={isMobile ? 0 : 80}
-        style={{ position: "sticky", top: 0, height: "100vh", overflow: "auto" }}
+    <div className="admin-command admin-ambient-mesh min-h-screen bg-[#051424] text-[#d4e4fa] antialiased">
+      <AdminVisualStyles />
+
+      {mobileOpen ? (
+        <button
+          type="button"
+          aria-label="Đóng menu quản trị"
+          className="fixed inset-0 z-30 cursor-default border-0 bg-[#010f1f]/80 p-0 backdrop-blur-sm lg:hidden"
+          onClick={closeMobileNav}
+        />
+      ) : null}
+
+      <aside
+        id="admin-sidebar"
+        aria-label="Điều hướng quản trị"
+        className={`fixed left-0 top-0 z-40 flex h-screen w-60 flex-col border-r border-[#404752]/20 bg-[#0d1c2d]/80 px-4 py-6 backdrop-blur-md transition-transform duration-200 ${
+          mobileOpen ? "translate-x-0" : "-translate-x-full"
+        } lg:translate-x-0`}
       >
-        <Link href="/admin" className="flex h-16 items-center gap-3 border-b border-white/10 px-4">
-          <img
-            src="/assets/cars/ev-brand-mark.webp"
-            alt="Lạc Việt EV"
-            className="h-9 w-9 shrink-0 rounded-full border border-white/25 object-cover"
-          />
-          {!collapsed && (
-            <span className="min-w-0">
-              <span className="block text-sm font-extrabold tracking-wide text-white">Lạc Việt Admin</span>
-              <span className="block text-[11px] font-medium text-slate-400">Quản trị Showroom</span>
+        <div className="mb-6 flex items-center justify-between px-2">
+          <Link href="/admin" className="flex min-w-0 items-center gap-3" onClick={closeMobileNav}>
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#3b9dff] to-[#0066cc] shadow-lg shadow-[#3b9dff]/20">
+              <CarFront aria-hidden size={21} color="#001c38" strokeWidth={2.3} />
             </span>
-          )}
-        </Link>
-        <Menu theme="dark" mode="inline" selectedKeys={selectedKey ? [selectedKey] : []} items={menuItems} />
-      </Sider>
+            <span className="min-w-0">
+              <span className="block truncate text-[18px] font-semibold leading-6 tracking-[-0.01em] text-[#d4e4fa]">Lạc Việt EV</span>
+              <span className="block text-[11px] font-medium leading-[14px] tracking-[0.04em] text-[#c0c7d4]">Admin Portal</span>
+            </span>
+          </Link>
+          <button type="button" aria-label="Đóng menu quản trị" className="admin-icon-button inline-flex lg:hidden" onClick={closeMobileNav}>
+            <X aria-hidden size={20} />
+          </button>
+        </div>
 
-      <Layout style={{ background: "transparent" }}>
-        <Header
-          className="sticky top-0 z-30 flex items-center gap-3 border-b border-slate-200 backdrop-blur"
-          style={{ background: "rgba(255, 255, 255, 0.95)", padding: "0 16px" }}
-        >
-          <Button
-            type="text"
-            aria-label={collapsed ? "Mở menu quản trị" : "Đóng menu quản trị"}
-            icon={collapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />}
-            onClick={() => setCollapsed((value) => !value)}
-          />
-          <div className="min-w-0 flex-1">
-            <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Lạc Việt EV Console</p>
-            <h1 className="truncate text-base font-extrabold text-slate-900">{pageTitle(pathname)}</h1>
+        <nav aria-label="Khu vực quản trị" className="admin-custom-scrollbar min-h-0 flex-1 overflow-y-auto pr-1">
+          <div className="space-y-1">
+            {filteredNavItems.map((item) => (
+              <NavLink key={item.href} item={item} pathname={pathname} onNavigate={closeMobileNav} />
+            ))}
+            {filteredNavItems.length === 0 ? (
+              <p className="rounded-lg border border-dashed border-[#404752]/60 px-3 py-4 text-[12px] leading-4 text-[#8a919e]">
+                Không có mục phù hợp.
+              </p>
+            ) : null}
           </div>
-          <div className="hidden items-center gap-2 rounded-full border border-slate-200 bg-slate-50 py-1 pl-1 pr-3 sm:flex">
-            <Avatar size={28} style={{ backgroundColor: "#003F87", fontSize: 12, fontWeight: 800 }}>
-              {user?.name.slice(0, 1).toUpperCase()}
-            </Avatar>
-            <span className="max-w-40 truncate text-xs font-bold text-slate-700">{user?.name}</span>
-            <Tag color={user?.role === "ADMIN" ? "blue" : "cyan"} style={{ marginInlineEnd: 0, fontSize: 10 }}>
-              {user?.role === "ADMIN" ? "Hệ thống" : "Quản lý đại lý"}
-            </Tag>
-          </div>
-          <Button
-            type="text"
-            aria-label="Đăng xuất"
-            icon={<LogoutOutlined />}
-            onClick={() => {
-              logout();
-              router.push("/login");
-            }}
-          />
-        </Header>
+        </nav>
 
-        <Content className="p-4 sm:p-6 lg:p-8">{children}</Content>
-      </Layout>
-    </Layout>
+        <div className="mt-4 border-t border-[#404752]/20 pt-3">
+          <p className="px-3 pb-2 text-[11px] font-medium uppercase leading-[14px] tracking-[0.08em] text-[#8a919e]">Hệ thống</p>
+          <Link
+            href="/"
+            onClick={closeMobileNav}
+            className="flex min-h-11 items-center gap-3 rounded-lg px-3 py-2.5 text-[12px] font-medium leading-4 tracking-[0.02em] text-[#c0c7d4] transition-all duration-200 hover:bg-[#1c2b3c]/50 hover:text-[#d4e4fa]"
+          >
+            <ShoppingBag aria-hidden size={20} className="shrink-0" />
+            <span>Cửa hàng</span>
+          </Link>
+        </div>
+      </aside>
+
+      <div className="flex min-h-screen flex-col lg:pl-60">
+        <header className="sticky top-0 z-30 flex h-16 w-full items-center justify-between gap-3 border-b border-[#404752]/20 bg-[#0d1c2d]/80 px-4 backdrop-blur-md sm:px-8">
+          <div className="flex min-w-0 max-w-md flex-1 items-center gap-2 sm:gap-3">
+            <button
+              type="button"
+              aria-label="Mở menu quản trị"
+              aria-controls="admin-sidebar"
+              aria-expanded={mobileOpen}
+              className="admin-icon-button inline-flex lg:hidden"
+              onClick={() => setMobileOpen(true)}
+            >
+              <Menu aria-hidden size={21} />
+            </button>
+            <form role="search" className="relative min-w-0 flex-1" onSubmit={submitNavSearch}>
+              <Search aria-hidden size={18} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[#8a919e]" />
+              <input
+                aria-label="Tìm kiếm menu quản trị"
+                className="admin-shell-search pl-9 pr-9"
+                placeholder="Tìm kiếm..."
+                type="search"
+                value={navQuery}
+                onChange={(event) => setNavQuery(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Escape" && navQuery) {
+                    event.stopPropagation();
+                    setNavQuery("");
+                  }
+                }}
+              />
+              {navQuery ? (
+                <button
+                  type="button"
+                  aria-label="Xóa tìm kiếm"
+                  className="absolute right-1.5 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-lg text-[#8a919e] transition-colors hover:bg-[#1c2b3c]/70 hover:text-[#d4e4fa]"
+                  onClick={() => setNavQuery("")}
+                >
+                  <X aria-hidden size={15} />
+                </button>
+              ) : null}
+            </form>
+          </div>
+
+          <div className="flex shrink-0 items-center gap-2 sm:gap-3">
+            <Link href={notificationHref} aria-label={notificationLabel} className="admin-icon-button inline-flex relative">
+              <Bell aria-hidden size={21} />
+            </Link>
+
+            <div className="flex items-center gap-3 border-l border-[#404752]/20 pl-3">
+              <span
+                aria-hidden
+                className="flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-br from-[#3b9dff] to-[#0066cc] text-[13px] font-bold text-[#001c38] ring-1 ring-[#404752]/40"
+              >
+                {userInitial}
+              </span>
+              <span className="hidden min-w-0 sm:block">
+                <span className="block max-w-40 truncate text-[12px] font-semibold leading-4 tracking-[0.02em] text-[#d4e4fa]">
+                  {user?.name ?? "Admin Lạc Việt EV"}
+                </span>
+                <span className="mt-0.5 block text-[11px] leading-[14px] text-[#8a919e]">
+                  {user?.role === "ADMIN" ? "Hệ thống" : "Quản lý đại lý"}
+                </span>
+              </span>
+            </div>
+
+            <button
+              type="button"
+              aria-label="Đăng xuất"
+              className="admin-icon-button inline-flex"
+              onClick={() => {
+                logout();
+                router.push("/login");
+              }}
+            >
+              <LogOut aria-hidden size={20} />
+            </button>
+          </div>
+        </header>
+
+        <main className="w-full flex-1 px-4 py-4 sm:px-8 sm:py-8">
+          <div className="mx-auto max-w-[1600px]">{children}</div>
+        </main>
+      </div>
+    </div>
   );
 }

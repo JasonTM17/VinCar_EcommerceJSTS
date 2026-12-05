@@ -1,42 +1,42 @@
-import type { ComponentType } from "react";
 import {
-  BarChartOutlined,
-  CarOutlined,
-  DashboardOutlined,
-  FileTextOutlined,
-  FlagOutlined,
-  LineChartOutlined,
-  RobotOutlined,
-  RocketOutlined,
-  SettingOutlined,
-  ShopOutlined,
-  AuditOutlined,
-  HomeOutlined,
-  WalletOutlined,
-} from "@ant-design/icons";
+  BadgeCheck,
+  BarChart3,
+  Bot,
+  Car,
+  ChartLine,
+  FileText,
+  Flag,
+  History,
+  LayoutDashboard,
+  Megaphone,
+  Settings,
+  Store,
+  Wallet,
+  type LucideIcon,
+} from "lucide-react";
 
 export type AdminNavItem = {
   href: string;
   label: string;
-  /** Icon antd hiển thị trong Menu của AdminShell. */
-  antdIcon: ComponentType;
+  /** Lucide icon shown in the Stitch command sidebar. */
+  icon: LucideIcon;
   exact?: boolean;
   /** Roles allowed to see this menu item. Defaults to ADMIN + DEALER_MANAGER if omitted. */
   roles?: string[];
 };
 
 export const ADMIN_NAV_ITEMS: AdminNavItem[] = [
-  { href: "/admin", label: "Tổng quan", antdIcon: DashboardOutlined, exact: true, roles: ["ADMIN", "DEALER_MANAGER"] },
-  { href: "/seller", label: "KPI Đại lý", antdIcon: BarChartOutlined, roles: ["ADMIN", "DEALER_MANAGER"] },
-  { href: "/admin/catalog", label: "Danh mục xe", antdIcon: CarOutlined, roles: ["ADMIN"] },
-  { href: "/admin/marketing", label: "Tiếp thị", antdIcon: RocketOutlined, roles: ["ADMIN"] },
-  { href: "/admin/analytics", label: "Thống kê", antdIcon: LineChartOutlined, roles: ["ADMIN"] },
-  { href: "/admin/finance", label: "Tài chính", antdIcon: WalletOutlined, roles: ["ADMIN"] },
-  { href: "/admin/sellers", label: "Người bán", antdIcon: ShopOutlined, roles: ["ADMIN", "DEALER_MANAGER"] },
-  { href: "/admin/cms", label: "Nội dung CMS", antdIcon: FileTextOutlined, roles: ["ADMIN"] },
-  { href: "/admin/assistant", label: "Trợ lý AI", antdIcon: RobotOutlined, roles: ["ADMIN"] },
-  { href: "/admin/feature-flags", label: "Cờ tính năng", antdIcon: FlagOutlined, roles: ["ADMIN"] },
-  { href: "/admin/dealers", label: "Showroom", antdIcon: HomeOutlined, roles: ["ADMIN"] },
-  { href: "/admin/audit", label: "Nhật ký", antdIcon: AuditOutlined, roles: ["ADMIN"] },
-  { href: "/admin/operations", label: "Vận hành", antdIcon: SettingOutlined, roles: ["ADMIN"] },
+  { href: "/admin", label: "Tổng quan", icon: LayoutDashboard, exact: true, roles: ["ADMIN", "DEALER_MANAGER"] },
+  { href: "/seller", label: "KPI Đại lý", icon: BarChart3, roles: ["ADMIN", "DEALER_MANAGER"] },
+  { href: "/admin/catalog", label: "Danh mục xe", icon: Car, roles: ["ADMIN"] },
+  { href: "/admin/marketing", label: "Tiếp thị", icon: Megaphone, roles: ["ADMIN"] },
+  { href: "/admin/analytics", label: "Thống kê", icon: ChartLine, roles: ["ADMIN"] },
+  { href: "/admin/finance", label: "Tài chính", icon: Wallet, roles: ["ADMIN"] },
+  { href: "/admin/sellers", label: "Người bán", icon: BadgeCheck, roles: ["ADMIN", "DEALER_MANAGER"] },
+  { href: "/admin/cms", label: "Nội dung CMS", icon: FileText, roles: ["ADMIN"] },
+  { href: "/admin/assistant", label: "Trợ lý AI", icon: Bot, roles: ["ADMIN"] },
+  { href: "/admin/feature-flags", label: "Cờ tính năng", icon: Flag, roles: ["ADMIN"] },
+  { href: "/admin/dealers", label: "Showroom", icon: Store, roles: ["ADMIN"] },
+  { href: "/admin/audit", label: "Nhật ký", icon: History, roles: ["ADMIN"] },
+  { href: "/admin/operations", label: "Vận hành", icon: Settings, roles: ["ADMIN"] },
 ];
