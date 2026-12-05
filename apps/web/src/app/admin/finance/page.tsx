@@ -269,8 +269,14 @@ export default function AdminFinance() {
   const [payoutTo, setPayoutTo] = useState("");
   const [payoutNote, setPayoutNote] = useState("");
 
+  const [adjustDealerId, setAdjustDealerId] = useState("");
+  const [adjustDirection, setAdjustDirection] = useState<"CREDIT" | "DEBIT">("CREDIT");
+  const [adjustAmount, setAdjustAmount] = useState("");
+  const [adjustNote, setAdjustNote] = useState("");
+
   const [showRuleForm, setShowRuleForm] = useState(false);
   const [showPayoutForm, setShowPayoutForm] = useState(false);
+  const [showAdjustForm, setShowAdjustForm] = useState(false);
 
   const loadRevenue = useCallback(async () => {
     setError("");
@@ -489,6 +495,50 @@ export default function AdminFinance() {
     }
   }
 
+  async function submitAdjust() {
+    if (busy) return;
+    const digits = adjustAmount.replace(/\D/g, "");
+    if (!adjustDealerId) {
+      setError("Vui lòng chọn đại lý cần điều chỉnh số dư.");
+      return;
+    }
+    if (!/^\d+$/.test(digits) || BigInt(digits) <= 0n) {
+      setError("Số tiền điều chỉnh phải là số nguyên dương lớn hơn 0.");
+      return;
+    }
+    if (adjustNote.trim().length < 5) {
+      setError("Ghi chú điều chỉnh cần ít nhất 5 ký tự làm căn cứ kiểm toán.");
+      return;
+    }
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      await apiFetch("/admin/ledger/adjust", {
+        method: "POST",
+        token: token(),
+        body: JSON.stringify({
+          dealerId: adjustDealerId,
+          direction: adjustDirection,
+          // BigInt normalization strips leading zeros; the API requires a raw integer string.
+          amountVnd: BigInt(digits).toString(),
+          note: adjustNote.trim(),
+        }),
+      });
+      setNotice("Đã ghi bút toán điều chỉnh sổ cái.");
+      setAdjustDealerId("");
+      setAdjustDirection("CREDIT");
+      setAdjustAmount("");
+      setAdjustNote("");
+      setShowAdjustForm(false);
+      await loadLedger();
+    } catch (e) {
+      setError(apiErrorMessageVi(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function refreshSettlement() {
     await Promise.allSettled([loadPayouts(), loadRevenue(), loadLedger()]);
   }
@@ -594,6 +644,17 @@ export default function AdminFinance() {
   })?.key;
 
   const dealerOptions = dealers.map((d) => ({ label: d.name, value: d.id }));
+
+  // adjustAmount is stripped to digits on input, so the only invalid states are empty or all-zero.
+  const adjustAmountPositive = /^\d+$/.test(adjustAmount) && BigInt(adjustAmount) > 0n;
+  const adjustNoteValid = adjustNote.trim().length >= 5;
+  const adjustValid = Boolean(adjustDealerId) && adjustAmountPositive && adjustNoteValid;
+  const adjustDealerName = dealers.find((d) => d.id === adjustDealerId)?.name ?? "";
+  const adjustConfirmSummary = adjustValid
+    ? `${adjustDirection === "CREDIT" ? "Cộng" : "Trừ"} ${vnd(adjustAmount)} ${
+        adjustDirection === "CREDIT" ? "vào" : "khỏi"
+      } số dư của đại lý ${adjustDealerName}. Bút toán ghi ngay vào sổ cái.`
+    : "";
 
   const statsDealerColumns: TableProps<SettlementStats["dealers"][number]>["columns"] = [
     {
@@ -1307,6 +1368,95 @@ export default function AdminFinance() {
           columns={ledgerColumns}
           dataSource={ledger}
         />
+        <div className="mt-5 border-t border-slate-100 pt-5">
+          <Typography.Title level={5} style={{ marginTop: 0 }}>Tạo bút toán điều chỉnh</Typography.Title>
+          <Typography.Paragraph type="secondary" style={{ marginBottom: 16, fontSize: 12 }}>
+            Điều chỉnh thủ công ghi ngay vào sổ cái đại lý và cần ghi chú làm căn cứ kiểm toán
+          </Typography.Paragraph>
+          <Button type="primary" icon={<PlusOutlined />} onClick={() => setShowAdjustForm(true)}>
+            Tạo mới
+          </Button>
+        </div>
+        <Modal
+          open={showAdjustForm}
+          title="Tạo mới bút toán điều chỉnh"
+          onCancel={() => setShowAdjustForm(false)}
+          width={720}
+          footer={[
+            <Button key="cancel" onClick={() => setShowAdjustForm(false)}>
+              Hủy
+            </Button>,
+            <Popconfirm
+              key="submit"
+              title="Xác nhận điều chỉnh số dư?"
+              description={adjustConfirmSummary}
+              okText="Xác nhận"
+              cancelText="Hủy"
+              okButtonProps={{ danger: true }}
+              onConfirm={() => void submitAdjust()}
+            >
+              <Button type="primary" loading={busy} disabled={!adjustValid}>
+                Ghi bút toán
+              </Button>
+            </Popconfirm>,
+          ]}
+        >
+          <Form layout="vertical" className="grid gap-x-6 sm:grid-cols-2">
+            <Form.Item label="Đại lý" required>
+              <Select
+                aria-label="Chọn đại lý điều chỉnh số dư"
+                value={adjustDealerId}
+                onChange={(value) => setAdjustDealerId(value)}
+                options={[{ label: "— Chọn đại lý —", value: "" }, ...dealerOptions]}
+              />
+            </Form.Item>
+            <Form.Item label="Hướng điều chỉnh">
+              <Select
+                aria-label="Hướng điều chỉnh số dư"
+                value={adjustDirection}
+                onChange={(value) => setAdjustDirection(value as "CREDIT" | "DEBIT")}
+                options={[
+                  { label: "Cộng tiền (ghi có)", value: "CREDIT" },
+                  { label: "Trừ tiền (ghi nợ)", value: "DEBIT" },
+                ]}
+              />
+            </Form.Item>
+            <Form.Item
+              label="Số tiền (đồng)"
+              required
+              validateStatus={adjustAmount !== "" && !adjustAmountPositive ? "error" : undefined}
+              help={adjustAmount !== "" && !adjustAmountPositive ? "Số tiền điều chỉnh phải lớn hơn 0." : undefined}
+            >
+              <Input
+                aria-label="Số tiền điều chỉnh"
+                inputMode="numeric"
+                value={adjustAmount}
+                onChange={(e) => setAdjustAmount(e.target.value.replace(/\D/g, ""))}
+                placeholder="Ví dụ: 5000000"
+              />
+              {adjustAmountPositive && (
+                <Typography.Text type="secondary" style={{ display: "block", marginTop: 4, fontSize: 12 }}>
+                  {vnd(adjustAmount)}
+                </Typography.Text>
+              )}
+            </Form.Item>
+            <Form.Item
+              label="Ghi chú kiểm toán"
+              required
+              className="sm:col-span-2"
+              validateStatus={adjustNote !== "" && !adjustNoteValid ? "error" : undefined}
+              help={adjustNote !== "" && !adjustNoteValid ? "Ghi chú cần ít nhất 5 ký tự." : undefined}
+            >
+              <Input.TextArea
+                aria-label="Ghi chú bút toán điều chỉnh"
+                rows={2}
+                value={adjustNote}
+                onChange={(e) => setAdjustNote(e.target.value)}
+                placeholder="Ví dụ: Bù trừ sai lệch đối soát tháng 5"
+              />
+            </Form.Item>
+          </Form>
+        </Modal>
       </Card>
     </div>
   );
