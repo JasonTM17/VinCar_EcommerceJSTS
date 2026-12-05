@@ -10,6 +10,7 @@ import { STORAGE_KEYS } from "@/lib/storage-keys";
 import { StatusTag } from "@/components/admin/antd/StatusTag";
 import { TableEmpty } from "@/components/admin/antd/TableEmpty";
 import { KpiCard } from "@/components/admin/antd/KpiCard";
+import { PromotionsSection } from "@/components/admin/marketing/PromotionsSection";
 
 type MarketingOverview = {
   coupons?: { active?: number; totalRedemptions?: number; totalDiscountVnd?: string | number };
@@ -1059,6 +1060,8 @@ export default function AdminMarketing() {
           </Form>
         </Modal>
       </Card>
+
+      <PromotionsSection />
 
       <Card
         title="Bản tin"
