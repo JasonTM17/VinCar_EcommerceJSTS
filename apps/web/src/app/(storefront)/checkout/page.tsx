@@ -10,6 +10,7 @@ import { idempotencyKeyForAttempt } from "@/lib/idempotency";
 
 import { formatVND } from "@/lib/formatters";
 import { getCarImage, getDisplayColorName, getDisplayVehicleName } from "@/lib/car-assets";
+import { STORAGE_KEYS } from "@/lib/storage-keys";
 
 interface Dealer {
   id: string;
@@ -102,10 +103,10 @@ export default function Checkout() {
   }
 
   useEffect(() => {
-    const savedQuote = localStorage.getItem("autonova_quote");
+    const savedQuote = localStorage.getItem(STORAGE_KEYS.quote);
     if (savedQuote) setQuoteId(savedQuote);
 
-    const savedCar = localStorage.getItem("autonova_configured_car");
+    const savedCar = localStorage.getItem(STORAGE_KEYS.configuredCar);
     let hasCheckoutContext = Boolean(savedQuote && savedCar);
     let parsedCar: StoredConfiguredCar | null = null;
     if (savedCar) {
@@ -123,7 +124,7 @@ export default function Checkout() {
 
     const params = new URLSearchParams(window.location.search);
     const urlCampaign = params.get("campaign") || params.get("utm_campaign");
-    const savedCampaign = localStorage.getItem("autonova_utm_campaign");
+    const savedCampaign = localStorage.getItem(STORAGE_KEYS.utmCampaign);
     const initialCampaign = urlCampaign?.trim() || savedCampaign?.trim() || "";
     if (initialCampaign) setCampaignCode(initialCampaign);
 
@@ -150,7 +151,7 @@ export default function Checkout() {
       setCouponError("Vui lòng nhập mã ưu đãi.");
       return;
     }
-    const token = localStorage.getItem("autonova_token");
+    const token = localStorage.getItem(STORAGE_KEYS.token);
     if (!token) {
       router.push("/login?next=/checkout");
       return;
@@ -191,7 +192,7 @@ export default function Checkout() {
     setError("");
 
     try {
-      const token = localStorage.getItem("autonova_token");
+      const token = localStorage.getItem(STORAGE_KEYS.token);
       if (!token) {
         router.push("/login?next=/checkout");
         return;
@@ -262,7 +263,7 @@ export default function Checkout() {
         return;
       }
 
-      localStorage.removeItem("autonova_quote");
+      localStorage.removeItem(STORAGE_KEYS.quote);
       idempotencyKeyRef.current = null;
       setOrderSuccess({
         ...orderRes,
@@ -281,7 +282,7 @@ export default function Checkout() {
 
     setLoading(true);
     try {
-      const token = localStorage.getItem("autonova_token");
+      const token = localStorage.getItem(STORAGE_KEYS.token);
       if (!token) {
         router.push("/login?next=/checkout");
         return;
@@ -291,7 +292,7 @@ export default function Checkout() {
         method: "POST",
         token,
       });
-      localStorage.removeItem("autonova_quote");
+      localStorage.removeItem(STORAGE_KEYS.quote);
       idempotencyKeyRef.current = null;
       setOrderSuccess((current: any) =>
         current
@@ -397,7 +398,7 @@ export default function Checkout() {
           {orderSuccess.paymentError && (
             <div role="alert" className="p-4 rounded-2xl bg-amber-50 border border-amber-200 text-xs text-amber-800 text-left">
               Đơn hàng đã được tạo thành công (mã <strong className="font-mono">{orderSuccess.id}</strong>, trạng thái:{" "}
-              <strong>{ORDER_STATUS_LABEL[orderSuccess.status] ?? orderSuccess.status}</strong>) nhưng thanh toán cọc
+              <strong>{ORDER_STATUS_LABEL[orderSuccess.status] ?? "Đang xử lý"}</strong>) nhưng thanh toán cọc
               chưa hoàn tất: {orderSuccess.paymentError} Thử lại hoặc liên hệ showroom nhận xe để được hỗ trợ hoàn tất đặt cọc.
               <div className="mt-3 flex flex-wrap gap-2">
                 {orderSuccess.payments?.[0]?.id && (
@@ -459,7 +460,7 @@ export default function Checkout() {
             <div className="flex justify-between pt-1">
               <span className="text-slate-500">Trạng thái đơn hàng:</span>
               <span className={`px-2.5 py-0.5 rounded-full font-bold text-xs uppercase ${orderSuccess.paymentError ? "bg-amber-100 text-amber-800" : "bg-emerald-100 text-emerald-800"}`}>
-                {ORDER_STATUS_LABEL[orderSuccess.status] ?? orderSuccess.status}
+                {ORDER_STATUS_LABEL[orderSuccess.status] ?? "Đang xử lý"}
               </span>
             </div>
           </div>
@@ -602,6 +603,7 @@ export default function Checkout() {
                 <div className="flex gap-2">
                   <input
                     type="text"
+                    aria-label="Mã ưu đãi"
                     value={couponInput}
                     onChange={(e) => setCouponInput(e.target.value.toUpperCase())}
                     onKeyDown={(e) => {
@@ -648,7 +650,7 @@ export default function Checkout() {
                       type="button"
                       onClick={() => {
                         setCampaignCode("");
-                        localStorage.removeItem("autonova_utm_campaign");
+                        localStorage.removeItem(STORAGE_KEYS.utmCampaign);
                       }}
                       className="text-slate-400 hover:text-slate-700 underline cursor-pointer"
                     >

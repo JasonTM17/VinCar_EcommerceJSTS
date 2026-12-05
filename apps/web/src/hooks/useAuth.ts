@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback } from "react";
 import { apiFetch } from "@/lib/api";
+import { STORAGE_KEYS } from "@/lib/storage-keys";
 
 export interface User {
   id: string;
@@ -17,8 +18,8 @@ export function useAuth() {
 
   useEffect(() => {
     try {
-      const storedToken = localStorage.getItem("autonova_token");
-      const storedUser = localStorage.getItem("autonova_user");
+      const storedToken = localStorage.getItem(STORAGE_KEYS.token);
+      const storedUser = localStorage.getItem(STORAGE_KEYS.user);
       if (storedToken) setToken(storedToken);
       if (storedUser) setUser(JSON.parse(storedUser));
     } catch {
@@ -33,16 +34,16 @@ export function useAuth() {
       method: "POST",
       body: JSON.stringify({ email, password }),
     });
-    localStorage.setItem("autonova_token", res.token);
-    localStorage.setItem("autonova_user", JSON.stringify(res.user));
+    localStorage.setItem(STORAGE_KEYS.token, res.token);
+    localStorage.setItem(STORAGE_KEYS.user, JSON.stringify(res.user));
     setToken(res.token);
     setUser(res.user);
     return res;
   }, []);
 
   const logout = useCallback(() => {
-    localStorage.removeItem("autonova_token");
-    localStorage.removeItem("autonova_user");
+    localStorage.removeItem(STORAGE_KEYS.token);
+    localStorage.removeItem(STORAGE_KEYS.user);
     setToken(null);
     setUser(null);
   }, []);

@@ -160,6 +160,9 @@ export default function CustomerPortalPage() {
   const [ordersError, setOrdersError] = useState(false);
   const [testDrivesError, setTestDrivesError] = useState(false);
   const [notificationsError, setNotificationsError] = useState(false);
+  // Same policy for the finance summary: a failed /me/finance fetch must not
+  // silently hide the card — the customer sees the error and a retry instead.
+  const [financeError, setFinanceError] = useState("");
   // Maps quote.snapshot.configuration.trimId -> vehicle slug via GET /vehicles,
   // so the ordered car is identified from server data, never a hardcoded slug.
   const [trimSlugMap, setTrimSlugMap] = useState<Record<string, string>>({});
@@ -182,6 +185,7 @@ export default function CustomerPortalPage() {
     setOrdersError(false);
     setTestDrivesError(false);
     setNotificationsError(false);
+    setFinanceError("");
     Promise.all([
       apiFetch<OrderItem[]>("/orders", { token })
         .then((res) => setOrders(Array.isArray(res) ? res : []))
@@ -200,6 +204,7 @@ export default function CustomerPortalPage() {
         .catch((err) => {
           onAuthFailure(err);
           setFinance(null);
+          setFinanceError(apiErrorMessageVi(err));
         }),
       apiFetch<NotificationItem[]>("/me/notifications", { token })
         .then((res) => setNotifications(Array.isArray(res) ? res : []))
@@ -449,8 +454,21 @@ export default function CustomerPortalPage() {
           prompts={["Tôi còn phải cọc bao nhiêu?", "Lịch lái thử của tôi", "Bước tiếp theo với đơn đang mở"]}
         />
 
-        {loading && !finance ? (
+        {loading && !finance && !financeError ? (
           <FinanceSummaryCardSkeleton />
+        ) : financeError ? (
+          <div className="bg-white rounded-2xl border border-red-200 p-5 flex flex-wrap items-center justify-between gap-3">
+            <p className="text-xs font-semibold text-red-700">
+              Không tải được tổng quan tài chính. {financeError}
+            </p>
+            <button
+              type="button"
+              onClick={loadAll}
+              className="rounded-full bg-slate-950 px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#0066CC] cursor-pointer"
+            >
+              Thử lại
+            </button>
+          </div>
         ) : finance ? (
           <FinanceSummaryCard finance={finance} />
         ) : null}
@@ -502,7 +520,9 @@ export default function CustomerPortalPage() {
                 const trimName = configuration?.trimName || "Tiêu chuẩn";
                 const colorName = getDisplayColorName(configuration?.colorName);
                 const badge = ORDER_STATUS_STYLE[order.status] ?? {
-                  label: order.status,
+                  // Unknown future statuses degrade to a Vietnamese generic —
+                  // never render the raw API enum code customer-facing.
+                  label: "Đang xử lý",
                   badgeClass: "bg-slate-100 text-slate-700 border-slate-200",
                 };
                 const level = stepLevel(order.status);
@@ -553,7 +573,7 @@ export default function CustomerPortalPage() {
                         )}
                         {order.refunds && order.refunds.length > 0 && (
                           <div className="mt-2 p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-[11px] text-amber-800">
-                            Hoàn cọc {formatVND(order.refunds[0].amountVnd)}: <strong>{REFUND_STATUS_LABEL[order.refunds[0].status] ?? order.refunds[0].status}</strong>
+                            Hoàn cọc {formatVND(order.refunds[0].amountVnd)}: <strong>{REFUND_STATUS_LABEL[order.refunds[0].status] ?? "Đang xử lý"}</strong>
                           </div>
                         )}
                       </div>
@@ -605,7 +625,7 @@ export default function CustomerPortalPage() {
                         <span>
                           Đơn hàng đã được hủy.{" "}
                           {order.refunds && order.refunds.length > 0
-                            ? `Yêu cầu hoàn cọc (${REFUND_STATUS_LABEL[order.refunds[0].status] ?? order.refunds[0].status}) đang được xử lý.`
+                            ? `Yêu cầu hoàn cọc (${REFUND_STATUS_LABEL[order.refunds[0].status] ?? "Đang xử lý"}) đang được xử lý.`
                             : "Không có khoản tiền cọc cần hoàn."}
                         </span>
                       </div>
@@ -690,7 +710,7 @@ export default function CustomerPortalPage() {
                               : "bg-slate-100 text-slate-500 border-slate-200"
                           }`}
                         >
-                          {TEST_DRIVE_STATUS_LABEL[booking.status] ?? booking.status}
+                          {TEST_DRIVE_STATUS_LABEL[booking.status] ?? "Đang xử lý"}
                         </span>
                       </div>
 
@@ -913,7 +933,7 @@ export default function CustomerPortalPage() {
                     {formatVND(selectedOrderForCert.depositVnd)}
                   </p>
                   <p className="text-[11px] font-semibold mt-1 text-slate-600">
-                    Trạng thái: {ORDER_STATUS_STYLE[selectedOrderForCert.status]?.label ?? selectedOrderForCert.status}
+                    Trạng thái: {ORDER_STATUS_STYLE[selectedOrderForCert.status]?.label ?? "Đang xử lý"}
                   </p>
                 </div>
               </div>
@@ -955,9 +975,10 @@ export default function CustomerPortalPage() {
               Bạn chắc chắn muốn hủy hợp đồng <strong className="font-mono">{cancelOrderTarget.id}</strong>? Nếu đã thanh toán tiền cọc, yêu cầu hoàn tiền sẽ được tạo tự động để bộ phận tài chính duyệt.
             </p>
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Lý do hủy (không bắt buộc)</label>
+              <label htmlFor="cancel-order-reason" className="block text-xs font-semibold text-slate-700 mb-1">Lý do hủy (không bắt buộc)</label>
               <input
                 type="text"
+                id="cancel-order-reason"
                 value={cancelReason}
                 onChange={(e) => setCancelReason(e.target.value)}
                 placeholder="Ví dụ: Đổi phiên bản hoặc màu xe"

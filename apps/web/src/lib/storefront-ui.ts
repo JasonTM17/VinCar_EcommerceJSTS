@@ -17,7 +17,7 @@ export type NavId = (typeof NAV_DESTINATIONS)[number]["id"];
 export const NAV_LABELS = ["Sản phẩm", "Công nghệ", "Dịch vụ", "Tin tức", "Về Lạc Việt"] as const;
 
 export const HEADER_TOOLS = [
-  { id: "vr-showroom", label: "VR Showroom" },
+  { id: "vr-showroom", label: "Showroom VR" },
   { id: "compare", label: "So sánh xe" },
   { id: "cost-estimator", label: "Ước tính chi phí" },
   { id: "showrooms", label: "Showroom" },
@@ -538,4 +538,88 @@ export function detailReadout(input: {
 export function findVehicle(vehicles: CatalogVehicle[], slug: string | null | undefined): CatalogVehicle | null {
   if (!slug) return null;
   return vehicles.find((vehicle) => vehicle.slug === slug && (!vehicle.status || vehicle.status === "PUBLISHED")) ?? null;
+}
+
+export type SpecGroupRow = { label: string; value: string };
+export type SpecGroup = { title: string; rows: SpecGroupRow[] };
+
+export type CompareSpecSection = {
+  title: string;
+  rows: { label: string; values: [string, string] }[];
+};
+
+/**
+ * Aligns two vehicles' spec groups for the comparison table: the union of
+ * group titles in first-seen order (car A first), and inside each group the
+ * union of row labels in first-seen order. A row one vehicle does not have
+ * renders as "—" for that column, never blank.
+ */
+export function alignSpecGroups(aGroups: readonly SpecGroup[], bGroups: readonly SpecGroup[]): CompareSpecSection[] {
+  const titles: string[] = [];
+  for (const group of [...aGroups, ...bGroups]) {
+    if (group && typeof group.title === "string" && !titles.includes(group.title)) titles.push(group.title);
+  }
+  const sections: CompareSpecSection[] = [];
+  for (const title of titles) {
+    const groupA = aGroups.find((group) => group.title === title);
+    const groupB = bGroups.find((group) => group.title === title);
+    const labels: string[] = [];
+    for (const row of [...(groupA?.rows ?? []), ...(groupB?.rows ?? [])]) {
+      if (row && typeof row.label === "string" && !labels.includes(row.label)) labels.push(row.label);
+    }
+    const rows = labels.map((label) => ({
+      label,
+      values: [
+        groupA?.rows.find((row) => row.label === label)?.value || "—",
+        groupB?.rows.find((row) => row.label === label)?.value || "—",
+      ] as [string, string],
+    }));
+    if (rows.length > 0) sections.push({ title, rows });
+  }
+  return sections;
+}
+
+/**
+ * Spec groups for one catalog vehicle: the API payload when it carries real
+ * groups, otherwise a synthesized set built from vehicle-level fields (the
+ * same fallback shape the vehicle detail page uses) so the comparison table
+ * never renders empty when specGroups are missing.
+ */
+export function vehicleSpecGroups(vehicle: CatalogVehicle): SpecGroup[] {
+  const apiGroups = (Array.isArray(vehicle.specGroups) ? vehicle.specGroups : []).filter(
+    (group): group is { title: string; rows: SpecGroupRow[] } =>
+      Boolean(group) && typeof group.title === "string" && Array.isArray(group.rows) && group.rows.length > 0,
+  );
+  if (apiGroups.length > 0) {
+    return apiGroups.map((group) => ({
+      title: group.title,
+      rows: group.rows
+        .filter((row) => row && typeof row.label === "string" && row.label.length > 0)
+        .map((row) => ({ label: row.label, value: row.value || "—" })),
+    }));
+  }
+
+  const groups: SpecGroup[] = [];
+  const trimRows = (vehicle.trims ?? [])
+    .filter((trim) => trim && trim.name)
+    .map((trim) => ({
+      label: trim.name,
+      value:
+        [
+          trim.rangeKm ? `${trim.rangeKm} km` : null,
+          trim.batteryKwh ? `${trim.batteryKwh} kWh` : null,
+          trim.powerHp ? `${trim.powerHp} HP` : null,
+          trim.accelLabel || null,
+        ]
+          .filter((part): part is string => Boolean(part))
+          .join(" · ") || "—",
+    }));
+  if (trimRows.length > 0) groups.push({ title: "Phiên bản", rows: trimRows });
+
+  const chassisRows: SpecGroupRow[] = [];
+  if (vehicle.seats) chassisRows.push({ label: "Số chỗ", value: String(vehicle.seats) });
+  if (vehicle.powertrain) chassisRows.push({ label: "Dẫn động", value: vehicle.powertrain });
+  if (vehicle.bodyStyle) chassisRows.push({ label: "Kiểu dáng", value: vehicle.bodyStyle });
+  if (chassisRows.length > 0) groups.push({ title: "Khung gầm", rows: chassisRows });
+  return groups;
 }

@@ -15,6 +15,7 @@ import {
   showcaseCards,
   type NavId,
 } from "@/lib/storefront-ui";
+import { STORAGE_KEYS } from "@/lib/storage-keys";
 
 export function Header() {
   const pathname = usePathname() ?? "/";
@@ -28,7 +29,7 @@ export function Header() {
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const utm = params.get("utm_campaign") || params.get("campaign");
-    if (utm?.trim()) localStorage.setItem("autonova_utm_campaign", utm.trim());
+    if (utm?.trim()) localStorage.setItem(STORAGE_KEYS.utmCampaign, utm.trim());
   }, [pathname]);
 
   useEffect(() => {
@@ -195,7 +196,7 @@ function MegaPanel({
             <PanelButton label="Đăng ký lái thử" onClick={() => openTool("test-drive")} />
             <PanelButton label="Ước tính trả góp" onClick={() => openTool("cost-estimator", { costTab: "finance" })} />
             <PanelButton label="So sánh xe" onClick={() => openTool("compare")} />
-            <PanelButton label="VR Showroom" onClick={() => openTool("vr-showroom")} />
+            <PanelButton label="Showroom VR" onClick={() => openTool("vr-showroom")} />
           </div>
         )}
         {menuId === "tin-tuc" && (

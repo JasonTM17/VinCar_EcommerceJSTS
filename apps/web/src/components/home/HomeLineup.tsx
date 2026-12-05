@@ -17,7 +17,7 @@ type CategoryFilter = "ALL" | "SPORT" | "URBAN_SUV" | "MPV" | "MINI_VAN";
 
 const FILTER_TABS: Array<{ id: CategoryFilter; label: string }> = [
   { id: "ALL", label: "Tất cả dòng xe" },
-  { id: "SPORT", label: "Sport Coupe" },
+  { id: "SPORT", label: "Coupé thể thao" },
   { id: "URBAN_SUV", label: "Sedan & SUV 5 chỗ" },
   { id: "MPV", label: "MPV 7 chỗ" },
   { id: "MINI_VAN", label: "Mini & Van tải" },

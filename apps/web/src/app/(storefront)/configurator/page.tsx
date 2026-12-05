@@ -10,6 +10,7 @@ import { detailTurntableImage } from "@/lib/storefront-ui";
 import { formatVND } from "@/lib/formatters";
 import { ColorSwatch } from "@/components/vehicles/ColorSwatch";
 import { VehicleTurntable } from "@/components/vehicles/VehicleTurntable";
+import { STORAGE_KEYS } from "@/lib/storage-keys";
 
 const PROVINCE_LABELS: Record<string, string> = {
   "Ho Chi Minh": "TP. Hồ Chí Minh",
@@ -64,8 +65,9 @@ export default function Configurator({
   const [quoting, setQuoting] = useState(false);
   const [error, setError] = useState("");
 
-  useEffect(() => {
+  function loadVehicles() {
     setLoading(true);
+    setError("");
     apiFetch<{ data: Vehicle[] }>("/vehicles?limit=50")
       .then((res) => {
         const list = res.data.filter((v) => isShowroomVehicle(v.slug));
@@ -90,6 +92,11 @@ export default function Configurator({
       })
       .catch((e) => setError(apiErrorMessageVi(e)))
       .finally(() => setLoading(false));
+  }
+
+  useEffect(() => {
+    loadVehicles();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sp.model, sp.trimId]);
 
   const currentTrim = selectedVehicle?.trims.find((t) => t.id === selectedTrimId) || null;
@@ -141,7 +148,7 @@ export default function Configurator({
     setError("");
 
     try {
-      const token = typeof window !== "undefined" ? localStorage.getItem("autonova_token") : null;
+      const token = typeof window !== "undefined" ? localStorage.getItem(STORAGE_KEYS.token) : null;
 
       if (!token) {
         router.push("/login?next=/configurator");
@@ -159,9 +166,9 @@ export default function Configurator({
         }),
       });
 
-      localStorage.setItem("autonova_quote", quoteRes.id);
+      localStorage.setItem(STORAGE_KEYS.quote, quoteRes.id);
       localStorage.setItem(
-        "autonova_configured_car",
+        STORAGE_KEYS.configuredCar,
         JSON.stringify({
           vehicleName: displayName,
           trimName: currentTrim?.name,
@@ -248,6 +255,24 @@ export default function Configurator({
 
             <ConfiguratorStep step="01" title="Chọn dòng xe Lạc Việt EV">
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+                {vehicles.length === 0 && (
+                  <div className="col-span-full rounded-[18px] border border-dashed border-slate-300 bg-slate-50 p-6 text-center">
+                    {error ? (
+                      <>
+                        <p className="text-sm font-semibold text-red-700">Không tải được danh sách xe, vui lòng thử lại.</p>
+                        <button
+                          type="button"
+                          onClick={loadVehicles}
+                          className="mt-3 rounded-full bg-slate-950 px-5 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#0066CC] cursor-pointer"
+                        >
+                          Thử lại
+                        </button>
+                      </>
+                    ) : (
+                      <p className="text-sm text-slate-500">Hiện chưa có mẫu xe nào khả dụng. Vui lòng quay lại sau.</p>
+                    )}
+                  </div>
+                )}
                 {vehicles.map((v) => (
                   <button
                     key={v.id}
@@ -273,6 +298,16 @@ export default function Configurator({
 
             <ConfiguratorStep step="02" title="Chọn phiên bản & gói pin">
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                {!selectedVehicle && vehicles.length === 0 && (
+                  <p className="col-span-full rounded-[18px] border border-dashed border-slate-300 bg-slate-50 p-6 text-center text-sm text-slate-500">
+                    Chưa có phiên bản nào để lựa chọn.
+                  </p>
+                )}
+                {selectedVehicle && selectedVehicle.trims.length === 0 && (
+                  <p className="col-span-full rounded-[18px] border border-dashed border-slate-300 bg-slate-50 p-6 text-center text-sm text-slate-500">
+                    Mẫu xe này chưa có phiên bản nào đang mở bán.
+                  </p>
+                )}
                 {selectedVehicle?.trims.map((t) => (
                   <button
                     key={t.id}

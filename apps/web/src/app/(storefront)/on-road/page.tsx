@@ -166,10 +166,11 @@ export default function OnRoad({
         <div className="lg:col-span-6 space-y-6">
           <div className="bg-white p-6 rounded-3xl border border-slate-200 space-y-4 shadow-sm">
             <div>
-              <label className="block text-xs font-bold text-slate-950 uppercase tracking-wider mb-2">
+              <label htmlFor="on-road-vehicle" className="block text-xs font-bold text-slate-950 uppercase tracking-wider mb-2">
                 1. Chọn dòng xe Lạc Việt EV
               </label>
               <select
+                id="on-road-vehicle"
                 value={vehicle?.id ?? ""}
                 onChange={(e) => {
                   const found = vehicles.find((v) => v.id === e.target.value);
@@ -266,10 +267,11 @@ export default function OnRoad({
             )}
 
             <div>
-              <label className="block text-xs font-bold text-slate-950 uppercase tracking-wider mb-2">
+              <label htmlFor="on-road-province" className="block text-xs font-bold text-slate-950 uppercase tracking-wider mb-2">
                 5. Khu vực đăng ký lăn bánh
               </label>
               <select
+                id="on-road-province"
                 value={province}
                 onChange={(e) => setProvince(e.target.value)}
                 className="w-full rounded-xl border border-slate-300 bg-slate-50 px-4 py-2.5 text-xs text-slate-800 font-semibold focus:border-[#0066CC] outline-none"

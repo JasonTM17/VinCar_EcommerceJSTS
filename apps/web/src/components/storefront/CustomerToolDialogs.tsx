@@ -18,6 +18,7 @@ import {
   vrAvailability,
   type CatalogVehicle,
 } from "@/lib/storefront-ui";
+import { STORAGE_KEYS } from "@/lib/storage-keys";
 
 type DealerRow = {
   id: string;
@@ -94,7 +95,7 @@ function VrPanel({ onClose }: { onClose: () => void }) {
     <div className="space-y-4">
       <label className="block text-sm">
         Showroom
-        <select value={dealer?.id ?? ""} onChange={(event) => setDealerId(event.target.value)} className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2">
+        <select value={dealer?.id ?? ""} onChange={(event) => setDealerId(event.target.value)} aria-label="Showroom" className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2">
           {dealers.map((item) => (
             <option key={item.id} value={item.id}>
               {item.name}
@@ -159,6 +160,7 @@ function ComparePanel({ vehicles, initialSlugs }: { vehicles: CatalogVehicle[]; 
         {[0, 1, 2].map((index) => (
           <select
             key={index}
+            aria-label={`Xe so sánh ${index + 1}`}
             value={slugs[index] ?? ""}
             onChange={(event) => {
               const next = [...slugs];
@@ -310,18 +312,23 @@ function TestDrivePanel({ vehicles, modelSlug }: { vehicles: CatalogVehicle[]; m
   const [slug, setSlug] = useState(modelSlug ?? cards[0]?.slug ?? "");
   const [slots, setSlots] = useState<SlotRow[]>([]);
   const [slotId, setSlotId] = useState("");
+  const [slotsLoading, setSlotsLoading] = useState(false);
   const [message, setMessage] = useState("");
   const dealer = dealerId || dealers[0]?.id || "";
 
   useEffect(() => {
     if (!dealer) return;
     let cancelled = false;
+    setSlotsLoading(true);
     apiFetch<SlotRow[]>(`/test-drive-slots?dealerId=${encodeURIComponent(dealer)}`)
       .then((rows) => {
         if (!cancelled) setSlots(rows);
       })
       .catch(() => {
         if (!cancelled) setSlots([]);
+      })
+      .finally(() => {
+        if (!cancelled) setSlotsLoading(false);
       });
     return () => {
       cancelled = true;
@@ -329,7 +336,7 @@ function TestDrivePanel({ vehicles, modelSlug }: { vehicles: CatalogVehicle[]; m
   }, [dealer]);
 
   async function submit() {
-    const token = window.localStorage.getItem("autonova_token");
+    const token = window.localStorage.getItem(STORAGE_KEYS.token);
     if (!token) {
       setMessage("Đăng nhập để gửi lịch lái thử.");
       return;
@@ -358,22 +365,24 @@ function TestDrivePanel({ vehicles, modelSlug }: { vehicles: CatalogVehicle[]; m
         void submit();
       }}
     >
-      <select value={dealer} onChange={(event) => setDealerId(event.target.value)} className="rounded-xl border px-3 py-2">
+      <select value={dealer} onChange={(event) => setDealerId(event.target.value)} aria-label="Showroom lái thử" className="rounded-xl border px-3 py-2">
         {dealers.map((item) => (
           <option key={item.id} value={item.id}>
             {item.name}
           </option>
         ))}
       </select>
-      <select value={slug} onChange={(event) => setSlug(event.target.value)} className="rounded-xl border px-3 py-2">
+      <select value={slug} onChange={(event) => setSlug(event.target.value)} aria-label="Mẫu xe lái thử" className="rounded-xl border px-3 py-2">
         {cards.map((card) => (
           <option key={card.slug} value={card.slug}>
             {card.name}
           </option>
         ))}
       </select>
-      <select value={slotId} onChange={(event) => setSlotId(event.target.value)} className="rounded-xl border px-3 py-2">
-        <option value="">Khung giờ</option>
+      <select value={slotId} onChange={(event) => setSlotId(event.target.value)} aria-label="Khung giờ lái thử" disabled={slotsLoading} className="rounded-xl border px-3 py-2 disabled:opacity-60">
+        <option value="">
+          {slotsLoading ? "Đang tải khung giờ..." : slots.length === 0 ? "Không còn khung giờ trống" : "Khung giờ"}
+        </option>
         {slots.map((slot) => (
           <option key={slot.id} value={slot.id}>
             {new Date(slot.date).toLocaleDateString("vi-VN")} · {slot.startTime}
@@ -422,7 +431,7 @@ function SearchPanel() {
 
   return (
     <div>
-      <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Tìm mẫu xe" className="w-full rounded-xl border px-3 py-2" autoFocus />
+      <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Tìm mẫu xe" aria-label="Tìm mẫu xe" className="w-full rounded-xl border px-3 py-2" autoFocus />
       <ul className="mt-4 divide-y">
         {cards.map((card) => (
           <li key={card.slug} className="flex items-center justify-between py-3">
@@ -443,7 +452,7 @@ function ProductPanel({ vehicles, modelSlug }: { vehicles: CatalogVehicle[]; mod
   const vehicle = findVehicle(vehicles, slug);
   return (
     <div className="space-y-4">
-      <select value={slug} onChange={(event) => setSlug(event.target.value)} className="w-full rounded-xl border px-3 py-2">
+      <select value={slug} onChange={(event) => setSlug(event.target.value)} aria-label="Chọn mẫu xe" className="w-full rounded-xl border px-3 py-2">
         {cards.map((card) => (
           <option key={card.slug} value={card.slug}>
             {card.name}

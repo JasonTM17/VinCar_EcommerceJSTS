@@ -369,3 +369,53 @@ test("colorAwareCarImage prefers the picked color image, then catalog fallbacks"
     "blank imageUrl is ignored",
   );
 });
+
+test("alignSpecGroups unions titles and row labels in first-seen order with em-dash gaps", () => {
+  const a = [
+    { title: "Khung gầm", rows: [{ label: "Số chỗ", value: "5" }, { label: "Dẫn động", value: "AWD" }] },
+    { title: "Phiên bản", rows: [{ label: "Plus", value: "440 km" }] },
+  ];
+  const b = [
+    { title: "Phiên bản", rows: [{ label: "GT", value: "540 km" }] },
+    { title: "Khung gầm", rows: [{ label: "Số chỗ", value: "2" }, { label: "Kiểu dáng", value: "Coupé" }] },
+  ];
+  const sections = ui.alignSpecGroups(a, b);
+  assert.deepEqual(sections.map((s) => s.title), ["Khung gầm", "Phiên bản"]);
+  const chassis = sections[0];
+  assert.deepEqual(chassis.rows.map((r) => r.label), ["Số chỗ", "Dẫn động", "Kiểu dáng"]);
+  assert.deepEqual(chassis.rows[0].values, ["5", "2"]);
+  assert.deepEqual(chassis.rows[1].values, ["AWD", "—"]);
+  assert.deepEqual(chassis.rows[2].values, ["—", "Coupé"]);
+  const trims = sections[1];
+  assert.deepEqual(trims.rows.map((r) => r.label), ["Plus", "GT"]);
+  assert.deepEqual(trims.rows[0].values, ["440 km", "—"]);
+  assert.deepEqual(trims.rows[1].values, ["—", "540 km"]);
+});
+
+test("alignSpecGroups returns no sections when both vehicles lack rows", () => {
+  assert.deepEqual(ui.alignSpecGroups([], []), []);
+  assert.deepEqual(ui.alignSpecGroups([{ title: "X", rows: [] }], []), []);
+});
+
+test("vehicleSpecGroups prefers API groups and normalizes empty values", () => {
+  const vehicle = {
+    name: "X", slug: "x", trims: [],
+    specGroups: [{ title: "Pin", rows: [{ label: "Dung lượng", value: "82 kWh" }, { label: "Sạc nhanh", value: "" }] }],
+  };
+  const groups = ui.vehicleSpecGroups(vehicle);
+  assert.equal(groups.length, 1);
+  assert.equal(groups[0].title, "Pin");
+  assert.deepEqual(groups[0].rows[1], { label: "Sạc nhanh", value: "—" });
+});
+
+test("vehicleSpecGroups falls back to trim and chassis fields when API groups are missing", () => {
+  const vehicle = {
+    name: "X", slug: "x", seats: 5, powertrain: "AWD", bodyStyle: "SUV",
+    specGroups: null,
+    trims: [{ name: "Plus", basePriceVnd: "100", rangeKm: 440, batteryKwh: "59.6", powerHp: 349, accelLabel: "5,8 s", colors: [] }],
+  };
+  const groups = ui.vehicleSpecGroups(vehicle);
+  assert.deepEqual(groups.map((g) => g.title), ["Phiên bản", "Khung gầm"]);
+  assert.deepEqual(groups[0].rows[0], { label: "Plus", value: "440 km · 59.6 kWh · 349 HP · 5,8 s" });
+  assert.deepEqual(groups[1].rows.map((r) => r.label), ["Số chỗ", "Dẫn động", "Kiểu dáng"]);
+});

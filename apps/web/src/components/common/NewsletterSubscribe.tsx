@@ -4,6 +4,7 @@ import { useState } from "react";
 import { CheckCircle2, Loader2 } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { apiErrorMessageVi } from "@/lib/api-error-vi";
+import { STORAGE_KEYS } from "@/lib/storage-keys";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -27,7 +28,7 @@ export function NewsletterSubscribe() {
     try {
       // Attribute the signup to the campaign the visitor arrived with (stored
       // by the Header) so newsletter KPIs link back to the MarketingCampaign.
-      const campaignCode = localStorage.getItem("autonova_utm_campaign")?.trim();
+      const campaignCode = localStorage.getItem(STORAGE_KEYS.utmCampaign)?.trim();
       await apiFetch<unknown>("/marketing/newsletter/subscribe", {
         method: "POST",
         body: JSON.stringify({

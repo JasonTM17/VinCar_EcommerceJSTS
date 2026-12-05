@@ -103,11 +103,12 @@ export default function Finance({
           <div className="bg-white p-6 sm:p-8 rounded-2xl border border-slate-200 shadow-sm space-y-5">
             {/* Price */}
             <div>
-              <label className="block text-xs font-bold text-[#003F87] uppercase tracking-wider mb-2">
+              <label htmlFor="finance-price" className="block text-xs font-bold text-[#003F87] uppercase tracking-wider mb-2">
                 1. Giá trị xe dự kiến (VNĐ)
               </label>
               <input
                 type="number"
+                id="finance-price"
                 step="10000000"
                 value={price}
                 onChange={(e) => setPrice(Number(e.target.value))}
@@ -119,13 +120,14 @@ export default function Finance({
             {/* Down Payment Percent Slider */}
             <div>
               <div className="flex justify-between items-center mb-2">
-                <label className="text-xs font-bold text-[#003F87] uppercase tracking-wider">
+                <label htmlFor="finance-down-percent" className="text-xs font-bold text-[#003F87] uppercase tracking-wider">
                   2. Tỷ lệ trả trước: {downPercent}%
                 </label>
                 <strong className="text-xs text-[#003F87]">{formatVND(downAmount)}</strong>
               </div>
               <input
                 type="range"
+                id="finance-down-percent"
                 min="15"
                 max="80"
                 step="5"
@@ -192,10 +194,11 @@ export default function Finance({
 
             {/* Repayment Method */}
             <div>
-              <label className="block text-xs font-bold text-[#003F87] uppercase tracking-wider mb-2">
+              <label htmlFor="finance-method" className="block text-xs font-bold text-[#003F87] uppercase tracking-wider mb-2">
                 5. Phương thức trả nợ
               </label>
               <select
+                id="finance-method"
                 value={method}
                 onChange={(e) => setMethod(e.target.value as "EQUAL_PAYMENT" | "EQUAL_PRINCIPAL")}
                 className="w-full rounded-lg border border-slate-300 bg-slate-50 px-4 py-2 text-xs text-slate-800 font-medium focus:border-[#003F87] outline-none"

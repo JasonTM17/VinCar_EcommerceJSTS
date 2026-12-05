@@ -169,10 +169,11 @@ export function HomeCostCalculator() {
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs uppercase tracking-wider text-slate-500 font-semibold mb-2">
+              <label htmlFor="cost-city" className="block text-xs uppercase tracking-wider text-slate-500 font-semibold mb-2">
                 Khu vực đăng ký biển số
               </label>
               <select
+                id="cost-city"
                 value={cityId}
                 onChange={(e) => setCityId(e.target.value)}
                 className="w-full rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-xs font-semibold text-slate-800 outline-none focus:border-[#0066CC]"
@@ -192,6 +193,7 @@ export function HomeCostCalculator() {
               </div>
               <input
                 type="range"
+                aria-label="Thời hạn vay (năm)"
                 min={2}
                 max={8}
                 step={1}
@@ -211,6 +213,7 @@ export function HomeCostCalculator() {
             </div>
             <input
               type="range"
+              aria-label="Tỷ lệ trả trước (%)"
               min={20}
               max={70}
               step={10}

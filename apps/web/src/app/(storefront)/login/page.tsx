@@ -7,6 +7,7 @@ import { Eye, EyeOff } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { apiErrorMessageVi } from "@/lib/api-error-vi";
 import { BRAND_MARK_IMAGE } from "@/lib/car-assets";
+import { STORAGE_KEYS } from "@/lib/storage-keys";
 
 export default function Login() {
   const router = useRouter();
@@ -35,8 +36,8 @@ export default function Login() {
         method: "POST",
         body: JSON.stringify(payload),
       });
-      localStorage.setItem("autonova_token", res.token);
-      localStorage.setItem("autonova_user", JSON.stringify(res.user));
+      localStorage.setItem(STORAGE_KEYS.token, res.token);
+      localStorage.setItem(STORAGE_KEYS.user, JSON.stringify(res.user));
       setMsg(
         mode === "login"
           ? `Đăng nhập thành công! Xin chào ${res.user.name}`
@@ -119,9 +120,10 @@ export default function Login() {
         <form onSubmit={submit} className="space-y-4 text-xs">
           {mode === "register" && (
             <div>
-              <label className="block text-slate-700 font-semibold mb-1">Họ và tên</label>
+              <label htmlFor="login-name" className="block text-slate-700 font-semibold mb-1">Họ và tên</label>
               <input
                 type="text"
+                id="login-name"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 required
@@ -133,9 +135,10 @@ export default function Login() {
           )}
 
           <div>
-            <label className="block text-slate-700 font-semibold mb-1">Email / Tài khoản</label>
+            <label htmlFor="login-email" className="block text-slate-700 font-semibold mb-1">Email / Tài khoản</label>
             <input
               type="email"
+              id="login-email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               required
@@ -145,12 +148,13 @@ export default function Login() {
           </div>
 
           <div>
-            <label className="block text-slate-700 font-semibold mb-1">
+            <label htmlFor="login-password" className="block text-slate-700 font-semibold mb-1">
               Mật khẩu {mode === "register" && <span className="font-normal text-slate-400">(tối thiểu 8 ký tự)</span>}
             </label>
             <div className="relative">
               <input
                 type={showPassword ? "text" : "password"}
+                id="login-password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 required

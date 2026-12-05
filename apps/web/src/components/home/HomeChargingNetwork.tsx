@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowRight, Calendar, MapPin, Navigation, Phone, Search } from "lucide-react";
 import { apiFetch } from "@/lib/api";
+import { apiErrorMessageVi } from "@/lib/api-error-vi";
 
 type Dealer = {
   id: string;
@@ -21,13 +22,22 @@ export function HomeChargingNetwork() {
   const [searchQuery, setSearchQuery] = useState("");
   const [gpsStatus, setGpsStatus] = useState<string | null>(null);
   const [locating, setLocating] = useState(false);
+  // A failed dealer fetch must not render as an empty grid with no
+  // explanation — show the shared error copy plus a retry.
+  const [dealersError, setDealersError] = useState("");
 
-  useEffect(() => {
+  function loadDealers() {
+    setDealersError("");
     apiFetch<Dealer[]>("/dealers")
       .then((list) => {
         if (Array.isArray(list)) setDealers(list);
+        else setDealersError(apiErrorMessageVi(null));
       })
-      .catch(() => {});
+      .catch((err) => setDealersError(apiErrorMessageVi(err)));
+  }
+
+  useEffect(() => {
+    loadDealers();
   }, []);
 
   function handleFindNearest() {
@@ -96,6 +106,7 @@ export function HomeChargingNetwork() {
             <Search className="w-4 h-4 text-slate-400 absolute left-4 top-1/2 -translate-y-1/2" />
             <input
               type="text"
+              aria-label="Tìm theo tên showroom, quận/huyện hoặc tỉnh thành"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Tìm theo tên showroom, quận/huyện hoặc tỉnh thành..."
@@ -113,6 +124,19 @@ export function HomeChargingNetwork() {
         {gpsStatus && (
           <div className="rounded-2xl bg-blue-50 border border-blue-200 px-4 py-3 text-xs font-medium text-[#0066CC]">
             {gpsStatus}
+          </div>
+        )}
+
+        {dealersError && (
+          <div className="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-semibold text-red-700 flex flex-wrap items-center justify-between gap-3">
+            <span>Không tải được danh sách showroom. {dealersError}</span>
+            <button
+              type="button"
+              onClick={loadDealers}
+              className="rounded-full bg-slate-950 px-4 py-1.5 text-white transition-colors hover:bg-[#0066CC] cursor-pointer"
+            >
+              Thử lại
+            </button>
           </div>
         )}
 

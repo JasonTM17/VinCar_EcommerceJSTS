@@ -110,7 +110,7 @@ function StatusBadge({
         badge?.className ?? FALLBACK_BADGE_CLASS
       }`}
     >
-      {badge?.label ?? raw}
+      {badge?.label ?? "Đang xử lý"}
     </span>
   );
 }

@@ -37,7 +37,7 @@ export function BrandLogo({ className = "", size = "md", showTagline = true }: B
         </span>
         {showTagline && (
           <span className="text-[9px] uppercase tracking-[0.22em] text-slate-500 font-semibold mt-0.5">
-            Pure Vietnamese Electric
+            Xe điện thuần Việt
           </span>
         )}
       </div>

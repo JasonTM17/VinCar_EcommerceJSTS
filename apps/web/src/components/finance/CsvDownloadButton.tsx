@@ -4,11 +4,12 @@ import { useState } from "react";
 import { Button, Typography } from "antd";
 import { DownloadOutlined } from "@ant-design/icons";
 import { apiErrorMessageVi } from "@/lib/api-error-vi";
+import { STORAGE_KEYS } from "@/lib/storage-keys";
 
 /**
  * Downloads a CSV report: authenticated fetch -> Blob -> object URL -> temporary <a>.
  * The filename is parsed from Content-Disposition (with a finance.csv fallback).
- */
+*/
 
 export type CsvDownloadButtonProps = {
   path: string;
@@ -62,7 +63,7 @@ export function CsvDownloadButton({ path, label }: CsvDownloadButtonProps) {
     setBusy(true);
     setError("");
     try {
-      const token = localStorage.getItem("autonova_token");
+      const token = localStorage.getItem(STORAGE_KEYS.token);
       const url = /^https?:\/\//i.test(path) ? path : `${API_BASE}${path}`;
       const res = await fetch(url, {
         headers: token ? { Authorization: `Bearer ${token}` } : undefined,

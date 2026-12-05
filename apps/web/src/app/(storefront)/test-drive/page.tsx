@@ -6,9 +6,17 @@ import { AlertCircle, CheckCircle2, Loader2, UserCheck } from "lucide-react";
 import { apiFetch, type Vehicle } from "@/lib/api";
 import { getCarImage, getDisplayVehicleName, isShowroomVehicle } from "@/lib/car-assets";
 import { apiErrorMessageVi } from "@/lib/api-error-vi";
+import { STORAGE_KEYS } from "@/lib/storage-keys";
 
 type Dealer = { id: string; name: string; province: string; city: string; address: string; phone: string };
 type Slot = { id: string; date: string; startTime: string; capacity: number; booked: number };
+
+// Raw API enum codes never render customer-facing — always through this map.
+const TEST_DRIVE_STATUS_LABEL: Record<string, string> = {
+  CONFIRMED: "Đã xác nhận",
+  CANCELLED: "Đã hủy",
+  COMPLETED: "Đã hoàn thành",
+};
 
 export default function TestDrive({
   searchParams,
@@ -98,7 +106,7 @@ export default function TestDrive({
     setMessage("");
 
     try {
-      const token = localStorage.getItem("autonova_token");
+      const token = localStorage.getItem(STORAGE_KEYS.token);
       if (!token) {
         router.push("/login?next=/test-drive");
         return;
@@ -119,7 +127,7 @@ export default function TestDrive({
         body: JSON.stringify({ dealerId, slotId, modelSlug }),
       });
 
-      setMessage(`Đăng ký lái thử thành công! Mã lịch hẹn: ${booking.id} (${booking.status})`);
+      setMessage(`Đăng ký lái thử thành công! Mã lịch hẹn: ${booking.id} (${TEST_DRIVE_STATUS_LABEL[booking.status] ?? "Đang xử lý"})`);
       setSlots((current) => current.map((s) => (s.id === slotId ? { ...s, booked: s.booked + 1 } : s)));
     } catch (e) {
       setError(apiErrorMessageVi(e));
@@ -232,6 +240,7 @@ export default function TestDrive({
             ) : (
               <select
                 value={dealerId}
+                aria-label="Showroom Lạc Việt EV tiếp nhận"
                 onChange={(e) => setDealerId(e.target.value)}
                 className="w-full bg-slate-50 border border-slate-300 rounded-xl px-4 py-2.5 text-xs text-slate-950 font-semibold focus:border-[#0066CC] outline-none"
               >
@@ -259,9 +268,10 @@ export default function TestDrive({
             </h3>
 
             <div>
-              <label className="block text-[11px] text-slate-600 mb-1 font-semibold">Ngày hẹn:</label>
+              <label htmlFor="test-drive-date" className="block text-[11px] text-slate-600 mb-1 font-semibold">Ngày hẹn:</label>
               <input
                 type="date"
+                id="test-drive-date"
                 value={date}
                 onChange={(e) => setDate(e.target.value)}
                 className="w-full bg-slate-50 border border-slate-300 rounded-xl px-4 py-2 text-xs text-slate-800 font-semibold focus:border-[#0066CC] outline-none"

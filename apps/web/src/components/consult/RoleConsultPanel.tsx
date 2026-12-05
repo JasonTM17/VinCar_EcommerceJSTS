@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { STORAGE_KEYS } from "@/lib/storage-keys";
 import { apiFetch } from "@/lib/api";
 import { apiErrorMessageVi } from "@/lib/api-error-vi";
 
@@ -38,7 +39,7 @@ export function RoleConsultPanel({
     setPending(true);
     setError("");
     try {
-      const token = window.localStorage.getItem("autonova_token");
+      const token = window.localStorage.getItem(STORAGE_KEYS.token);
       const path = dealerId ? `${endpoint}?dealerId=${encodeURIComponent(dealerId)}` : endpoint;
       const result = await apiFetch<ConsultResult>(path, {
         method: "POST",

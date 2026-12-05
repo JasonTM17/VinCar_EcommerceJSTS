@@ -15,7 +15,7 @@ export function VehicleSpecsStrip({
   powerHp,
 }: VehicleSpecsStripProps) {
   return (
-    <div className="grid grid-cols-2 gap-2 py-3 border-y border-slate-100 text-xs">
+    <div className="grid grid-cols-1 min-[400px]:grid-cols-2 gap-2 py-3 border-y border-slate-100 text-xs">
       <div>
         <span className="text-slate-400 block text-[11px]">Tầm di chuyển:</span>
         <strong className="text-[#003F87] text-sm">{formatKm(rangeKm)}</strong> / lần sạc
