@@ -30,6 +30,11 @@ interface CouponPreview {
   netAmountVnd: string;
 }
 
+interface ReferralValidationResponse {
+  valid: boolean;
+  referrerDisplayName?: string;
+}
+
 interface StoredConfiguredCar {
   vehicleName?: string;
   trimName?: string;
@@ -56,6 +61,21 @@ const asTrimmedString = (value: unknown): string | null => {
   const trimmed = value.trim();
   return trimmed.length > 0 ? trimmed : null;
 };
+
+/** Reads the exact NestJS error message for referral failures when the server supplies one. */
+function apiServerMessage(err: unknown): string | null {
+  if (!err || typeof err !== "object") return null;
+  const details = (err as { details?: unknown }).details;
+  if (!details || typeof details !== "object") return null;
+  const message = (details as { message?: unknown }).message;
+  if (typeof message === "string" && message.length > 0) return message;
+  if (Array.isArray(message) && message.every((item) => typeof item === "string")) {
+    return message.join(", ");
+  }
+  return null;
+}
+
+const normalizeReferralInput = (value: string): string => value.trim().toUpperCase();
 
 /** Parses a server VND amount without ever going through a float. */
 const toBigIntOrNull = (val: unknown): bigint | null => {
@@ -92,6 +112,14 @@ export default function Checkout() {
   const [couponError, setCouponError] = useState("");
   const [validatingCoupon, setValidatingCoupon] = useState(false);
   const [campaignCode, setCampaignCode] = useState("");
+
+  const [referralInput, setReferralInput] = useState("");
+  const [referralResult, setReferralResult] = useState<ReferralValidationResponse | null>(null);
+  const [referralError, setReferralError] = useState("");
+  const [validatingReferral, setValidatingReferral] = useState(false);
+  const referralValidationSeqRef = useRef(0);
+  const referralValidationFlightRef = useRef<{ code: string; promise: Promise<void> } | null>(null);
+  const referralValidatedCodeRef = useRef("");
 
   const [loading, setLoading] = useState(false);
   // One key per checkout attempt: a retry after a network error must return the
@@ -192,6 +220,72 @@ export default function Checkout() {
     setCouponInput("");
   }
 
+  function handleReferralInputChange(value: string) {
+    referralValidationSeqRef.current += 1;
+    referralValidatedCodeRef.current = "";
+    setReferralInput(value.toUpperCase());
+    setReferralResult(null);
+    setReferralError("");
+  }
+
+  /**
+   * Advisory public validation only: a validation failure never disables the
+   * checkout button. POST /orders remains the authoritative referral check.
+   */
+  async function handleValidateReferral(codeInput = referralInput, reuseCurrent = false) {
+    const code = normalizeReferralInput(codeInput);
+    if (!code) {
+      referralValidationSeqRef.current += 1;
+      referralValidatedCodeRef.current = "";
+      setReferralResult(null);
+      setReferralError("");
+      return;
+    }
+    if (reuseCurrent) {
+      const inFlight = referralValidationFlightRef.current;
+      if (inFlight?.code === code) {
+        await inFlight.promise;
+        return;
+      }
+      // Blur and submit often fire within the same click. Reusing that just-completed
+      // validation avoids spending the endpoint's tight public rate budget twice.
+      if (referralValidatedCodeRef.current === code) return;
+    }
+
+    const sequence = ++referralValidationSeqRef.current;
+    setValidatingReferral(true);
+    setReferralError("");
+    const promise = (async () => {
+      try {
+        const result = await apiFetch<ReferralValidationResponse>("/referral/validate", {
+          method: "POST",
+          body: JSON.stringify({ code }),
+          timeoutMs: 5000,
+        });
+        referralValidatedCodeRef.current = code;
+        if (sequence !== referralValidationSeqRef.current) return;
+        setReferralResult(result);
+        if (!result.valid) setReferralError("Mã giới thiệu không hợp lệ.");
+      } catch (err) {
+        const serverMessage = apiServerMessage(err);
+        if (serverMessage?.startsWith("REFERRAL_")) referralValidatedCodeRef.current = code;
+        if (sequence !== referralValidationSeqRef.current) return;
+        setReferralResult(null);
+        setReferralError(serverMessage?.startsWith("REFERRAL_") ? serverMessage : apiErrorMessageVi(err));
+      } finally {
+        if (sequence === referralValidationSeqRef.current) setValidatingReferral(false);
+      }
+    })();
+    referralValidationFlightRef.current = { code, promise };
+    try {
+      await promise;
+    } finally {
+      if (referralValidationFlightRef.current?.promise === promise) {
+        referralValidationFlightRef.current = null;
+      }
+    }
+  }
+
   async function handleConfirmOrderAndPay() {
     setLoading(true);
     setError("");
@@ -220,6 +314,12 @@ export default function Checkout() {
       }
 
       const currentQuoteId = await ensureQuoteId();
+      const referralCode = normalizeReferralInput(referralInput);
+      if (referralCode) {
+        // Public validation is advisory and fail-open; its result never blocks
+        // order submission, while POST /orders remains the authoritative check.
+        await handleValidateReferral(referralCode, true);
+      }
 
       let orderRes: any;
       try {
@@ -232,18 +332,25 @@ export default function Checkout() {
             idempotencyKey: idempotencyKeyForAttempt(idempotencyKeyRef),
             ...(couponResult?.code ? { couponCode: couponResult.code } : {}),
             ...(campaignCode.trim() ? { campaignCode: campaignCode.trim() } : {}),
+            ...(referralCode ? { referralCode } : {}),
           }),
         });
       } catch (err) {
         // The order was NOT created — report it as an order-creation failure.
-        // Vietnamese copy only; the raw English server string never renders (F-41).
-        setError(
-          "Tạo đơn hàng thất bại. " +
-            apiErrorMessageVi(err, {
-              400: "Báo giá hoặc mã ưu đãi không còn hợp lệ. Vui lòng quay lại trang cấu hình xe để tạo báo giá mới rồi thử lại.",
-              409: "Đơn hàng đã được xử lý hoặc trạng thái báo giá đã thay đổi. Vui lòng kiểm tra lại trong mục đơn hàng tại Lạc Việt ID.",
-            }),
-        );
+        // Referral validation is the explicit exception that surfaces the
+        // server's exact Vietnamese machine-prefixed message verbatim.
+        const serverMessage = apiServerMessage(err);
+        if (serverMessage?.startsWith("REFERRAL_")) {
+          setError(serverMessage);
+        } else {
+          setError(
+            "Tạo đơn hàng thất bại. " +
+              apiErrorMessageVi(err, {
+                400: "Báo giá hoặc mã ưu đãi không còn hợp lệ. Vui lòng quay lại trang cấu hình xe để tạo báo giá mới rồi thử lại.",
+                409: "Đơn hàng đã được xử lý hoặc trạng thái báo giá đã thay đổi. Vui lòng kiểm tra lại trong mục đơn hàng tại Lạc Việt ID.",
+              }),
+          );
+        }
         return;
       }
 
@@ -701,6 +808,37 @@ export default function Checkout() {
                     </button>
                   </div>
                 )}
+              </div>
+
+              <div className="p-3.5 rounded-2xl bg-[#FAFAFA] border border-slate-200 space-y-2">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-bold text-slate-700">Mã giới thiệu (không bắt buộc)</span>
+                  {validatingReferral && <span className="text-[10px] text-slate-400">Đang kiểm tra...</span>}
+                </div>
+                <input
+                  type="text"
+                  aria-label="Mã giới thiệu"
+                  value={referralInput}
+                  onChange={(e) => handleReferralInputChange(e.target.value)}
+                  onBlur={() => void handleValidateReferral()}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      void handleValidateReferral();
+                    }
+                  }}
+                  placeholder="LV-XXXXXX"
+                  autoComplete="off"
+                  spellCheck={false}
+                  disabled={loading}
+                  className="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-xs font-mono font-bold uppercase focus:border-[#0066CC] outline-none disabled:bg-slate-100"
+                />
+                {referralResult?.valid && referralResult.referrerDisplayName && (
+                  <p aria-live="polite" className="text-[11px] text-emerald-700 font-semibold">
+                    ✓ Mã giới thiệu của {referralResult.referrerDisplayName}
+                  </p>
+                )}
+                {referralError && <p role="alert" className="text-[11px] text-red-600">{referralError}</p>}
               </div>
 
               <div className="space-y-2 text-xs text-slate-600">

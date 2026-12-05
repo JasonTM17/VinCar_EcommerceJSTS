@@ -6,10 +6,13 @@ import {
   BadgeCheck,
   BellOff,
   Car,
+  Copy,
+  Gift,
   Loader2,
   LockKeyhole,
   ParkingCircle,
   Printer,
+  Share2,
   Tag,
   Wrench,
   X,
@@ -127,6 +130,34 @@ interface ServiceBookingItem {
   };
 }
 
+/** Row of GET /me/referral; referee identity is already masked server-side. */
+interface ReferralItem {
+  id: string;
+  status: string;
+  code: string;
+  rewardType: string;
+  rewardVnd: string;
+  refereeDisplayName: string;
+  createdAt: string;
+  qualifiedAt?: string | null;
+  rewardedAt?: string | null;
+  cancelledAt?: string | null;
+}
+
+interface ReferralSummary {
+  referralCode: string;
+  rewardType: "CREDIT";
+  rewardVndPerSide: string;
+  stats: {
+    invited: number;
+    pending: number;
+    qualified: number;
+    rewarded: number;
+    cancelled: number;
+  };
+  referrals: ReferralItem[];
+}
+
 const ORDER_STATUS_STYLE: Record<string, { label: string; badgeClass: string; dotClass?: string }> = {
   PENDING_DEPOSIT: {
     label: "Chờ thanh toán cọc",
@@ -162,12 +193,32 @@ const TEST_DRIVE_STATUS_LABEL: Record<string, string> = {
   CANCELLED: "Đã hủy",
 };
 
+const REFERRAL_STATUS_STYLE: Record<string, { label: string; badgeClass: string }> = {
+  PENDING: {
+    label: "Chờ đặt cọc",
+    badgeClass: "bg-amber-50 text-amber-700 border-amber-200",
+  },
+  QUALIFIED: {
+    label: "Đủ điều kiện",
+    badgeClass: "bg-blue-50 text-[#0066CC] border-blue-200",
+  },
+  REWARDED: {
+    label: "Đã thưởng",
+    badgeClass: "bg-emerald-50 text-emerald-700 border-emerald-200",
+  },
+  CANCELLED: {
+    label: "Đã hủy",
+    badgeClass: "bg-red-50 text-red-700 border-red-200",
+  },
+};
+
 export default function CustomerPortalPage() {
   const { user, token, isLoggedIn, logout, loading: authLoading } = useAuth();
-  const [activeTab, setActiveTab] = useState<"orders" | "testdrives" | "service" | "notifications" | "club">("orders");
+  const [activeTab, setActiveTab] = useState<"orders" | "testdrives" | "service" | "referral" | "notifications" | "club">("orders");
   const [orders, setOrders] = useState<OrderItem[]>([]);
   const [testDrives, setTestDrives] = useState<TestDriveBooking[]>([]);
   const [serviceBookings, setServiceBookings] = useState<ServiceBookingItem[]>([]);
+  const [referral, setReferral] = useState<ReferralSummary | null>(null);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [selectedOrderForCert, setSelectedOrderForCert] = useState<OrderItem | null>(null);
@@ -187,7 +238,9 @@ export default function CustomerPortalPage() {
   const [ordersError, setOrdersError] = useState(false);
   const [testDrivesError, setTestDrivesError] = useState(false);
   const [serviceBookingsError, setServiceBookingsError] = useState(false);
+  const [referralError, setReferralError] = useState("");
   const [notificationsError, setNotificationsError] = useState(false);
+  const [copiedReferral, setCopiedReferral] = useState<"code" | "share" | null>(null);
   // Same policy for the finance summary: a failed /me/finance fetch must not
   // silently hide the card — the customer sees the error and a retry instead.
   const [financeError, setFinanceError] = useState("");
@@ -200,6 +253,7 @@ export default function CustomerPortalPage() {
     if (
       tab === "testdrives" ||
       tab === "service" ||
+      tab === "referral" ||
       tab === "notifications" ||
       tab === "club" ||
       tab === "vinclub" ||
@@ -220,6 +274,7 @@ export default function CustomerPortalPage() {
     setOrdersError(false);
     setTestDrivesError(false);
     setServiceBookingsError(false);
+    setReferralError("");
     setNotificationsError(false);
     setFinanceError("");
     Promise.all([
@@ -240,6 +295,12 @@ export default function CustomerPortalPage() {
         .catch((err) => {
           onAuthFailure(err);
           setServiceBookingsError(true);
+        }),
+      apiFetch<ReferralSummary>("/me/referral", { token })
+        .then((res) => setReferral(res && typeof res === "object" ? res : null))
+        .catch((err) => {
+          onAuthFailure(err);
+          setReferralError(apiErrorMessageVi(err));
         }),
       apiFetch<FinanceSummary>("/me/finance", { token })
         .then((res) => setFinance(res && typeof res === "object" ? res : null))
@@ -408,6 +469,30 @@ export default function CustomerPortalPage() {
     }
   }
 
+  async function copyReferralText(kind: "code" | "share", text: string) {
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+      } else {
+        const textarea = document.createElement("textarea");
+        textarea.value = text;
+        textarea.style.position = "fixed";
+        textarea.style.opacity = "0";
+        document.body.appendChild(textarea);
+        textarea.select();
+        const copied = document.execCommand("copy");
+        textarea.remove();
+        if (!copied) throw new Error("copy failed");
+      }
+      setCopiedReferral(kind);
+      window.setTimeout(() => {
+        setCopiedReferral((current) => (current === kind ? null : current));
+      }, 2000);
+    } catch {
+      setBanner({ type: "error", text: "Không thể sao chép. Vui lòng sao chép thủ công." });
+    }
+  }
+
   if (authLoading) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-[#FAFAFA]">
@@ -442,6 +527,9 @@ export default function CustomerPortalPage() {
   }
 
   const unreadCount = notifications.filter((n) => !n.read).length;
+  const referralShareText = referral
+    ? `Mã giới thiệu Lạc Việt EV của tôi: ${referral.referralCode}. Nhập mã này ở bước thanh toán đặt cọc trên Lạc Việt EV.`
+    : "";
 
   return (
     <div className="min-h-screen bg-[#FAFAFA] pb-20">
@@ -494,6 +582,13 @@ export default function CustomerPortalPage() {
                 Đặt lịch bảo dưỡng
               </Link>
               <Link
+                href="/me?tab=referral"
+                onClick={() => setActiveTab("referral")}
+                className="bg-white/15 hover:bg-white/25 text-white text-xs font-semibold px-4 py-2 rounded-full border border-white/20 transition-all"
+              >
+                Giới thiệu bạn bè
+              </Link>
+              <Link
                 href="/configurator"
                 className="bg-[#C9C5BD] text-[#0B0B0C] hover:bg-[#F5F3EE] text-xs font-semibold px-5 py-2 rounded-full shadow transition-all"
               >
@@ -536,6 +631,15 @@ export default function CustomerPortalPage() {
               }`}
             >
               Bảo dưỡng ({serviceBookings.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab("referral")}
+              className={`px-4 py-2 rounded-full text-xs font-semibold transition-all cursor-pointer ${
+                activeTab === "referral" ? "bg-white text-slate-950 shadow" : "text-slate-300 hover:bg-white/10"
+              }`}
+            >
+              Giới thiệu bạn bè
             </button>
             <button
               type="button"
@@ -964,6 +1068,153 @@ export default function CustomerPortalPage() {
                   );
                 })}
               </div>
+            )}
+          </div>
+        ) : activeTab === "referral" ? (
+          <div className="space-y-6">
+            {referralError ? (
+              <div className="bg-white rounded-3xl p-12 text-center border border-red-200">
+                <XCircle className="w-12 h-12 text-red-300 mx-auto mb-3" />
+                <h3 className="text-base font-bold text-slate-900 mb-1">Không tải được dữ liệu, vui lòng thử lại</h3>
+                <p className="text-xs text-slate-500 mb-6">{referralError}</p>
+                <button
+                  type="button"
+                  onClick={loadAll}
+                  className="bg-slate-950 text-white text-xs font-semibold px-6 py-3 rounded-full hover:bg-[#0066CC] transition-colors cursor-pointer"
+                >
+                  Thử lại
+                </button>
+              </div>
+            ) : !referral ? (
+              <div className="bg-white rounded-3xl p-12 text-center border border-slate-200">
+                <Gift className="w-12 h-12 text-slate-300 mx-auto mb-3" />
+                <h3 className="text-base font-bold text-slate-900 mb-4">Chưa có dữ liệu giới thiệu</h3>
+                <button
+                  type="button"
+                  onClick={loadAll}
+                  className="bg-slate-950 text-white text-xs font-semibold px-6 py-3 rounded-full hover:bg-[#0066CC] transition-colors cursor-pointer"
+                >
+                  Thử lại
+                </button>
+              </div>
+            ) : (
+              <>
+                <section className="bg-white rounded-3xl border border-slate-200 p-6 sm:p-8 shadow-sm">
+                  <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-5">
+                    <div className="flex items-start gap-3">
+                      <div className="w-11 h-11 rounded-2xl bg-blue-50 text-[#0066CC] flex items-center justify-center shrink-0">
+                        <Gift className="w-5 h-5" />
+                      </div>
+                      <div>
+                        <h2 className="font-display text-2xl font-medium text-slate-950">Giới thiệu bạn bè</h2>
+                        <p className="mt-1 text-xs text-slate-500 leading-relaxed">
+                          Mỗi bên nhận {formatVND(referral.rewardVndPerSide)} credit khi đơn đủ điều kiện.
+                        </p>
+                      </div>
+                    </div>
+                    <div className="rounded-2xl bg-[#0B0B0C] px-5 py-4 text-[#F5F3EE] lg:text-right">
+                      <span className="block text-[10px] font-semibold tracking-[0.16em] text-[#C9C5BD]">
+                        Mức thưởng mỗi bên
+                      </span>
+                      <strong className="mt-1 block text-xl">{formatVND(referral.rewardVndPerSide)}</strong>
+                    </div>
+                  </div>
+
+                  <div className="mt-6 grid grid-cols-1 lg:grid-cols-2 gap-4">
+                    <div className="rounded-2xl border border-slate-200 bg-[#FAFAFA] p-4">
+                      <span className="text-[11px] font-semibold tracking-[0.14em] text-slate-500">Mã của bạn</span>
+                      <div className="mt-2 flex flex-wrap items-center gap-2">
+                        <code className="rounded-xl bg-white border border-slate-200 px-3 py-2 font-mono text-base font-bold text-[#0066CC]">
+                          {referral.referralCode}
+                        </code>
+                        <button
+                          type="button"
+                          aria-label="Sao chép mã giới thiệu"
+                          onClick={() => void copyReferralText("code", referral.referralCode)}
+                          className="inline-flex items-center gap-1.5 rounded-full bg-slate-950 px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#0066CC] cursor-pointer"
+                        >
+                          <Copy className="w-3.5 h-3.5" />
+                          {copiedReferral === "code" ? "Đã sao chép" : "Sao chép"}
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="rounded-2xl border border-slate-200 bg-[#FAFAFA] p-4">
+                      <span className="text-[11px] font-semibold tracking-[0.14em] text-slate-500">Nội dung chia sẻ</span>
+                      <p className="mt-2 rounded-xl bg-white border border-slate-200 px-3 py-2 text-xs leading-relaxed text-slate-700">
+                        {referralShareText}
+                      </p>
+                      <button
+                        type="button"
+                        aria-label="Sao chép nội dung giới thiệu"
+                        onClick={() => void copyReferralText("share", referralShareText)}
+                        className="mt-2 inline-flex items-center gap-1.5 rounded-full border border-slate-300 px-4 py-2 text-xs font-semibold text-slate-700 transition-colors hover:bg-white cursor-pointer"
+                      >
+                        <Share2 className="w-3.5 h-3.5" />
+                        {copiedReferral === "share" ? "Đã sao chép" : "Sao chép nội dung"}
+                      </button>
+                    </div>
+                  </div>
+
+                  <p className="mt-4 text-[11px] leading-relaxed text-slate-500">
+                    Thưởng là credit và được chi trả thủ công sau khi đơn của người được giới thiệu đủ điều kiện; không phải khoản chuyển tiền tức thì.
+                  </p>
+                </section>
+
+                <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 sm:gap-4">
+                  {[
+                    { label: "Đã giới thiệu", value: referral.stats.invited },
+                    { label: "Chờ đặt cọc", value: referral.stats.pending },
+                    { label: "Đủ điều kiện", value: referral.stats.qualified },
+                    { label: "Đã thưởng", value: referral.stats.rewarded },
+                    { label: "Đã hủy", value: referral.stats.cancelled },
+                  ].map((item) => (
+                    <div key={item.label} className="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm">
+                      <p className="text-[11px] font-semibold tracking-[0.14em] text-slate-500">{item.label}</p>
+                      <p className="mt-1.5 text-xl font-extrabold text-slate-950">{item.value.toLocaleString("vi-VN")}</p>
+                    </div>
+                  ))}
+                </div>
+
+                <section className="bg-white rounded-3xl border border-slate-200 shadow-sm overflow-hidden">
+                  <div className="px-6 py-5 border-b border-slate-100">
+                    <h3 className="text-sm font-extrabold text-slate-950">Danh sách giới thiệu</h3>
+                  </div>
+                  {referral.referrals.length === 0 ? (
+                    <div className="p-10 text-center">
+                      <Gift className="w-10 h-10 text-slate-300 mx-auto mb-3" />
+                      <p className="text-xs text-slate-500">Chưa có lượt giới thiệu nào.</p>
+                    </div>
+                  ) : (
+                    <div className="divide-y divide-slate-100">
+                      {referral.referrals.map((item) => {
+                        const badge = REFERRAL_STATUS_STYLE[item.status] ?? {
+                          label: "Đang xử lý",
+                          badgeClass: "bg-slate-100 text-slate-700 border-slate-200",
+                        };
+                        return (
+                          <div key={item.id} className="px-6 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                            <div>
+                              <h4 className="text-sm font-bold text-slate-900">{item.refereeDisplayName}</h4>
+                              <p className="mt-0.5 text-[11px] text-slate-500">
+                                Ngày giới thiệu: {new Date(item.createdAt).toLocaleDateString("vi-VN")}
+                              </p>
+                            </div>
+                            <div className="flex flex-wrap items-center gap-2">
+                              {item.rewardVnd !== "0" && (
+                                <span className="text-xs font-semibold text-slate-700">{formatVND(item.rewardVnd)} credit</span>
+                              )}
+                              <span className={`inline-flex text-[10px] font-bold px-2.5 py-1 rounded-full border ${badge.badgeClass}`}>
+                                {badge.label}
+                              </span>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </section>
+              </>
             )}
           </div>
         ) : activeTab === "notifications" ? (
