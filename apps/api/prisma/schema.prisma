@@ -24,6 +24,7 @@ model User {
   referralReceived Referral?     @relation("ReferralReferee")
   testDrives       TestDrive[]
   serviceAppointments ServiceAppointment[]
+  tradeInRequests  TradeInRequest[]
   quotes           Quote[]
   chatSessions     ChatSession[]
   couponsCreated   Coupon[]      @relation("CouponCreatedBy")
@@ -134,6 +135,7 @@ model Dealer {
   status          String           @default("ACTIVE")
   testDrives      TestDrive[]
   serviceAppointments ServiceAppointment[]
+  tradeInRequests TradeInRequest[]
   orders          Order[]
   slots           TestDriveSlot[]
   serviceSlots    DealerServiceSlot[]
@@ -220,6 +222,35 @@ model ServiceAppointment {
   @@index([userId, createdAt])
   @@index([dealerId, status, scheduledAt])
   @@index([dealerId, scheduledAt])
+}
+
+/// Customer trade-in valuation request ("xe cũ đổi xe mới"). An ACCEPTED
+/// offer is an audited promise only; applying it as checkout credit requires
+/// the separate money-path ledger design and is intentionally not implemented here.
+model TradeInRequest {
+  id              String   @id @default(cuid())
+  userId          String
+  user            User     @relation(fields: [userId], references: [id], onDelete: Restrict)
+  dealerId        String?
+  dealer          Dealer?  @relation(fields: [dealerId], references: [id], onDelete: Restrict)
+  brand           String
+  model           String
+  year            Int
+  mileageKm       Int
+  plate           String?
+  conditionNotes  String?  @db.Text
+  /// Customer-supplied http(s) image URLs. Binary upload/storage is out of scope.
+  photos          Json
+  status          String   @default("SUBMITTED") // SUBMITTED | REVIEWING | OFFERED | ACCEPTED | REJECTED | CANCELLED
+  offerVnd        BigInt?
+  offerNote       String?  @db.Text
+  rejectionReason String?  @db.Text
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([userId, createdAt])
+  @@index([dealerId, status, createdAt])
+  @@index([status, createdAt])
 }
 
 model Quote {

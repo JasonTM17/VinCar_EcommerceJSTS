@@ -28,6 +28,7 @@ import { MarketingModule } from './marketing/marketing.module';
 import { SettlementModule } from './settlement/settlement.module';
 import { SellingModule } from './selling/selling.module';
 import { ServiceBookingModule } from './service-booking/service-booking.module';
+import { TradeInModule } from './trade-in/trade-in.module';
 import { MyFinanceModule } from './my-finance/my-finance.module';
 import { ReferralModule } from './referral/referral.module';
 import { MaintenanceService } from './maintenance.service';
@@ -60,6 +61,7 @@ import { MaintenanceService } from './maintenance.service';
     SettlementModule,
     SellingModule,
     ServiceBookingModule,
+    TradeInModule,
     MyFinanceModule,
     ReferralModule,
     AdminModule,
