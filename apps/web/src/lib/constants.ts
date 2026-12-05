@@ -3,6 +3,9 @@ export const LACVIET_INFO = {
   shortName: "LẠC VIỆT ELECTRIC",
   fullName: "Nền tảng Showroom Ô Tô Điện Thuần Việt Lạc Việt EV",
   hotline: "1900 26 02 88",
+  // Zalo OA deep link — the demo OA reuses the brand's own hotline number, so
+  // no separate display string is needed (it would duplicate `hotline`).
+  zaloOaUrl: "https://zalo.me/1900260288",
   email: "cskh@lacvietev.vn",
   headquarters: "Khu Công nghệ cao, TP. Thủ Đức, TP. Hồ Chí Minh",
   warrantyYears: 10,

@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { Bot, MessageCircle, Send, Trash2, X } from "lucide-react";
 import { ApiError, apiFetch } from "@/lib/api";
 import { ChatMessageList } from "./ChatMessageList";
+import { ZaloEscalationRow, ZaloFab } from "./ZaloButton";
 import type { ChatHistoryResponse, ChatMessageResponse, ChatMessageView } from "./chat-types";
 import { normalizeHistoryVehicles } from "./chat-types";
 import { chatSuggestions, vehicleSlugFromPath } from "@/lib/chat-ui";
@@ -296,8 +297,14 @@ export function ChatWidget() {
               </button>
             </form>
           </div>
+
+          <ZaloEscalationRow />
         </section>
       )}
+
+      {/* Hidden while the panel is open: the panel would overlap this spot and
+          the escalation row inside it already offers the same handoff. */}
+      {!open && <ZaloFab />}
 
       <button
         type="button"
