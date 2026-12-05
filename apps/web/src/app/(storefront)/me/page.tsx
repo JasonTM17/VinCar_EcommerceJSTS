@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import {
+  ArrowLeftRight,
   BadgeCheck,
   BellOff,
   Car,
@@ -130,6 +131,30 @@ interface ServiceBookingItem {
   };
 }
 
+/** Row of GET /me/trade-in-requests (dealer summary included server-side). */
+interface TradeInRequestItem {
+  id: string;
+  brand: string;
+  model: string;
+  year: number;
+  mileageKm: number;
+  plate?: string | null;
+  conditionNotes?: string | null;
+  photos?: string[];
+  status: string;
+  offerVnd?: string | null;
+  offerNote?: string | null;
+  rejectionReason?: string | null;
+  createdAt: string;
+  updatedAt?: string;
+  dealer?: {
+    id: string;
+    name: string;
+    province: string;
+    city: string;
+  } | null;
+}
+
 /** Row of GET /me/referral; referee identity is already masked server-side. */
 interface ReferralItem {
   id: string;
@@ -193,6 +218,33 @@ const TEST_DRIVE_STATUS_LABEL: Record<string, string> = {
   CANCELLED: "Đã hủy",
 };
 
+const TRADE_IN_STATUS_STYLE: Record<string, { label: string; badgeClass: string }> = {
+  SUBMITTED: {
+    label: "Đã gửi",
+    badgeClass: "bg-amber-50 text-amber-700 border-amber-200",
+  },
+  REVIEWING: {
+    label: "Đang thẩm định",
+    badgeClass: "bg-blue-50 text-[#0066CC] border-blue-200",
+  },
+  OFFERED: {
+    label: "Có báo giá",
+    badgeClass: "bg-cyan-50 text-cyan-700 border-cyan-200",
+  },
+  ACCEPTED: {
+    label: "Đã chấp nhận",
+    badgeClass: "bg-emerald-50 text-emerald-700 border-emerald-200",
+  },
+  REJECTED: {
+    label: "Từ chối",
+    badgeClass: "bg-red-50 text-red-700 border-red-200",
+  },
+  CANCELLED: {
+    label: "Đã hủy",
+    badgeClass: "bg-slate-100 text-slate-600 border-slate-200",
+  },
+};
+
 const REFERRAL_STATUS_STYLE: Record<string, { label: string; badgeClass: string }> = {
   PENDING: {
     label: "Chờ đặt cọc",
@@ -214,10 +266,13 @@ const REFERRAL_STATUS_STYLE: Record<string, { label: string; badgeClass: string 
 
 export default function CustomerPortalPage() {
   const { user, token, isLoggedIn, logout, loading: authLoading } = useAuth();
-  const [activeTab, setActiveTab] = useState<"orders" | "testdrives" | "service" | "referral" | "notifications" | "club">("orders");
+  const [activeTab, setActiveTab] = useState<
+    "orders" | "testdrives" | "service" | "tradein" | "referral" | "notifications" | "club"
+  >("orders");
   const [orders, setOrders] = useState<OrderItem[]>([]);
   const [testDrives, setTestDrives] = useState<TestDriveBooking[]>([]);
   const [serviceBookings, setServiceBookings] = useState<ServiceBookingItem[]>([]);
+  const [tradeIns, setTradeIns] = useState<TradeInRequestItem[]>([]);
   const [referral, setReferral] = useState<ReferralSummary | null>(null);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [loading, setLoading] = useState(false);
@@ -227,6 +282,11 @@ export default function CustomerPortalPage() {
   const [cancelBusy, setCancelBusy] = useState(false);
   const [cancelServiceTarget, setCancelServiceTarget] = useState<ServiceBookingItem | null>(null);
   const [cancelServiceBusy, setCancelServiceBusy] = useState(false);
+  const [tradeInActionTarget, setTradeInActionTarget] = useState<{
+    request: TradeInRequestItem;
+    action: "cancel" | "accept";
+  } | null>(null);
+  const [tradeInActionBusy, setTradeInActionBusy] = useState(false);
   // Deposit completion from the orders tab: one payment in flight at a time,
   // and the error is pinned to its order card so it never confuses another one.
   const [payingDepositOrderId, setPayingDepositOrderId] = useState<string | null>(null);
@@ -238,6 +298,7 @@ export default function CustomerPortalPage() {
   const [ordersError, setOrdersError] = useState(false);
   const [testDrivesError, setTestDrivesError] = useState(false);
   const [serviceBookingsError, setServiceBookingsError] = useState(false);
+  const [tradeInsError, setTradeInsError] = useState(false);
   const [referralError, setReferralError] = useState("");
   const [notificationsError, setNotificationsError] = useState(false);
   const [copiedReferral, setCopiedReferral] = useState<"code" | "share" | null>(null);
@@ -253,6 +314,7 @@ export default function CustomerPortalPage() {
     if (
       tab === "testdrives" ||
       tab === "service" ||
+      tab === "tradein" ||
       tab === "referral" ||
       tab === "notifications" ||
       tab === "club" ||
@@ -262,6 +324,15 @@ export default function CustomerPortalPage() {
       setActiveTab(tab === "vinclub" ? "club" : tab);
     }
   }, []);
+
+  useEffect(() => {
+    if (!tradeInActionTarget) return;
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !tradeInActionBusy) setTradeInActionTarget(null);
+    };
+    document.addEventListener("keydown", closeOnEscape);
+    return () => document.removeEventListener("keydown", closeOnEscape);
+  }, [tradeInActionTarget, tradeInActionBusy]);
 
   function loadAll() {
     if (!token) return;
@@ -274,6 +345,7 @@ export default function CustomerPortalPage() {
     setOrdersError(false);
     setTestDrivesError(false);
     setServiceBookingsError(false);
+    setTradeInsError(false);
     setReferralError("");
     setNotificationsError(false);
     setFinanceError("");
@@ -295,6 +367,12 @@ export default function CustomerPortalPage() {
         .catch((err) => {
           onAuthFailure(err);
           setServiceBookingsError(true);
+        }),
+      apiFetch<TradeInRequestItem[]>("/me/trade-in-requests", { token })
+        .then((res) => setTradeIns(Array.isArray(res) ? res : []))
+        .catch((err) => {
+          onAuthFailure(err);
+          setTradeInsError(true);
         }),
       apiFetch<ReferralSummary>("/me/referral", { token })
         .then((res) => setReferral(res && typeof res === "object" ? res : null))
@@ -377,6 +455,44 @@ export default function CustomerPortalPage() {
       });
     } finally {
       setCancelServiceBusy(false);
+    }
+  }
+
+  /**
+   * Applies the customer-owned trade-in edge returned by the API. The row is
+   * replaced with the server response so a concurrent staff transition never
+   * becomes a fake client-side state.
+   */
+  async function confirmTradeInAction() {
+    if (!token || !tradeInActionTarget) return;
+    const { request, action } = tradeInActionTarget;
+    setTradeInActionBusy(true);
+    setBanner(null);
+    try {
+      const updated = await apiFetch<TradeInRequestItem>(`/trade-in-requests/${request.id}/${action}`, {
+        method: "POST",
+        token,
+      });
+      setTradeIns((prev) => prev.map((item) => (item.id === request.id ? updated : item)));
+      setBanner({
+        type: "success",
+        text:
+          action === "accept"
+            ? "Đã chấp nhận báo giá. Nhân viên sẽ liên hệ hoàn tất thủ tục."
+            : "Đã hủy yêu cầu thu cũ đổi mới.",
+      });
+      setTradeInActionTarget(null);
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 401) logout();
+      setBanner({
+        type: "error",
+        text:
+          action === "accept"
+            ? "Không thể chấp nhận báo giá. " + apiErrorMessageVi(e)
+            : "Không thể hủy yêu cầu. " + apiErrorMessageVi(e),
+      });
+    } finally {
+      setTradeInActionBusy(false);
     }
   }
 
@@ -631,6 +747,15 @@ export default function CustomerPortalPage() {
               }`}
             >
               Bảo dưỡng ({serviceBookings.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab("tradein")}
+              className={`px-4 py-2 rounded-full text-xs font-semibold transition-all cursor-pointer ${
+                activeTab === "tradein" ? "bg-white text-slate-950 shadow" : "text-slate-300 hover:bg-white/10"
+              }`}
+            >
+              Thu cũ đổi mới ({tradeIns.length})
             </button>
             <button
               type="button"
@@ -1070,6 +1195,148 @@ export default function CustomerPortalPage() {
               </div>
             )}
           </div>
+        ) : activeTab === "tradein" ? (
+          <div>
+            {tradeInsError ? (
+              <div className="bg-white rounded-3xl p-12 text-center border border-red-200">
+                <XCircle className="w-12 h-12 text-red-300 mx-auto mb-3" />
+                <h3 className="text-base font-bold text-slate-900 mb-1">Không tải được dữ liệu, vui lòng thử lại</h3>
+                <p className="text-xs text-slate-500 mb-6">
+                  Không kết nối được tới máy chủ để lấy yêu cầu thu cũ đổi mới của bạn.
+                </p>
+                <button
+                  type="button"
+                  onClick={loadAll}
+                  className="bg-slate-950 text-white text-xs font-semibold px-6 py-3 rounded-full hover:bg-[#0066CC] transition-colors cursor-pointer"
+                >
+                  Thử lại
+                </button>
+              </div>
+            ) : tradeIns.length === 0 ? (
+              <div className="bg-white rounded-3xl p-12 text-center border border-slate-200">
+                <ArrowLeftRight className="w-12 h-12 text-slate-300 mx-auto mb-3" />
+                <h3 className="text-base font-bold text-slate-900 mb-1">Chưa có yêu cầu thu cũ đổi mới</h3>
+                <p className="text-xs text-slate-500 mb-6">
+                  Gửi thông tin xe hiện tại để nhân viên Lạc Việt EV thẩm định và báo giá.
+                </p>
+                <Link
+                  href="/trade-in"
+                  className="bg-slate-950 text-white text-xs font-semibold px-6 py-3 rounded-full hover:bg-[#0066CC] transition-colors inline-block"
+                >
+                  Gửi yêu cầu định giá
+                </Link>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                {tradeIns.map((request) => {
+                  const statusMeta = TRADE_IN_STATUS_STYLE[request.status] ?? {
+                    label: "Đang xử lý",
+                    badgeClass: "bg-slate-100 text-slate-700 border-slate-200",
+                  };
+                  const photoCount = Array.isArray(request.photos) ? request.photos.length : 0;
+                  const canCancel = request.status === "SUBMITTED" || request.status === "REVIEWING";
+                  const canAccept = request.status === "OFFERED";
+                  const showOffer = Boolean(request.offerVnd) && (request.status === "OFFERED" || request.status === "ACCEPTED");
+                  return (
+                    <div
+                      key={request.id}
+                      className="bg-white rounded-3xl p-6 border border-slate-200 shadow-sm flex flex-col justify-between"
+                    >
+                      <div>
+                        <div className="flex justify-between items-start mb-3 gap-2">
+                          <span className="text-xs font-bold text-[#0066CC] uppercase tracking-wider">
+                            {request.brand} {request.model}
+                          </span>
+                          <span
+                            className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full border whitespace-nowrap ${statusMeta.badgeClass}`}
+                          >
+                            {statusMeta.label}
+                          </span>
+                        </div>
+
+                        <h4 className="text-sm font-bold text-slate-900 mb-1">
+                          {request.dealer?.name ?? "Nhân viên phân bổ đại lý"}
+                        </h4>
+                        <p className="text-xs text-slate-500 mb-4">
+                          Ngày gửi: {new Date(request.createdAt).toLocaleDateString("vi-VN")}
+                        </p>
+
+                        <div className="p-3.5 bg-[#FAFAFA] rounded-2xl text-xs space-y-1 mb-4 border border-slate-100">
+                          <p>
+                            Xe:{" "}
+                            <strong>
+                              {request.brand} {request.model} {request.year}
+                            </strong>
+                            {request.plate ? (
+                              <>
+                                {" "}
+                                — <strong className="font-mono">{request.plate}</strong>
+                              </>
+                            ) : null}
+                          </p>
+                          <p>
+                            Quãng đường: <strong>{request.mileageKm.toLocaleString("vi-VN")} km</strong>
+                          </p>
+                          <p>
+                            Ảnh đính kèm: <strong>{photoCount.toLocaleString("vi-VN")}</strong>
+                          </p>
+                          {request.conditionNotes && (
+                            <p className="text-slate-500">
+                              Tình trạng: <em>{request.conditionNotes}</em>
+                            </p>
+                          )}
+                        </div>
+
+                        {showOffer && (
+                          <div className="mb-4 rounded-2xl border border-cyan-200 bg-cyan-50/70 p-3.5 text-xs">
+                            <div className="flex items-center justify-between gap-3">
+                              <span className="font-semibold text-cyan-800">Báo giá thu cũ</span>
+                              <strong className="text-base text-slate-950">{formatVND(request.offerVnd)}</strong>
+                            </div>
+                            {request.offerNote && <p className="mt-2 text-slate-600">{request.offerNote}</p>}
+                            {request.status === "ACCEPTED" && (
+                              <p className="mt-2 text-[11px] font-semibold text-emerald-700">
+                                Nhân viên sẽ liên hệ hoàn tất thủ tục.
+                              </p>
+                            )}
+                          </div>
+                        )}
+
+                        {request.status === "REJECTED" && request.rejectionReason && (
+                          <div className="mb-4 rounded-2xl border border-red-200 bg-red-50 p-3.5 text-xs text-red-700">
+                            Lý do từ chối: <strong>{request.rejectionReason}</strong>
+                          </div>
+                        )}
+                      </div>
+
+                      {(canAccept || canCancel) && (
+                        <div className="flex flex-col sm:flex-row gap-2">
+                          {canAccept && (
+                            <button
+                              type="button"
+                              onClick={() => setTradeInActionTarget({ request, action: "accept" })}
+                              className="flex-1 bg-slate-950 hover:bg-[#0066CC] text-white text-xs font-semibold py-2 rounded-full transition-colors cursor-pointer"
+                            >
+                              Chấp nhận báo giá
+                            </button>
+                          )}
+                          {canCancel && (
+                            <button
+                              type="button"
+                              onClick={() => setTradeInActionTarget({ request, action: "cancel" })}
+                              className="flex-1 text-xs text-red-600 hover:text-red-700 font-semibold border border-red-200 hover:bg-red-50 py-2 rounded-full transition-colors cursor-pointer"
+                            >
+                              Hủy yêu cầu
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
         ) : activeTab === "referral" ? (
           <div className="space-y-6">
             {referralError ? (
@@ -1469,6 +1736,66 @@ export default function CustomerPortalPage() {
                 className="px-4 py-2 rounded-full text-xs font-semibold bg-red-600 hover:bg-red-700 text-white disabled:opacity-50 cursor-pointer"
               >
                 {cancelServiceBusy ? "Đang hủy..." : "Xác nhận hủy lịch"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {tradeInActionTarget && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="tradein-action-title"
+            className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4"
+          >
+            <h3 id="tradein-action-title" className="text-base font-extrabold text-slate-900">
+              {tradeInActionTarget.action === "accept" ? "Xác nhận chấp nhận báo giá" : "Xác nhận hủy yêu cầu"}
+            </h3>
+            {tradeInActionTarget.action === "accept" ? (
+              <p className="text-xs text-slate-600 leading-relaxed">
+                Bạn chấp nhận báo giá <strong>{formatVND(tradeInActionTarget.request.offerVnd)}</strong> cho xe{" "}
+                <strong>
+                  {tradeInActionTarget.request.brand} {tradeInActionTarget.request.model}{" "}
+                  {tradeInActionTarget.request.year}
+                </strong>
+                ? Nhân viên sẽ liên hệ hoàn tất thủ tục; khoản thu cũ chưa tự trừ vào đơn trực tuyến.
+              </p>
+            ) : (
+              <p className="text-xs text-slate-600 leading-relaxed">
+                Bạn chắc chắn muốn hủy yêu cầu thu cũ đổi mới cho xe{" "}
+                <strong>
+                  {tradeInActionTarget.request.brand} {tradeInActionTarget.request.model}{" "}
+                  {tradeInActionTarget.request.year}
+                </strong>
+                ? Yêu cầu đã hủy sẽ không được thẩm định tiếp.
+              </p>
+            )}
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                autoFocus
+                onClick={() => setTradeInActionTarget(null)}
+                className="px-4 py-2 rounded-full text-xs font-semibold border border-slate-300 text-slate-700 hover:bg-slate-50 cursor-pointer"
+              >
+                Quay lại
+              </button>
+              <button
+                type="button"
+                disabled={tradeInActionBusy}
+                onClick={() => void confirmTradeInAction()}
+                className={`px-4 py-2 rounded-full text-xs font-semibold text-white disabled:opacity-50 cursor-pointer ${
+                  tradeInActionTarget.action === "accept"
+                    ? "bg-slate-950 hover:bg-[#0066CC]"
+                    : "bg-red-600 hover:bg-red-700"
+                }`}
+              >
+                {tradeInActionBusy
+                  ? "Đang xử lý..."
+                  : tradeInActionTarget.action === "accept"
+                    ? "Chấp nhận báo giá"
+                    : "Xác nhận hủy"}
               </button>
             </div>
           </div>
