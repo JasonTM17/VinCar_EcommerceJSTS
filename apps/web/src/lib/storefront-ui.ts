@@ -564,6 +564,42 @@ export type CompareSpecSection = {
   rows: { label: string; values: [string, string] }[];
 };
 
+export type CompareSpecSectionMany = {
+  title: string;
+  rows: { label: string; values: string[] }[];
+};
+
+/**
+ * Aligns any number of vehicles' spec groups for the comparison table: the
+ * union of group titles in first-seen order (first column first), and inside
+ * each group the union of row labels in first-seen order. A row one vehicle
+ * does not have renders as "—" for that column, never blank.
+ */
+export function alignSpecGroupsMany(groupsList: readonly (readonly SpecGroup[])[]): CompareSpecSectionMany[] {
+  const titles: string[] = [];
+  for (const groups of groupsList) {
+    for (const group of groups) {
+      if (group && typeof group.title === "string" && !titles.includes(group.title)) titles.push(group.title);
+    }
+  }
+  const sections: CompareSpecSectionMany[] = [];
+  for (const title of titles) {
+    const perColumn = groupsList.map((groups) => groups.find((group) => group.title === title));
+    const labels: string[] = [];
+    for (const group of perColumn) {
+      for (const row of group?.rows ?? []) {
+        if (row && typeof row.label === "string" && !labels.includes(row.label)) labels.push(row.label);
+      }
+    }
+    const rows = labels.map((label) => ({
+      label,
+      values: perColumn.map((group) => group?.rows.find((row) => row.label === label)?.value || "—"),
+    }));
+    if (rows.length > 0) sections.push({ title, rows });
+  }
+  return sections;
+}
+
 /**
  * Aligns two vehicles' spec groups for the comparison table: the union of
  * group titles in first-seen order (car A first), and inside each group the
@@ -571,28 +607,102 @@ export type CompareSpecSection = {
  * renders as "—" for that column, never blank.
  */
 export function alignSpecGroups(aGroups: readonly SpecGroup[], bGroups: readonly SpecGroup[]): CompareSpecSection[] {
-  const titles: string[] = [];
-  for (const group of [...aGroups, ...bGroups]) {
-    if (group && typeof group.title === "string" && !titles.includes(group.title)) titles.push(group.title);
+  return alignSpecGroupsMany([aGroups, bGroups]).map((section) => ({
+    title: section.title,
+    rows: section.rows.map((row) => ({
+      label: row.label,
+      values: [row.values[0] ?? "—", row.values[1] ?? "—"] as [string, string],
+    })),
+  }));
+}
+
+/** Numeric stats one compare column can honestly rank, all straight from the live catalog. */
+export type CompareColumnStats = {
+  /** Lowest trim price as a digit string; null when the trim prices are unusable. */
+  priceLowVnd: string | null;
+  /** Longest trim range in km; null when no trim carries a positive range. */
+  maxRangeKm: number | null;
+  seats: number | null;
+  /** Highest trim power in HP; null when no trim carries one. */
+  maxPowerHp: number | null;
+};
+
+export type CompareHighlightRow = {
+  id: "price" | "range" | "seats" | "power";
+  label: string;
+  values: string[];
+  /** Index of the stronger catalog value. Null when the row is a tie or not comparable. */
+  leadIndex: number | null;
+};
+
+/**
+ * Highlight rows for the compare page: price-from, max range, seats and max
+ * power per column, each with the index of the strictly-better column when
+ * the catalog numbers support one (lower price wins; longer range, more
+ * seats and more power win). Columns without live data render "—" and are
+ * excluded from the comparison — a missing or tied value never produces a
+ * highlight, so the table never crowns a subjective winner.
+ */
+export function compareHighlightRows(columns: readonly (CompareColumnStats | null)[]): CompareHighlightRow[] {
+  const priceInputs = columns.map((col) => (col?.priceLowVnd && /^\d+$/.test(col.priceLowVnd) ? col.priceLowVnd : ""));
+  const rangeInputs = columns.map((col) =>
+    typeof col?.maxRangeKm === "number" && Number.isFinite(col.maxRangeKm) && col.maxRangeKm > 0 ? String(Math.round(col.maxRangeKm)) : "",
+  );
+  const seatInputs = columns.map((col) =>
+    typeof col?.seats === "number" && Number.isFinite(col.seats) && col.seats > 0 ? String(Math.round(col.seats)) : "",
+  );
+  const powerInputs = columns.map((col) =>
+    typeof col?.maxPowerHp === "number" && Number.isFinite(col.maxPowerHp) && col.maxPowerHp > 0 ? String(Math.round(col.maxPowerHp)) : "",
+  );
+  return [
+    {
+      id: "price",
+      label: "Giá niêm yết từ",
+      values: priceInputs.map((input) => (input ? formatVND(input) : "—")),
+      leadIndex: leadIndex(priceInputs, "low"),
+    },
+    {
+      id: "range",
+      label: "Tầm hoạt động tối đa",
+      values: rangeInputs.map((input) => (input ? `${input} km` : "—")),
+      leadIndex: leadIndex(rangeInputs, "high"),
+    },
+    {
+      id: "seats",
+      label: "Số chỗ",
+      values: seatInputs.map((input) => (input ? `${input} chỗ` : "—")),
+      leadIndex: leadIndex(seatInputs, "high"),
+    },
+    {
+      id: "power",
+      label: "Công suất tối đa",
+      values: powerInputs.map((input) => (input ? `${input} HP` : "—")),
+      leadIndex: leadIndex(powerInputs, "high"),
+    },
+  ];
+}
+
+/**
+ * Parses the compare page's `?models=a,b,c` deep-link param. Returns null
+ * when the param is absent (the caller then applies its default pair) and
+ * otherwise the validated pick list — deduplicated, capped at `limit`, with
+ * unknown slugs silently dropped. An empty or fully-invalid param yields an
+ * empty list so the page shows its empty state instead of crashing.
+ */
+export function parseCompareModelSlugs(
+  raw: string | null | undefined,
+  allowed: readonly string[],
+  limit = COMPARE_LIMIT,
+): string[] | null {
+  if (raw == null) return null;
+  const picked: string[] = [];
+  for (const part of raw.split(",")) {
+    const slug = part.trim();
+    if (!slug || !allowed.includes(slug) || picked.includes(slug)) continue;
+    picked.push(slug);
+    if (picked.length >= limit) break;
   }
-  const sections: CompareSpecSection[] = [];
-  for (const title of titles) {
-    const groupA = aGroups.find((group) => group.title === title);
-    const groupB = bGroups.find((group) => group.title === title);
-    const labels: string[] = [];
-    for (const row of [...(groupA?.rows ?? []), ...(groupB?.rows ?? [])]) {
-      if (row && typeof row.label === "string" && !labels.includes(row.label)) labels.push(row.label);
-    }
-    const rows = labels.map((label) => ({
-      label,
-      values: [
-        groupA?.rows.find((row) => row.label === label)?.value || "—",
-        groupB?.rows.find((row) => row.label === label)?.value || "—",
-      ] as [string, string],
-    }));
-    if (rows.length > 0) sections.push({ title, rows });
-  }
-  return sections;
+  return picked;
 }
 
 /**

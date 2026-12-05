@@ -4,7 +4,8 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, ArrowRight, Check, ChevronLeft, ChevronRight } from "lucide-react";
 import type { Vehicle } from "@/lib/api";
-import { getDisplayColorName, getDisplayVehicleName, getEditorialVehicle } from "@/lib/car-assets";
+import { getDisplayColorName, getDisplayVehicleName, getEditorialVehicle, isVehicleAssetSlug } from "@/lib/car-assets";
+import { buildConfiguratorQuery } from "@/lib/configurator-share";
 import { formatVND } from "@/lib/formatters";
 import { powertrainLabelVi,
   detailHeroImage,
@@ -154,6 +155,15 @@ export function VehicleDetailClient({ vehicle }: VehicleDetailClientProps) {
                   <ArrowRight className="h-4 w-4" />
                 </Link>
                 <SaveVehicleButton slug={vehicle.slug} />
+                {/* The compare table covers the six editorial flagship models only. */}
+                {isVehicleAssetSlug(vehicle.slug) && (
+                  <Link
+                    href={`/compare?models=${vehicle.slug}`}
+                    className="text-xs font-bold uppercase tracking-[0.1em] text-[#111111] underline-offset-4 transition hover:text-[#FF1B2D] hover:underline"
+                  >
+                    So sánh xe
+                  </Link>
+                )}
                 {activeColor ? (
                   <span className="text-xs font-semibold text-[#666666]">
                     Màu đang xem: <strong className="text-[#111111]">{getDisplayColorName(activeColor.name)}</strong>
@@ -318,7 +328,11 @@ export function VehicleDetailClient({ vehicle }: VehicleDetailClientProps) {
                   <p className="mt-1 text-3xl font-extrabold tabular-nums sm:text-4xl">{formatVND(totalPrice.toString())}</p>
                 </div>
                 <Link
-                  href={`/configurator?trimId=${activeTrim?.id ?? ""}&model=${vehicle.slug}`}
+                  href={`/configurator?${buildConfiguratorQuery({
+                    model: vehicle.slug,
+                    trimId: activeTrim?.id ?? "",
+                    colorId: activeColor?.id,
+                  })}`}
                   className="inline-flex items-center gap-4 rounded-full bg-[#FF1B2D] px-8 py-4 text-xs font-bold uppercase tracking-[0.14em] text-white shadow-[0_14px_30px_-10px_rgba(255,27,45,0.48)] hover:bg-[#D91122]"
                 >
                   Đặt cọc giữ chỗ

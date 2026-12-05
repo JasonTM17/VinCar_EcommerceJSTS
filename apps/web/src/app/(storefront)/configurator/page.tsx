@@ -1,17 +1,20 @@
 "use client";
 
-import { use, useEffect, useState, type ReactNode } from "react";
+import { use, useEffect, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowRight, Loader2 } from "lucide-react";
+import { ArrowRight, Check, Link2, Loader2 } from "lucide-react";
 import { apiFetch, type BatteryRentalBreakdown, type BatteryRentalPlan, type Vehicle } from "@/lib/api";
 import { apiErrorMessageVi } from "@/lib/api-error-vi";
 import { getDisplayColorName, getDisplayVehicleName, isShowroomVehicle } from "@/lib/car-assets";
 import { detailTurntableImage } from "@/lib/storefront-ui";
+import { buildConfiguratorQuery, parseConfiguratorLink } from "@/lib/configurator-share";
 import { formatVND } from "@/lib/formatters";
 import {
   BatteryRentalPicker,
   batteryRentalDeductionVnd,
   isRentalPricedTrimName,
+  normalizeBatteryRentalPlans,
+  preferredBatteryRentalPlan,
   type BatteryRentalSelection,
 } from "@/components/vehicles/BatteryRentalPicker";
 import { ColorSwatch } from "@/components/vehicles/ColorSwatch";
@@ -62,10 +65,21 @@ type QuoteCreateResult = {
 export default function Configurator({
   searchParams,
 }: {
-  searchParams: Promise<{ trimId?: string; model?: string }>;
+  searchParams: Promise<{
+    trimId?: string;
+    trim?: string;
+    model?: string;
+    color?: string;
+    options?: string;
+    battery?: string;
+    plan?: string;
+  }>;
 }) {
   const router = useRouter();
   const sp = use(searchParams);
+  // The shareable state of this page, parsed once per navigation. Anything
+  // malformed or unknown is already dropped inside parseConfiguratorLink.
+  const shareLink = parseConfiguratorLink(sp);
 
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
   const [selectedVehicle, setSelectedVehicle] = useState<Vehicle | null>(null);
@@ -76,10 +90,18 @@ export default function Configurator({
   const [province, setProvince] = useState("Ho Chi Minh");
   const [batterySelection, setBatterySelection] = useState<BatteryRentalSelection>({ mode: "PURCHASE", planId: "" });
   const [selectedRentalPlan, setSelectedRentalPlan] = useState<BatteryRentalPlan | null>(null);
+  // null = plan list still loading; [] = unavailable (picker stays hidden, fail-closed).
+  const [rentalPlans, setRentalPlans] = useState<BatteryRentalPlan[] | null>(null);
+  // The battery deep-link applies exactly once per catalog load, and never
+  // overrides a selection the customer already touched.
+  const batteryRestoredRef = useRef(false);
+  const batteryTouchedRef = useRef(false);
 
   const [loading, setLoading] = useState(false);
   const [quoting, setQuoting] = useState(false);
   const [error, setError] = useState("");
+  const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">("idle");
+  const copyTimerRef = useRef<number | null>(null);
 
   function loadVehicles() {
     setLoading(true);
@@ -88,9 +110,9 @@ export default function Configurator({
       .then((res) => {
         const list = res.data.filter((v) => isShowroomVehicle(v.slug));
         setVehicles(list);
-        let initialVehicle = list.find((v) => v.slug === sp.model);
-        if (!initialVehicle && sp.trimId) {
-          initialVehicle = list.find((v) => v.trims.some((t) => t.id === sp.trimId));
+        let initialVehicle = list.find((v) => v.slug === shareLink.model);
+        if (!initialVehicle && shareLink.trimId) {
+          initialVehicle = list.find((v) => v.trims.some((t) => t.id === shareLink.trimId));
         }
         if (!initialVehicle) {
           initialVehicle = list.find((v) => v.slug === "lv-sport-gt") || list[0];
@@ -99,11 +121,23 @@ export default function Configurator({
         if (initialVehicle) {
           setSelectedVehicle(initialVehicle);
           const initialTrim =
-            initialVehicle.trims.find((t) => t.id === sp.trimId) || initialVehicle.trims[0];
+            initialVehicle.trims.find((t) => t.id === shareLink.trimId) || initialVehicle.trims[0];
           if (initialTrim) {
             setSelectedTrimId(initialTrim.id);
-            setSelectedColorId(initialTrim.colors[0]?.id || "");
+            // Shared-link restoration: only values that still exist server-side
+            // survive — a stale color or option id is silently dropped.
+            const sharedColor = shareLink.colorId
+              ? initialTrim.colors.find((color) => color.id === shareLink.colorId)
+              : null;
+            setSelectedColorId(sharedColor?.id || initialTrim.colors[0]?.id || "");
+            const sharedOptionIds = shareLink.optionIds.filter((id) =>
+              initialTrim.options.some((option) => option.id === id),
+            );
+            setSelectedOptionIds(sharedOptionIds);
           }
+          // A fresh navigation re-arms the one-shot battery restore.
+          batteryRestoredRef.current = false;
+          batteryTouchedRef.current = false;
         }
       })
       .catch((e) => setError(apiErrorMessageVi(e)))
@@ -113,7 +147,35 @@ export default function Configurator({
   useEffect(() => {
     loadVehicles();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sp.model, sp.trimId]);
+  }, [sp.model, sp.trim, sp.trimId]);
+
+  useEffect(() => {
+    apiFetch<unknown>("/battery-rental/plans", { timeoutMs: 8000 })
+      .then((payload) => setRentalPlans(normalizeBatteryRentalPlans(payload)))
+      .catch(() => setRentalPlans([]));
+  }, []);
+
+  // Restore `battery=rent&plan=…` from a shared link exactly once, when both
+  // the catalog selection and the plan list are ready. A missing or unknown
+  // plan falls back to the same preferred tier the picker itself would pick.
+  useEffect(() => {
+    if (batteryRestoredRef.current || batteryTouchedRef.current) return;
+    if (rentalPlans === null || !selectedVehicle || !selectedTrimId) return;
+    batteryRestoredRef.current = true;
+    if (!shareLink.batteryRental) return;
+    const trim = selectedVehicle.trims.find((t) => t.id === selectedTrimId);
+    if (!trim || isRentalPricedTrimName(trim.name)) return;
+    const planKey = shareLink.planKey;
+    const matched = planKey
+      ? rentalPlans.find((plan) => plan.code.toLowerCase() === planKey.toLowerCase()) ??
+        rentalPlans.find((plan) => plan.id === planKey)
+      : null;
+    const plan = matched ?? preferredBatteryRentalPlan(rentalPlans, trim.rangeKm);
+    if (!plan) return;
+    setBatterySelection({ mode: "RENTAL", planId: plan.id });
+    setSelectedRentalPlan(plan);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rentalPlans, selectedVehicle, selectedTrimId]);
 
   const currentTrim = selectedVehicle?.trims.find((t) => t.id === selectedTrimId) || null;
   const currentColor = currentTrim?.colors.find((c) => c.id === selectedColorId) || null;
@@ -124,6 +186,7 @@ export default function Configurator({
   }
 
   function handleBatterySelectionChange(selection: BatteryRentalSelection, plan: BatteryRentalPlan | null) {
+    batteryTouchedRef.current = true;
     setBatterySelection(selection);
     setSelectedRentalPlan(selection.mode === "RENTAL" ? plan : null);
   }
@@ -178,6 +241,53 @@ export default function Configurator({
     ? getDisplayVehicleName(selectedVehicle.slug, selectedVehicle.name)
     : "Lạc Việt EV";
 
+  /** Canonical share query for the current selection — ids only, never prices or personal data. */
+  function currentShareQuery(): string {
+    if (!selectedVehicle || !selectedTrimId) return "";
+    return buildConfiguratorQuery({
+      model: selectedVehicle.slug,
+      trimId: selectedTrimId,
+      colorId: selectedColorId,
+      optionIds: selectedOptionIds,
+      batteryMode: rentalSelectionActive ? "RENTAL" : "PURCHASE",
+      rentalPlanKey: rentalSelectionActive ? selectedRentalPlan?.code || selectedRentalPlan?.id : null,
+    });
+  }
+
+  // Keep the address bar in sync with the selection (shallowly — no
+  // navigation, no re-render) so copying the URL shares the exact
+  // configuration. Invalid pieces simply never make it into the query.
+  useEffect(() => {
+    const query = currentShareQuery();
+    if (!query) return;
+    window.history.replaceState(null, "", `/configurator?${query}`);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedVehicle, selectedTrimId, selectedColorId, selectedOptionIds, rentalSelectionActive, selectedRentalPlan]);
+
+  async function handleCopyConfigurationLink() {
+    try {
+      const href = window.location.href;
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(href);
+      } else {
+        const textarea = document.createElement("textarea");
+        textarea.value = href;
+        textarea.style.position = "fixed";
+        textarea.style.opacity = "0";
+        document.body.appendChild(textarea);
+        textarea.select();
+        const copied = document.execCommand("copy");
+        textarea.remove();
+        if (!copied) throw new Error("copy failed");
+      }
+      setCopyState("copied");
+    } catch {
+      setCopyState("failed");
+    }
+    if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+    copyTimerRef.current = window.setTimeout(() => setCopyState("idle"), 2200);
+  }
+
   async function handleCreateQuoteAndProceed() {
     if (!selectedTrimId) return;
     setQuoting(true);
@@ -187,7 +297,10 @@ export default function Configurator({
       const token = typeof window !== "undefined" ? localStorage.getItem(STORAGE_KEYS.token) : null;
 
       if (!token) {
-        router.push("/login?next=/configurator");
+        // Carry the configuration through the login round-trip.
+        const query = currentShareQuery();
+        const next = `/configurator${query ? `?${query}` : ""}`;
+        router.push(`/login?next=${encodeURIComponent(next)}`);
         return;
       }
 
@@ -389,6 +502,7 @@ export default function Configurator({
                   trimRangeKm={currentTrim.rangeKm}
                   value={batterySelection}
                   onSelectionChange={handleBatterySelectionChange}
+                  plans={rentalPlans}
                 />
               )}
             </ConfiguratorStep>
@@ -578,6 +692,28 @@ export default function Configurator({
                     <ArrowRight className="w-4 h-4" />
                   </>
                 )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => void handleCopyConfigurationLink()}
+                disabled={!currentTrim}
+                className={`flex w-full items-center justify-center gap-2 rounded-full border py-3 text-sm font-semibold transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer ${
+                  copyState === "copied"
+                    ? "border-emerald-500 bg-emerald-50/60 text-emerald-700"
+                    : copyState === "failed"
+                      ? "border-red-300 bg-red-50/60 text-red-700"
+                      : "border-slate-300 text-slate-700 hover:border-[#0066CC] hover:text-[#0066CC]"
+                }`}
+              >
+                {copyState === "copied" ? <Check className="w-4 h-4" /> : <Link2 className="w-4 h-4" />}
+                <span aria-live="polite">
+                  {copyState === "copied"
+                    ? "Đã sao chép liên kết cấu hình"
+                    : copyState === "failed"
+                      ? "Không sao chép được, vui lòng thử lại"
+                      : "Sao chép liên kết"}
+                </span>
               </button>
 
               <div className="space-y-1.5 text-center text-[11px] leading-relaxed text-slate-500">

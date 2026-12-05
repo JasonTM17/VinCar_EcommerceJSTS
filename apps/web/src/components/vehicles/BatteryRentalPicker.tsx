@@ -96,11 +96,28 @@ function normalizePlan(value: unknown): BatteryRentalPlan | null {
   };
 }
 
+/**
+ * Validates the raw `/battery-rental/plans` payload into clean plan objects.
+ * Shared by the picker's own fetch and by pages (configurator) that need the
+ * plan list themselves — e.g. to restore a shared `?plan=` link selection.
+ */
+export function normalizeBatteryRentalPlans(payload: unknown): BatteryRentalPlan[] {
+  if (!Array.isArray(payload)) return [];
+  return payload.map(normalizePlan).filter((plan): plan is BatteryRentalPlan => plan !== null);
+}
+
 type BatteryRentalPickerProps = {
   trimName?: string | null;
   trimRangeKm?: number | null;
   value: BatteryRentalSelection;
   onSelectionChange: BatteryRentalSelectionHandler;
+  /**
+   * Controlled plan list. When omitted the picker fetches `/battery-rental/plans`
+   * itself (legacy behavior). When provided, the picker never fetches: `null`
+   * renders the loading skeleton, an array is the resolved list (empty or
+   * errored both hide the picker, fail-closed as before).
+   */
+  plans?: BatteryRentalPlan[] | null;
 };
 
 export function BatteryRentalPicker({
@@ -108,27 +125,37 @@ export function BatteryRentalPicker({
   trimRangeKm,
   value,
   onSelectionChange,
+  plans: controlledPlans,
 }: BatteryRentalPickerProps) {
   const groupId = useId();
-  const [plans, setPlans] = useState<BatteryRentalPlan[]>([]);
-  const [status, setStatus] = useState<"loading" | "ready" | "empty" | "error">("loading");
+  const controlled = controlledPlans !== undefined;
+  const [fetchedPlans, setFetchedPlans] = useState<BatteryRentalPlan[]>([]);
+  const [fetchStatus, setFetchStatus] = useState<"loading" | "ready" | "empty" | "error">("loading");
 
   useEffect(() => {
+    if (controlled) return;
     const controller = new AbortController();
     apiFetch<unknown>("/battery-rental/plans", { signal: controller.signal, timeoutMs: 8000 })
       .then((payload) => {
         if (controller.signal.aborted) return;
-        const validPlans = Array.isArray(payload)
-          ? payload.map(normalizePlan).filter((plan): plan is BatteryRentalPlan => plan !== null)
-          : [];
-        setPlans(validPlans);
-        setStatus(validPlans.length > 0 ? "ready" : "empty");
+        const validPlans = normalizeBatteryRentalPlans(payload);
+        setFetchedPlans(validPlans);
+        setFetchStatus(validPlans.length > 0 ? "ready" : "empty");
       })
       .catch(() => {
-        if (!controller.signal.aborted) setStatus("error");
+        if (!controller.signal.aborted) setFetchStatus("error");
       });
     return () => controller.abort();
-  }, []);
+  }, [controlled]);
+
+  const plans = controlled ? (controlledPlans ?? []) : fetchedPlans;
+  const status: "loading" | "ready" | "empty" | "error" = controlled
+    ? controlledPlans === null
+      ? "loading"
+      : controlledPlans.length > 0
+        ? "ready"
+        : "empty"
+    : fetchStatus;
 
   // Rental-marketed trims already have the battery value removed from their
   // catalog price. Hiding this picker is the deliberate no-double-count rule.

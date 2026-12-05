@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { ArrowUpRight } from "lucide-react";
 import { type Vehicle } from "@/types";
-import { getCarImage, getDisplayVehicleName, getEditorialVehicle } from "@/lib/car-assets";
+import { getCarImage, getDisplayVehicleName, getEditorialVehicle, isVehicleAssetSlug } from "@/lib/car-assets";
 import { formatVND } from "@/lib/formatters";
 import { VehicleSpecsStrip } from "./VehicleSpecsStrip";
 
@@ -80,6 +80,16 @@ export function VehicleCard({ vehicle }: VehicleCardProps) {
             <ArrowUpRight className="w-3.5 h-3.5" />
           </Link>
         </div>
+        {/* The compare table covers the six editorial flagship models only —
+            no dead-end link on cards the picker cannot offer. */}
+        {isVehicleAssetSlug(vehicle.slug) && (
+          <Link
+            href={`/compare?models=${vehicle.slug}`}
+            className="mt-3 block text-center text-[11px] font-semibold text-slate-500 transition-colors hover:text-[#0066CC]"
+          >
+            So sánh xe
+          </Link>
+        )}
       </div>
     </div>
   );

@@ -419,3 +419,95 @@ test("vehicleSpecGroups falls back to trim and chassis fields when API groups ar
   assert.deepEqual(groups[0].rows[0], { label: "Plus", value: "440 km · 59.6 kWh · 349 HP · 5,8 s" });
   assert.deepEqual(groups[1].rows.map((r) => r.label), ["Số chỗ", "Dẫn động", "Kiểu dáng"]);
 });
+
+test("alignSpecGroupsMany unions three columns in first-seen order with em-dash gaps", () => {
+  const a = [{ title: "Khung gầm", rows: [{ label: "Số chỗ", value: "5" }] }];
+  const b = [{ title: "Khung gầm", rows: [{ label: "Số chỗ", value: "7" }, { label: "Kiểu dáng", value: "MPV" }] }];
+  const c = [{ title: "Pin", rows: [{ label: "Dung lượng", value: "82 kWh" }] }];
+  const sections = ui.alignSpecGroupsMany([a, b, c]);
+  assert.deepEqual(sections.map((s) => s.title), ["Khung gầm", "Pin"]);
+  const chassis = sections[0];
+  assert.deepEqual(chassis.rows[0].values, ["5", "7", "—"]);
+  assert.deepEqual(chassis.rows[1].values, ["—", "MPV", "—"]);
+  const battery = sections[1];
+  assert.deepEqual(battery.rows[0].values, ["—", "—", "82 kWh"]);
+});
+
+test("alignSpecGroupsMany handles one column and keeps the two-column wrapper in parity", () => {
+  const a = [{ title: "Pin", rows: [{ label: "Dung lượng", value: "60 kWh" }] }];
+  const single = ui.alignSpecGroupsMany([a]);
+  assert.deepEqual(single[0].rows[0].values, ["60 kWh"]);
+  assert.deepEqual(ui.alignSpecGroupsMany([]), []);
+  // The legacy two-column wrapper must produce the same union as the general version.
+  const b = [{ title: "Pin", rows: [{ label: "Sạc nhanh", value: "24 phút" }] }];
+  const legacy = ui.alignSpecGroups(a, b);
+  const general = ui.alignSpecGroupsMany([a, b]);
+  assert.deepEqual(
+    legacy.map((section) => ({ title: section.title, rows: section.rows.map((row) => ({ label: row.label, values: [...row.values] })) })),
+    general,
+  );
+});
+
+test("compareHighlightRows marks the cheaper price and longer range, never a tie", () => {
+  const columns = [
+    { priceLowVnd: "400000000", maxRangeKm: 300, seats: 5, maxPowerHp: 100 },
+    { priceLowVnd: "700000000", maxRangeKm: 500, seats: 7, maxPowerHp: 200 },
+    { priceLowVnd: "700000000", maxRangeKm: 300, seats: 5, maxPowerHp: 200 },
+  ];
+  const rows = ui.compareHighlightRows(columns);
+  const price = rows.find((row) => row.id === "price");
+  assert.equal(price.leadIndex, 0);
+  assert.match(price.values[0], /400\.000\.000/);
+  const range = rows.find((row) => row.id === "range");
+  assert.equal(range.leadIndex, 1);
+  assert.equal(range.values[1], "500 km");
+  const seats = rows.find((row) => row.id === "seats");
+  assert.equal(seats.leadIndex, 1);
+  // Power ties between columns 1 and 2 — no highlight, no subjective winner.
+  const power = rows.find((row) => row.id === "power");
+  assert.equal(power.leadIndex, null);
+  assert.equal(power.values[2], "200 HP");
+});
+
+test("compareHighlightRows treats missing live data as uncomparable dashes", () => {
+  const rows = ui.compareHighlightRows([
+    null,
+    { priceLowVnd: "400000000", maxRangeKm: 300, seats: 5, maxPowerHp: null },
+  ]);
+  for (const row of rows) {
+    assert.equal(row.values[0], "—");
+    // Only one column carries data — a lone value can never be a highlight.
+    assert.equal(row.leadIndex, null);
+  }
+  const power = rows.find((row) => row.id === "power");
+  assert.equal(power.values[1], "—");
+  const price = rows.find((row) => row.id === "price");
+  assert.equal(price.values[1], formatVND("400000000"));
+  // A non-digit price payload is excluded exactly like a missing one — with
+  // only one clean price left there is nothing to compare, so no highlight.
+  const dirty = ui.compareHighlightRows([
+    { priceLowVnd: "abc", maxRangeKm: 300, seats: 0, maxPowerHp: -3 },
+    { priceLowVnd: "500000000", maxRangeKm: 450, seats: 5, maxPowerHp: 150 },
+  ]);
+  assert.equal(dirty.find((row) => row.id === "price").leadIndex, null);
+  assert.equal(dirty.find((row) => row.id === "range").leadIndex, 1);
+  assert.equal(dirty.find((row) => row.id === "power").leadIndex, null);
+});
+
+test("parseCompareModelSlugs validates against the showroom list and caps at the limit", () => {
+  const allowed = ["lv-5-suv", "lv-sport-gt", "lv-mini-m4", "lv-7-mpv"];
+  // Param absent → null so the caller applies its default comparison.
+  assert.equal(ui.parseCompareModelSlugs(undefined, allowed), null);
+  assert.equal(ui.parseCompareModelSlugs(null, allowed), null);
+  // Unknown, duplicated and overflowing entries are silently dropped.
+  assert.deepEqual(ui.parseCompareModelSlugs("lv-5-suv,not-a-car,lv-sport-gt", allowed), ["lv-5-suv", "lv-sport-gt"]);
+  assert.deepEqual(ui.parseCompareModelSlugs("lv-5-suv,lv-5-suv", allowed), ["lv-5-suv"]);
+  assert.deepEqual(
+    ui.parseCompareModelSlugs("lv-5-suv,lv-sport-gt,lv-mini-m4,lv-7-mpv", allowed),
+    ["lv-5-suv", "lv-sport-gt", "lv-mini-m4"],
+  );
+  // Present-but-empty or fully invalid yields an empty list, never a crash.
+  assert.deepEqual(ui.parseCompareModelSlugs("", allowed), []);
+  assert.deepEqual(ui.parseCompareModelSlugs("not-a-car", allowed), []);
+  assert.deepEqual(ui.parseCompareModelSlugs(" , ,", allowed), []);
+});

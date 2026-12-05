@@ -9,7 +9,7 @@
     "dev": "next dev",
     "build": "next build && node scripts/sync-standalone.mjs",
     "start": "node scripts/start-standalone.mjs",
-    "test": "node --test src/lib/api.test.mjs src/lib/idempotency.test.mjs src/lib/format-answer.test.mjs src/lib/storefront-ui.test.mjs src/lib/chat-ui.test.mjs src/lib/commerce.test.mjs src/lib/color-stage.test.mjs src/lib/camera-fit.test.mjs src/lib/vehicle-3d.test.mjs src/lib/security-headers.test.mjs src/lib/api-error-vi.test.mjs src/lib/review-utils.test.mjs",
+    "test": "node --test src/lib/api.test.mjs src/lib/idempotency.test.mjs src/lib/format-answer.test.mjs src/lib/storefront-ui.test.mjs src/lib/chat-ui.test.mjs src/lib/commerce.test.mjs src/lib/color-stage.test.mjs src/lib/camera-fit.test.mjs src/lib/vehicle-3d.test.mjs src/lib/security-headers.test.mjs src/lib/api-error-vi.test.mjs src/lib/review-utils.test.mjs src/lib/configurator-share.test.mjs",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
