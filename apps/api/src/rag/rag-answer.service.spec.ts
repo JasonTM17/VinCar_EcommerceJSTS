@@ -30,7 +30,37 @@ function makeService(retrieve: jest.Mock, complete: jest.Mock) {
 }
 
 describe('RagAnswerService', () => {
-  it('adds the published vehicle and a short follow-up to retrieval without lowering the bar', async () => {
+  it('keeps a standalone warranty question on the user words even when context exists', async () => {
+    const retrieve = jest.fn().mockResolvedValue([ranked(0.2)]);
+    const complete = jest.fn();
+    const service = makeService(retrieve, complete);
+    const context = {
+      focusVehicle: { name: 'LV-Sport GT', slug: 'lv-sport-gt' },
+      prior: [{ role: 'USER' as const, content: 'tư vấn xe 7 chỗ cho gia đình giá dưới 1 tỷ chạy xa 500km' }],
+    };
+
+    await expect(service.answer('bao hanh pin bao lau', RAG_CHAT_OVERRIDE_SCORE, context)).resolves.toBeNull();
+
+    expect(retrieve).toHaveBeenCalledWith('bao hanh pin bao lau');
+    expect(retrieve.mock.calls[0][0]).not.toContain('LV-Sport GT');
+    expect(retrieve.mock.calls[0][0]).not.toContain('tư vấn xe 7 chỗ');
+    expect(complete).not.toHaveBeenCalled();
+  });
+
+  it('keeps a short but topical follow-up standalone because its own tokens already retrieve knowledge', async () => {
+    const retrieve = jest.fn().mockResolvedValue([ranked(0.2)]);
+    const service = makeService(retrieve, jest.fn());
+    const context = {
+      focusVehicle: { name: 'LV-Sedan S3', slug: 'lv-sedan-s3' },
+      prior: [{ role: 'USER' as const, content: 'Bảo hành pin của LV-Sedan S3' }],
+    };
+
+    await service.answer('còn sạc?', RAG_CHAT_OVERRIDE_SCORE, context);
+
+    expect(retrieve).toHaveBeenCalledWith('còn sạc?');
+  });
+
+  it('adds the published vehicle and previous customer turn only for an elliptical follow-up', async () => {
     const retrieve = jest.fn().mockResolvedValue([ranked(0.2)]);
     const complete = jest.fn();
     const service = makeService(retrieve, complete);
@@ -39,11 +69,11 @@ describe('RagAnswerService', () => {
       prior: [{ role: 'USER' as const, content: 'Bảo hành pin của LV-Sedan S3' }],
     };
 
-    await expect(service.answer('còn sạc?', RAG_CHAT_OVERRIDE_SCORE, context)).resolves.toBeNull();
+    await expect(service.answer('còn cái đó?', RAG_CHAT_OVERRIDE_SCORE, context)).resolves.toBeNull();
 
-    expect(retrieve).toHaveBeenCalledWith(retrievalQuery('còn sạc?', context));
+    expect(retrieve).toHaveBeenCalledWith(retrievalQuery('còn cái đó?', context));
     expect(retrieve.mock.calls[0][0]).toContain('LV-Sedan S3');
-    expect(retrieve.mock.calls[0][0]).toContain('còn sạc?');
+    expect(retrieve.mock.calls[0][0]).toContain('còn cái đó?');
     expect(retrieve.mock.calls[0][0]).toContain('Bảo hành pin của LV-Sedan S3');
     expect(complete).not.toHaveBeenCalled();
   });

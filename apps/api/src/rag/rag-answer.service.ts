@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
-import { stripControlCharacters } from '../chat/chat-nlu';
+import { normalizeText, stripControlCharacters } from '../chat/chat-nlu';
 import { RAG_CHAT_OVERRIDE_SCORE, RAG_MIN_HYBRID_SCORE, RAG_TOP_K } from './rag.constants';
+import { RETRIEVAL_FRAME_WORDS } from './rag-embedding';
 import { alignLlmCitations, buildKnowledgeContext, sourceId, type RagCitation } from './rag-citations';
 import { RagIndexService } from './rag-index.service';
 import { RagLlmClient } from './rag-llm.client';
@@ -96,14 +97,58 @@ export class RagAnswerService {
 const PRIOR_TURN_CHARS = 240;
 const SHORT_FOLLOW_UP_CHARS = 48;
 
-/** Published vehicle name and a short previous question help retrieval. The confidence bar is unchanged. */
+/** Deictic/discourse words that point back at the page or conversation instead
+ * of naming a topic themselves ("còn cái đó", "xe này", "nó"). They are local
+ * to context selection — unlike RETRIEVAL_FRAME_WORDS they still may carry
+ * meaning in a standalone question, so they are not removed from scoring. */
+const CONTEXT_REFERENCE_WORDS: ReadonlySet<string> = new Set([
+  'ban',
+  'cai',
+  'chiec',
+  'con',
+  'do',
+  'dong',
+  'kia',
+  'mau',
+  'nay',
+  'no',
+  'xe',
+]);
+
+function hasIndependentTopic(normalizedMessage: string): boolean {
+  return normalizedMessage
+    .split(' ')
+    .filter(Boolean)
+    .some((token) => !RETRIEVAL_FRAME_WORDS.has(token) && !CONTEXT_REFERENCE_WORDS.has(token));
+}
+
+/**
+ * Only an elliptical follow-up inherits retrieval context. Concatenating the
+ * focused vehicle or a long previous turn into a standalone question gives
+ * those low-value tokens the same weight as the user's actual question in both
+ * the embedding and the lexical denominator; measured on the thin production
+ * corpus, that lets vehicle fact sheets outrank the warranty page and can push
+ * the correct chunk outside top-k even while its own score stays above the
+ * bar. Context is still passed to the LLM prompt separately — it just may not
+ * hijack retrieval for a question that already names its own topic.
+ */
+function usesConversationContext(message: string): boolean {
+  const normalized = normalizeText(message);
+  return normalized.length > 0 && normalized.length < SHORT_FOLLOW_UP_CHARS && !hasIndependentTopic(normalized);
+}
+
+/** Builds the retrieval text. Standalone questions rank on the user's words
+ * alone; truly elliptical follow-ups ("còn cái đó?", "xe này", "bao nhiêu?")
+ * add the focused vehicle and the previous customer turn as their missing
+ * topic. The confidence bar is unchanged. */
 export function retrievalQuery(message: string, contextInput?: RagAnswerContext | null): string {
-  const parts: string[] = [];
+  const text = message.trim();
+  if (!usesConversationContext(text)) return text.slice(0, 800);
+  const parts: string[] = [text];
   const vehicleName = contextInput?.focusVehicle?.name?.trim();
   if (vehicleName) parts.push(vehicleName.slice(0, 80));
-  parts.push(message);
   const previousUser = [...(contextInput?.prior ?? [])].reverse().find((turn) => turn.role === 'USER')?.content.trim();
-  if (previousUser && message.trim().length < SHORT_FOLLOW_UP_CHARS) parts.push(previousUser.slice(0, PRIOR_TURN_CHARS));
+  if (previousUser) parts.push(previousUser.slice(0, PRIOR_TURN_CHARS));
   return parts.join('\n').slice(0, 800);
 }
 

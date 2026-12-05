@@ -151,6 +151,31 @@ describe('ChatService RAG hybrid (feature-flagged)', () => {
     expect(rag.answer).toHaveBeenCalledWith('pin có bị chai không', RAG_MIN_HYBRID_SCORE);
   });
 
+  it('keeps warranty questions at the base bar when page context supplies a focused vehicle', async () => {
+    const { service, mock, rag } = makeService({ flag: true, rag: 'answer' });
+    mock.vehicleModel.findMany.mockResolvedValue([
+      {
+        id: 'm1',
+        name: 'LV-Sedan S3',
+        slug: 'lv-sedan-s3',
+        category: 'Sedan',
+        seats: 5,
+        powertrain: 'Electric',
+        brand: { name: 'Lạc Việt EV' },
+        trims: [{ name: 'Standard', basePriceVnd: 479000000n, rangeKm: 430 }],
+      },
+    ]);
+
+    await service.postMessage({ message: 'bao hanh pin bao lau', pageContext: '/vehicles/lv-sedan-s3' });
+
+    // WARRANTY is not a strict catalog intent: the focused vehicle is passed
+    // as answer context, but it must not raise the confidence bar or turn the
+    // support question into MODEL_INFO.
+    expect(rag.answer).toHaveBeenCalledWith('bao hanh pin bao lau', RAG_MIN_HYBRID_SCORE, {
+      focusVehicle: { name: 'LV-Sedan S3', slug: 'lv-sedan-s3' },
+    });
+  });
+
   it('lets a confident RAG answer replace the fallback line for a knowledge question', async () => {
     const { service } = makeService({ flag: true, rag: 'answer' });
     const result = await service.postMessage({ message: 'pin có bị chai không' });
@@ -228,6 +253,29 @@ describe('ChatService RAG hybrid (feature-flagged)', () => {
     expect(rag.answer).toHaveBeenCalledWith('thời tiết hôm nay thế nào', RAG_CHAT_OVERRIDE_SCORE, {
       focusVehicle: { name: 'LV-Sedan S3', slug: 'lv-sedan-s3' },
     });
+  });
+
+  it('returns no citations for off-topic weather noise on a vehicle page when retrieval is weak', async () => {
+    const { service, mock, rag } = makeService({ flag: true, rag: 'null' });
+    mock.vehicleModel.findMany.mockResolvedValue([
+      {
+        id: 'm1',
+        name: 'LV-Sedan S3',
+        slug: 'lv-sedan-s3',
+        category: 'Sedan',
+        seats: 5,
+        powertrain: 'Electric',
+        brand: { name: 'Lạc Việt EV' },
+        trims: [{ name: 'Standard', basePriceVnd: 479000000n, rangeKm: 430 }],
+      },
+    ]);
+
+    const result = await service.postMessage({ message: 'thời tiết hôm nay thế nào', pageContext: '/vehicles/lv-sedan-s3' });
+
+    expect(rag.answer).toHaveBeenCalledWith('thời tiết hôm nay thế nào', RAG_CHAT_OVERRIDE_SCORE, {
+      focusVehicle: { name: 'LV-Sedan S3', slug: 'lv-sedan-s3' },
+    });
+    expect('citations' in result).toBe(false);
   });
 
   it('keeps the legacy reply when the flag is off even if the page names a vehicle', async () => {
