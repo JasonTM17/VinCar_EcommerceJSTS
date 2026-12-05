@@ -105,7 +105,7 @@ describe('CatalogController', () => {
           rangeKm: 430,
           batteryKwh: { toString: () => '60.00' },
           colors: [{ name: 'Đen', hex: '#111', surchargeVnd: 0n, imageUrl: '/assets/cars/catalog-32/lv-sedan-s3-black.webp' }],
-          options: [{ name: 'Sạc', priceVnd: 9500000n }],
+          options: [{ name: 'Sạc', priceVnd: 9500000n, category: 'ACCESSORY' }],
         },
       ],
     });
@@ -113,6 +113,7 @@ describe('CatalogController', () => {
     expect(payload.trims[0].basePriceVnd).toBe('479000000');
     expect(payload.trims[0].colors[0].surchargeVnd).toBe('0');
     expect(payload.trims[0].options[0].priceVnd).toBe('9500000');
+    expect(payload.trims[0].options[0].category).toBe('ACCESSORY');
     expect(payload.trims[0].colors[0].imageUrl).toBe('/assets/cars/catalog-32/lv-sedan-s3-black.webp');
     expect(payload.gallery).toEqual([{ src: '/assets/cars/studio-4k/lv-sedan-s3-pearl.webp', label: 'Studio' }]);
     expect(payload.specGroups[0].rows[0]).toEqual({ label: 'Standard', value: '430 km' });

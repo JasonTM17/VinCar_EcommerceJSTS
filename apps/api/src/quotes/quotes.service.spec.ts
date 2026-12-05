@@ -38,6 +38,8 @@ const ESTIMATE = {
     plateFeeVnd: '20000000',
     otherFeesVnd: '3000000',
     onRoadTotalVnd: '891000000',
+    options: [{ id: 'opt-1', name: 'Bảo hiểm thân xe cơ bản', category: 'INSURANCE', priceVnd: '15000000' }],
+    optionsTotalVnd: '15000000',
   },
 };
 
@@ -105,6 +107,12 @@ describe('QuotesService.create', () => {
       fees: ESTIMATE.fees,
       breakdown: ESTIMATE.breakdown,
     });
+    // Insurance is not flattened away: the exact catalog line and its decimal-string
+    // amount survive inside the quote snapshot that orders later reference.
+    expect(persisted.snapshot.breakdown.options).toEqual([
+      { id: 'opt-1', name: 'Bảo hiểm thân xe cơ bản', category: 'INSURANCE', priceVnd: '15000000' },
+    ]);
+    expect(persisted.snapshot.breakdown.optionsTotalVnd).toBe('15000000');
     expect(typeof persisted.totalVnd).toBe('bigint');
     expect(persisted.totalVnd).toBe(891_000_000n);
     expect(persisted.totalVnd).not.toBe(1n);

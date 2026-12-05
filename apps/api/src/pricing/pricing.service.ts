@@ -11,7 +11,7 @@ export interface ResolvedConfiguration {
     model: { id: string; name: string; category: string };
   };
   color: { id: string; name: string; surchargeVnd: bigint } | null;
-  options: { id: string; name: string; priceVnd: bigint }[];
+  options: { id: string; name: string; priceVnd: bigint; category: string }[];
 }
 
 /**
@@ -39,6 +39,18 @@ export type BatteryRentalBreakdown = {
   planName: string;
   monthlyFeeVnd: string;
   deductedVnd: string;
+};
+
+/**
+ * One server-resolved priced option in the quote breakdown. `priceVnd` is the
+ * exact integer amount that participated in `optionsTotalVnd`; labels and the
+ * ACCESSORY/INSURANCE category are snapshots of catalog rows, never client input.
+ */
+export type OptionBreakdownLine = {
+  id: string;
+  name: string;
+  category: string;
+  priceVnd: string;
 };
 
 @Injectable()
@@ -107,7 +119,7 @@ export class PricingService {
       config: {
         trim: { id: trim.id, name: trim.name, basePriceVnd: trim.basePriceVnd, model: { id: trim.model.id, name: trim.model.name, category: trim.model.category } },
         color: color ? { id: color.id, name: color.name, surchargeVnd: color.surchargeVnd } : null,
-        options: options.map((o) => ({ id: o.id, name: o.name, priceVnd: o.priceVnd })),
+        options: options.map((o) => ({ id: o.id, name: o.name, priceVnd: o.priceVnd, category: o.category })),
       },
     };
   }
@@ -144,6 +156,12 @@ export class PricingService {
     }, {});
 
     const optionsTotal = config.options.reduce((sum, option) => sum + option.priceVnd, 0n);
+    const optionLines: OptionBreakdownLine[] = config.options.map((option) => ({
+      id: option.id,
+      name: option.name,
+      category: option.category,
+      priceVnd: option.priceVnd.toString(),
+    }));
     const vehicleBeforeDeduction = config.trim.basePriceVnd + (config.color?.surchargeVnd ?? 0n) + optionsTotal;
 
     // Battery rental ("thuê pin"): the customer buys the car WITHOUT its battery,
@@ -193,10 +211,17 @@ export class PricingService {
         otherFeesVnd: (fees.OTHER ?? 0n).toString(),
         ruleCount: rules.length,
       },
-      // batteryRental rides inside the breakdown so quote snapshots persist it
-      // with no schema change; it is absent entirely in PURCHASE mode, keeping
-      // the response byte-identical to the pre-rental contract.
-      breakdown: { ...this.serialize(breakdown), ...(rental ? { batteryRental: rental } : {}) },
+      // Every selected option is an explicit invoice-style line in the breakdown,
+      // with the exact BigInt sum exposed next to it. Quotes persist this object
+      // as their snapshot, so later catalog edits cannot rewrite what a customer
+      // saw. batteryRental likewise rides inside the breakdown and is absent in
+      // PURCHASE mode.
+      breakdown: {
+        ...this.serialize(breakdown),
+        options: optionLines,
+        optionsTotalVnd: optionsTotal.toString(),
+        ...(rental ? { batteryRental: rental } : {}),
+      },
       estimated: true,
       disclaimer: ESTIMATION_DISCLAIMER_VI,
     };

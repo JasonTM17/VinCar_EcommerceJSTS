@@ -1,4 +1,5 @@
 import { Prisma, PrismaClient } from '@prisma/client';
+import { upsertInsuranceOptions } from './insurance-options';
 
 type GalleryImage = { src: string; label: string };
 type Listing = { popular: boolean; fresh: boolean; offer: boolean };
@@ -382,6 +383,7 @@ export async function seedStorefrontCatalog(prisma: PrismaClient, brandId: strin
           await prisma.trimOption.create({ data: { trimId: saved.id, name: opt.name, priceVnd: opt.priceVnd } });
         }
       }
+      await upsertInsuranceOptions(prisma, { id: saved.id, basePriceVnd: saved.basePriceVnd });
     }
   }
 

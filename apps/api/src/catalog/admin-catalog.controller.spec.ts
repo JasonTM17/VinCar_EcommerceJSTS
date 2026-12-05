@@ -4,7 +4,7 @@ import { validate } from 'class-validator';
 
 import { PrismaService } from '../prisma/prisma.service';
 
-import { AdminCatalogController, CreateColorDto, CreateOptionDto, CreateTrimDto } from './admin-catalog.controller';
+import { AdminCatalogController, CreateColorDto, CreateOptionDto, CreateTrimDto, UpdateOptionDto } from './admin-catalog.controller';
 import { AdminCatalogService } from './admin-catalog.service';
 
 describe('AdminCatalogController', () => {
@@ -13,12 +13,14 @@ describe('AdminCatalogController', () => {
   const trimCreate = jest.fn();
   const colorCreate = jest.fn();
   const optionCreate = jest.fn();
+  const optionUpdate = jest.fn();
+  const optionDelete = jest.fn();
   const brandFindMany = jest.fn();
   const txApi = {
     vehicleModel: { create, update },
     vehicleTrim: { create: trimCreate },
     exteriorColor: { create: colorCreate },
-    trimOption: { create: optionCreate },
+    trimOption: { create: optionCreate, update: optionUpdate, delete: optionDelete },
   };
   const prisma = {
     ...txApi,
@@ -35,7 +37,9 @@ describe('AdminCatalogController', () => {
     update.mockResolvedValue({ id: 'm1', name: 'LV-9', category: 'SUV', status: 'PUBLISHED' });
     trimCreate.mockResolvedValue({ id: 'tr-new', name: 'Plus', basePriceVnd: 900_000_000n });
     colorCreate.mockResolvedValue({ id: 'c-new', name: 'Đỏ', surchargeVnd: 5_000_000n });
-    optionCreate.mockResolvedValue({ id: 'o-new', name: 'Sunroof', priceVnd: 20_000_000n });
+    optionCreate.mockResolvedValue({ id: 'o-new', trimId: 't1', name: 'Sunroof', priceVnd: 20_000_000n, category: 'ACCESSORY' });
+    optionUpdate.mockResolvedValue({ id: 'o1', trimId: 't1', name: 'Bảo hiểm toàn diện', priceVnd: 17_850_000n, category: 'INSURANCE' });
+    optionDelete.mockResolvedValue({ id: 'o1', trimId: 't1', name: 'Bảo hiểm toàn diện', priceVnd: 17_850_000n, category: 'INSURANCE' });
     brandFindMany.mockResolvedValue([{ id: 'b1', name: 'Lạc Việt EV' }]);
   });
 
@@ -66,12 +70,16 @@ describe('AdminCatalogController', () => {
       expect(() => controller.createTrim({ sub: 'x', role }, 'm1', { name: 't', basePriceVnd: '1', rangeKm: 400 })).toThrow(ForbiddenException);
       expect(() => controller.createColor({ sub: 'x', role }, 't1', { name: 'Đỏ', hex: '#f00', surchargeVnd: '0' })).toThrow(ForbiddenException);
       expect(() => controller.createOption({ sub: 'x', role }, 't1', { name: 'Sunroof', priceVnd: '0' })).toThrow(ForbiddenException);
+      expect(() => controller.updateOption({ sub: 'x', role }, 'o1', { priceVnd: '1' })).toThrow(ForbiddenException);
+      expect(() => controller.deleteOption({ sub: 'x', role }, 'o1')).toThrow(ForbiddenException);
     }
     expect(create).not.toHaveBeenCalled();
     expect(update).not.toHaveBeenCalled();
     expect(trimCreate).not.toHaveBeenCalled();
     expect(colorCreate).not.toHaveBeenCalled();
     expect(optionCreate).not.toHaveBeenCalled();
+    expect(optionUpdate).not.toHaveBeenCalled();
+    expect(optionDelete).not.toHaveBeenCalled();
   });
 
   it('creates a model for ADMIN', () => {
@@ -91,7 +99,7 @@ describe('AdminCatalogController', () => {
       data: { modelId: 'm1', name: 'Plus', basePriceVnd: 900_000_000n, rangeKm: 420, batteryKwh: null },
     });
     expect(colorCreate).toHaveBeenCalledWith({ data: { trimId: 't1', name: 'Đỏ', hex: '#f00', surchargeVnd: 5_000_000n } });
-    expect(optionCreate).toHaveBeenCalledWith({ data: { trimId: 't1', name: 'Sunroof', priceVnd: 20_000_000n } });
+    expect(optionCreate).toHaveBeenCalledWith({ data: { trimId: 't1', name: 'Sunroof', priceVnd: 20_000_000n, category: 'ACCESSORY' } });
   });
   it('denies non-ADMIN roles on the admin vehicle list', async () => {
     for (const role of ['CUSTOMER', 'SELLER', 'DEALER_MANAGER', undefined]) {
@@ -125,11 +133,70 @@ describe('AdminCatalogController', () => {
     await expect(controller.updateModel({ sub: 'admin-1', role: 'ADMIN' }, 'missing', { name: 'x' })).rejects.toBeInstanceOf(NotFoundException);
   });
 
+  it('creates an INSURANCE option without weakening the exact money conversion', async () => {
+    await controller.createOption(
+      { sub: 'admin-1', role: 'ADMIN' },
+      't1',
+      { name: 'Bảo hiểm toàn diện', priceVnd: '17850000', category: 'INSURANCE' },
+    );
+
+    expect(optionCreate).toHaveBeenCalledWith({
+      data: { trimId: 't1', name: 'Bảo hiểm toàn diện', priceVnd: 17_850_000n, category: 'INSURANCE' },
+    });
+  });
+
+  it('updates an option category and price as BigInt and audits the resulting snapshot', async () => {
+    audit.record.mockClear();
+
+    await controller.updateOption(
+      { sub: 'admin-1', role: 'ADMIN' },
+      'o1',
+      { name: 'Bảo hiểm toàn diện', priceVnd: '17850000', category: 'INSURANCE' },
+    );
+
+    expect(optionUpdate).toHaveBeenCalledWith({
+      where: { id: 'o1' },
+      data: { name: 'Bảo hiểm toàn diện', priceVnd: 17_850_000n, category: 'INSURANCE' },
+    });
+    expect(audit.record).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+      action: 'CATALOG_OPTION_UPDATED',
+      resource: 'TrimOption',
+      resourceId: 'o1',
+      actorId: 'admin-1',
+      meta: expect.objectContaining({ category: 'INSURANCE', priceVnd: '17850000' }),
+    }));
+  });
+
+  it('deletes an option only for ADMIN and audits the removed snapshot', async () => {
+    audit.record.mockClear();
+
+    await expect(controller.deleteOption({ sub: 'admin-1', role: 'ADMIN' }, 'o1')).resolves.toEqual({ deleted: true, id: 'o1' });
+
+    expect(optionDelete).toHaveBeenCalledWith({ where: { id: 'o1' } });
+    expect(audit.record).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+      action: 'CATALOG_OPTION_DELETED',
+      resource: 'TrimOption',
+      resourceId: 'o1',
+      actorId: 'admin-1',
+      meta: expect.objectContaining({ category: 'INSURANCE', priceVnd: '17850000' }),
+    }));
+  });
+
+  it('maps missing option rows on update/delete to a machine-prefixed Vietnamese 404', async () => {
+    const { Prisma } = await import('@prisma/client');
+    const missing = new Prisma.PrismaClientKnownRequestError('Record not found', { code: 'P2025', clientVersion: 'test' });
+    optionUpdate.mockRejectedValueOnce(missing);
+    optionDelete.mockRejectedValueOnce(missing);
+
+    await expect(controller.updateOption({ sub: 'admin-1', role: 'ADMIN' }, 'missing', { priceVnd: '1' })).rejects.toThrow('TRIM_OPTION_NOT_FOUND');
+    await expect(controller.deleteOption({ sub: 'admin-1', role: 'ADMIN' }, 'missing')).rejects.toThrow('TRIM_OPTION_NOT_FOUND');
+  });
+
   it('writes CATALOG_* audits with the admin actor inside the mutation transaction', async () => {
     create.mockResolvedValue({ id: 'm-new', name: 'LV-9', slug: 'lv-9', category: 'SUV' });
     trimCreate.mockResolvedValue({ id: 'tr-new', name: 'Plus', basePriceVnd: 900_000_000n });
     colorCreate.mockResolvedValue({ id: 'c-new', name: 'Đỏ', surchargeVnd: 5_000_000n });
-    optionCreate.mockResolvedValue({ id: 'o-new', name: 'Sunroof', priceVnd: 0n });
+    optionCreate.mockResolvedValue({ id: 'o-new', trimId: 't1', name: 'Sunroof', priceVnd: 0n, category: 'ACCESSORY' });
     audit.record.mockClear();
 
     await controller.createModel({ sub: 'admin-1', role: 'ADMIN' }, modelDto);
@@ -185,6 +252,27 @@ describe('AdminCatalogController money-string DTO validation', () => {
     expect(trim).toBeInstanceOf(CreateTrimDto);
     expect(await validate(Object.assign(new CreateColorDto(), { name: 'Đỏ', hex: '#f00', surchargeVnd: '0' }))).toHaveLength(0);
     expect(await validate(Object.assign(new CreateOptionDto(), { name: 'Sunroof', priceVnd: '20000000' }))).toHaveLength(0);
+  });
+
+  it('accepts INSURANCE as an option category and rejects unknown categories with a machine-prefixed vi-VN 400', async () => {
+    expect(await validate(Object.assign(new CreateOptionDto(), {
+      name: 'Bảo hiểm toàn diện',
+      priceVnd: '17850000',
+      category: 'INSURANCE',
+    }))).toHaveLength(0);
+    expect(await validate(Object.assign(new UpdateOptionDto(), { category: 'ACCESSORY' }))).toHaveLength(0);
+
+    const created = await expectBadRequest({ name: 'Gói lạ', priceVnd: '1', category: 'SERVICE' }, CreateOptionDto);
+    expect(JSON.stringify(created.getResponse())).toContain('TRIM_OPTION_CATEGORY_INVALID');
+    expect(JSON.stringify(created.getResponse())).toContain('Danh mục tùy chọn');
+    const updated = await expectBadRequest({ category: 'INSURANCE_EXTRA' }, UpdateOptionDto);
+    expect(JSON.stringify(updated.getResponse())).toContain('TRIM_OPTION_CATEGORY_INVALID');
+  });
+
+  it('rejects invalid update option money with the machine-prefixed vi-VN price error', async () => {
+    const error = await expectBadRequest({ priceVnd: '12.5' }, UpdateOptionDto);
+    expect(JSON.stringify(error.getResponse())).toContain('TRIM_OPTION_PRICE_INVALID');
+    expect(JSON.stringify(error.getResponse())).toContain('priceVnd');
   });
 
 

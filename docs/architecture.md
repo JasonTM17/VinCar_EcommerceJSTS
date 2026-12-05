@@ -4,6 +4,10 @@ Modular monolith: Next.js (apps/web) → NestJS REST API (apps/api) → PostgreS
 
 Modules in api (see `apps/api/src/app.module.ts`): health, auth, audit, catalog, recommendations, pricing, promotions, battery-rental, notifications, inventory, analytics, finance, quotes, orders, payments, dealers, test-drives, chat, cms, rag, marketing, settlement, selling, service-booking, trade-in, my-finance, referral, reviews, admin. `docs/engineering.md` is the authoritative invariant list; this document describes the contracts behind them.
 
+## Priced options and insurance
+
+`TrimOption` is the single trim-scoped add-on engine. Its `category` is `ACCESSORY` by default or `INSURANCE` for optional insurance packages ("bảo hiểm"); callers must never infer type from Vietnamese display names. The on-road breakdown carries every selected option as an explicit `options[]` line (`id`, `name`, `category`, decimal-string `priceVnd`) plus `optionsTotalVnd`; the sum is produced with server-side BigInt integer math and is one input to the vehicle total. Quotes persist that breakdown in `snapshot`, so later catalog edits or option deletion cannot rewrite the price or labels the customer saw. Orders never re-price: `amountVnd` is the quote's exact BigInt `totalVnd`, the deposit is integer-derived from the coupon-adjusted amount, and the detailed quote remains available through the order's quote relation. Admin catalog reads expose options with their vehicle trims; create/update/delete mutations are ADMIN-only and audited.
+
 ## Web design system
 
 `apps/web` mixes a bespoke Tailwind storefront (hero posters, campaign art) with an Ant Design v6 tooling layer: admin (`AdminShell` antd Layout + Sider/Menu) and the seller portal run on antd components (Table, Statistic, Modal+Form, Segmented, Tag, Skeleton, Empty, Alert, Popconfirm) via `AntdRegistry` + `ConfigProvider` (locale vi_VN, colorPrimary `#003F87`). All data logic, fetch calls and payloads stay framework-agnostic; only presentation differs. Status colors are centralized: green ok/gold pending/blue approved/slate inactive/red failure.

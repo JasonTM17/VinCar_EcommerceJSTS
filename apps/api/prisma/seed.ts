@@ -1,6 +1,7 @@
 import { PrismaClient } from '@prisma/client';
 import type { Prisma } from '@prisma/client';
 import * as bcrypt from 'bcryptjs';
+import { upsertInsuranceOptions } from './insurance-options';
 import { seedStorefrontCatalog } from './storefront-catalog';
 
 const prisma = new PrismaClient();
@@ -484,6 +485,11 @@ async function main() {
           });
         }
       }
+
+      // Insurance is a trim-scoped priced option too, but unlike the accessory
+      // rows above it converges by deterministic upsert so price/rate corrections
+      // reach existing demo databases on reseed.
+      await upsertInsuranceOptions(prisma, { id: vTrim.id, basePriceVnd: vTrim.basePriceVnd });
     }
 
     seededModelsBySlug.set(car.slug, { modelId: vModel.id, trimIds });

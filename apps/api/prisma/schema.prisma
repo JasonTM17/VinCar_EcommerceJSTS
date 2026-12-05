@@ -145,8 +145,13 @@ model TrimOption {
   trim     VehicleTrim @relation(fields: [trimId], references: [id], onDelete: Cascade)
   name     String
   priceVnd BigInt
+  /// ACCESSORY is the default physical/feature add-on; INSURANCE marks optional
+  /// insurance packages so pricing snapshots and admin tooling can distinguish
+  /// them without inferring meaning from Vietnamese display names.
+  category String      @default("ACCESSORY") // ACCESSORY | INSURANCE
 
   @@index([trimId])
+  @@index([trimId, category])
 }
 
 model Dealer {

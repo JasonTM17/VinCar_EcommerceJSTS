@@ -44,7 +44,11 @@ describe('OrdersService', () => {
       const findMany = jest.fn().mockResolvedValue([]);
       const service = makeService({ order: { findMany } });
       await service.list('u1');
-      expect(findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { userId: 'u1' }, take: 100 }));
+      expect(findMany).toHaveBeenCalledWith(expect.objectContaining({
+        where: { userId: 'u1' },
+        include: expect.objectContaining({ quote: true }),
+        take: 100,
+      }));
     });
   });
 
@@ -79,6 +83,49 @@ describe('OrdersService', () => {
       const result = await service.create('u1', { quoteId: 'q1', dealerId: 'd1', idempotencyKey: 'key-1' });
       expect(result).toBe(existing);
       expect($transaction).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('create insurance-priced quote flow', () => {
+    it('carries the exact server quote total into amount/deposit while the insurance line remains on the referenced snapshot', async () => {
+      const insuranceLine = { id: 'ins-1', name: 'Bảo hiểm thân xe cơ bản', category: 'INSURANCE', priceVnd: '12750000' };
+      const quote = {
+        id: 'q-insurance',
+        userId: 'u1',
+        expiresAt: new Date(Date.now() + 60_000),
+        // Same exact total as the pricing regression: 850M base + 8M paint +
+        // 15M accessory + 12.75M insurance + 23M fees.
+        totalVnd: 908_750_000n,
+        config: { trimId: 'trim-1', optionIds: ['opt-1', 'ins-1'] },
+        snapshot: {
+          configuration: { trimId: 'trim-1', optionIds: ['opt-1', 'ins-1'] },
+          breakdown: { options: [insuranceLine], optionsTotalVnd: '27750000', onRoadTotalVnd: '908750000' },
+        },
+      };
+      const orderCreate = jest.fn().mockResolvedValue({ id: 'ord-insurance', payments: [] });
+      const tx = {
+        quote: { findUnique: jest.fn().mockResolvedValue(quote) },
+        dealer: { findUnique: jest.fn().mockResolvedValue({ id: 'd1', status: 'ACTIVE' }) },
+        order: { create: orderCreate },
+        vehicleTrim: { findUnique: jest.fn().mockResolvedValue(null) },
+      };
+      const prisma = {
+        order: { findUnique: jest.fn().mockResolvedValue(null) },
+        $transaction: jest.fn(async (cb: (tx2: unknown) => unknown) => cb(tx)),
+      };
+      const service = makeService(prisma);
+
+      await service.create('u1', { quoteId: 'q-insurance', dealerId: 'd1', idempotencyKey: 'key-insurance-1' });
+
+      const orderData = orderCreate.mock.calls[0][0].data;
+      // Orders never re-price or round the quote: the BigInt amount is exactly
+      // the snapshot total, and the 10% deposit is integer arithmetic on that amount.
+      expect(typeof orderData.amountVnd).toBe('bigint');
+      expect(orderData.amountVnd).toBe(908_750_000n);
+      expect(orderData.depositVnd).toBe(90_875_000n);
+      expect(orderData.payments.create.amountVnd).toBe(90_875_000n);
+      expect(quote.snapshot.breakdown.options).toEqual([insuranceLine]);
+      expect(quote.snapshot.breakdown.optionsTotalVnd).toBe('27750000');
     });
   });
 

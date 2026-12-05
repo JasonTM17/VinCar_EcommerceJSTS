@@ -18,7 +18,7 @@ const TRIM = {
   basePriceVnd: 850_000_000n,
   model: { id: 'model-1', name: 'LV-Sport GT', category: 'SUV' },
   colors: [{ id: 'color-1', name: 'Đỏ Đậm', surchargeVnd: 8_000_000n }],
-  options: [{ id: 'opt-1', name: 'Gói An Toàn', priceVnd: 15_000_000n }],
+  options: [{ id: 'opt-1', name: 'Gói An Toàn', priceVnd: 15_000_000n, category: 'ACCESSORY' }],
 };
 
 const FEE_RULES = [
@@ -105,6 +105,8 @@ describe('PricingService.onRoad disclaimer', () => {
     expect(Object.keys(result.breakdown).sort()).toEqual([
       'discountVnd',
       'onRoadTotalVnd',
+      'options',
+      'optionsTotalVnd',
       'otherFeesVnd',
       'plateFeeVnd',
       'registrationFeeVnd',
@@ -119,6 +121,8 @@ describe('PricingService.onRoad disclaimer', () => {
       plateFeeVnd: '20000000',
       otherFeesVnd: '3000000',
       onRoadTotalVnd: '896000000',
+      options: [{ id: 'opt-1', name: 'Gói An Toàn', category: 'ACCESSORY', priceVnd: '15000000' }],
+      optionsTotalVnd: '15000000',
     });
 
     expect(result.promotions).toEqual([]);
@@ -208,6 +212,86 @@ describe('PricingService.onRoad color selection (F-42)', () => {
     expect(jest.mocked(calculateQuote)).toHaveBeenCalledWith(
       expect.objectContaining({ basePrice: 850_000_000n, colorSurcharge: 8_000_000n, optionsTotal: 15_000_000n }),
     );
+  });
+});
+
+describe('PricingService.onRoad insurance option lines', () => {
+  const INSURANCE_OPTION = {
+    id: 'ins-1',
+    name: 'Bảo hiểm thân xe cơ bản',
+    priceVnd: 12_750_000n,
+    category: 'INSURANCE',
+  };
+
+  beforeEach(() => {
+    // Re-implement the package's pure arithmetic here so the expected money
+    // strings are genuinely derived from the service inputs, not a canned total.
+    jest.mocked(calculateQuote).mockClear();
+    jest.mocked(calculateQuote).mockImplementation((input) => {
+      const vehicleBeforeDiscount = input.basePrice + input.colorSurcharge + input.optionsTotal;
+      const discount = input.discount < 0n ? 0n : input.discount > vehicleBeforeDiscount ? vehicleBeforeDiscount : input.discount;
+      const vehicleAfterDiscount = vehicleBeforeDiscount - discount;
+      return {
+        vehicleBeforeDiscount,
+        discount,
+        vehicleAfterDiscount,
+        registrationFee: input.registrationFee,
+        plateFee: input.plateFee,
+        otherFees: input.otherFees,
+        onRoadTotal: vehicleAfterDiscount + input.registrationFee + input.plateFee + input.otherFees,
+      };
+    });
+  });
+
+  function makeInsuranceService() {
+    const built = makeService();
+    jest.mocked(built.prisma.vehicleTrim.findUnique as jest.Mock).mockResolvedValue({
+      ...TRIM,
+      options: [...TRIM.options, INSURANCE_OPTION],
+    });
+    return built;
+  }
+
+  it('exposes insurance as an explicit line item and sums mixed options with exact BigInt math', async () => {
+    const { service } = makeInsuranceService();
+
+    const result = await service.onRoad({
+      trimId: 'trim-1',
+      colorId: 'color-1',
+      optionIds: ['opt-1', 'ins-1'],
+      province: 'Ho Chi Minh',
+    });
+
+    expect(result.breakdown.options).toEqual([
+      { id: 'opt-1', name: 'Gói An Toàn', category: 'ACCESSORY', priceVnd: '15000000' },
+      { id: 'ins-1', name: 'Bảo hiểm thân xe cơ bản', category: 'INSURANCE', priceVnd: '12750000' },
+    ]);
+    const lineSum = result.breakdown.options.reduce((sum, line) => sum + BigInt(line.priceVnd), 0n);
+    expect(lineSum.toString()).toBe(result.breakdown.optionsTotalVnd);
+    expect(result.breakdown.optionsTotalVnd).toBe('27750000');
+    expect(result.breakdown.optionsTotalVnd).toMatch(/^\d+$/);
+
+    // 850M base + 8M paint + (15M accessory + 12.75M insurance) = 885.75M;
+    // plus exactly 20M plate + 3M other fees. No float or rounded display value
+    // participates anywhere in the chain.
+    expect(result.breakdown.vehicleBeforeDiscountVnd).toBe('885750000');
+    expect(result.breakdown.onRoadTotalVnd).toBe('908750000');
+    expect(BigInt(result.breakdown.onRoadTotalVnd)).toBe(908_750_000n);
+
+    const quoteInput = jest.mocked(calculateQuote).mock.calls[0][0];
+    expect(typeof quoteInput.optionsTotal).toBe('bigint');
+    expect(quoteInput.optionsTotal).toBe(27_750_000n);
+  });
+
+  it('keeps an empty explicit line list and zero option total when no option is selected', async () => {
+    const { service } = makeInsuranceService();
+
+    const result = await service.onRoad({ trimId: 'trim-1', optionIds: [], province: 'Ho Chi Minh' });
+
+    expect(result.breakdown.options).toEqual([]);
+    expect(result.breakdown.optionsTotalVnd).toBe('0');
+    expect(result.breakdown.vehicleBeforeDiscountVnd).toBe('850000000');
+    expect(result.breakdown.onRoadTotalVnd).toBe('873000000');
   });
 });
 
@@ -369,7 +453,7 @@ describe('PricingService.onRoad battery rental (thuê pin)', () => {
     ).rejects.toMatchObject({ message: expect.stringContaining('BATTERY_RENTAL_MODE_MISMATCH'), status: 400 });
   });
 
-  it('stays byte-identical to the pre-rental contract in PURCHASE mode', async () => {
+  it('omits the batteryRental disclosure in PURCHASE mode', async () => {
     const { service, prisma } = makeService();
     const result = await simulate(service);
 
@@ -377,6 +461,8 @@ describe('PricingService.onRoad battery rental (thuê pin)', () => {
     expect(Object.keys(result.breakdown).sort()).toEqual([
       'discountVnd',
       'onRoadTotalVnd',
+      'options',
+      'optionsTotalVnd',
       'otherFeesVnd',
       'plateFeeVnd',
       'registrationFeeVnd',
