@@ -72,9 +72,17 @@ export default function Finance({
     }
   }
 
-  // Auto calculate on mount or param changes
+  // Auto calculate on mount or param changes (debounced, and skip invalid/empty inputs)
   useEffect(() => {
-    simulate();
+    if (!canSubmit) {
+      setResult(null);
+      setError("");
+      return;
+    }
+    const timer = setTimeout(() => {
+      simulate();
+    }, 200);
+    return () => clearTimeout(timer);
   }, [price, downPercent, rate, months, method]);
 
   const preview = useMemo(() => {
@@ -128,7 +136,7 @@ export default function Finance({
               <input
                 type="range"
                 id="finance-down-percent"
-                min="15"
+                min="20"
                 max="80"
                 step="5"
                 value={downPercent}
@@ -136,7 +144,7 @@ export default function Finance({
                 className="w-full h-2 bg-slate-200 rounded-lg appearance-none cursor-pointer accent-[#003F87]"
               />
               <div className="flex justify-between text-[10px] text-slate-400 mt-1">
-                <span>15% (Tối thiểu)</span>
+                <span>20% (Tối thiểu)</span>
                 <span>50%</span>
                 <span>80%</span>
               </div>

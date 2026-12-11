@@ -34,8 +34,11 @@ function contentSecurityPolicy() {
     `connect-src 'self' blob: ${apiOrigin()} https://vercel.com`,
     "img-src 'self' data: blob: https:",
     // 'wasm-unsafe-eval' (not 'unsafe-eval') — the GLB viewer's Draco/meshopt
-    // decoders instantiate WebAssembly; full JS eval stays blocked.
-    "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'",
+    // decoders instantiate WebAssembly; full JS eval stays blocked in prod/test.
+    // React dev-mode callstack reconstruction requires 'unsafe-eval' only in dev.
+    process.env.NODE_ENV === "development"
+      ? "script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval'"
+      : "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'",
     "style-src 'self' 'unsafe-inline'",
     "font-src 'self' data:",
     // three.js spawns decoder workers and fetches GLB textures through

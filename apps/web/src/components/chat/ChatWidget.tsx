@@ -183,7 +183,7 @@ export function ChatWidget() {
       {open && (
         <section
           aria-label="Tư vấn xe Lạc Việt EV"
-          className="fixed bottom-24 right-4 z-[70] flex h-[min(640px,calc(100dvh-7.5rem))] w-[min(420px,calc(100vw-2rem))] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-[#FAFAFA] shadow-2xl"
+          className="fixed bottom-24 right-4 z-[70] flex h-[min(580px,calc(100dvh-11.5rem))] w-[min(420px,calc(100vw-2rem))] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-[#FAFAFA] shadow-2xl"
         >
           <header className="flex items-center gap-3 bg-[#0B0B0C] px-4 py-3 text-[#F5F3EE]">
             <span className="flex h-9 w-9 items-center justify-center rounded-full bg-[#0066CC]">

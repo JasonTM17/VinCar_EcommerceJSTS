@@ -72,6 +72,7 @@ export default async function Dealers({
             <option value="">Tất cả tỉnh thành</option>
             <option value="Ha Noi">Hà Nội</option>
             <option value="Ho Chi Minh">TP. Hồ Chí Minh</option>
+            <option value="Da Nang">Đà Nẵng</option>
             <option value="Hai Phong">Hải Phòng</option>
             <option value="Can Tho">Cần Thơ</option>
           </select>

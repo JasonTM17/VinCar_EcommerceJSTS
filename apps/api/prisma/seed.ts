@@ -508,6 +508,7 @@ async function main() {
     where: { id: 'dealer-hcm' },
     update: {
       name: 'Lạc Việt EV Landmark 81 - Bình Thạnh',
+      city: 'TP. Hồ Chí Minh',
       address: 'Tầng B1, TTTM Vincom Center Landmark 81, 720A Điện Biên Phủ, Phường 22, Bình Thạnh',
       phone: '1900 26 02 88',
     },
@@ -515,7 +516,7 @@ async function main() {
       id: 'dealer-hcm',
       name: 'Lạc Việt EV Landmark 81 - Bình Thạnh',
       province: 'Ho Chi Minh',
-      city: 'Ho Chi Minh City',
+      city: 'TP. Hồ Chí Minh',
       address: 'Tầng B1, TTTM Vincom Center Landmark 81, 720A Điện Biên Phủ, Phường 22, Bình Thạnh',
       phone: '1900 26 02 88',
     },

@@ -51,8 +51,8 @@ const PRESENTATION: Record<string, Presentation> = {
       img('/assets/cars/editorial/lv-mini-m4-detail.webp', 'Chi tiết'),
     ],
     listing: { popular: true, fresh: false, offer: true },
-    powerHp: 43,
-    accelLabel: '5,3 giây (0–50)',
+    powerHp: 68,
+    accelLabel: '8,9 giây',
   },
   'lv-urban-c5': {
     segment: 'pho-thong',
@@ -66,8 +66,8 @@ const PRESENTATION: Record<string, Presentation> = {
       img('/assets/cars/editorial/lv-urban-c5-detail.webp', 'Chi tiết'),
     ],
     listing: { popular: true, fresh: false, offer: true },
-    powerHp: 150,
-    accelLabel: '8,9 giây',
+    powerHp: 201,
+    accelLabel: '6,4 giây',
   },
   'lv-5-suv': {
     segment: 'gia-dinh',
@@ -81,8 +81,8 @@ const PRESENTATION: Record<string, Presentation> = {
       img('/assets/cars/editorial/lv-5-suv-detail.webp', 'Chi tiết'),
     ],
     listing: { popular: true, fresh: false, offer: false },
-    powerHp: 174,
-    accelLabel: '9,5 giây',
+    powerHp: 349,
+    accelLabel: '5,8 giây',
   },
   'lv-sport-gt': {
     segment: 'hieu-nang',
@@ -96,8 +96,8 @@ const PRESENTATION: Record<string, Presentation> = {
       img('/assets/cars/editorial/lv-sport-gt-cockpit.webp', 'Khoang lái'),
     ],
     listing: { popular: true, fresh: false, offer: false },
-    powerHp: 280,
-    accelLabel: '4,2 giây',
+    powerHp: 450,
+    accelLabel: '3,1 giây',
   },
   'lv-sedan-s8': {
     segment: 'gia-dinh',
@@ -121,8 +121,8 @@ const PRESENTATION: Record<string, Presentation> = {
       img('/assets/cars/editorial/lv-7-mpv-detail.webp', 'Chi tiết'),
     ],
     listing: { popular: true, fresh: false, offer: false },
-    powerHp: 201,
-    accelLabel: '8,5 giây',
+    powerHp: 402,
+    accelLabel: '6,2 giây',
   },
   'lv-cargo-v9': {
     segment: 'doanh-nghiep',
@@ -394,10 +394,12 @@ export async function seedStorefrontCatalog(prisma: PrismaClient, brandId: strin
     });
     if (!model) continue;
 
-    await prisma.vehicleTrim.updateMany({
-      where: { modelId: model.id, powerHp: null },
-      data: { powerHp: presentation.powerHp, accelLabel: presentation.accelLabel },
-    });
+    if (!STUDIO_MODELS.some((m) => m.slug === slug)) {
+      await prisma.vehicleTrim.updateMany({
+        where: { modelId: model.id },
+        data: { powerHp: presentation.powerHp, accelLabel: presentation.accelLabel },
+      });
+    }
 
     const trims = await prisma.vehicleTrim.findMany({
       where: { modelId: model.id },
@@ -422,7 +424,7 @@ export async function seedStorefrontCatalog(prisma: PrismaClient, brandId: strin
         title: 'Khung gầm',
         rows: [
           { label: 'Số chỗ', value: String(model.seats) },
-          { label: 'Dẫn động', value: model.powertrain },
+          { label: 'Dẫn động', value: model.powertrain === 'Electric' ? 'Thuần điện' : model.powertrain },
           { label: 'Kiểu dáng', value: presentation.bodyStyle },
         ],
       },

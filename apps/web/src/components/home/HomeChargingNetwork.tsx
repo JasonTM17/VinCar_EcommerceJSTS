@@ -148,7 +148,7 @@ export function HomeChargingNetwork() {
             >
               <div>
                 <span className="inline-block text-[10px] font-semibold uppercase tracking-wider text-[#0066CC] bg-blue-50 px-2.5 py-0.5 rounded-full mb-2">
-                  {d.province || d.city}
+                  {d.city || d.province}
                 </span>
                 <h3 className="font-display text-xl font-medium text-slate-950">{d.name}</h3>
                 <p className="text-xs text-slate-600 mt-1.5 flex items-start gap-1.5">

@@ -5,6 +5,7 @@ import {
   InvalidPreferenceExtractionError,
   MAX_NEED_LENGTH,
   NoRecognizedPreferencesError,
+  extractPreferencesLocally,
   parseVehiclePreferences,
 } from './preferences';
 import { LongCatClient } from './longcat.client';
@@ -47,8 +48,18 @@ export class RecommendationsService {
       if (error instanceof InvalidPreferenceExtractionError) {
         throw new ServiceUnavailableException(EXTRACTION_UNAVAILABLE);
       }
-      if (error instanceof ServiceUnavailableException) throw error;
-      throw new ServiceUnavailableException(EXTRACTION_UNAVAILABLE);
+      if (error instanceof ServiceUnavailableException) {
+        try {
+          preferences = extractPreferencesLocally(normalizedNeed, supported);
+        } catch (localError) {
+          if (localError instanceof NoRecognizedPreferencesError) {
+            throw new BadRequestException(NO_PREFERENCE_MESSAGE);
+          }
+          throw error;
+        }
+      } else {
+        throw new ServiceUnavailableException(EXTRACTION_UNAVAILABLE);
+      }
     }
 
     const trimWhere: Prisma.VehicleTrimWhereInput = {

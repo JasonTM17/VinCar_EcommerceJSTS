@@ -53,6 +53,8 @@ export default function TestDrive({
   const [dealersError, setDealersError] = useState(false);
   const [vehiclesError, setVehiclesError] = useState(false);
   const [slotsError, setSlotsError] = useState(false);
+  const [vehiclesLoading, setVehiclesLoading] = useState(true);
+  const [slotsLoading, setSlotsLoading] = useState(false);
 
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
@@ -75,6 +77,7 @@ export default function TestDrive({
 
   function loadVehicles() {
     setVehiclesError(false);
+    setVehiclesLoading(true);
     apiFetch<{ data: Vehicle[] }>("/vehicles?limit=50")
       .then((res) => {
         const list = res.data.filter((v) => isShowroomVehicle(v.slug));
@@ -83,12 +86,14 @@ export default function TestDrive({
         if (preferredCar) setModelSlug(preferredCar.slug);
         else if (list[0]) setModelSlug(list[0].slug);
       })
-      .catch(() => setVehiclesError(true));
+      .catch(() => setVehiclesError(true))
+      .finally(() => setVehiclesLoading(false));
   }
 
   function loadSlots() {
     if (!dealerId) return;
     setSlotsError(false);
+    setSlotsLoading(true);
     const query = date ? `&date=${date}` : "";
     apiFetch<Slot[]>(`/test-drive-slots?dealerId=${dealerId}${query}`)
       .then((data) => {
@@ -99,7 +104,8 @@ export default function TestDrive({
         setSlots([]);
         setSlotId("");
         setSlotsError(true);
-      });
+      })
+      .finally(() => setSlotsLoading(false));
   }
 
   useEffect(() => {
@@ -119,12 +125,6 @@ export default function TestDrive({
     setMessage("");
 
     try {
-      const token = localStorage.getItem(STORAGE_KEYS.token);
-      if (!token) {
-        router.push("/login?next=/test-drive");
-        return;
-      }
-
       if (!modelSlug) {
         setError("Vui lòng chọn mẫu xe muốn lái thử.");
         return;
@@ -142,6 +142,12 @@ export default function TestDrive({
           setError(addressError);
           return;
         }
+      }
+
+      const token = localStorage.getItem(STORAGE_KEYS.token);
+      if (!token) {
+        router.push("/login?next=/test-drive");
+        return;
       }
 
       const booking = await apiFetch<{ id: string; status: string; deliveryMode?: string }>("/test-drives", {
@@ -232,7 +238,7 @@ export default function TestDrive({
                   </button>
                 </div>
               ) : null}
-              {!vehiclesError && vehicles.length === 0 ? (
+              {!vehiclesError && !vehiclesLoading && vehicles.length === 0 ? (
                 <p className="col-span-full text-xs text-slate-400 py-2 text-center">
                   Hiện chưa có mẫu xe nào khả dụng.
                 </p>
@@ -441,6 +447,8 @@ export default function TestDrive({
                     Thử lại
                   </button>
                 </div>
+              ) : slotsLoading ? (
+                <p className="text-xs text-slate-400 py-3 text-center">Đang tải khung giờ trống...</p>
               ) : slots.length === 0 ? (
                 <p className="text-xs text-slate-400 py-3 text-center border border-dashed rounded-xl">
                   Không còn khung giờ trống trong ngày này. Vui lòng chọn ngày khác.

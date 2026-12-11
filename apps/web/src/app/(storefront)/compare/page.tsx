@@ -110,7 +110,12 @@ export default function ComparePage({
           setCatalogError(true);
           return;
         }
-        setLiveBySlug(new Map(res.data.filter((v) => isShowroomVehicle(v.slug)).map((v) => [v.slug, v])));
+        const map = new Map(res.data.filter((v) => isShowroomVehicle(v.slug)).map((v) => [v.slug, v]));
+        setLiveBySlug(map);
+        if (sp.models) {
+          const parsed = parseCompareModelSlugs(sp.models, Array.from(map.keys()), COMPARE_LIMIT);
+          if (parsed && parsed.length > 0) setSlugs(parsed);
+        }
       })
       .catch(() => setCatalogError(true))
       .finally(() => setCatalogLoading(false));
@@ -150,16 +155,16 @@ export default function ComparePage({
     setSlugs((current) => (current.length >= COMPARE_LIMIT || current.includes(slug) ? current : [...current, slug]));
   }
 
-  const modelKeys = FLAGSHIP_SLUGS as readonly string[];
+  const modelKeys = liveBySlug.size > 0 ? Array.from(liveBySlug.keys()) : (FLAGSHIP_SLUGS as readonly string[]);
 
   const vehicleName = (slug: string): string =>
     getDisplayVehicleName(slug, liveBySlug.get(slug)?.name ?? "Lạc Việt EV");
   const vehicleSegment = (slug: string): string => {
     const live = liveBySlug.get(slug);
     return (
-      live?.segment?.trim() ||
       live?.bodyStyle?.trim() ||
       getEditorialVehicle(slug)?.posterCategoryLabel ||
+      live?.category?.trim() ||
       ""
     );
   };

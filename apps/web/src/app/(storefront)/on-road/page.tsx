@@ -128,6 +128,11 @@ export default function OnRoad({
 
   const trim = vehicle?.trims.find((t) => t.id === trimId) ?? null;
   const activeColor = trim?.colors.find((c) => c.id === colorId) ?? trim?.colors[0] ?? null;
+  const hasColors = Boolean(trim && trim.colors.length > 0);
+  const hasOptions = Boolean(trim && trim.options.length > 0);
+  const colorStep = 3;
+  const optionStep = hasColors ? 4 : 3;
+  const provinceStep = 2 + (hasColors ? 1 : 0) + (hasOptions ? 1 : 0) + 1;
 
   function resetBatterySelection() {
     setBatterySelection({ mode: "PURCHASE", planId: "" });
@@ -227,6 +232,7 @@ export default function OnRoad({
                 }}
                 className="w-full rounded-xl border border-slate-300 bg-slate-50 px-4 py-2.5 text-xs text-slate-950 font-semibold focus:border-[#0066CC] outline-none"
               >
+                {vehicles.length === 0 ? <option value="">Đang tải danh sách xe...</option> : null}
                 {vehicles.map((v) => (
                   <option key={v.id} value={v.id}>
                     {getDisplayVehicleName(v.slug, v.name)} ({v.category} • {v.seats} chỗ)
@@ -302,7 +308,7 @@ export default function OnRoad({
             {trim && trim.options.length > 0 && (
               <div>
                 <label className="block text-xs font-bold text-slate-950 uppercase tracking-wider mb-2">
-                  4. Phụ kiện &amp; Tiện nghi tùy chọn
+                  {optionStep}. Phụ kiện &amp; Tiện nghi tùy chọn
                 </label>
                 <div className="space-y-2">
                   {trim.options.map((o) => (
@@ -328,7 +334,7 @@ export default function OnRoad({
 
             <div>
               <label htmlFor="on-road-province" className="block text-xs font-bold text-slate-950 uppercase tracking-wider mb-2">
-                5. Khu vực đăng ký lăn bánh
+                {provinceStep}. Khu vực đăng ký lăn bánh
               </label>
               <select
                 id="on-road-province"

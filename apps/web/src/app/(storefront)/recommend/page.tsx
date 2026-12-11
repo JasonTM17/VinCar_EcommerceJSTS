@@ -88,7 +88,7 @@ export default function RecommendPage() {
         </div>
 
         {/* Form Container */}
-        <form onSubmit={submit} className="mt-8 rounded-3xl border border-slate-200 bg-white p-6 sm:p-8 shadow-lg text-left">
+        <form onSubmit={submit} noValidate className="mt-8 rounded-3xl border border-slate-200 bg-white p-6 sm:p-8 shadow-lg text-left">
           <label htmlFor="vehicle-need" className="block text-xs font-bold uppercase tracking-wider text-[#003F87] mb-2">
             Mô tả chiếc xe bạn mong muốn:
           </label>
