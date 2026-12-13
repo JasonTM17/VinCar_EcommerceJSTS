@@ -16,7 +16,10 @@ Node 24, pnpm 11, TypeScript 5.9. API: NestJS 11 + Prisma 6 + PostgreSQL 16
 - `docker compose up -d db redis` — start PostgreSQL + Redis.
 - `pnpm install` then `pnpm --filter @autonova/api exec prisma migrate deploy`
   then `pnpm db:seed` — migration-backed schema sync + idempotent seed (identities: admin@autonova.local / Admin123!,
-  customer@autonova.local / Customer123!, seller@autonova.local / Seller123!).
+  customer@autonova.local / Customer123!, seller@autonova.local / Seller123!,
+  manager@autonova.local / Manager123!, plus the demo corpus staff
+  demo.seller01-07@autonova.local / Seller123! and
+  demo.manager01-03@autonova.local / Manager123!).
   The deterministic demo corpus also fills commerce, marketing, finance,
   operations, reviews, saved vehicles, test-drive/service agendas, inbox,
   chat/assistant usage, audit, and processed outbox history with namespaced
@@ -68,4 +71,5 @@ with `vi-VN` formatting; antd Table `locale.emptyText` via `TableEmpty`.
 
 ## Docs
 `README.md` (quick start, env vars), `docs/architecture.md` (module
-contracts incl. the RAG section), `docs/prd.md` (scope).
+contracts incl. the RAG section), `docs/prd.md` (scope),
+`docs/demo-accounts.md` (production demo URLs + seeded role accounts).

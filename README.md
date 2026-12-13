@@ -31,7 +31,7 @@ AutoNova/
 │   ├── client/                      # Frozen pre-monorepo studio client
 │   └── server/                      # Frozen pre-monorepo studio API
 ├── scripts/                         # Live e2e journeys + Windows stop helpers
-├── docs/                            # Engineering, architecture, PRD
+├── docs/                            # Engineering, architecture, PRD, demo accounts
 └── docker-compose.yml               # PostgreSQL (127.0.0.1:5434) & Redis
 ```
 
@@ -213,5 +213,5 @@ Worker chuyên trách (`apps/worker`) hoặc maintenance loop nhúng của API �
 ```bash
 pnpm typecheck   # Kiểm tra kiểu TypeScript nghiêm ngặt trên toàn bộ monorepo (0 lỗi)
 pnpm test        # Chạy toàn bộ unit test (API, Storefront, Pricing domain)
-pnpm -r build    # Build production cho toàn bộ workspace
+pnpm build       # Build production cho toàn bộ workspace (bao gồm prisma generate)
 ```
