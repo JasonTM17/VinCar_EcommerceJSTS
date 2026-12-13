@@ -1,6 +1,5 @@
 node_modules/
 dist/
-.next/
 .next*/
 *.tsbuildinfo
 .env*
@@ -9,3 +8,7 @@ dist/
 plans/
 coverage/
 *.log
+
+.playwright-mcp/
+scripts/tmp-verify/
+/*.png

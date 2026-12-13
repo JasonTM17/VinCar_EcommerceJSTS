@@ -4,6 +4,7 @@ node_modules
 **/dist
 **/coverage
 *.log
+*.png
 .env
 .env.local
 **/.env
@@ -18,8 +19,7 @@ apps/web/Dockerfile
 plans
 docs
 scripts
-client
-server
+archive
 .reference
 .playwright-mcp
 *.md
