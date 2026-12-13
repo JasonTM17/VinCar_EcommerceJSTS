@@ -1296,6 +1296,6 @@ export async function seedCommerceDemo(prisma: PrismaClient, input: { adminId: s
   console.log(
     `Commerce demo seed converged: ${ORDER_COUNT} orders (${Object.entries(statusCounts)
       .map(([status, count]) => `${status}=${count}`)
-      .join(', ')}), ${CUSTOMER_COUNT} customers, ${campaigns.length} campaigns, ${coupons.length} active coupons, ${engagement.reviews} reviews, ${engagement.testDrives} test drives, ${engagement.serviceAppointments} service appointments, ${engagement.notifications} notifications, ${engagement.chatMessages} chat messages.`,
+      .join(', ')}), ${CUSTOMER_COUNT} customers, ${campaigns.length} campaigns, ${coupons.length} active coupons, ${engagement.staffSellers} demo sellers, ${engagement.reviews} reviews, ${engagement.testDrives} test drives, ${engagement.serviceAppointments} service appointments, ${engagement.notifications} notifications, ${engagement.chatMessages} chat messages.`,
   );
 }

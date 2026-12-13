@@ -1,4 +1,5 @@
 import type { Prisma, PrismaClient } from '@prisma/client';
+import * as bcrypt from 'bcryptjs';
 import type { DemoCampaign, DemoCoupon, DemoDealer, DemoTrim, DemoUser, OrderPlan } from './seed-commerce-demo';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -16,6 +17,8 @@ type SlotSeed = {
 };
 
 type EngagementSummary = {
+  staffSellers: number;
+  staffManagers: number;
   savedVehicles: number;
   reviews: number;
   testDrives: number;
@@ -60,6 +63,52 @@ function vietnamScheduledAt(date: Date, startTime: string): Date {
 
 function vndText(value: bigint): string {
   return `${value.toLocaleString('vi-VN')} ₫`;
+}
+
+function viStaffName(index: number): string {
+  const family = ['Nguyễn', 'Trần', 'Lê', 'Phạm', 'Hoàng', 'Đỗ', 'Vũ', 'Bùi'];
+  const middle = ['Minh', 'Thanh', 'Quốc', 'Thu', 'Hải', 'Ngọc'];
+  const given = ['An', 'Bảo', 'Châu', 'Duy', 'Hà', 'Khoa', 'Linh', 'Phúc'];
+  return `${family[index % family.length]} ${middle[(index * 3 + 1) % middle.length]} ${given[(index * 5 + 2) % given.length]}`;
+}
+
+async function upsertDemoStaff(prisma: PrismaClient, dealers: DemoDealer[]): Promise<{ sellers: number; managers: number }> {
+  const sellerHash = await bcrypt.hash('Seller123!', 12);
+  const managerHash = await bcrypt.hash('Manager123!', 12);
+  for (const [index, dealer] of dealers.entries()) {
+    const suffix = pad(index + 1, 2);
+    const name = viStaffName(index + 20);
+    await prisma.user.upsert({
+      where: { email: `demo.seller${suffix}@autonova.local` },
+      update: { name, role: 'SELLER', dealerId: dealer.id },
+      create: {
+        id: `seed-demo-seller-${suffix}`,
+        email: `demo.seller${suffix}@autonova.local`,
+        passwordHash: sellerHash,
+        name,
+        role: 'SELLER',
+        dealerId: dealer.id,
+      },
+    });
+  }
+  const managerDealers = dealers.slice(0, 3);
+  for (const [index, dealer] of managerDealers.entries()) {
+    const suffix = pad(index + 1, 2);
+    const name = viStaffName(index + 40);
+    await prisma.user.upsert({
+      where: { email: `demo.manager${suffix}@autonova.local` },
+      update: { name, role: 'DEALER_MANAGER', dealerId: dealer.id },
+      create: {
+        id: `seed-demo-manager-${suffix}`,
+        email: `demo.manager${suffix}@autonova.local`,
+        passwordHash: managerHash,
+        name,
+        role: 'DEALER_MANAGER',
+        dealerId: dealer.id,
+      },
+    });
+  }
+  return { sellers: dealers.length, managers: managerDealers.length };
 }
 
 async function upsertDemoCapacitySlots(
@@ -916,6 +965,7 @@ export async function seedEngagementDemo(
   prisma: PrismaClient,
   input: { users: DemoUser[]; dealers: DemoDealer[]; trims: DemoTrim[]; plans: OrderPlan[]; coupons: DemoCoupon[]; campaigns: DemoCampaign[]; adminId: string; now: Date },
 ): Promise<EngagementSummary> {
+  const staff = await upsertDemoStaff(prisma, input.dealers);
   const slots = await upsertDemoCapacitySlots(prisma, input.dealers, input.now);
   const testDrives = await seedDemoTestDrives(prisma, input.users, input.trims, slots.testDriveSlots, input.now);
   const serviceAppointments = await seedDemoServiceAppointments(prisma, input.users, input.trims, slots.serviceSlots, input.now);
@@ -930,6 +980,8 @@ export async function seedEngagementDemo(
   const auditLogs = await seedDemoAuditLogs(prisma, input.plans, input.users, input.coupons, input.campaigns, input.adminId, input.now);
   const outboxEvents = await seedDemoOutbox(prisma, input.dealers, input.plans, testDrives, slots.testDriveSlots, input.now);
   return {
+    staffSellers: staff.sellers,
+    staffManagers: staff.managers,
     savedVehicles,
     reviews,
     testDrives: testDrives.length,
