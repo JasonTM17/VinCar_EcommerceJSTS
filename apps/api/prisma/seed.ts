@@ -3,6 +3,7 @@ import type { Prisma } from '@prisma/client';
 import * as bcrypt from 'bcryptjs';
 import { accessorySeedsForTrim, upsertAccessoryOptions } from './accessory-options';
 import { upsertInsuranceOptions } from './insurance-options';
+import { seedCommerceDemo } from './seed-commerce-demo';
 import { seedStorefrontCatalog } from './storefront-catalog';
 
 const prisma = new PrismaClient();
@@ -1095,6 +1096,11 @@ async function main() {
     update: {},
     create: { email: 'early.adopter@autonova.local', source: 'storefront' },
   });
+
+  // 14b. Rich deterministic commerce/marketing history for admin finance and
+  // marketing demos. The rows are namespaced seed-demo-* and converge on reseed;
+  // production remains protected by the seed environment guard at the top.
+  await seedCommerceDemo(prisma, { adminId: admin.id });
 
   // 15. Feature flags for the native RAG surface. Env values only bootstrap
   // the first creation; the admin console owns runtime toggles afterwards.
