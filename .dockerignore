@@ -5,10 +5,9 @@ node_modules
 **/coverage
 *.log
 *.png
-.env
-.env.local
-**/.env
-**/.env.local
+# Never bake any dotenv file (including .env.prod / .env.production / examples)
+# into an image layer — secrets must enter containers only via runtime env vars.
+**/.env*
 apps/api/Dockerfile
 apps/web/Dockerfile
 .dockerignore
