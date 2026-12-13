@@ -8,8 +8,37 @@ import { seedStorefrontCatalog } from './storefront-catalog';
 const prisma = new PrismaClient();
 
 const DAY = 24 * 60 * 60 * 1000;
+const LOCAL_DATABASE_HOSTS = new Set([
+  'localhost',
+  '127.0.0.1',
+  '::1',
+  '[::1]',
+  'db',
+  'postgres',
+  'host.docker.internal',
+]);
+
+function isLocalDatabase(databaseUrl: string | undefined): boolean {
+  if (!databaseUrl) return true;
+  try {
+    return LOCAL_DATABASE_HOSTS.has(new URL(databaseUrl).hostname);
+  } catch {
+    return false;
+  }
+}
+
+function assertSeedEnvironment() {
+  if (process.env.ALLOW_PRODUCTION_SEED === 'true') return;
+  const production = process.env.NODE_ENV === 'production';
+  if (production || !isLocalDatabase(process.env.DATABASE_URL)) {
+    throw new Error(
+      'Refusing to seed a production or non-local database. Seed data includes public demo credentials; set ALLOW_PRODUCTION_SEED=true only for an intentional one-time bootstrap.',
+    );
+  }
+}
 
 async function main() {
+  assertSeedEnvironment();
   // 0. Clean up any transient models created during test runs (e.g. e2e-presales)
   const testModels = await prisma.vehicleModel.findMany({
     where: { OR: [{ slug: { startsWith: 'e2e-test' } }, { slug: { startsWith: 'nova-test' } }] },
