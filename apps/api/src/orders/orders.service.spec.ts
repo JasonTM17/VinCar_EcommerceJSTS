@@ -119,7 +119,7 @@ describe('OrdersService', () => {
       };
       const service = makeService(prisma);
 
-      await service.create('u1', { quoteId: 'q-insurance', dealerId: 'd1', idempotencyKey: 'key-insurance-1' });
+      await service.create('u1', { quoteId: 'q-insurance', dealerId: 'd1', idempotencyKey: 'idem-insurance-1' });
 
       const orderData = orderCreate.mock.calls[0][0].data;
       // Orders never re-price or round the quote: the BigInt amount is exactly
