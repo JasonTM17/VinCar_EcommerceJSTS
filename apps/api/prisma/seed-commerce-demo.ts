@@ -1,5 +1,6 @@
 import type { Prisma, PrismaClient } from '@prisma/client';
 import * as bcrypt from 'bcryptjs';
+import { seedEngagementDemo } from './seed-engagement-demo';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const HOUR_MS = 60 * 60 * 1000;
@@ -9,15 +10,15 @@ const STANDALONE_TRADE_IN_COUNT = 54;
 const NEWSLETTER_COUNT = 240;
 const REFERRAL_REWARD_VND = 5_000_000n;
 
-type DemoDealer = { id: string; name: string; province: string };
-type DemoColor = { id: string; name: string; surchargeVnd: bigint };
-type DemoOption = { id: string; name: string; priceVnd: bigint; category: string };
-type DemoTrim = {
+export type DemoDealer = { id: string; name: string; province: string; city: string; address: string };
+export type DemoColor = { id: string; name: string; surchargeVnd: bigint };
+export type DemoOption = { id: string; name: string; priceVnd: bigint; category: string };
+export type DemoTrim = {
   id: string;
   name: string;
   basePriceVnd: bigint;
   rangeKm: number;
-  model: { id: string; name: string; category: string; slug: string };
+  model: { id: string; name: string; category: string; slug: string; seats: number; powertrain: string };
   colors: DemoColor[];
   options: DemoOption[];
 };
@@ -30,7 +31,7 @@ type DemoRentalPlan = {
   minRangeKm: number | null;
   maxRangeKm: number | null;
 };
-type DemoCoupon = {
+export type DemoCoupon = {
   id: string;
   code: string;
   discountType: string;
@@ -42,7 +43,7 @@ type DemoCoupon = {
   usageLimit: number | null;
   perUserLimit: number;
 };
-type DemoCampaign = {
+export type DemoCampaign = {
   id: string;
   code: string;
   name: string;
@@ -53,11 +54,11 @@ type DemoCampaign = {
   startsAt: Date;
   endsAt: Date;
 };
-type DemoUser = { id: string; email: string; name: string; referralCode: string | null };
+export type DemoUser = { id: string; email: string; name: string; referralCode: string | null };
 type RefundStatus = 'REQUESTED' | 'PROCESSED' | 'REJECTED';
 type OrderStatus = 'PENDING_DEPOSIT' | 'DEPOSIT_PAID' | 'ALLOCATED' | 'DELIVERED' | 'CANCELLED';
 
-type OrderPlan = {
+export type OrderPlan = {
   index: number;
   orderId: string;
   quoteId: string;
@@ -1253,7 +1254,7 @@ export async function seedCommerceDemo(prisma: PrismaClient, input: { adminId: s
   const now = new Date();
   const dealers = await prisma.dealer.findMany({
     where: { status: 'ACTIVE' },
-    select: { id: true, name: true, province: true },
+    select: { id: true, name: true, province: true, city: true, address: true },
   });
   const dealerOrder = ['dealer-hcm', 'dealer-timescity', 'dealer-smartcity', 'dealer-thaodien', 'dealer-danang', 'dealer-haiphong', 'dealer-cantho'];
   dealers.sort((left, right) => dealerOrder.indexOf(left.id) - dealerOrder.indexOf(right.id));
@@ -1286,6 +1287,7 @@ export async function seedCommerceDemo(prisma: PrismaClient, input: { adminId: s
   await upsertMarketingEvents(prisma, plans, campaigns, now);
   await upsertPayoutsAndLedger(prisma, plans, dealers, input.adminId, now);
   await applyTradeInConsumptionMarkers(prisma, plans);
+  const engagement = await seedEngagementDemo(prisma, { users, dealers, trims, plans, coupons, campaigns, adminId: input.adminId, now });
 
   const statusCounts = plans.reduce<Record<string, number>>((acc, plan) => {
     acc[plan.status] = (acc[plan.status] ?? 0) + 1;
@@ -1294,6 +1296,6 @@ export async function seedCommerceDemo(prisma: PrismaClient, input: { adminId: s
   console.log(
     `Commerce demo seed converged: ${ORDER_COUNT} orders (${Object.entries(statusCounts)
       .map(([status, count]) => `${status}=${count}`)
-      .join(', ')}), ${CUSTOMER_COUNT} customers, ${campaigns.length} campaigns, ${coupons.length} active coupons.`,
+      .join(', ')}), ${CUSTOMER_COUNT} customers, ${campaigns.length} campaigns, ${coupons.length} active coupons, ${engagement.reviews} reviews, ${engagement.testDrives} test drives, ${engagement.serviceAppointments} service appointments, ${engagement.notifications} notifications, ${engagement.chatMessages} chat messages.`,
   );
 }

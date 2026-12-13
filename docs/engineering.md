@@ -17,6 +17,10 @@ Node 24, pnpm 11, TypeScript 5.9. API: NestJS 11 + Prisma 6 + PostgreSQL 16
 - `pnpm install` then `pnpm --filter @autonova/api exec prisma migrate deploy`
   then `pnpm db:seed` — migration-backed schema sync + idempotent seed (identities: admin@autonova.local / Admin123!,
   customer@autonova.local / Customer123!, seller@autonova.local / Seller123!).
+  The deterministic demo corpus also fills commerce, marketing, finance,
+  operations, reviews, saved vehicles, test-drive/service agendas, inbox,
+  chat/assistant usage, audit, and processed outbox history with namespaced
+  `seed-demo-*` rows so reseeds converge instead of multiplying data.
   The seed refuses `NODE_ENV=production` or a non-local `DATABASE_URL` unless
   `ALLOW_PRODUCTION_SEED=true` is set for an intentional one-time bootstrap.
 - `pnpm dev` — API :4000 + web :3000 (+ worker).

@@ -7,7 +7,7 @@
     "build": "nest build",
     "start": "node dist/main.js",
     "test": "jest --passWithNoTests && node --test src/finance/finance.simulate.test.mjs src/catalog/storefront-migration.test.mjs",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit && tsc --noEmit --strict --skipLibCheck --esModuleInterop --target ES2023 --module commonjs prisma/seed.ts"
   },
   "dependencies": {
     "@autonova/outbox": "workspace:*",
