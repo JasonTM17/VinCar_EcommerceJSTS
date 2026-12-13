@@ -2,13 +2,19 @@
 # .env (Render Dashboard → New → Blueprint, or `render blueprint launch`).
 # Secrets (JWT_SECRET, PAYMENT_WEBHOOK_SECRET, DB password) are marked
 # sync: false and must be set in the Render dashboard.
+#
+# Cost note: preDeployCommand requires a paid instance type and background
+# workers have no free tier, so the scale-out topology below uses `starter`
+# for api + worker. The zero-cost single-instance topology actually running
+# today (in-process maintenance loop, no worker/Redis) is documented in
+# README.md and is deployed manually instead of via this blueprint.
 services:
   - type: web
     name: autonova-api
     runtime: docker
     dockerfilePath: ./apps/api/Dockerfile
     dockerContext: .
-    plan: free
+    plan: starter
     healthCheckPath: /api/v1/health
     preDeployCommand: pnpm --filter @autonova/api exec prisma migrate deploy
     envVars:
@@ -20,7 +26,7 @@ services:
           property: connectionString
       - key: REDIS_URL
         fromService:
-          type: redis
+          type: keyvalue
           name: autonova-redis
           property: connectionString
       - key: JWT_SECRET
@@ -45,12 +51,21 @@ services:
       - key: LONGCAT_API_KEY
         sync: false
 
+  - type: keyvalue
+    name: autonova-redis
+    plan: free
+    # Internal-only: no public connections. Free Key Value instances drop all
+    # keys on restart, which is acceptable here because REDIS_URL is currently
+    # reserved/infra-only (no application code reads it yet).
+    ipAllowList: []
+    maxmemoryPolicy: allkeys-lru
+
   - type: worker
     name: autonova-worker
     runtime: docker
     dockerfilePath: ./apps/worker/Dockerfile
     dockerContext: .
-    plan: free
+    plan: starter
     envVars:
       - key: NODE_ENV
         value: production
@@ -72,7 +87,3 @@ databases:
     plan: free
     databaseName: autonova
     user: autonova
-
-  - name: autonova-redis
-    plan: free
-    ipAllowList: []
