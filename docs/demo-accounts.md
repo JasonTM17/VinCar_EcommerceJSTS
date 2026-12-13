@@ -1,0 +1,92 @@
+# Tài khoản demo production — Lạc Việt EV
+
+Tài liệu phục vụ demo đồ án: chứa URL production và tài khoản/mật khẩu của
+mọi vai trò. Toàn bộ tài khoản dưới đây là **dữ liệu demo công khai** được
+seed vào môi trường demo — không phải người dùng thật. Không ghi secret hạ
+tầng (database password, token Render/Vercel, API key) vào tài liệu này.
+
+## URL production
+
+| Thành phần | URL |
+| --- | --- |
+| Website (storefront + admin) | https://lacviet-ev.vercel.app |
+| API backend | https://lacviet-ev-api.onrender.com/api/v1 |
+| Health check | https://lacviet-ev-api.onrender.com/api/v1/health |
+
+Lưu ý: Render free tier ngủ sau ~15 phút không truy cập — lần tải đầu tiên
+có thể mất 30–60 giây để cold start. Nên mở health check trước khi demo
+vài phút.
+
+## Tài khoản theo vai trò
+
+### Quản trị viên (ADMIN)
+
+| Tài khoản | Mật khẩu | Dùng để demo |
+| --- | --- | --- |
+| `admin@autonova.local` | `Admin123!` | Dashboard admin đầy đủ: thống kê tài chính A–Z, finance insights, đơn hàng, hoàn tiền, payout, audit log, feature flags RAG, trợ lý AI admin |
+
+Đường dẫn demo gợi ý sau khi đăng nhập admin:
+- `/admin` — cockpit tổng quan
+- `/admin/finance` — thống kê tài chính chi tiết (doanh thu, hoa hồng, payout, refund, coupon/campaign, theo model xe/hình thức pin) + export CSV
+- `/admin/assistant` — trợ lý AI cho quản trị (hỏi về số liệu 30 ngày, chính sách)
+- `/admin/feature-flags` — bật/tắt RAG, xem trạng thái index tri thức, nút reindex
+
+### Khách hàng (CUSTOMER / người mua)
+
+| Tài khoản | Mật khẩu | Ghi chú |
+| --- | --- | --- |
+| `customer@autonova.local` | `Customer123!` | Tài khoản khách cơ bản |
+| `demo.customer001@autonova.local` … `demo.customer180@autonova.local` | `Customer123!` | 180 khách có lịch sử đơn/cọc/hoàn tiền/đánh giá/lái thử phong phú (đổi số 001–180) |
+
+Đường dẫn demo gợi ý:
+- `/me` — tổng quan tài chính cá nhân, đơn hàng, thanh toán (thành công/thất bại/hết hạn), tư vấn AI cho người mua
+- `/vehicles` → chọn xe → `/configurator` → checkout đặt cọc bằng mock payment
+- Chatbot góc phải — hỏi kiến thức xe/pin/thuê pin/bảo hành (RAG)
+
+### Nhân viên bán hàng (SELLER)
+
+| Tài khoản | Mật khẩu | Ghi chú |
+| --- | --- | --- |
+| `seller@autonova.local` | `Seller123!` | Seller gốc, gắn showroom flagship |
+| `demo.seller01@autonova.local` … `demo.seller07@autonova.local` | `Seller123!` | 7 seller, mỗi người một showroom khác nhau (đổi số 01–07) |
+
+Đường dẫn demo gợi ý:
+- `/seller` — trung tâm chỉ số bán hàng của showroom: đơn, doanh thu, hoa hồng, payout, lái thử, tư vấn AI cho người bán (chỉ thấy dữ liệu showroom mình)
+
+### Quản lý đại lý (DEALER_MANAGER)
+
+| Tài khoản | Mật khẩu | Ghi chú |
+| --- | --- | --- |
+| `manager@autonova.local` | `Manager123!` | Manager gốc, gắn showroom flagship |
+| `demo.manager01@autonova.local` … `demo.manager03@autonova.local` | `Manager123!` | 3 manager của 3 showroom đầu (đổi số 01–03) |
+
+Manager vào `/admin` với phạm vi giới hạn đúng showroom mình (không thấy
+dữ liệu showroom khác — demo phân quyền dealer-scope).
+
+## Kịch bản demo end-to-end gợi ý cho thầy
+
+1. **Người mua**: đăng nhập `demo.customer001@autonova.local` → `/me` xem
+   tài chính cá nhân + hỏi tư vấn AI ("Tôi còn phải cọc bao nhiêu?") →
+   đặt cọc một chiếc xe mới bằng mock checkout (thanh toán thành công ngay).
+2. **Chatbot RAG**: không cần đăng nhập, hỏi "Thuê pin cao cấp giá bao nhiêu
+   một tháng?" hoặc "Chính sách hoàn cọc thế nào?" — trả lời có trích nguồn
+   kiến thức nội bộ.
+3. **Người bán**: đăng nhập `demo.seller01@autonova.local` → `/seller` xem
+   chỉ số showroom + hỏi AI ("Đơn nào đang chờ xử lý?") — câu trả lời chỉ
+   chứa dữ liệu showroom đó.
+4. **Admin**: đăng nhập `admin@autonova.local` → `/admin/finance` xem ma
+   trận thanh toán (mock/VNPAY/VietQR × thành công/thất bại/hết hạn/hoàn),
+   hàng đợi hoàn tiền, duyệt một refund, xem ROAS marketing → hỏi trợ lý AI
+   admin tại `/admin/assistant`.
+5. **Feature flags**: `/admin/feature-flags` — ba cờ RAG đang bật; trạng
+   thái index tri thức và nút reindex.
+
+## Lưu ý vận hành
+
+- Dữ liệu demo được seed một lần vào production sau khi backup; mọi hàng
+  đợi email (outbox) của dữ liệu seed đều đã đánh dấu xử lý nên không phát
+  sinh email thật.
+- Thanh toán demo dùng mock gateway (`MOCK_PAYMENTS_ENABLED=true`) — không
+  tiền thật. Webhook VNPAY/VietQR trong dữ liệu seed chỉ là lịch sử mô phỏng.
+- Nếu cần reset lại dữ liệu demo: chạy lại seed là đủ (seed hội tụ, không
+  nhân bản), hoặc khôi phục bản backup trước seed.
