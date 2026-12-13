@@ -24,7 +24,11 @@ async function bootstrap() {
     .split(',')
     .map((origin) => origin.trim())
     .filter(Boolean);
-  app.enableCors({ origin: webOrigins.length === 1 ? webOrigins[0] : webOrigins, credentials: true });
+  app.enableCors({
+    origin: webOrigins.length === 1 ? webOrigins[0] : webOrigins,
+    credentials: true,
+    exposedHeaders: ['Content-Disposition'],
+  });
   app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true, forbidNonWhitelisted: true }));
   app.useGlobalInterceptors(new BigIntInterceptor());
   if (process.env.NODE_ENV !== 'production' || process.env.SWAGGER_ENABLED === 'true') {

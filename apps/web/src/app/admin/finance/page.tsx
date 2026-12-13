@@ -29,6 +29,8 @@ import { CockpitKpiCard as KpiCard } from "@/components/admin/cockpit/CockpitKpi
 import { CockpitRatioChip as RatioChip } from "@/components/admin/cockpit/CockpitRatioChip";
 import { DarkTrendChart as TrendChart } from "@/components/admin/cockpit/DarkTrendChart";
 import { StatusDotChip } from "@/components/admin/cockpit/StatusDotChip";
+import { FinanceInsightsPanel } from "@/components/admin/finance/FinanceInsightsPanel";
+import { formatVnd as vnd, type FinanceInsights } from "@/lib/admin-finance-insights";
 
 type Dealer = { id: string; name: string; province?: string };
 
@@ -172,25 +174,14 @@ type SettlementStats = {
 const PAYOUT_STATUSES = ["PENDING", "APPROVED", "PAID", "REJECTED"];
 const REFUND_STATUSES = ["REQUESTED", "PROCESSED", "REJECTED"];
 
-/** BigInt-safe VND display: integer digit strings are parsed via BigInt, never through float. */
-const vnd = (value: string | number | bigint | null | undefined) => {
-  if (value === null || value === undefined || value === "") return "0 ₫";
-  let amount: bigint;
-  if (typeof value === "bigint") amount = value;
-  else if (typeof value === "number") amount = BigInt(Math.trunc(value));
-  else if (/^-?\d+$/.test(value.trim())) amount = BigInt(value.trim());
-  else {
-    const parsed = Number(value);
-    amount = Number.isFinite(parsed) ? BigInt(Math.trunc(parsed)) : 0n;
-  }
-  return `${new Intl.NumberFormat("vi-VN").format(amount)} ₫`;
-};
 const token = () => localStorage.getItem(STORAGE_KEYS.token);
 
 const todayIso = () => new Date().toISOString().slice(0, 10);
 const yearAgoIso = () => new Date(Date.now() - 364 * 86_400_000).toISOString().slice(0, 10);
 const toEndOfDayIso = (dateStr: string) =>
   dateStr && /^\d{4}-\d{2}-\d{2}$/.test(dateStr) ? `${dateStr}T23:59:59.999Z` : dateStr;
+const validDateInput = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value);
+const isReportWindowValid = (from: string, to: string) => validDateInput(from) && validDateInput(to) && from <= to;
 
 type PresetKey = "30d" | "3m" | "12m";
 const PERIOD_PRESETS: Array<{ key: PresetKey; label: string }> = [
@@ -248,6 +239,9 @@ export default function AdminFinance() {
   const [rejectNote, setRejectNote] = useState("");
   const [granularity, setGranularity] = useState<StatsGranularity>("MONTHLY");
   const [stats, setStats] = useState<SettlementStats | null>(null);
+  const [insights, setInsights] = useState<FinanceInsights | null>(null);
+  const [insightsLoaded, setInsightsLoaded] = useState(false);
+  const [insightsError, setInsightsError] = useState("");
   const [revenueLoaded, setRevenueLoaded] = useState(false);
   const [statsLoaded, setStatsLoaded] = useState(false);
   const [rulesLoaded, setRulesLoaded] = useState(false);
@@ -309,6 +303,22 @@ export default function AdminFinance() {
       setStatsLoaded(true);
     }
   }, [from, to, granularity]);
+
+  const loadInsights = useCallback(async () => {
+    setInsightsError("");
+    try {
+      const result = await apiFetch<FinanceInsights>(
+        `/admin/finance/insights?from=${encodeURIComponent(from)}&to=${encodeURIComponent(toEndOfDayIso(to))}`,
+        { token: token() },
+      );
+      setInsights(result);
+    } catch (e) {
+      setInsights(null);
+      setInsightsError(apiErrorMessageVi(e));
+    } finally {
+      setInsightsLoaded(true);
+    }
+  }, [from, to]);
 
   const loadRules = useCallback(async () => {
     setError("");
@@ -373,11 +383,14 @@ export default function AdminFinance() {
   }, [refundFilter]);
 
   useEffect(() => {
-    void loadRevenue();
-  }, [loadRevenue]);
+    if (isReportWindowValid(from, to)) void loadRevenue();
+  }, [loadRevenue, from, to]);
   useEffect(() => {
-    void loadStats();
-  }, [loadStats]);
+    if (isReportWindowValid(from, to)) void loadStats();
+  }, [loadStats, from, to]);
+  useEffect(() => {
+    if (isReportWindowValid(from, to)) void loadInsights();
+  }, [loadInsights, from, to]);
   useEffect(() => {
     void loadRules();
   }, [loadRules]);
@@ -883,7 +896,7 @@ export default function AdminFinance() {
 
   return (
     <div className="space-y-6">
-      {error && <Alert type="error" showIcon message={error} />}
+      {error && <Alert type="error" showIcon title={error} />}
       <Typography.Title level={3} style={{ marginTop: 0, marginBottom: 0 }}>Tài chính &amp; Thanh toán</Typography.Title>
 
       <Card title="Kỳ báo cáo">
@@ -1034,6 +1047,14 @@ export default function AdminFinance() {
         )}
       </Card>
 
+      <FinanceInsightsPanel
+        insights={insights}
+        loading={!insightsLoaded}
+        error={insightsError}
+        onRetry={() => void loadInsights()}
+        csvPath={`/admin/reports/finance-insights.csv?from=${encodeURIComponent(from)}&to=${encodeURIComponent(toEndOfDayIso(to))}`}
+      />
+
       {!revenueLoaded ? (
         <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4" aria-hidden="true">
           {Array.from({ length: 7 }, (_, i) => (
@@ -1055,7 +1076,7 @@ export default function AdminFinance() {
         <Table<RevenueMonth>
           className="mt-4"
           size="middle"
-          rowKey={(record, index) => `${record.month ?? index}`}
+          rowKey={(record) => record.month ?? "unknown-month"}
           loading={!revenueLoaded}
           pagination={{ pageSize: 10, hideOnSinglePage: true }}
           scroll={{ x: 680 }}
@@ -1073,7 +1094,7 @@ export default function AdminFinance() {
         <Typography.Title level={5} style={{ marginTop: 24 }}>Theo đại lý</Typography.Title>
         <Table<RevenueDealer>
           size="middle"
-          rowKey={(record, index) => `${record.dealerId ?? index}`}
+          rowKey={(record) => record.dealerId ?? "no-dealer"}
           loading={!revenueLoaded}
           pagination={{ pageSize: 10, hideOnSinglePage: true }}
           scroll={{ x: 720 }}
@@ -1287,7 +1308,7 @@ export default function AdminFinance() {
           <Alert
             type="error"
             showIcon
-            message="Không tải được hàng đợi hoàn tiền."
+            title="Không tải được hàng đợi hoàn tiền."
             description={refundsError}
             action={
               <Button size="small" onClick={() => void loadRefunds()}>
