@@ -96,6 +96,7 @@ export type OrderPlan = {
   createdAt: Date;
   quoteCreatedAt: Date;
   paymentCreatedAt: Date;
+  paymentOpenedAt: Date;
   reservationExpiresAt: Date;
   unitCreatedAt: Date;
 };
@@ -586,7 +587,8 @@ function buildOrderPlans(input: {
       : status === 'PENDING_DEPOSIT'
         ? 'CREATED'
         : 'SUCCEEDED';
-    const paymentCreatedAt = clampNotAfter(addMs(createdAt, (10 + Math.floor(random() * 110)) * 60_000), input.now);
+    const paymentOpenedAt = clampNotAfter(addMs(createdAt, (2 + (index % 7)) * 60_000), input.now);
+    const paymentCreatedAt = clampNotAfter(addMs(paymentOpenedAt, (8 + ((index * 7) % 103)) * 60_000), input.now);
     const refundCreatedAt = refundStatus ? clampNotAfter(addMs(paymentCreatedAt, (18 + Math.floor(random() * 54)) * HOUR_MS), input.now) : null;
     const commissionRateBps = paid ? resolveCommissionRateBps(dealer.id, trim.model.category) : 0;
     const commissionVnd = paid ? (netAmountVnd * BigInt(commissionRateBps)) / 10_000n : 0n;
@@ -640,6 +642,7 @@ function buildOrderPlans(input: {
       createdAt,
       quoteCreatedAt: addMs(createdAt, -(2 + Math.floor(random() * 44)) * HOUR_MS),
       paymentCreatedAt,
+      paymentOpenedAt,
       reservationExpiresAt: addMs(createdAt, 30 * 60_000),
       unitCreatedAt: addMs(createdAt, -12 * DAY_MS),
     });
@@ -821,26 +824,131 @@ async function upsertInventory(prisma: PrismaClient, plans: OrderPlan[]): Promis
       update: reservationData as Prisma.InventoryReservationUncheckedUpdateInput,
       create: reservationData,
     });
+    if (!hasPhysicalUnit) {
+      // Status drift can move an order out of ALLOCATED/DELIVERED on reseed;
+      // its unit must not linger as phantom inventory. The reservation above
+      // already released the reference, so the delete is constraint-safe.
+      await prisma.vehicleUnit.deleteMany({ where: { id: plan.unitId } });
+    }
   }
 }
 
-async function upsertPaymentsRefundsAndEvents(prisma: PrismaClient, plans: OrderPlan[]): Promise<void> {
+function interpolateBetween(start: Date, end: Date, ratio: number): Date {
+  const spanMs = end.getTime() - start.getTime();
+  if (spanMs <= 0) return new Date(end.getTime());
+  return new Date(start.getTime() + Math.max(1, Math.floor(spanMs * ratio)));
+}
+
+function paymentAttemptCount(plan: OrderPlan): number {
+  if (plan.paid) {
+    const bucket = plan.index % 10;
+    return bucket < 3 ? 1 : bucket < 5 ? 2 : 0;
+  }
+  if (plan.status === 'PENDING_DEPOSIT') return plan.index % 2 === 0 ? 1 : 0;
+  return plan.index % 3 === 0 ? 1 : 0;
+}
+
+function paymentAttemptProvider(plan: OrderPlan, attemptIndex: number): string {
+  const alternatives = ['mock', 'vnpay', 'vietqr'].filter((provider) => provider !== plan.provider);
+  return alternatives[(plan.index + attemptIndex) % alternatives.length] ?? 'mock';
+}
+
+function paymentFailureCode(index: number, status: 'FAILED' | 'EXPIRED'): string {
+  if (status === 'EXPIRED') return 'checkout_session_expired';
+  return ['insufficient_funds', 'otp_timeout', 'issuer_declined'][index % 3] ?? 'issuer_declined';
+}
+
+async function upsertPaymentsRefundsAndEvents(prisma: PrismaClient, plans: OrderPlan[], now: Date): Promise<void> {
+  const auxiliaryPayments: Prisma.PaymentUncheckedCreateInput[] = [];
+  const auxiliaryEvents: Prisma.PaymentEventUncheckedCreateInput[] = [];
+
   for (const plan of plans) {
+    const key = pad(plan.index);
     const paymentData: Prisma.PaymentUncheckedCreateInput = {
       id: plan.paymentId,
       orderId: plan.orderId,
       provider: plan.provider,
       amountVnd: plan.depositVnd,
       status: plan.paymentStatus,
-      providerRef: `seed-demo-payref-${pad(plan.index)}`,
-      createdAt: plan.paymentCreatedAt,
+      providerRef: `seed-demo-payref-${key}`,
+      createdAt: plan.paymentOpenedAt,
     };
     await prisma.payment.upsert({
       where: { id: plan.paymentId },
       update: paymentData as Prisma.PaymentUncheckedUpdateInput,
       create: paymentData,
     });
+
+    auxiliaryEvents.push({
+      id: `seed-demo-payment-event-${key}-created`,
+      paymentId: plan.paymentId,
+      providerEventId: `seed-demo-provider-event-${key}-created`,
+      type: 'payment.created',
+      raw: {
+        id: `seed-demo-provider-event-${key}-created`,
+        type: 'payment.created',
+        paymentId: plan.paymentId,
+        amountVnd: plan.depositVnd.toString(),
+        provider: plan.provider,
+        source: 'seed-commerce-demo',
+      },
+      createdAt: plan.paymentOpenedAt,
+    });
+
+    const attemptCount = paymentAttemptCount(plan);
+    for (let attemptIndex = 0; attemptIndex < attemptCount; attemptIndex += 1) {
+      const attemptNumber = attemptIndex + 1;
+      const attemptId = `seed-demo-payment-${key}-attempt-${attemptNumber}`;
+      const status: 'FAILED' | 'EXPIRED' = attemptNumber === 1 && plan.index % 3 === 0 ? 'EXPIRED' : 'FAILED';
+      const provider = paymentAttemptProvider(plan, attemptIndex);
+      const attemptedAt = interpolateBetween(plan.createdAt, plan.paymentOpenedAt, attemptNumber === 1 ? 0.28 : 0.62);
+      const failureCode = paymentFailureCode(plan.index + attemptNumber, status);
+      auxiliaryPayments.push({
+        id: attemptId,
+        orderId: plan.orderId,
+        provider,
+        amountVnd: plan.depositVnd,
+        status,
+        providerRef: `seed-demo-payref-${key}-attempt-${attemptNumber}`,
+        createdAt: attemptedAt,
+      });
+      auxiliaryEvents.push({
+        id: `seed-demo-payment-event-${key}-attempt-${attemptNumber}`,
+        paymentId: attemptId,
+        providerEventId: `seed-demo-provider-event-${key}-attempt-${attemptNumber}`,
+        type: status === 'EXPIRED' ? 'payment.expired' : 'payment.failed',
+        raw: {
+          id: `seed-demo-provider-event-${key}-attempt-${attemptNumber}`,
+          type: status === 'EXPIRED' ? 'payment.expired' : 'payment.failed',
+          paymentId: attemptId,
+          amountVnd: plan.depositVnd.toString(),
+          provider,
+          failureCode,
+          retryOfOrderId: plan.orderId,
+          source: 'seed-commerce-demo',
+        },
+        createdAt: attemptedAt,
+      });
+    }
+
     if (plan.paid) {
+      if (plan.index % 5 < 2) {
+        auxiliaryEvents.push({
+          id: `seed-demo-payment-event-${key}-authorized`,
+          paymentId: plan.paymentId,
+          providerEventId: `seed-demo-provider-event-${key}-authorized`,
+          type: 'payment.authorized',
+          raw: {
+            id: `seed-demo-provider-event-${key}-authorized`,
+            type: 'payment.authorized',
+            paymentId: plan.paymentId,
+            amountVnd: plan.depositVnd.toString(),
+            provider: plan.provider,
+            source: 'seed-commerce-demo',
+          },
+          createdAt: interpolateBetween(plan.paymentOpenedAt, plan.paymentCreatedAt, 0.55),
+        });
+      }
       const eventData: Prisma.PaymentEventUncheckedCreateInput = {
         id: `seed-demo-payment-event-${pad(plan.index)}`,
         paymentId: plan.paymentId,
@@ -860,10 +968,30 @@ async function upsertPaymentsRefundsAndEvents(prisma: PrismaClient, plans: Order
         update: eventData as Prisma.PaymentEventUncheckedUpdateInput,
         create: eventData,
       });
+      if (plan.index % 8 === 0) {
+        auxiliaryEvents.push({
+          id: `seed-demo-payment-event-${key}-success-replay`,
+          paymentId: plan.paymentId,
+          providerEventId: `seed-demo-provider-event-${key}-success-replay`,
+          type: 'payment.succeeded',
+          raw: {
+            id: `seed-demo-provider-event-${key}-success-replay`,
+            type: 'payment.succeeded',
+            paymentId: plan.paymentId,
+            amountVnd: plan.depositVnd.toString(),
+            provider: plan.provider,
+            replay: true,
+            source: 'seed-commerce-demo',
+          },
+          createdAt: plan.paymentCreatedAt,
+        });
+      }
     }
+
     if (plan.refundStatus && plan.refundCreatedAt) {
+      const refundId = `seed-demo-refund-${pad(plan.index)}`;
       const refundData: Prisma.RefundUncheckedCreateInput = {
-        id: `seed-demo-refund-${pad(plan.index)}`,
+        id: refundId,
         orderId: plan.orderId,
         amountVnd: plan.depositVnd,
         reason: 'Khách hủy đơn trong dữ liệu demo',
@@ -875,8 +1003,44 @@ async function upsertPaymentsRefundsAndEvents(prisma: PrismaClient, plans: Order
         update: refundData as Prisma.RefundUncheckedUpdateInput,
         create: refundData,
       });
+      auxiliaryEvents.push({
+        id: `seed-demo-payment-event-${key}-refund-requested`,
+        paymentId: plan.paymentId,
+        providerEventId: `seed-demo-provider-event-${key}-refund-requested`,
+        type: 'refund.requested',
+        raw: {
+          id: `seed-demo-provider-event-${key}-refund-requested`,
+          type: 'refund.requested',
+          paymentId: plan.paymentId,
+          refundId,
+          amountVnd: plan.depositVnd.toString(),
+          source: 'seed-commerce-demo',
+        },
+        createdAt: plan.refundCreatedAt,
+      });
+      if (plan.refundStatus === 'PROCESSED' || plan.refundStatus === 'REJECTED') {
+        const reviewType = plan.refundStatus === 'PROCESSED' ? 'refund.processed' : 'refund.rejected';
+        auxiliaryEvents.push({
+          id: `seed-demo-payment-event-${key}-refund-reviewed`,
+          paymentId: plan.paymentId,
+          providerEventId: `seed-demo-provider-event-${key}-refund-reviewed`,
+          type: reviewType,
+          raw: {
+            id: `seed-demo-provider-event-${key}-refund-reviewed`,
+            type: reviewType,
+            paymentId: plan.paymentId,
+            refundId,
+            amountVnd: plan.depositVnd.toString(),
+            source: 'seed-commerce-demo',
+          },
+          createdAt: clampNotAfter(addMs(plan.refundCreatedAt, (8 + (plan.index % 20)) * HOUR_MS), now),
+        });
+      }
     }
   }
+
+  if (auxiliaryPayments.length > 0) await prisma.payment.createMany({ data: auxiliaryPayments, skipDuplicates: true });
+  if (auxiliaryEvents.length > 0) await prisma.paymentEvent.createMany({ data: auxiliaryEvents, skipDuplicates: true });
 }
 
 async function upsertCouponRedemptionsAndReferrals(prisma: PrismaClient, plans: OrderPlan[]): Promise<void> {
@@ -1282,7 +1446,20 @@ export async function seedCommerceDemo(prisma: PrismaClient, input: { adminId: s
   await upsertTradeIns(prisma, plans);
   await upsertQuotesAndOrders(prisma, plans);
   await upsertInventory(prisma, plans);
-  await upsertPaymentsRefundsAndEvents(prisma, plans);
+  // Reseed convergence: order statuses drift as wall-clock time crosses the
+  // seed's age buckets, so membership of these child tables is not stable
+  // across runs. The seed owns the seed-demo-* namespace outright — pruning
+  // it before rewriting makes every reseed an exact rebuild instead of an
+  // accumulation of stale rows (and, for Referral.refereeUserId, a unique
+  // constraint crash). Rows created by real users never carry the prefix.
+  await prisma.paymentEvent.deleteMany({ where: { id: { startsWith: 'seed-demo-payment-event-' } } });
+  await prisma.refund.deleteMany({ where: { id: { startsWith: 'seed-demo-refund-' } } });
+  await prisma.payment.deleteMany({ where: { id: { startsWith: 'seed-demo-payment-' } } });
+  await prisma.couponRedemption.deleteMany({ where: { id: { startsWith: 'seed-demo-coupon-redemption-' } } });
+  await prisma.referral.deleteMany({ where: { id: { startsWith: 'seed-demo-referral-' } } });
+  await prisma.marketingEvent.deleteMany({ where: { id: { startsWith: 'seed-demo-event-' } } });
+  await prisma.ledgerEntry.deleteMany({ where: { id: { startsWith: 'seed-demo-ledger-' } } });
+  await upsertPaymentsRefundsAndEvents(prisma, plans, now);
   await upsertCouponRedemptionsAndReferrals(prisma, plans);
   await upsertMarketingEvents(prisma, plans, campaigns, now);
   await upsertPayoutsAndLedger(prisma, plans, dealers, input.adminId, now);

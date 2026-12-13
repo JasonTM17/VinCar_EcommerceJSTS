@@ -1191,6 +1191,192 @@ async function main() {
         },
       ],
     },
+    {
+      slug: 'thue-pin-va-tra-gop',
+      title: 'Thuê pin & trả góp',
+      blocks: [
+        {
+          type: 'hero',
+          eyebrow: 'Tài chính',
+          title: 'Thuê pin & trả góp',
+          subtitle: 'Sở hữu xe điện theo cách phù hợp với bạn',
+          description: 'Chọn mua đứt pin để sở hữu trọn vẹn, hoặc thuê pin để giảm ngay giá xe và trả phí cố định hàng tháng.',
+          vehicleSlug: 'lv-5-suv',
+          image: '/assets/cars/hero-transparent/lv-5-suv.webp',
+          primaryCta: { label: 'Dự toán chi phí', href: '/configurator' },
+        },
+        {
+          type: 'rich-text',
+          heading: 'Ba gói thuê pin',
+          text: 'Thuê pin Tiêu chuẩn 1.900.000 đồng mỗi tháng cho xe tầm hoạt động đến 350 km, giảm 120 triệu đồng giá xe. Thuê pin Mở rộng 2.900.000 đồng mỗi tháng cho tầm hoạt động 351 đến 500 km, giảm 180 triệu đồng. Thuê pin Cao cấp 3.900.000 đồng mỗi tháng cho tầm hoạt động trên 500 km, giảm 240 triệu đồng. Phí thuê pin là chi phí định kỳ hàng tháng, không nằm trong tổng chi phí lăn bánh một lần và luôn được hiển thị riêng khi bạn cấu hình xe.',
+        },
+        {
+          type: 'rich-text',
+          heading: 'Mua đứt pin hay thuê pin',
+          text: 'Mua đứt pin phù hợp khi bạn muốn sở hữu trọn vẹn và không phát sinh chi phí định kỳ; pin vẫn được bảo hành 10 năm hoặc 200.000 km. Thuê pin phù hợp khi bạn muốn giảm chi phí ban đầu tới 240 triệu đồng; pin suy giảm dung lượng vượt ngưỡng cam kết được thay thế theo chính sách thuê. Bạn có thể đổi hình thức sở hữu pin theo quy định hiện hành tại showroom.',
+        },
+        {
+          type: 'rich-text',
+          heading: 'Mô phỏng trả góp',
+          text: 'Công cụ trả góp tại trang Cấu hình xe tính khoản trả hàng tháng theo dư nợ giảm dần hoặc niên kim cố định từ số tiền vay, lãi suất và kỳ hạn bạn nhập. Kết quả chỉ là ước tính tham khảo để bạn dự toán, không phải cam kết tín dụng; phương án chính thức do ngân hàng đối tác phê duyệt. Tiền cọc 10 phần trăm đã thanh toán được trừ vào khoản thanh toán cuối cùng khi nhận xe.',
+        },
+      ],
+    },
+    {
+      slug: 'huong-dan-lai-thu',
+      title: 'Đặt lịch lái thử',
+      blocks: [
+        {
+          type: 'hero',
+          eyebrow: 'Trải nghiệm',
+          title: 'Đặt lịch lái thử',
+          subtitle: 'Cảm nhận xe điện trước khi quyết định',
+          description: 'Đặt lịch trực tuyến trong một phút, showroom xác nhận theo khung giờ còn trống.',
+          vehicleSlug: 'lv-sport-gt',
+          image: '/assets/cars/hero-transparent/lv-sport-gt.webp',
+          primaryCta: { label: 'Đặt lịch lái thử', href: '/test-drive' },
+        },
+        {
+          type: 'rich-text',
+          heading: 'Đặt lịch trong 3 bước',
+          text: 'Bước 1: chọn dòng xe bạn muốn trải nghiệm. Bước 2: chọn showroom và khung giờ còn trống trên lịch trực tuyến. Bước 3: xác nhận thông tin liên hệ; yêu cầu được ghi nhận ngay và showroom xác nhận trong giờ làm việc. Bạn có thể theo dõi hoặc hủy lịch trong mục Tài khoản của tôi.',
+        },
+        {
+          type: 'rich-text',
+          heading: 'Chuẩn bị cho buổi lái thử',
+          text: 'Mang theo giấy phép lái xe hạng phù hợp còn hiệu lực và đến trước giờ hẹn 10 phút để hoàn tất thỏa thuận lái thử. Mỗi buổi kéo dài khoảng 30 đến 45 phút trên cung đường quanh showroom, có nhân viên đồng hành giải thích tính năng. Xe lái thử là xe demo chuẩn của showroom, không phải xe kho bán.',
+        },
+        {
+          type: 'rich-text',
+          heading: 'Đổi hoặc hủy lịch',
+          text: 'Bạn có thể hủy lịch trước giờ hẹn trên trang Tài khoản mà không mất phí. Nếu cần đổi khung giờ, hủy lịch cũ rồi đặt lịch mới để showroom sắp xếp xe và nhân viên phù hợp. Vào ngày cao điểm cuối tuần, nên đặt trước ít nhất hai ngày.',
+        },
+      ],
+    },
+    {
+      slug: 'chinh-sach-doi-xe-cu',
+      title: 'Chính sách thu cũ đổi mới',
+      blocks: [
+        {
+          type: 'hero',
+          eyebrow: 'Thu cũ đổi mới',
+          title: 'Chính sách thu cũ đổi mới',
+          subtitle: 'Đổi xe xăng cũ lấy xe điện mới',
+          description: 'Định giá minh bạch, trừ trực tiếp vào báo giá xe mới trong một giao dịch.',
+          vehicleSlug: 'lv-7-mpv',
+          image: '/assets/cars/hero-transparent/lv-7-mpv.webp',
+          primaryCta: { label: 'Định giá xe cũ', href: '/trade-in' },
+        },
+        {
+          type: 'rich-text',
+          heading: 'Quy trình 4 bước',
+          text: 'Bước 1: gửi yêu cầu trực tuyến với hãng xe, dòng xe, năm sản xuất, số km và hình ảnh xe cũ. Bước 2: showroom tiếp nhận và hẹn thẩm định thực tế tại showroom hoặc tận nơi. Bước 3: nhận báo giá thu mua bằng văn bản; bạn có thể chấp nhận hoặc từ chối mà không mất phí. Bước 4: giá trị xe cũ được trừ trực tiếp vào báo giá xe mới, bạn chỉ thanh toán phần chênh lệch.',
+        },
+        {
+          type: 'rich-text',
+          heading: 'Giấy tờ cần chuẩn bị',
+          text: 'Đăng ký xe bản gốc, đăng kiểm còn hạn, căn cước công dân của chủ xe và giấy tờ mua bán hợp lệ nếu xe chưa đứng tên bạn. Xe đang thế chấp ngân hàng cần cam kết tất toán trước khi ký hợp đồng. Mỗi yêu cầu thu cũ chỉ áp dụng cho một đơn xe mới và không chuyển nhượng cho tài khoản khác.',
+        },
+        {
+          type: 'rich-text',
+          heading: 'Minh bạch định giá',
+          text: 'Báo giá thu mua dựa trên năm sản xuất, số km đã đi, tình trạng máy và thân vỏ theo biên bản thẩm định, kèm ghi chú rõ ràng khi trừ các hạng mục cần sửa chữa. Nếu hủy đơn xe mới sau khi đã áp dụng ưu đãi, giá trị thu cũ được giải phóng để bạn dùng cho đơn khác hoặc nhận lại theo thỏa thuận với showroom.',
+        },
+      ],
+    },
+    {
+      slug: 'huong-dan-sac-pin',
+      title: 'Hướng dẫn sạc pin',
+      blocks: [
+        {
+          type: 'hero',
+          eyebrow: 'Sử dụng',
+          title: 'Hướng dẫn sạc pin',
+          subtitle: 'Sạc đúng cách, pin bền lâu',
+          description: 'Sạc chậm tại nhà cho nhu cầu hàng ngày, sạc nhanh trên đường dài.',
+          vehicleSlug: 'lv-5-suv',
+          image: '/assets/cars/hero-transparent/lv-5-suv.webp',
+          primaryCta: { label: 'Xem dòng xe', href: '/vehicles' },
+        },
+        {
+          type: 'rich-text',
+          heading: 'Sạc tại nhà',
+          text: 'Bộ sạc treo tường công suất 7,4 kW hoặc 11 kW sạc đầy pin trong khoảng 6 đến 8 giờ, phù hợp sạc qua đêm. Đội kỹ thuật khảo sát và lắp đặt tại nhà miễn phí với đơn xe mới, bao gồm kiểm tra công suất điện và cầu dao riêng. Bạn cũng có thể dùng bộ sạc di động với ổ điện dân dụng khi cần thiết, thời gian sạc sẽ dài hơn.',
+        },
+        {
+          type: 'rich-text',
+          heading: 'Sạc nhanh công cộng',
+          text: 'Trạm sạc nhanh một chiều công suất cao nạp từ 10 lên 70 phần trăm pin trong khoảng 30 phút, phù hợp hành trình đường dài. Tốc độ sạc tự động giảm sau 80 phần trăm để bảo vệ pin, vì vậy chỉ nên sạc nhanh đủ dùng thay vì chờ đầy. Mạng lưới trạm sạc hiển thị trên bản đồ trong xe và ứng dụng.',
+        },
+        {
+          type: 'rich-text',
+          heading: 'Thói quen tốt cho pin',
+          text: 'Với nhu cầu hàng ngày, duy trì mức pin từ 20 đến 80 phần trăm giúp tối ưu tuổi thọ; chỉ sạc đầy 100 phần trăm trước chuyến đi xa. Tránh để pin cạn kiệt kéo dài và hạn chế sạc nhanh liên tiếp nhiều lần trong ngày nóng. Khi xe đậu lâu hơn hai tuần, giữ pin ở khoảng 50 phần trăm và tắt các tính năng nền không cần thiết.',
+        },
+      ],
+    },
+    {
+      slug: 'cam-ket-dich-vu-showroom',
+      title: 'Cam kết dịch vụ showroom',
+      blocks: [
+        {
+          type: 'hero',
+          eyebrow: 'Cam kết',
+          title: 'Cam kết dịch vụ showroom',
+          subtitle: 'Chuẩn mực vận hành thống nhất toàn quốc',
+          description: 'Mọi showroom chính hãng vận hành theo cùng một bộ cam kết dịch vụ được công khai.',
+          vehicleSlug: 'lv-7-mpv',
+          image: '/assets/cars/hero-transparent/lv-7-mpv.webp',
+          primaryCta: { label: 'Tìm showroom', href: '/dealers' },
+        },
+        {
+          type: 'rich-text',
+          heading: 'Xác nhận đơn trong 24 giờ',
+          text: 'Sau khi bạn đặt cọc thành công, showroom bàn giao xác nhận đơn và chủ động liên hệ trong vòng 24 giờ làm việc để thống nhất tiến độ. Nhân viên bán hàng theo sát đơn của bạn trên hệ thống: từ đặt cọc, phân bổ xe, vận chuyển đến bàn giao; mọi thay đổi trạng thái đều được thông báo qua tài khoản trực tuyến của bạn.',
+        },
+        {
+          type: 'rich-text',
+          heading: 'Chuẩn bị xe trước bàn giao',
+          text: 'Trước ngày hẹn bàn giao, xe qua kiểm tra xuất xưởng đầy đủ: hệ thống điện, pin, lốp, phanh, phần mềm bản mới nhất, vệ sinh nội ngoại thất và sạc pin tối thiểu 80 phần trăm. Hồ sơ bàn giao gồm hợp đồng, phiếu xuất kho, giấy đăng ký tạm thời và danh mục phụ kiện theo phiên bản. Bạn kiểm tra xe cùng nhân viên trước khi ký nhận.',
+        },
+        {
+          type: 'rich-text',
+          heading: 'Minh bạch chi phí',
+          text: 'Showroom không thu bất kỳ khoản phí nào ngoài báo giá lăn bánh đã xác nhận trên hệ thống. Mọi phát sinh như phụ kiện bổ sung hoặc thay đổi cấu hình đều cần báo giá mới có xác nhận của bạn. Khoản chi trả của đại lý được hạch toán trên sổ cái nội bộ và không ảnh hưởng tới giá bạn trả.',
+        },
+      ],
+    },
+    {
+      slug: 'chi-so-kinh-doanh',
+      title: 'Giải thích chỉ số kinh doanh',
+      blocks: [
+        {
+          type: 'hero',
+          eyebrow: 'Dành cho đối tác',
+          title: 'Giải thích chỉ số kinh doanh',
+          subtitle: 'Đọc đúng các con số trên bảng điều khiển',
+          description: 'Định nghĩa thống nhất cho các chỉ số doanh thu, hoa hồng và hiệu quả marketing dành cho đại lý và quản trị viên.',
+          vehicleSlug: 'lv-sport-gt',
+          image: '/assets/cars/hero-transparent/lv-sport-gt.webp',
+          primaryCta: { label: 'Trung tâm đối tác', href: '/seller' },
+        },
+        {
+          type: 'rich-text',
+          heading: 'Giá trị giao dịch và doanh thu thuần',
+          text: 'Giá trị giao dịch là tổng giá trị đơn hàng trước giảm giá, tính trên các đơn không bị hủy. Doanh thu thuần bằng giá trị giao dịch trừ chiết khấu coupon và khuyến mãi. Tiền cọc được ghi nhận khi thanh toán chuyển sang trạng thái thành công; giao dịch thất bại hay hết hạn không được tính. Đơn bị hủy sau khi cọc tạo yêu cầu hoàn tiền và loại khỏi doanh thu thuần kỳ.',
+        },
+        {
+          type: 'rich-text',
+          heading: 'Hoa hồng và chi trả đại lý',
+          text: 'Hoa hồng nền tảng được tính theo tỷ lệ cấu hình trên doanh thu thuần của từng đơn khi đơn chuyển sang đã cọc. Phần doanh thu còn lại sau hoa hồng được ghi có vào sổ cái đại lý cùng thời điểm. Khoản chi trả được tạo theo kỳ, qua trạng thái chờ duyệt, phê duyệt rồi đã chi; hủy đơn đảo ngược bút toán sổ cái để số dư không bị treo.',
+        },
+        {
+          type: 'rich-text',
+          heading: 'Hiệu quả marketing và tồn kho',
+          text: 'ROAS 30 ngày là tổng doanh thu ghi nhận từ đơn có gắn chiến dịch chia cho chi tiêu quảng cáo trong 30 ngày gần nhất. Chuyển đổi chiến dịch được ghi khi đơn đầu tiên của khách thanh toán cọc thành công sau điểm chạm; hủy đơn xóa chuyển đổi đó. Tồn kho khả dụng đếm xe trạng thái trong kho tại từng showroom; xe đã giữ hoặc phân bổ cho đơn không còn tính là khả dụng.',
+        },
+      ],
+    },
   ];
   for (const page of knowledgePages) {
     const saved = await prisma.cmsPage.upsert({

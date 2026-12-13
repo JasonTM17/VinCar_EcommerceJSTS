@@ -965,6 +965,20 @@ export async function seedEngagementDemo(
   prisma: PrismaClient,
   input: { users: DemoUser[]; dealers: DemoDealer[]; trims: DemoTrim[]; plans: OrderPlan[]; coupons: DemoCoupon[]; campaigns: DemoCampaign[]; adminId: string; now: Date },
 ): Promise<EngagementSummary> {
+  // Same reseed-convergence contract as the commerce seed: rows in these
+  // tables exist conditionally on order status, which drifts with wall-clock
+  // time. Prune the seed-demo-* namespace (never real user rows) so a reseed
+  // rebuilds engagement data exactly. Chat messages cascade with sessions.
+  await prisma.chatMessage.deleteMany({ where: { id: { startsWith: 'seed-demo-chat-message-' } } });
+  await prisma.chatSession.deleteMany({ where: { id: { startsWith: 'seed-demo-chat-session-' } } });
+  await prisma.notification.deleteMany({ where: { id: { startsWith: 'seed-demo-notification-' } } });
+  await prisma.outboxEvent.deleteMany({ where: { id: { startsWith: 'seed-demo-outbox-' } } });
+  await prisma.auditLog.deleteMany({ where: { id: { startsWith: 'seed-demo-audit-' } } });
+  await prisma.assistantConsult.deleteMany({ where: { id: { startsWith: 'seed-demo-assistant-consult-' } } });
+  await prisma.vehicleReview.deleteMany({ where: { id: { startsWith: 'seed-demo-review-' } } });
+  await prisma.savedVehicle.deleteMany({ where: { id: { startsWith: 'seed-demo-saved-vehicle-' } } });
+  await prisma.testDrive.deleteMany({ where: { id: { startsWith: 'seed-demo-testdrive-' } } });
+  await prisma.serviceAppointment.deleteMany({ where: { id: { startsWith: 'seed-demo-service-appointment-' } } });
   const staff = await upsertDemoStaff(prisma, input.dealers);
   const slots = await upsertDemoCapacitySlots(prisma, input.dealers, input.now);
   const testDrives = await seedDemoTestDrives(prisma, input.users, input.trims, slots.testDriveSlots, input.now);
