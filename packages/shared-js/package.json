@@ -5,6 +5,6 @@
   "main": "./src/format.js",
   "scripts": {
     "test": "node --test src/*.test.js",
-    "typecheck": "tsc --checkJs --allowJs --noEmit src/format.js src/slug.js"
+    "typecheck": "tsc -p jsconfig.json --noEmit"
   }
 }

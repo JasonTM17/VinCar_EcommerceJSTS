@@ -5,7 +5,8 @@
     "target": "ES2022",
     "module": "NodeNext",
     "moduleResolution": "NodeNext",
-    "strict": true
+    "strict": true,
+    "types": []
   },
-  "include": ["src"]
+  "include": ["src/format.js", "src/slug.js"]
 }
