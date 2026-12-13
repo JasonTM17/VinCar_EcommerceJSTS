@@ -246,8 +246,10 @@ export class SettlementStatsService {
         where: { status: 'SUCCEEDED', createdAt: { gte: from, lt: to } },
         _sum: { amountVnd: true },
       }),
+      // Only PROCESSED refunds are money actually returned: REQUESTED is
+      // still in the staff queue and REJECTED never left the platform.
       this.prisma.refund.aggregate({
-        where: { createdAt: { gte: from, lt: to } },
+        where: { status: 'PROCESSED', createdAt: { gte: from, lt: to } },
         _sum: { amountVnd: true },
       }),
       this.orderSeriesRows(from, to, granularity),
@@ -480,7 +482,7 @@ export class SettlementStatsService {
         to_char(date_trunc(${unit}, "createdAt" AT TIME ZONE 'UTC'), ${format}) AS bucket,
         SUM("amountVnd")::bigint AS "totalVnd"
       FROM "Refund"
-      WHERE "createdAt" >= ${from} AND "createdAt" < ${to}
+      WHERE "createdAt" >= ${from} AND "createdAt" < ${to} AND "status" = 'PROCESSED'
       GROUP BY 1
       ORDER BY 1 ASC
     `;

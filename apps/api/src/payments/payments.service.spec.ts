@@ -137,6 +137,7 @@ describe('PaymentsService', () => {
       },
       order: { updateMany: jest.fn() },
       refund: { findFirst: jest.fn().mockResolvedValue(null), create: jest.fn().mockResolvedValue({}) },
+      paymentEvent: { create: jest.fn().mockResolvedValue({}) },
     };
     const { svc: service, settlement: settlementMock, notifications: notificationsMock, referrals: referralsMock } = makeService(tx);
     const result = await service.completeMockPayment('u1', 'pay-1');
@@ -146,6 +147,15 @@ describe('PaymentsService', () => {
     expect(referralsMock.qualifyForOrder).not.toHaveBeenCalled();
     expect(tx.refund.create).toHaveBeenCalledWith({
       data: { orderId: 'ord-1', amountVnd: 100000n, reason: 'Captured after order cancellation', status: 'REQUESTED' },
+    });
+    // The capture is money movement and must leave a provider-style audit
+    // event even when it lands after cancellation — same as the webhook path.
+    expect(tx.paymentEvent.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        paymentId: 'pay-1',
+        type: 'payment.succeeded',
+        raw: expect.objectContaining({ lateCapture: true, orderStatus: 'CANCELLED' }),
+      }),
     });
     expect(notificationsMock.publish).toHaveBeenCalledWith(tx, 'REFUND_REQUESTED', expect.objectContaining({ orderId: 'ord-1' }));
   });

@@ -101,6 +101,29 @@ const ZERO_POINT = {
 describe('SettlementStatsService.stats totals math', () => {
   afterEach(() => jest.useRealTimers());
 
+  it('counts only PROCESSED refunds as money refunded, in both the totals and the series SQL', async () => {
+    // A REQUESTED refund has not moved money yet and a REJECTED one never
+    // will; the "Hoàn tiền" KPI must reflect actual money returned.
+    const prisma = makePrisma({
+      orderTotals: { amountVnd: 1_000_000n, discountVnd: 0n, commissionVnd: 0n, count: 1 },
+      paymentTotalVnd: 100_000n,
+      refundTotalVnd: 40_000n,
+    });
+    const service = new SettlementStatsService(prisma);
+
+    await service.stats({ from: '2025-01-01T00:00:00.000Z', to: '2025-02-01T00:00:00.000Z' });
+
+    expect(prisma.refund.aggregate).toHaveBeenCalledWith(
+      expect.objectContaining({ where: expect.objectContaining({ status: 'PROCESSED' }) }),
+    );
+    const rawCalls = (prisma.$queryRaw as jest.Mock).mock.calls as unknown as [TemplateStringsArray, ...unknown[]][];
+    const refundSql = rawCalls
+      .map((call) => (call[0] as unknown as string[]).join(''))
+      .find((sql) => sql.includes('FROM "Refund"'));
+    expect(refundSql).toBeDefined();
+    expect(refundSql).toContain('PROCESSED');
+  });
+
   // Same scenario as the pre-aggregation suite — o1 (d1, DELIVERED, 1M amount,
   // 100k discount, 90k commission, 2025-01-05), o2 (d1, DEPOSIT_PAID, 500k, 0,
   // 45k, 2025-01-20), o3 (d2, CANCELLED, 2M, 2025-01-10) — but expressed as the

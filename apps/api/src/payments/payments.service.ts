@@ -91,6 +91,27 @@ export class PaymentsService {
                 data: { orderId: current.orderId, amountVnd: current.amountVnd, reason: 'Captured after order cancellation', status: 'REQUESTED' },
               });
             }
+            // The capture is real money movement even when it lands after
+            // cancellation: record the same provider-style audit event the
+            // normal mock path and the webhook path both write, so the
+            // payment timeline never shows a capture with no event trail.
+            const lateEventId = `mock-checkout-${current.id}`;
+            await tx.paymentEvent.create({
+              data: {
+                paymentId: current.id,
+                providerEventId: lateEventId,
+                type: 'payment.succeeded',
+                raw: {
+                  id: lateEventId,
+                  type: 'payment.succeeded',
+                  paymentId: current.id,
+                  amountVnd: current.amountVnd.toString(),
+                  source: 'mock-checkout',
+                  lateCapture: true,
+                  orderStatus: current.order.status,
+                },
+              },
+            });
             await this.notifications.publish(tx, 'REFUND_REQUESTED', {
               userId,
               orderId: current.orderId,

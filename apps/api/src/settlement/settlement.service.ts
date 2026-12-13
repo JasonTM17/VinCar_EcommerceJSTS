@@ -253,8 +253,9 @@ export class SettlementService {
         where: { status: 'SUCCEEDED', createdAt: { gte: clampedFrom, lte: to } },
         _sum: { amountVnd: true },
       }),
+      // PROCESSED only: money actually returned to buyers (see stats.service).
       this.prisma.refund.aggregate({
-        where: { createdAt: { gte: clampedFrom, lte: to } },
+        where: { status: 'PROCESSED', createdAt: { gte: clampedFrom, lte: to } },
         _sum: { amountVnd: true },
       }),
       this.prisma.ledgerEntry.groupBy({
