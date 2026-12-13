@@ -17,6 +17,8 @@ Node 24, pnpm 11, TypeScript 5.9. API: NestJS 11 + Prisma 6 + PostgreSQL 16
 - `pnpm install` then `pnpm --filter @autonova/api exec prisma migrate deploy`
   then `pnpm db:seed` — migration-backed schema sync + idempotent seed (identities: admin@autonova.local / Admin123!,
   customer@autonova.local / Customer123!, seller@autonova.local / Seller123!).
+  The seed refuses `NODE_ENV=production` or a non-local `DATABASE_URL` unless
+  `ALLOW_PRODUCTION_SEED=true` is set for an intentional one-time bootstrap.
 - `pnpm dev` — API :4000 + web :3000 (+ worker).
 - `pnpm typecheck` / `pnpm test` / `pnpm build` — the exact CI gates.
 - `pnpm --filter @autonova/api test` — jest; `pnpm --filter @autonova/web test`
@@ -24,12 +26,17 @@ Node 24, pnpm 11, TypeScript 5.9. API: NestJS 11 + Prisma 6 + PostgreSQL 16
   src/rag/rag-index.service.spec.ts`.
 - `pnpm test:e2e` — live chain against a running seeded API; single script:
   `node scripts/e2e-rag.mjs`.
+- `scripts/stop-api.ps1` / `scripts/stop-api.cjs` and `scripts/stop-web.ps1` —
+  stop local Windows servers before Prisma generate or `.next` rebuilds.
 
 ## Layout
 `apps/api/src/<module>` (auth, catalog, chat, cms, rag, marketing,
 settlement, selling, …) — co-located `*.spec.ts`; `apps/web/src/app`
 storefront `(storefront)` + `/admin` + `/seller`; `packages/` shared pure TS;
 `scripts/e2e-*.mjs` live journeys; `docs/prd.md` + `docs/architecture.md`.
+`archive/client` + `archive/server` are the intentionally preserved pre-monorepo
+studio sources (see `6628d44`); they are outside the pnpm workspace, Docker
+context, and live app.
 
 ## Risk tier
 T2 — public product; chat stores user messages; money as BigInt VND.

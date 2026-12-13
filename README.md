@@ -9,86 +9,50 @@ Hệ thống thương mại điện tử O2O xe điện Lạc Việt EV chuẩn 
 Dự án tuân thủ cấu trúc **Monorepo** với phân chia module nghiệp vụ rõ ràng, tách bạch giữa UI Components, Core Logic, Types và Data Access.
 
 ```
-VinCar_Ecommerce/
+AutoNova/
 ├── apps/
-│   ├── api/                           # NestJS REST API Server
-│   │   ├── src/
-│   │   │   ├── auth/                  # Xác thực người dùng, JWT, RBAC
-│   │   │   ├── catalog/               # Danh mục xe (VF 3 -> VF 9) & Admin CRUD
-│   │   │   ├── pricing/               # Tính phí lăn bánh, quy tắc tỉnh/thành
-│   │   │   ├── promotions/            # Mã giảm giá, chiến dịch "Mãnh liệt Tinh thần VN"
-│   │   │   ├── finance/               # Tính lịch trả góp, dư nợ giảm dần / đều
-│   │   │   ├── quotes/                # Báo giá xe đã cấu hình, snapshot giá
-│   │   │   ├── orders/                # Khởi tạo đơn hàng, vòng đời đơn cọc
-│   │   │   ├── payments/              # Webhook thanh toán sandbox VNPAY/VietQR
-│   │   │   ├── dealers/               # Showroom & Đại lý trên toàn quốc
-│   │   │   ├── test-drives/           # Lịch hẹn lái thử xe theo khung giờ
-│   │   │   ├── inventory/             # Quản lý kho xe, VIN, giữ xe
-│   │   │   ├── recommendations/       # AI tư vấn xe theo nhu cầu & ngân sách
-│   │   │   └── notifications/         # Transactional Outbox gửi email/SMS
-│   │   └── prisma/
-│   │       ├── schema.prisma          # PostgreSQL Schema (Money = BigInt VND)
-│   │       └── seed.ts                # Dữ liệu chuẩn Lạc Việt EV (xe, showroom, phí)
-│   │
-│   └── web/                           # Next.js 16 Storefront (App Router)
-│       └── src/
-│           ├── app/                   # App Router Pages (Chỉ quản lý định tuyến)
-│           │   ├── layout.tsx         # Layout chuẩn Lạc Việt EV (TopBanner, Header, Footer)
-│           │   ├── page.tsx           # Trang chủ chính thức của Lạc Việt EV
-│           │   ├── vehicles/          # Danh mục xe & Trang chi tiết xe ([slug])
-│           │   ├── configurator/      # Cấu hình xe 3D trực tuyến & Lấy báo giá
-│           │   ├── checkout/          # Thanh toán đặt cọc trực tuyến
-│           │   ├── on-road/           # Dự toán chi phí lăn bánh (Thuế trước bạ 0%)
-│           │   ├── finance/           # Bảng tính vay trả góp 8 năm
-│           │   ├── test-drive/        # Đăng ký lái thử tại Showroom / Tận nơi
-│           │   ├── dealers/           # Mạng lưới Showroom & Trạm sạc V-GREEN
-│           │   ├── recommend/         # AI tư vấn chọn xe thông minh
-│           │   ├── login/             # Đăng nhập Lạc Việt ID
-│           │   └── globals.css        # Lạc Việt EV design tokens & Tailwind 4
-│           │
-│           ├── components/            # Thư viện Components phân chia theo domain
-│           │   ├── common/            # Header, Footer, TopBanner, BrandLogo
-│           │   ├── home/              # Hero, Lineup, CostCalculator, ChargingNetwork, Pillars
-│           │   ├── vehicles/          # VehicleCard, VehicleSpecsStrip
-│           │   └── dealers/           # DealerCard
-│           │
-│           ├── hooks/                 # Custom React Hooks
-│           │   └── useAuth.ts         # Hook quản lý phiên đăng nhập & khách
-│           │
-│           ├── lib/                   # Tiện ích hệ thống & API client
-│           │   ├── api.ts             # Typed fetcher kết nối NestJS backend
-│           │   ├── car-assets.ts      # Quản lý ảnh xe chất lượng cao từ Stitch
-│           │   ├── constants.ts       # Thông tin Lạc Việt EV, Menu, Tỉnh/Thành
-│           │   └── formatters.ts      # Định dạng tiền tệ VND, khoảng cách, %
-│           │
-│           └── types/                 # TypeScript Type Definitions
-│               ├── vehicle.ts         # Kiểu dữ liệu xe, phiên bản, màu sắc, phụ kiện
-│               ├── dealer.ts          # Đại lý, khung giờ lái thử, lịch hẹn
-│               ├── order.ts           # Báo giá, đơn cọc, thanh toán
-│               ├── finance.ts         # Chi phí lăn bánh, bảng lịch trả nợ
-│               └── index.ts           # Central types re-export
-│
+│   ├── api/                         # NestJS 11 REST API + Prisma 6
+│   │   ├── src/<module>/            # auth, catalog, orders, payments, chat, rag,
+│   │   │                            # cms, marketing, settlement, selling, …
+│   │   └── prisma/                  # schema, migrations, seed data
+│   ├── web/                         # Next.js 16 storefront + admin + seller
+│   │   └── src/
+│   │       ├── app/                 # (storefront), /admin, /seller routes
+│   │       ├── components/          # Domain UI components
+│   │       ├── hooks/               # React hooks
+│   │       ├── lib/                 # API client, constants, helpers
+│   │       └── types/               # Shared frontend types
+│   └── worker/                      # Transactional outbox poller/dispatcher
 ├── packages/
-│   ├── pricing/                       # Logic tính giá, chiết khấu, lãi suất (TS)
-│   ├── shared-js/                     # Helpers định dạng tiền tệ, slugify (ESM)
-│   └── outbox/                        # Transactional outbox pattern
-│
-├── scripts/                           # Kịch bản kiểm thử tích hợp tự động
-└── docker-compose.yml                 # PostgreSQL (127.0.0.1:5434) & Redis (6379)
+│   ├── pricing/                     # Price, finance, promotion logic (TS)
+│   ├── shared-js/                   # VND formatting + slug helpers (ESM)
+│   └── outbox/                      # Transactional outbox primitives
+├── archive/
+│   ├── client/                      # Frozen pre-monorepo studio client
+│   └── server/                      # Frozen pre-monorepo studio API
+├── scripts/                         # Live e2e journeys + Windows stop helpers
+├── docs/                            # Engineering, architecture, PRD
+└── docker-compose.yml               # PostgreSQL (127.0.0.1:5434) & Redis
 ```
 
 ---
 
 ## 🚗 Danh Mục Dòng Xe Điện Lạc Việt EV Đã Tích Hợp
 
-| Mẫu xe | Phân khúc | Số chỗ | Tầm di chuyển | Giá thuê pin từ | Giá kèm pin từ | Điểm nổi bật |
-| --- | --- | --- | --- | --- | --- | --- |
-| **VF 3** | Mini SUV | 4 | 210 km | 240.000.000 ₫ | 322.000.000 ₫ | Lái phố linh hoạt, cá tính, sạc nhanh 36 phút |
-| **VF 5 Plus** | A-SUV | 5 | 326 km | 468.000.000 ₫ | 548.000.000 ₫ | Xe điện quốc dân, kinh tế cho gia đình trẻ |
-| **VF 6** | B-SUV | 5 | 399 km | 675.000.000 ₫ | 765.000.000 ₫ | Thời thượng, trợ lái ADAS cấp độ 2 |
-| **VF 7** | C-SUV | 5 | 431 km | 850.000.000 ₫ | 999.000.000 ₫ | Torino Design, 349 HP, 2 cầu AWD, trần kính toàn cảnh |
-| **VF 8** | D-SUV | 5 | 471 km | 1.079.000.000 ₫ | 1.289.000.000 ₫ | Xuất khẩu toàn cầu (Mỹ, Châu Âu), ADAS nâng cao |
-| **VF 9** | E-SUV | 7 | 626 km | 1.566.000.000 ₫ | 2.114.000.000 ₫ | Full-size hạng sang, ghế cơ trưởng massage đa điểm |
+| Mẫu xe | Kiểu dáng | Số chỗ | Tầm di chuyển | Giá khởi điểm | Điểm nổi bật |
+| --- | --- | --- | --- | --- | --- |
+| **LV-Mini M4** | Mini 4 chỗ | 4 | 235 km | 240.000.000 ₫ | Xe đô thị nhỏ gọn, có lựa chọn thuê pin hoặc kèm pin |
+| **LV-Cargo V9** | Xe tải van điện | 2 | 300 km | 245.000.000 ₫ | Tải trọng 900 kg, tối ưu cho vận hành doanh nghiệp |
+| **LV-City H3** | Hatchback 5 chỗ | 5 | 310–355 km | 295.000.000 ₫ | Kích thước linh hoạt, chi phí sở hữu dễ tiếp cận |
+| **LV-Urban C5** | CUV 5 chỗ | 5 | 410 km | 468.000.000 ₫ | Mẫu xe phổ thông cho gia đình trẻ, vận hành kinh tế |
+| **LV-Sedan S3** | Sedan 5 chỗ | 5 | 430–495 km | 479.000.000 ₫ | Sedan điện cân bằng giữa tầm di chuyển và giá bán |
+| **LV-Pickup P6** | Bán tải điện | 5 | 410–480 km | 620.000.000 ₫ | Bản Plus 365 HP, tăng tốc 0–100 km/h trong 5,5 giây |
+| **LV-5 SUV** | SUV 5 chỗ | 5 | 420–440 km | 675.000.000 ₫ | SUV gia đình hiệu năng cao, công suất tới 349 HP |
+| **LV-Trail X7** | SUV 4x4 địa hình | 5 | 460–520 km | 820.000.000 ₫ | Định hướng địa hình, bản Expedition 450 HP |
+| **LV-Sport GT** | Coupe 2 chỗ | 2 | 480–540 km | 850.000.000 ₫ | Bản Plus AWD 450 HP, tăng tốc 0–100 km/h trong 3,1 giây |
+| **LV-7 Prestige** | Flagship SUV 7 chỗ | 7 | 540–600 km | 950.000.000 ₫ | SUV 7 chỗ cao cấp, bản Plus 460 HP |
+| **LV-Sedan S8** | SUV 5 chỗ | 5 | 457–471 km | 1.079.000.000 ₫ | Kích thước lớn, trang bị ADAS nâng cao |
+| **LV-7 MPV** | MPV 7 chỗ | 7 | 602–626 km | 1.566.000.000 ₫ | MPV hạng sang với tùy chọn ghế cơ trưởng 6 chỗ |
 
 ---
 
