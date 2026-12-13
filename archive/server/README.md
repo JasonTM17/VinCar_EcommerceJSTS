@@ -80,8 +80,8 @@ Server sẽ lắng nghe tại:
 
 | Vai trò | Email | Mật khẩu | Quyền hạn |
 | :--- | :--- | :--- | :--- |
-| **Quản trị viên (ADMIN)** | `admin@vinfast.vn` | `VinFast@2026` | Toàn quyền quản trị danh mục xe, duyệt cọc, quản lý nhân viên |
-| **Tư vấn viên (STAFF)** | `staff.thaodien@vinfast.vn` | `VinFast@2026` | Tiếp nhận và duyệt lịch hẹn lái thử của khách |
+| **Quản trị viên (ADMIN)** | `admin@vinfast.example` | `VinFast@2026` | Toàn quyền quản trị danh mục xe, duyệt cọc, quản lý nhân viên |
+| **Tư vấn viên (STAFF)** | `staff.thaodien@vinfast.example` | `VinFast@2026` | Tiếp nhận và duyệt lịch hẹn lái thử của khách |
 | **Khách hàng (CUSTOMER)** | `khachhang@gmail.com` | `VinFast@2026` | Xem lịch sử đặt cọc, thông tin xe cá nhân |
 
 ---

@@ -23,7 +23,7 @@ async function main() {
 
   const admin = await prisma.user.create({
     data: {
-      email: 'admin@vinfast.vn',
+      email: 'admin@vinfast.example',
       fullName: 'Quản Trị Viên Hệ Thống',
       passwordHash,
       role: Role.ADMIN,
@@ -33,7 +33,7 @@ async function main() {
 
   const staff = await prisma.user.create({
     data: {
-      email: 'staff.thaodien@vinfast.vn',
+      email: 'staff.thaodien@vinfast.example',
       fullName: 'Nguyễn Văn Tư Vấn',
       passwordHash,
       role: Role.STAFF,

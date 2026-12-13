@@ -147,7 +147,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({ onAuthSuccess }) => {
           <div className="mt-6 pt-5 border-t border-white/10 text-[11px] text-slate-400 space-y-1.5">
             <div className="font-semibold text-slate-300">Tài khoản thử nghiệm (Backend Seed):</div>
             <div>Khách hàng: <code className="text-blue-400">khachhang@gmail.com</code> / <code className="text-blue-400">VinFast@2026</code></div>
-            <div>Quản trị viên: <code className="text-blue-400">admin@vinfast.vn</code> / <code className="text-blue-400">VinFast@2026</code></div>
+            <div>Quản trị viên: <code className="text-blue-400">admin@vinfast.example</code> / <code className="text-blue-400">VinFast@2026</code></div>
           </div>
         )}
       </div>
