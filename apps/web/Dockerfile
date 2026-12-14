@@ -34,6 +34,8 @@ COPY . .
 RUN pnpm --filter @autonova/web build
 
 FROM node:24-alpine AS runtime
+LABEL org.opencontainers.image.source="https://github.com/JasonTM17/VinCar_EcommerceJSTS"
+LABEL org.opencontainers.image.description="Lac Viet EV storefront — Next.js customer-facing web"
 WORKDIR /app
 ENV NODE_ENV=production
 ENV PORT=3000

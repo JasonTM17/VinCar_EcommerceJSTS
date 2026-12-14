@@ -46,6 +46,8 @@ RUN pnpm --filter @autonova/worker deploy --legacy --prod /prod/worker \
   && cp -r node_modules/.pnpm/@prisma+client*/node_modules/.prisma /prod/worker/node_modules/.pnpm/@prisma+client*/node_modules/
 
 FROM node:24-alpine AS runtime
+LABEL org.opencontainers.image.source="https://github.com/JasonTM17/VinCar_EcommerceJSTS"
+LABEL org.opencontainers.image.description="Lac Viet EV worker — outbox/notification dispatcher"
 WORKDIR /app
 ENV NODE_ENV=production
 RUN addgroup -S app && adduser -S app -G app

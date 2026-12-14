@@ -47,6 +47,8 @@ RUN pnpm --filter @autonova/api deploy --legacy --prod /prod/api \
   && cp -r node_modules/.pnpm/@prisma+client*/node_modules/.prisma /prod/api/node_modules/.pnpm/@prisma+client*/node_modules/
 
 FROM node:24-alpine AS runtime
+LABEL org.opencontainers.image.source="https://github.com/JasonTM17/VinCar_EcommerceJSTS"
+LABEL org.opencontainers.image.description="Lac Viet EV API — NestJS ecommerce backend"
 WORKDIR /app
 ENV NODE_ENV=production
 RUN addgroup -S app && adduser -S app -G app
