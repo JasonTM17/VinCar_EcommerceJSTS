@@ -77,6 +77,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 40
     env:
+      # test env: the disabled-email sender is a no-op here (packages/outbox
+      # email.ts) instead of throwing EmailProviderError, so outbox dispatch
+      # succeeds without a real provider; the seed guard also accepts it.
+      NODE_ENV: test
       # 5433 on the host so a runner-local Postgres on 5432 can never shadow
       # the service container.
       DATABASE_URL: postgresql://ci:ci@localhost:5433/ci?schema=public
