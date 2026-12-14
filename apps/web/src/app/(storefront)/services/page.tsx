@@ -17,12 +17,13 @@ type Dealer = {
 
 export default function ServicesPage() {
   const [dealers, setDealers] = useState<Dealer[]>([]);
+  const [loadError, setLoadError] = useState(false);
   const [selectedProvince, setSelectedProvince] = useState("ALL");
 
   useEffect(() => {
     apiFetch<Dealer[]>("/dealers")
       .then((list) => setDealers(Array.isArray(list) ? list : []))
-      .catch(() => setDealers([]));
+      .catch(() => setLoadError(true));
   }, []);
 
   const provinces = ["ALL", ...Array.from(new Set(dealers.map((d) => d.province || d.city).filter(Boolean)))];
@@ -48,11 +49,17 @@ export default function ServicesPage() {
             </p>
 
             <div className="flex flex-wrap items-center gap-4">
-              <a
-                href="#workshops"
-                className="bg-[#C9C5BD] hover:bg-[#F5F3EE] text-[#0B0B0C] text-xs font-semibold px-6 py-3.5 rounded-full shadow-lg transition-all inline-flex items-center gap-2"
+              <Link
+                href="/service"
+                className="bg-[#0066CC] hover:bg-[#3385D6] text-white text-xs font-semibold px-6 py-3.5 rounded-full shadow-lg transition-all inline-flex items-center gap-2"
               >
                 <Wrench className="w-4 h-4" />
+                <span>Đặt lịch bảo dưỡng trực tuyến</span>
+              </Link>
+              <a
+                href="#workshops"
+                className="bg-white/10 hover:bg-white/20 text-white text-xs font-semibold px-6 py-3.5 rounded-full border border-white/20 transition-all inline-flex items-center gap-2"
+              >
                 <span>Tìm xưởng dịch vụ gần bạn</span>
               </a>
               <a
@@ -219,6 +226,16 @@ export default function ServicesPage() {
             </div>
           </div>
 
+          {loadError && (
+            <div className="mb-4 rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
+              Không tải được danh sách xưởng dịch vụ. Vui lòng tải lại trang hoặc gọi hotline {LACVIET_INFO.hotline}.
+            </div>
+          )}
+          {!loadError && filteredDealers.length === 0 && (
+            <div className="mb-4 rounded-2xl border border-slate-200 bg-white p-4 text-sm text-slate-600">
+              Chưa có xưởng dịch vụ nào tại khu vực này — chọn “Tất cả khu vực” để xem toàn quốc.
+            </div>
+          )}
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             {filteredDealers.map((d) => (
               <div
@@ -240,6 +257,12 @@ export default function ServicesPage() {
                     <PhoneCall className="w-3.5 h-3.5" />
                     <span>{d.phone}</span>
                   </a>
+                  <Link
+                    href={`/service?dealerId=${d.id}`}
+                    className="px-4 py-2 rounded-full border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 transition-colors"
+                  >
+                    Đặt bảo dưỡng
+                  </Link>
                   <Link
                     href={`/test-drive?dealerId=${d.id}`}
                     className="px-4 py-2 rounded-full border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 transition-colors"

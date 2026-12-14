@@ -213,7 +213,12 @@ function ComparePanel({ vehicles, initialSlugs }: { vehicles: CatalogVehicle[]; 
       ) : (
         <p className="text-xs text-slate-500">Chọn ít nhất hai xe để thấy mục nào nhỉnh hơn.</p>
       )}
-      <div className="flex flex-wrap gap-3">
+      <div className="flex flex-wrap items-center gap-3">
+        {chosen.length >= 2 && (
+          <Link href={`/compare?models=${chosen.map((card) => card.slug).join(",")}`} className="rounded-full bg-[#0066CC] px-4 py-1.5 text-sm font-semibold text-white">
+            Mở trang so sánh chi tiết
+          </Link>
+        )}
         {chosen.map((card) => (
           <Link key={card.slug} href={`/finance?price=${card.priceVnd}`} className="text-sm font-semibold text-[#0066CC]">
             Trả góp {card.name}
@@ -442,6 +447,11 @@ function SearchPanel() {
           </li>
         ))}
       </ul>
+      {query.trim() && cards.length > 0 && (
+        <Link href={catalogSearchPath(query)} className="mt-3 inline-flex text-sm font-semibold text-[#0066CC]">
+          Xem tất cả kết quả cho “{query.trim()}”
+        </Link>
+      )}
     </div>
   );
 }
@@ -477,10 +487,23 @@ function TechPanel({ techId }: { techId: string | null }) {
         ))}
       </div>
       <h3 className="font-display text-3xl">{tech.label}</h3>
-      <p className="max-w-2xl text-sm leading-7 text-slate-600">{tech.summary}</p>
-      <Link href="/charging" className="inline-flex text-sm font-semibold text-[#0066CC]">
-        Mạng sạc VIETCHARGE
-      </Link>
+      <p className="max-w-2xl text-sm font-medium leading-7 text-slate-800">{tech.summary}</p>
+      <p className="max-w-2xl text-sm leading-7 text-slate-600">{tech.description}</p>
+      <ul className="grid gap-2 sm:grid-cols-2">
+        {tech.highlights.map((highlight) => (
+          <li key={highlight} className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm leading-6 text-slate-700">
+            {highlight}
+          </li>
+        ))}
+      </ul>
+      <div className="flex flex-wrap gap-4">
+        <Link href="/charging" className="inline-flex text-sm font-semibold text-[#0066CC]">
+          Mạng sạc VIETCHARGE
+        </Link>
+        <Link href="/vehicles" className="inline-flex text-sm font-semibold text-[#0066CC]">
+          Xem trang bị theo từng mẫu xe
+        </Link>
+      </div>
     </div>
   );
 }

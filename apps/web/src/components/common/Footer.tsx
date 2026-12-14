@@ -60,6 +60,7 @@ export function Footer() {
               <li><Link href="/dealers" className="hover:text-white transition">Tìm Showroom gần nhất</Link></li>
               <li><Link href="/charging" className="hover:text-white transition">Mạng lưới trạm sạc {LACVIET_INFO.chargingNetwork}</Link></li>
               <li><Link href="/services" className="hover:text-white transition">Dịch vụ bảo dưỡng định kỳ</Link></li>
+              <li><Link href="/service" className="hover:text-white transition">Đặt lịch bảo dưỡng trực tuyến</Link></li>
               <li><Link href="/test-drive" className="hover:text-white transition">Đăng ký lái thử 1:1</Link></li>
             </ul>
           </div>
@@ -76,7 +77,7 @@ export function Footer() {
             <p className="text-[11px] lg:text-xs text-slate-400 leading-relaxed">
               Hỗ trợ kỹ thuật, cứu hộ pin 24/7 và đặt hẹn tư vấn lái thử trực tiếp tại Showroom Lạc Việt EV toàn quốc.
             </p>
-            <p className="text-[11px] text-slate-500 mt-2">{LACVIET_INFO.email}</p>
+            <a href={`mailto:${LACVIET_INFO.email}`} className="mt-2 block text-[11px] text-slate-500 transition hover:text-white">{LACVIET_INFO.email}</a>
           </div>
         </div>
 

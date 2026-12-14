@@ -197,6 +197,7 @@ function MegaPanel({
         {menuId === "dich-vu" && (
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             <PanelLink href="/services" label="Bảo dưỡng & hậu mãi" onClick={onClose} />
+            <PanelLink href="/service" label="Đặt lịch bảo dưỡng" onClick={onClose} />
             <PanelLink href="/charging" label="Sạc VIETCHARGE" onClick={onClose} />
             <PanelLink href="/on-road" label="Dự toán lăn bánh" onClick={onClose} />
             <PanelButton label="Đăng ký lái thử" onClick={() => openTool("test-drive")} />
@@ -209,6 +210,10 @@ function MegaPanel({
           <div className="grid gap-3 sm:grid-cols-2">
             <PanelLink href="/cms/chinh-sach-bao-hanh" label="Chính sách bảo hành" onClick={onClose} />
             <PanelLink href="/cms/huong-dan-dat-coc" label="Hướng dẫn đặt cọc" onClick={onClose} />
+            <PanelLink href="/cms/thue-pin-va-tra-gop" label="Thuê pin & trả góp" onClick={onClose} />
+            <PanelLink href="/cms/chinh-sach-doi-xe-cu" label="Đổi xe cũ lấy xe mới" onClick={onClose} />
+            <PanelLink href="/cms/huong-dan-sac-pin" label="Hướng dẫn sạc pin" onClick={onClose} />
+            <PanelLink href="/cms/huong-dan-lai-thu" label="Hướng dẫn lái thử" onClick={onClose} />
             <PanelLink href="/recommend" label="Gợi ý chọn xe" onClick={onClose} />
           </div>
         )}

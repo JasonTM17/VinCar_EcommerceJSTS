@@ -1,11 +1,13 @@
 "use client";
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import { HERO_CAMPAIGNS, heroPriceLabel } from "@/lib/storefront-ui";
 import { useStorefront } from "@/components/storefront/storefront-context";
 
 export function CampaignHero() {
   const { vehicles, openTool } = useStorefront();
+  const router = useRouter();
   const [active, setActive] = useState(0);
   const current = HERO_CAMPAIGNS[active] ?? HERO_CAMPAIGNS[0];
 
@@ -43,7 +45,11 @@ export function CampaignHero() {
               <div className="mt-6 flex flex-wrap gap-3">
                 <button
                   type="button"
-                  onClick={() => openTool(campaign.primaryTool, { modelSlug: campaign.vehicleSlug })}
+                  onClick={() =>
+                    "primaryHref" in campaign && typeof campaign.primaryHref === "string"
+                      ? router.push(campaign.primaryHref)
+                      : openTool(campaign.primaryTool, { modelSlug: campaign.vehicleSlug })
+                  }
                   className="rounded-full bg-[#0066CC] px-5 py-2.5 text-sm font-semibold text-white"
                 >
                   {campaign.primaryLabel}
