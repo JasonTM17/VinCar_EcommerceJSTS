@@ -59,9 +59,12 @@ Node 24, pnpm 11, TypeScript 5.9. API: NestJS 11 + Prisma 6 + PostgreSQL 16
   directly). rm before cp or the stub shadows the real client.
 - Images publish to ghcr.io (`vincar-api`/`vincar-web`/`vincar-worker`) via the
   docker-publish workflow on release; OCI source labels link them to the repo.
-- Full production-like local stack: `docker compose -f docker-compose.prod.yml
-  up -d --build` (db, redis, migrate, api, worker, web; strict env guards fail
-  fast on missing secrets).
+- Full production-like local stack: copy `.env.prod.example` to `.env.prod`, fill
+  it in, then `docker compose -p autonova-prod -f docker-compose.prod.yml
+  --env-file .env.prod up -d --build` (db, redis, migrate, api, worker, web;
+  strict env guards fail fast on missing secrets — `config` errors out naming
+  each missing var). `.env*` at any depth is gitignored; only the examples are
+  committed.
 - Production: Render builds the api Dockerfile and Vercel builds the storefront
   natively on push to `main`; migrations run externally against the production
   database, not in the boot path.
