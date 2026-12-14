@@ -157,8 +157,15 @@ check("cancellation reverses the dealer accrual", !!reversal && reversal.amountV
 const overviewAfterReversal = await call("/selling/overview", { token: sellerToken });
 check("seller balance delta unchanged by the cancelled order", delta(overviewAfterReversal.json?.money?.balanceVnd, baseMoney.balanceVnd) === "1009612500", JSON.stringify(overviewAfterReversal.json?.money).slice(0, 120));
 
-// 11. payout lifecycle drains the available balance exactly once
-const availableBalance = overviewAfterReversal.json?.money?.balanceVnd;
+// 11. payout lifecycle drains the available balance exactly once.
+// Available = ledger balance minus payouts still PENDING/APPROVED (both fields
+// come from the same overview snapshot, so they are consistent by construction).
+const overviewMoney = overviewAfterReversal.json?.money;
+const availableBalance =
+  overviewMoney && typeof overviewMoney.balanceVnd === "string" && typeof overviewMoney.pendingPayoutsVnd === "string"
+    ? (BigInt(overviewMoney.balanceVnd) - BigInt(overviewMoney.pendingPayoutsVnd)).toString()
+    : undefined;
+const remainingPendingVnd = overviewMoney?.pendingPayoutsVnd;
 const payout = await call("/admin/payouts", { method: "POST", token: admin, body: { dealerId: DEALER, periodStart: new Date(Date.now() - 30 * 86_400_000).toISOString(), periodEnd: new Date().toISOString(), note: "e2e payout" } });
 check("payout covers the available balance", [200, 201].includes(payout.status) && typeof availableBalance === "string" && payout.json.amountVnd === availableBalance, `${payout.json?.amountVnd} vs ${availableBalance}`);
 const approve = await call(`/admin/payouts/${payout.json.id}/approve`, { method: "POST", token: admin });
@@ -169,7 +176,8 @@ const ledgerC = await call(`/admin/ledger?dealerId=${DEALER}`, { token: admin })
 const payoutEntry = ledgerC.json.find((e) => e.type === "PAYOUT" && e.payoutId === payout.json.id);
 check("payout debits the ledger", !!payoutEntry && payoutEntry.amountVnd === availableBalance && payoutEntry.direction === "DEBIT", JSON.stringify(payoutEntry).slice(0, 200));
 const balanceAfter = await call("/selling/overview", { token: sellerToken });
-check("seller balance drained to zero", balanceAfter.json?.money?.balanceVnd === "0", balanceAfter.json?.money?.balanceVnd);
+// After paying out the available balance, what remains is exactly the still-pending seed payout.
+check("seller available balance drained (raw ledger keeps the pending seed payout)", balanceAfter.json?.money?.balanceVnd === remainingPendingVnd, `${balanceAfter.json?.money?.balanceVnd} vs pending ${remainingPendingVnd}`);
 const payoutAgain = await call("/admin/payouts", { method: "POST", token: admin, body: { dealerId: DEALER, periodStart: new Date(Date.now() - 30 * 86_400_000).toISOString(), periodEnd: new Date().toISOString() } });
 check("second payout is refused without balance", payoutAgain.status === 400, `${payoutAgain.status} ${JSON.stringify(payoutAgain.json).slice(0, 120)}`);
 
@@ -208,7 +216,7 @@ check("finance csv export returns header and rows", financeCsv.status === 200 &&
 
 const sellerStats = await call("/selling/stats?months=6", { token: sellerToken });
 check("seller stats load with zero-filled series", sellerStats.status === 200 && sellerStats.json?.series?.length === 6 && !!sellerStats.json.totals && Array.isArray(sellerStats.json.topModels), JSON.stringify(sellerStats.json).slice(0, 300));
-check("seller stats balance reflects the drained ledger", sellerStats.json?.totals?.balanceVnd === "0", sellerStats.json?.totals?.balanceVnd);
+check("seller stats balance reflects the drained ledger", sellerStats.json?.totals?.balanceVnd === remainingPendingVnd, `${sellerStats.json?.totals?.balanceVnd} vs ${remainingPendingVnd}`);
 const sellerStatsForbidden = await call("/selling/stats?months=6", { token });
 check("seller stats require the seller role", sellerStatsForbidden.status === 403, String(sellerStatsForbidden.status));
 

@@ -223,11 +223,7 @@ export const REAL_GALLERY_VIEWS: Record<VehicleAssetSlug, RealPhotoView[]> = {
 };
 
 export const CAMPAIGN_ASSETS = {
-  stories: {
-    charging: { src: `${CAMPAIGN_DIR}/story-charging.webp`, width: 1000, height: 746, alt: "Trạm sạc nhanh VIETCHARGE 250kW" },
-    detail: { src: `${CAMPAIGN_DIR}/story-detail.webp`, width: 1000, height: 746, alt: "Chi tiết khí động học Lạc Việt EV" },
-    motion: { src: `${CAMPAIGN_DIR}/story-motion.webp`, width: 1000, height: 746, alt: "Lạc Việt EV vận hành trên đường trường" },
-  },
+  // `stories` was removed: no component read it since the video got its own poster.
   video: { src: "/assets/videos/ev-intro.mp4", poster: "/assets/videos/ev-intro-poster.webp" },
 };
 

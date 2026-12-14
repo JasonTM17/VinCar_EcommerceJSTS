@@ -215,7 +215,7 @@ function MegaPanel({
             <PanelLink href="/cms/huong-dan-sac-pin" label="Hướng dẫn sạc pin" onClick={onClose} />
             <PanelLink href="/cms/huong-dan-lai-thu" label="Đặt lịch lái thử" onClick={onClose} />
             <PanelLink href="/cms/cam-ket-dich-vu-showroom" label="Cam kết dịch vụ" onClick={onClose} />
-            <PanelLink href="/recommend" label="Gợi ý chọn xe" onClick={onClose} />
+            <PanelLink href="/recommend" label="Gợi ý chọn xe" onClick={onClose} hard />
           </div>
         )}
         {menuId === "ve-lac-viet" && (
@@ -223,7 +223,7 @@ function MegaPanel({
             <p className="text-sm leading-7 text-slate-600">Lạc Việt EV là showroom ô tô điện thuần Việt: cấu hình, dự toán và đặt cọc trên cùng một hành trình.</p>
             <div className="grid gap-3">
               <PanelLink href="/dealers" label="Hệ thống showroom" onClick={onClose} />
-              <PanelLink href="/recommend" label="Gợi ý chọn xe" onClick={onClose} />
+              <PanelLink href="/recommend" label="Gợi ý chọn xe" onClick={onClose} hard />
               <PanelButton label="Phim giới thiệu" onClick={() => openTool("intro-film")} />
               <PanelButton label="Không gian VR" onClick={() => openTool("vr-showroom")} />
             </div>
@@ -278,9 +278,20 @@ function segmentChip(active: boolean) {
   return active ? "rounded-full bg-slate-950 px-3 py-1 text-xs font-semibold text-white" : "rounded-full bg-slate-100 px-3 py-1 text-xs text-slate-600";
 }
 
-function PanelLink({ href, label, onClick }: { href: string; label: string; onClick: () => void }) {
+function PanelLink({ href, label, onClick, hard }: { href: string; label: string; onClick: () => void; hard?: boolean }) {
+  // `hard` renders a plain anchor so the browser creates a FRESH document for
+  // the target — required for /recommend, whose Permissions-Policy override
+  // (microphone=(self)) only applies at document load, not on soft navigation.
+  const className = "rounded-2xl border border-slate-200 px-4 py-3 text-sm font-semibold hover:border-[#0066CC]";
+  if (hard) {
+    return (
+      <a href={href} onClick={onClick} className={className}>
+        {label}
+      </a>
+    );
+  }
   return (
-    <Link href={href} onClick={onClick} className="rounded-2xl border border-slate-200 px-4 py-3 text-sm font-semibold hover:border-[#0066CC]">
+    <Link href={href} onClick={onClick} className={className}>
       {label}
     </Link>
   );

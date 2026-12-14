@@ -21,10 +21,11 @@ Mọi bước đều chạy được trên production với dữ liệu demo đ�
 ## Bề mặt tính năng theo vai trò
 
 **Người mua (storefront công khai)**
-- Catalogue 12 mẫu xe, 6 mẫu có model 3D GLB tương tác; showroom VR 360° nhúng theo từng đại lý
+- Catalogue 12 mẫu xe, 6 mẫu có model 3D GLB tương tác đổi màu trực tiếp; showroom VR nhúng theo từng đại lý (stage 3D nội bộ `/vr/<id>` của showroom, mở từ công cụ **Showroom VR** trên header)
+- Phim giới thiệu Lạc Việt EV (`ev-intro.mp4` + poster riêng): nút phát/dừng và tắt tiếng ngay trên khối trang chủ, dialog toàn màn hình từ header, tôn trọng `prefers-reduced-motion`, khai báo `VideoObject` JSON-LD duy nhất ở trang chủ
 - Configurator đầy đủ: trim, màu ngoại thất, gói thuê pin (Tiêu chuẩn 1,9 tr/tháng · Mở rộng 2,9 tr/tháng), phụ kiện chính hãng — sao chép liên kết cấu hình chia sẻ được
 - Thanh toán cọc: coupon, mã giới thiệu, trừ tiền trade-in; mock-payment demo một chạm trên production
-- Chatbot tư vấn AI có trích nguồn, đề xuất xe theo nhu cầu tự nhiên (`/recommend`), CMS tin tức/chính sách
+- Chatbot tư vấn AI có trích nguồn, đề xuất xe theo nhu cầu tự nhiên (`/recommend`) — nhập tay hoặc **tìm bằng giọng nói tiếng Việt** (Web Speech API vi-VN, mic chỉ bật ở `/recommend`; trình duyệt không hỗ trợ thì nút tự ẩn), CMS tin tức/chính sách
 - Trang cá nhân `/me`: đơn cọc, lái thử, lịch bảo dưỡng, trade-in, referral, đánh giá, thông báo, tài chính
 
 **Người bán / quản lý đại lý (`/seller`)**
@@ -32,7 +33,7 @@ Mọi bước đều chạy được trên production với dữ liệu demo đ�
 
 **Quản trị viên (`/admin`)**
 - Finance insights đa chiều: provider × trạng thái thanh toán, model-trim, hình thức pin, trade-in, coupon/campaign/referral — export CSV long-format
-- Marketing (banner/coupon/campaign), catalog, CMS + knowledge base RAG, feature flags, audit log, dealers/sellers, operations
+- Marketing (banner/coupon/campaign), catalog, CMS + knowledge base RAG, feature flags, audit log, dealers/sellers, định giá xe cũ (`/admin/trade-in`), operations
 - Trợ lý AI admin phân tích số liệu kinh doanh 30 ngày thật kèm trích dẫn
 
 ## AI/RAG — cấu hình chuyên sâu ba vai trò

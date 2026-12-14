@@ -35,7 +35,7 @@ test("isSpeechRecognitionSupported reflects the picked constructor", () => {
 test("speechErrorMessage maps every known code to its exact Vietnamese copy", () => {
   assert.equal(
     speechErrorMessage("not-allowed"),
-    "Trình duyệt đã chặn quyền microphone. Hãy cho phép mic trong cài đặt trình duyệt rồi thử lại.",
+    "Trình duyệt đã chặn quyền microphone — cho phép mic trong cài đặt trình duyệt, rồi mở lại trang này trực tiếp (tải lại trang) để được áp dụng.",
   );
   assert.equal(speechErrorMessage("service-not-allowed"), speechErrorMessage("not-allowed"));
   assert.equal(speechErrorMessage("audio-capture"), "Không tìm thấy microphone trên thiết bị này.");

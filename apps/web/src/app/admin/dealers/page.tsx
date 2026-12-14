@@ -138,7 +138,8 @@ export default function AdminDealersPage() {
     <Form.Item
       name="vrUrl"
       label="Đường dẫn showroom VR"
-      extra={extra ?? "Đường dẫn nhúng trong công cụ Showroom VR, ví dụ /vr/<id-showroom> hoặc URL bên ngoài. Để trống để xóa."}
+      extra={extra ?? "Đường dẫn nhúng trong công cụ Showroom VR, ví dụ /vr/<id-showroom> hoặc URL https bên ngoài. Để trống để xóa."}
+      rules={[{ pattern: /^(|\/(?!\/)[^\s]*|https:\/\/[^\s]+)$/, message: "Chỉ nhận đường dẫn nội bộ (/vr/...) hoặc URL https:// hợp lệ" }]}
     >
       <Input maxLength={500} placeholder="/vr/dealer-hcm" allowClear />
     </Form.Item>

@@ -89,6 +89,27 @@ describe('PromotionsController', () => {
     expect(findMany).toHaveBeenCalledWith(expect.objectContaining({ take: 100 }));
   });
 
+  it('public list selects storefront fields only and requires a PUBLISHED model', () => {
+    controller.listActive('m1');
+    expect(findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ models: { some: { modelId: 'm1', model: { status: 'PUBLISHED' } } } }),
+        select: expect.objectContaining({ id: true, code: true, discountType: true, endsAt: true }),
+      }),
+    );
+    // no join rows leak to the public payload
+    const call = findMany.mock.calls[0][0] as Record<string, unknown>;
+    expect(call.include).toBeUndefined();
+    expect(call.select).not.toHaveProperty('models');
+    expect(call.select).not.toHaveProperty('excludedTrims');
+  });
+
+  it('public list without modelId does not filter by model', () => {
+    controller.listActive();
+    const call = findMany.mock.calls[0][0] as Record<string, unknown>;
+    expect(call.where).not.toHaveProperty('models');
+  });
+
   it('denies non-ADMIN on admin promotion endpoints', () => {
     expect(() => controller.listAll({ role: 'CUSTOMER' })).toThrow(ForbiddenException);
     expect(() => controller.create({ sub: 'x', role: 'DEALER_MANAGER' }, {} as never)).toThrow(ForbiddenException);

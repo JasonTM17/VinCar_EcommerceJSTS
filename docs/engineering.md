@@ -31,8 +31,17 @@ Node 24, pnpm 11, TypeScript 5.9. API: NestJS 11 + Prisma 6 + PostgreSQL 16
 - `pnpm --filter @autonova/api test` — jest; `pnpm --filter @autonova/web test`
   — Node test runner. Single suite: `pnpm --filter @autonova/api exec jest
   src/rag/rag-index.service.spec.ts`.
-- `pnpm test:e2e` — live chain against a running seeded API; single script:
-  `node scripts/e2e-rag.mjs`.
+- `pnpm test:e2e` — live chain of 10 `scripts/e2e-*.mjs` journeys against a running
+  seeded API (checkout, presales, rate-limit, chat, chat-cms, rag, marketing,
+  vehicle-color, paint-polish, paint-polish2). One at a time: `node scripts/e2e-rag.mjs`.
+  `e2e-rate-limit.mjs` is the exception — it spawns its own API on :4100 from
+  `apps/api/dist/main.js`, so build first and keep :4100 free;
+  `e2e-vehicle-color`/`e2e-paint-polish*` also need `WEB_URL` (a dev web, e.g. :3100).
+  The chain does not exercise the Web-Speech mic on `/recommend`, the intro-film
+  dialog/poster, `/vr/<id>`, or `/admin/trade-in` — those are covered by
+  `apps/web/src/lib/speech.test.mjs` + `security-headers.test.mjs`.
+- `node apps/web/scripts/make-intro-poster.mjs [--seek 5]` — regenerates the intro
+  film poster (requires ffmpeg on PATH).
 - `scripts/stop-api.ps1` / `scripts/stop-api.cjs` and `scripts/stop-web.ps1` —
   stop local Windows servers before Prisma generate or `.next` rebuilds.
 
@@ -89,6 +98,9 @@ with `vi-VN` formatting; antd Table `locale.emptyText` via `TableEmpty`.
 - Never commit `plans/`, local `AGENTS.md`/`CLAUDE.md`, `.env*`, dumps/logs.
 - Never widen `RAG_MIN_HYBRID_SCORE` or lower a threshold to make tests green.
 - Never bypass `sanitizeBlocks` when writing CMS content.
+- Never move the `/vr/:path*` or `/recommend` header rules above the `/:path*`
+  catch-all in `apps/web/next.config.mjs` — later rules win per key and
+  `security-headers.test.mjs` fails if the order flips.
 
 ## Docs
 `README.md` (quick start, demo data, feature tour), `docs/architecture.md` (module

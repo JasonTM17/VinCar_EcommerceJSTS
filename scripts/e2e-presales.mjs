@@ -154,8 +154,10 @@ check("slot booked count never exceeds capacity", raceSlotAfter.booked === 1 && 
 const finalDispatch = await call("/admin/outbox/dispatch", { method: "POST", token: adminToken });
 check("dispatch drains remaining events", [200, 201].includes(finalDispatch.status), JSON.stringify(finalDispatch.json));
 
-const bookingNotifications = await call("/me/notifications", { token });
-check("booking notification delivered", bookingNotifications.json.some((n) => n.type === "TEST_DRIVE_BOOKED"), JSON.stringify(bookingNotifications.json).slice(0, 200));
+// GET /me/notifications is paginated: { data, unreadCount, meta }.
+const bookingNotifications = await call("/me/notifications?limit=50", { token });
+const bookingRows = bookingNotifications.json?.data ?? bookingNotifications.json;
+check("booking notification delivered", bookingRows.some((n) => ["TEST_DRIVE_CONFIRMED", "TEST_DRIVE_BOOKED"].includes(n.type)), JSON.stringify(bookingRows.map((r) => r.type)).slice(0, 200));
 
 console.log(`\nRESULT: ${pass} passed, ${fail} failed`);
 process.exit(fail === 0 ? 0 : 1);

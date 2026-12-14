@@ -28,7 +28,8 @@ export default function RecommendPage() {
     const seq = ++requestSeq.current;
     setLoading(true);
     setError("");
-    setResult(null);
+    // Keep the previous result visible while loading / on error (e.g. 429) —
+    // only a successful response replaces it.
     try {
       const response = await apiFetch<VehicleRecommendationResponse>("/recommendations", {
         method: "POST",
@@ -57,13 +58,16 @@ export default function RecommendPage() {
 
   // Voice input: nói nhu cầu, AI tự điền và tìm xe ngay khi hết câu.
   const [voiceInterim, setVoiceInterim] = useState("");
+  const [voiceTruncated, setVoiceTruncated] = useState(false);
   const voice = useVoiceInput({
     onInterim: (text) => setVoiceInterim(text),
     onFinal: (transcript) => {
       setVoiceInterim("");
       // Merge with anything the user already typed instead of clobbering it.
       const base = need.trim();
-      const merged = (base ? `${base} ${transcript}` : transcript).slice(0, 600);
+      const full = base ? `${base} ${transcript}` : transcript;
+      const merged = full.slice(0, 600);
+      setVoiceTruncated(full.length > 600);
       setNeed(merged);
       void runSearch(merged);
     },
@@ -138,6 +142,9 @@ export default function RecommendPage() {
             <span>{need.length}/600 ký tự</span>
           </div>
           {voice.error ? <p className="mt-1 text-[11px] font-medium text-red-600">{voice.error}</p> : null}
+          {voiceTruncated ? (
+            <p className="mt-1 text-[11px] font-medium text-amber-600">Giọng nói bị cắt ở 600 ký tự — phần thừa không được gửi đi.</p>
+          ) : null}
 
           <div className="mt-5 flex items-center justify-end gap-2">
             {voice.supported && (

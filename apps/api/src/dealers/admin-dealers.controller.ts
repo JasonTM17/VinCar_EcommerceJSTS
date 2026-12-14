@@ -15,35 +15,30 @@ const VR_URL_PATTERN = /^(\/(?!\/)[^\s]*|https:\/\/[^\s]+)$/;
 const VR_URL_UPDATE_PATTERN = /^(|\/(?!\/)[^\s]*|https:\/\/[^\s]+)$/;
 const VR_URL_MESSAGE = 'vrUrl phải là đường dẫn nội bộ (/vr/...) hoặc URL https:// hợp lệ.';
 
-/** @IsOptional() alone also lets explicit null through; reject it at the pipe. */
-const notNull = () => ValidateIf((_, value) => value !== null && value !== undefined);
-
-class CreateDealerDto {
-  @notNull()
+export class CreateDealerDto {
+  // Plain @IsString() already rejects both null and undefined with a 400 —
+  // do NOT add a ValidateIf here: a false condition skips ALL validators on
+  // the property, so a missing field would reach Prisma and surface as a 500.
   @IsString()
   @MinLength(1)
   @MaxLength(200)
   name!: string;
 
-  @notNull()
   @IsString()
   @MinLength(1)
   @MaxLength(120)
   province!: string;
 
-  @notNull()
   @IsString()
   @MinLength(1)
   @MaxLength(120)
   city!: string;
 
-  @notNull()
   @IsString()
   @MinLength(1)
   @MaxLength(300)
   address!: string;
 
-  @notNull()
   @IsString()
   @MinLength(1)
   @MaxLength(40)

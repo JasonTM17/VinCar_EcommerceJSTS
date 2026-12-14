@@ -30,7 +30,10 @@ function contentSecurityPolicy(frameAncestors = "'none'") {
     "form-action 'self'",
     "object-src 'none'",
     // The Showroom VR dialog embeds a dealer's vrUrl: the in-app /vr/<id> stage
-    // (same-origin) or an external https 360-tour provider.
+    // (same-origin) or an external https 360-tour provider. NOTE: bare https:
+    // deliberately allows ANY https host as a frame source — vrUrl is
+    // admin-controlled and scheme-validated (server + client), so narrow to
+    // specific provider hosts here if that ever changes.
     "frame-src 'self' https:",
     // https://vercel.com is the Vercel Blob client-upload data plane: trade-in
     // photo bytes travel browser → that API directly (never through this

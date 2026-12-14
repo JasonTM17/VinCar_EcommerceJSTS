@@ -28,8 +28,12 @@ vài phút.
 Đường dẫn demo gợi ý sau khi đăng nhập admin:
 - `/admin` — cockpit tổng quan
 - `/admin/finance` — thống kê tài chính chi tiết (doanh thu, hoa hồng, payout, refund, coupon/campaign, theo model xe/hình thức pin) + export CSV
+- `/admin/analytics` — doanh thu/đơn theo thời gian; `/admin/reviews` — kiểm duyệt đánh giá đã mua
+- `/admin/trade-in` — hàng đợi định giá xe cũ: nhận việc, chuyển bước thẩm định, gửi offer credit, từ chối
+- `/admin/dealers` — danh sách showroom + sửa `vrUrl` (`/vr/<id>` của chính showroom hoặc URL https 360° bên ngoài)
 - `/admin/assistant` — trợ lý AI cho quản trị (hỏi về số liệu 30 ngày, chính sách)
 - `/admin/feature-flags` — bật/tắt RAG, xem trạng thái index tri thức, nút reindex
+- `/admin/catalog`, `/admin/marketing`, `/admin/cms`, `/admin/sellers`, `/admin/audit`, `/admin/operations` — CRUD/duyệt tương ứng; `/seller` — KPI đại lý
 
 ### Khách hàng (CUSTOMER / người mua)
 
@@ -41,7 +45,8 @@ vài phút.
 Đường dẫn demo gợi ý:
 - `/me` — tổng quan tài chính cá nhân, đơn hàng, thanh toán (thành công/thất bại/hết hạn), tư vấn AI cho người mua
 - `/vehicles` → chọn xe → `/configurator` → checkout đặt cọc bằng mock payment
-- Chatbot góc phải — hỏi kiến thức xe/pin/thuê pin/bảo hành (RAG)
+- `/recommend` — mô tả nhu cầu bằng chữ, hoặc bấm micro để **nói** (Chrome/Edge; trình duyệt không hỗ trợ thì nút tự ẩn) → AI điền và tìm xe ngay, kết quả kèm lý do khớp
+- Header → **Phim giới thiệu** — xem phim ngắn của hãng; Chatbot góc phải — hỏi kiến thức xe/pin/thuê pin/bảo hành (RAG)
 
 ### Nhân viên bán hàng (SELLER)
 
@@ -87,6 +92,8 @@ dữ liệu showroom khác — demo phân quyền dealer-scope).
   đợi email (outbox) của dữ liệu seed đều đã đánh dấu xử lý nên không phát
   sinh email thật.
 - Thanh toán demo dùng mock gateway (`MOCK_PAYMENTS_ENABLED=true`) — không
-  tiền thật. Webhook VNPAY/VietQR trong dữ liệu seed chỉ là lịch sử mô phỏng.
+  tiền thật, không có SDK/khoá riêng của VNPAY hay VietQR: nhãn provider
+  vnpay/vietqr trong dữ liệu seed chỉ là lịch sử mô phỏng, mọi webhook đều
+  đi qua `POST /api/v1/webhooks/payments/mock` (HMAC-SHA256, header `x-signature`).
 - Nếu cần reset lại dữ liệu demo: chạy lại seed là đủ (seed hội tụ, không
   nhân bản), hoặc khôi phục bản backup trước seed.

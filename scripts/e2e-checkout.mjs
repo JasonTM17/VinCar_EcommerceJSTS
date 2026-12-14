@@ -173,20 +173,24 @@ const mockRepeat = await call(`/payments/${browserPaymentId}/mock-pay`, { method
 check("mock checkout repeat is idempotent", [200, 201].includes(mockRepeat.status) && mockRepeat.json.alreadyPaid === true, JSON.stringify(mockRepeat.json));
 
 // 21. transactional outbox -> notifications
-const notificationsBefore = await call("/me/notifications", { token });
+// GET /me/notifications is paginated: { data, unreadCount, meta }.
+const notificationsBefore = await call("/me/notifications?limit=50", { token });
+const beforeRows = notificationsBefore.json?.data ?? notificationsBefore.json;
 const dispatch = await call("/admin/outbox/dispatch", { method: "POST", token: adminLogin.json.token });
 check("outbox dispatch processes events", [200, 201].includes(dispatch.status) && dispatch.json.processed >= 1, JSON.stringify(dispatch.json));
 
-const notificationsAfter = await call("/me/notifications", { token });
+const notificationsAfter = await call("/me/notifications?limit=50", { token });
+const afterRows = notificationsAfter.json?.data ?? notificationsAfter.json;
 // The list is capped, so compare the newest entry's timestamp rather than the length.
-const beforeLatest = notificationsBefore.json[0]?.createdAt ?? "";
-const afterLatest = notificationsAfter.json[0]?.createdAt ?? "";
+const beforeLatest = beforeRows[0]?.createdAt ?? "";
+const afterLatest = afterRows[0]?.createdAt ?? "";
 check("notifications created from outbox", afterLatest > beforeLatest, `${beforeLatest} -> ${afterLatest}`);
-check("payment notification present", notificationsAfter.json.some((n) => n.type === "PAYMENT_SUCCEEDED"), JSON.stringify(notificationsAfter.json).slice(0, 200));
-check("order notification present", notificationsAfter.json.some((n) => n.type === "ORDER_CREATED"));
+// The inbox row for a paid deposit is ORDER_DEPOSIT_PAID (PAYMENT_SUCCEEDED is the email/audit event type).
+check("payment notification present", afterRows.some((n) => n.type === "ORDER_DEPOSIT_PAID"), JSON.stringify(afterRows.map((r) => r.type)).slice(0, 200));
+check("order notification present", afterRows.some((n) => n.type === "ORDER_CREATED"));
 
-const readOne = await call(`/me/notifications/${notificationsAfter.json[0].id}/read`, { method: "POST", token });
-check("notification marked read", [200, 201].includes(readOne.status) && readOne.json.read === true, JSON.stringify(readOne.json));
+const readOne = await call(`/me/notifications/${afterRows[0].id}/read`, { method: "POST", token });
+check("notification marked read", [200, 201].includes(readOne.status) && Boolean(readOne.json.readAt), JSON.stringify(readOne.json));
 
 const dispatchAgain = await call("/admin/outbox/dispatch", { method: "POST", token: adminLogin.json.token });
 check("outbox dispatch is idempotent", dispatchAgain.json.processed === 0, JSON.stringify(dispatchAgain.json));
@@ -224,7 +228,9 @@ const releasedUnit = unitsAfterCancel.json.find((u) => u.id === unit.json.id);
 check("cancellation returns allocated unit to stock", releasedUnit?.status === "IN_STOCK", JSON.stringify(releasedUnit));
 
 const release = await call("/admin/inventory/release-expired", { method: "POST", token: adminLogin.json.token });
-check("release-expired is safe when nothing expired", [200, 201].includes(release.status) && release.json.released === 0, JSON.stringify(release.json));
+check("release-expired is safe to run (seeded demo holds may drain)", [200, 201].includes(release.status) && typeof release.json.released === "number", JSON.stringify(release.json));
+const releaseAgain = await call("/admin/inventory/release-expired", { method: "POST", token: adminLogin.json.token });
+check("release-expired is idempotent when nothing is left expired", [200, 201].includes(releaseAgain.status) && releaseAgain.json.released === 0, JSON.stringify(releaseAgain.json));
 
 // 23. audit trail for the changes made above
 const audit = await call("/admin/audit-logs", { token: adminLogin.json.token });

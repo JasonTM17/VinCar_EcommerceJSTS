@@ -1,6 +1,9 @@
+import { plainToInstance } from 'class-transformer';
+import { validate } from 'class-validator';
+
 import { PrismaService } from '../prisma/prisma.service';
 
-import { AdminDealersController } from './admin-dealers.controller';
+import { AdminDealersController, CreateDealerDto } from './admin-dealers.controller';
 import { AuditService } from '../audit/audit.service';
 
 function makeController() {
@@ -190,5 +193,28 @@ describe('AdminDealersController update', () => {
     await expect(controller.update(admin, 'dealer-1', { vrUrl: 'javascript:alert(1)' })).rejects.toThrow('vrUrl');
     await expect(controller.update(admin, 'dealer-1', { vrUrl: '//evil.example.com' })).rejects.toThrow('vrUrl');
     expect(tx.dealer.update).not.toHaveBeenCalled();
+  });
+});
+
+describe('CreateDealerDto pipe validation (400 before any DB write)', () => {
+  it('rejects a missing or empty required field instead of reaching Prisma (500)', async () => {
+    for (const body of [{}, { name: 'X' }, { name: '', province: 'Ha Noi', city: 'Ha Noi', address: '1', phone: '0900' }, { name: null }]) {
+      const errors = await validate(plainToInstance(CreateDealerDto, body));
+      expect(errors.length).toBeGreaterThan(0);
+    }
+  });
+
+  it('rejects a non-URL vrUrl scheme at the pipe', async () => {
+    const errors = await validate(
+      plainToInstance(CreateDealerDto, { name: 'X', province: 'p', city: 'c', address: 'a', phone: '0', vrUrl: 'javascript:alert(1)' }),
+    );
+    expect(errors.some((e) => e.property === 'vrUrl')).toBe(true);
+  });
+
+  it('accepts the full valid payload', async () => {
+    const errors = await validate(
+      plainToInstance(CreateDealerDto, { name: 'X', province: 'p', city: 'c', address: 'a', phone: '0', vrUrl: '/vr/dealer-1' }),
+    );
+    expect(errors).toHaveLength(0);
   });
 });

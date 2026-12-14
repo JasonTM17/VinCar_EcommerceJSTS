@@ -21,9 +21,23 @@ export class PromotionsController {
         status: 'ACTIVE',
         startsAt: { lte: now },
         endsAt: { gte: now },
-        ...(modelId ? { models: { some: { modelId } } } : {}),
+        // A promotion attached to an archived model must not surface on the
+        // storefront, even when ?modelId= names it explicitly.
+        ...(modelId ? { models: { some: { modelId, model: { status: 'PUBLISHED' } } } } : {}),
       },
-      include: { models: true, excludedTrims: true },
+      // Public read: only the storefront-facing fields, never the raw
+      // models/excludedTrims join rows.
+      select: {
+        id: true,
+        code: true,
+        name: true,
+        description: true,
+        discountType: true,
+        discountValue: true,
+        maxDiscountVnd: true,
+        minVehiclePriceVnd: true,
+        endsAt: true,
+      },
       orderBy: { createdAt: 'desc' },
       take: 100,
     });

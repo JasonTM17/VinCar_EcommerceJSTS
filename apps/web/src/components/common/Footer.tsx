@@ -48,7 +48,7 @@ export function Footer() {
               <li><Link href="/on-road" className="hover:text-white transition">Dự toán giá lăn bánh</Link></li>
               <li><Link href="/finance" className="hover:text-white transition">Bảng tính trả góp</Link></li>
               <li><Link href="/trade-in" className="hover:text-white transition">Thu cũ đổi mới</Link></li>
-              <li><Link href="/recommend" className="hover:text-white transition">Gợi ý xe theo nhu cầu</Link></li>
+              <li><a href="/recommend" className="hover:text-white transition">Gợi ý xe theo nhu cầu</a></li>
               <li><Link href="/compare" className="hover:text-white transition">So sánh các dòng xe</Link></li>
               <li><Link href="/me" className="hover:text-white transition">Quản lý đơn hàng &amp; Hoàn cọc</Link></li>
             </ul>

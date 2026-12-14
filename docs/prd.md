@@ -15,7 +15,7 @@ Nền tảng thương mại điện tử O2O cho xe điện: nghiên cứu → c
 
 ## Scope đã hiện thực
 
-**Catalog & storefront** — 12 mẫu xe (PUBLISHED/ARCHIVED), trims với giá/tầm/công suất, màu ngoại thất, 6 model 3D GLB tương tác đổi màu trực tiếp, showroom VR 360° nhúng theo đại lý, SEO đầy đủ (JSON-LD, sitemap, OG image), accessories aggregate theo trim, compare tới 3 xe, đề xuất xe bằng ngôn ngữ tự nhiên.
+**Catalog & storefront** — 12 mẫu xe (PUBLISHED/ARCHIVED), trims với giá/tầm/công suất, màu ngoại thất, 6 model 3D GLB tương tác đổi màu trực tiếp, showroom VR 360° nhúng theo đại lý, SEO đầy đủ (JSON-LD, sitemap, OG image), accessories aggregate theo trim, compare tới 3 xe, đề xuất xe bằng ngôn ngữ tự nhiên (nhập tay hoặc giọng nói vi-VN trên `/recommend`), phim giới thiệu ngắn (poster riêng, dialog trong header, nút phát/tạm dừng và tắt tiếng trên trang chủ, tôn trọng reduced-motion, `VideoObject` JSON-LD chỉ ở trang chủ).
 
 **Commerce** — configurator (trim/màu/pin/phụ kiện/bảo hiểm), báo giá snapshot, đặt cọc 10% số net, coupon (basis points + cap), trade-in credit (atomic consumption), referral attribution, mock payments demo + webhook HMAC-SHA256 dùng chung (`POST /webhooks/payments/mock`, header `x-signature`); nhãn provider vnpay/vietqr trong dữ liệu demo chỉ là lịch sử mô phỏng, chưa tích hợp SDK/ký riêng của VNPAY/VietQR, refunds có approve/reject, inventory reservation có expiry release.
 

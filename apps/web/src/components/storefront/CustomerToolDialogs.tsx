@@ -113,9 +113,12 @@ function VrPanel({ onClose }: { onClose: () => void }) {
             allow="xr; fullscreen; gyroscope; accelerometer"
             allowFullScreen
             loading="lazy"
-            // No allow-same-origin: the embed never needs our cookies/storage,
-            // and scripts+same-origin together would be a sandbox escape.
-            sandbox="allow-scripts allow-forms allow-popups"
+            // Our own /vr/<id> stage is trusted same-origin content and needs
+            // allow-same-origin so its API calls are not CORS-blocked from the
+            // opaque sandbox origin. External https 360-tour providers stay on
+            // the strict sandbox — scripts+same-origin together would be a
+            // sandbox escape for untrusted content.
+            sandbox={dealer.vrUrl.startsWith("/") ? "allow-scripts allow-same-origin allow-forms allow-popups" : "allow-scripts allow-forms allow-popups"}
             className="h-80 w-full rounded-2xl border-0 sm:h-[60vh]"
           />
           <a href={dealer.vrUrl} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-6 items-center text-sm font-semibold text-[#0066CC]">

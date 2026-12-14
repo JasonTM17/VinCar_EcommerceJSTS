@@ -38,10 +38,13 @@ export default function VrShowroomPage({ params }: { params: Promise<{ dealerId:
         if (cancelled) return;
         const rows = Array.isArray(res?.data) ? res.data : [];
         const capable = rows.filter((row) => hasGlbModel(row.slug));
-        // Unknown-but-capable slugs sort after the curated lineup instead of first.
-        const ordered = [...capable].sort(
-          (a, b) => (LINEUP_ORDER.indexOf(a.slug) ?? Number.MAX_SAFE_INTEGER) - (LINEUP_ORDER.indexOf(b.slug) ?? Number.MAX_SAFE_INTEGER),
-        );
+        // Unknown-but-capable slugs sort AFTER the curated lineup (indexOf
+        // returns -1, so map it to +Infinity instead of leaving it at -1).
+        const rank = (slug: string) => {
+          const index = LINEUP_ORDER.indexOf(slug);
+          return index === -1 ? Number.MAX_SAFE_INTEGER : index;
+        };
+        const ordered = [...capable].sort((a, b) => rank(a.slug) - rank(b.slug));
         setLineup(ordered);
       })
       .catch(() => undefined);

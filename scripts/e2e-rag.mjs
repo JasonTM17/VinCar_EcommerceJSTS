@@ -62,8 +62,24 @@ try {
   const ragStatusForbidden = await call("/admin/rag/status", { token: customer });
   check("customer cannot read RAG index status", ragStatusForbidden.status === 403, String(ragStatusForbidden.status));
 
-  // 2. Baseline: flag OFF keeps the deterministic rule-based chatbot.
+  // 1b. The PUBLIC flags mirror: anonymous-readable, key+enabled only, and it
+  // tracks admin toggles — this is the contract the storefront gates rely on.
+  const publicFlagsAnon = await call("/feature-flags");
+  check(
+    "public GET /feature-flags is anonymous 200 with key+enabled only",
+    publicFlagsAnon.status === 200 &&
+      Array.isArray(publicFlagsAnon.json) &&
+      publicFlagsAnon.json.every((f) => Object.keys(f).sort().join(",") === "enabled,key"),
+    JSON.stringify(publicFlagsAnon.json).slice(0, 200),
+  );
   check("RAG chat flag turns off", await setFlag("RAG_CHAT_ENABLED", false));
+  const publicAfterOff = await call("/feature-flags");
+  const chatFlagRow = Array.isArray(publicAfterOff.json) ? publicAfterOff.json.find((f) => f.key === "RAG_CHAT_ENABLED") : null;
+  check("public mirror reflects the flag toggle", publicAfterOff.status === 200 && chatFlagRow?.enabled === false, JSON.stringify(chatFlagRow));
+  check("RAG chat flag turns back on", await setFlag("RAG_CHAT_ENABLED", true));
+
+  // 2. Baseline: flag OFF keeps the deterministic rule-based chatbot.
+  check("RAG chat flag turns off (baseline)", await setFlag("RAG_CHAT_ENABLED", false));
   const legacy = await call("/chat/messages", { method: "POST", body: { message: "Bảo hành pin xe điện như thế nào?" } });
   check(
     "flag off keeps the deterministic reply without citations",
