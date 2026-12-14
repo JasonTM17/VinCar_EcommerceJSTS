@@ -51,7 +51,8 @@ jobs:
       - name: Resolve tags
         id: meta
         run: |
-          IMAGE="ghcr.io/${{ github.repository_owner }}/vincar-${{ matrix.service }}"
+          OWNER=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
+          IMAGE="ghcr.io/$OWNER/vincar-${{ matrix.service }}"
           if [ "${{ github.event_name }}" = "release" ]; then
             VERSION="${{ github.event.release.tag_name }}"
           else
@@ -83,7 +84,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           PKG="vincar-${{ matrix.service }}"
-          OWNER="${{ github.repository_owner }}"
+          OWNER=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
           for path in "/user/packages/container/$PKG/visibility" "/users/$OWNER/packages/container/$PKG/visibility"; do
             if gh api -X PATCH "$path" -f visibility=public --silent; then
               echo "visibility=public set via $path"
