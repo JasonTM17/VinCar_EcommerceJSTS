@@ -8,9 +8,16 @@ on:
 permissions:
   contents: read
 
+# Cancel superseded runs on the same ref so a quick follow-up push does not
+# waste minutes on a pipeline whose result no longer matters.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   quality:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     env:
       DATABASE_URL: postgresql://ci:ci@localhost:5432/ci
     steps:
