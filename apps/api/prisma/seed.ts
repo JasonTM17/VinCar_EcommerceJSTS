@@ -541,6 +541,7 @@ async function main() {
       city: 'TP. Hồ Chí Minh',
       address: 'Tầng B1, TTTM Vincom Center Landmark 81, 720A Điện Biên Phủ, Phường 22, Bình Thạnh',
       phone: '1900 26 02 88',
+      vrUrl: '/vr/dealer-hcm',
     },
     create: {
       id: 'dealer-hcm',
@@ -549,6 +550,7 @@ async function main() {
       city: 'TP. Hồ Chí Minh',
       address: 'Tầng B1, TTTM Vincom Center Landmark 81, 720A Điện Biên Phủ, Phường 22, Bình Thạnh',
       phone: '1900 26 02 88',
+      vrUrl: '/vr/dealer-hcm',
     },
   });
 
@@ -604,10 +606,13 @@ async function main() {
   ];
 
   for (const d of dealersList) {
+    // Every showroom ships its own embedded VR stage (/vr/<dealerId>) so the
+    // header VR tool always opens real interactive content in the demo.
+    const vrUrl = `/vr/${d.id}`;
     await prisma.dealer.upsert({
       where: { id: d.id },
-      update: { name: d.name, address: d.address, phone: d.phone },
-      create: d,
+      update: { name: d.name, address: d.address, phone: d.phone, vrUrl },
+      create: { ...d, vrUrl },
     });
   }
 

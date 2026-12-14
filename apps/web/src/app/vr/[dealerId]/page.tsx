@@ -1,0 +1,94 @@
+"use client";
+
+import { use, useEffect, useState } from "react";
+import { apiFetch } from "@/lib/api";
+import { PaintStage3D } from "@/components/vehicles/PaintStage3D";
+import { hasGlbModel } from "@/lib/vehicle-3d";
+
+type DealerRow = { id: string; name: string; city: string; address: string };
+type VehicleRow = { slug: string; name: string };
+
+const LINEUP_ORDER = ["lv-sport-gt", "lv-urban-c5", "lv-5-suv", "lv-mini-m4", "lv-7-mpv", "lv-cargo-v9"];
+
+export default function VrShowroomPage({ params }: { params: Promise<{ dealerId: string }> }) {
+  const { dealerId } = use(params);
+  const [dealer, setDealer] = useState<DealerRow | null>(null);
+  const [lineup, setLineup] = useState<VehicleRow[]>([]);
+  const [slug, setSlug] = useState(LINEUP_ORDER[0]);
+
+  useEffect(() => {
+    let cancelled = false;
+    apiFetch<DealerRow[]>("/dealers")
+      .then((rows) => {
+        if (cancelled) return;
+        setDealer(rows.find((row) => row.id === dealerId) ?? null);
+      })
+      .catch(() => undefined);
+    apiFetch<{ data: VehicleRow[] }>("/vehicles?limit=50")
+      .then((res) => {
+        if (cancelled) return;
+        const rows = Array.isArray(res?.data) ? res.data : [];
+        const capable = rows.filter((row) => hasGlbModel(row.slug));
+        const ordered = [...capable].sort(
+          (a, b) => LINEUP_ORDER.indexOf(a.slug) - LINEUP_ORDER.indexOf(b.slug),
+        );
+        setLineup(ordered);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [dealerId]);
+
+  const vehicles = lineup.length > 0 ? lineup : LINEUP_ORDER.map((fallback) => ({ slug: fallback, name: fallback }));
+  const active = vehicles.find((vehicle) => vehicle.slug === slug) ?? vehicles[0];
+
+  return (
+    <main className="flex min-h-screen flex-col bg-[#09090B] text-white">
+      <header className="flex flex-wrap items-center gap-3 px-5 py-4">
+        <div className="min-w-0">
+          <p className="text-[11px] font-semibold uppercase tracking-[0.22em] text-white/60">Showroom VR 360°</p>
+          <h1 className="truncate font-display text-lg font-medium sm:text-xl">
+            {dealer ? dealer.name : "Lạc Việt EV"}
+          </h1>
+          {dealer && <p className="truncate text-xs text-white/55">{dealer.address}</p>}
+        </div>
+        <a
+          href="/dealers"
+          target="_top"
+          className="ml-auto rounded-full border border-white/25 px-4 py-2 text-xs font-semibold text-white/90 transition hover:bg-white/10"
+        >
+          Xem trang showroom
+        </a>
+      </header>
+
+      <div className="relative flex flex-1 items-center justify-center px-4 pb-4">
+        <PaintStage3D
+          key={active.slug}
+          slug={active.slug}
+          posterImage={`/assets/cars/hero-transparent/${active.slug}.webp`}
+          className="h-full min-h-[52vh] w-full max-w-5xl"
+          imageClassName="h-auto w-full object-contain"
+        />
+      </div>
+
+      <footer className="flex flex-wrap items-center justify-center gap-2 px-4 pb-6">
+        {vehicles.map((vehicle) => (
+          <button
+            key={vehicle.slug}
+            type="button"
+            onClick={() => setSlug(vehicle.slug)}
+            aria-pressed={vehicle.slug === active.slug}
+            className={
+              vehicle.slug === active.slug
+                ? "rounded-full bg-white px-4 py-2 text-xs font-semibold text-slate-950"
+                : "rounded-full border border-white/25 px-4 py-2 text-xs font-medium text-white/80 transition hover:bg-white/10"
+            }
+          >
+            {vehicle.name}
+          </button>
+        ))}
+      </footer>
+    </main>
+  );
+}

@@ -114,6 +114,7 @@ export const HERO_CAMPAIGNS = [
     subtitle: "Bảo hành pin 10 năm · Cứu hộ 24/7 · Sạc VIETCHARGE toàn quốc",
     primaryLabel: "Xem chính sách bảo hành",
     primaryTool: "product-detail" as ToolId,
+    primaryHref: "/cms/chinh-sach-bao-hanh",
   },
 ] as const;
 
@@ -124,21 +125,55 @@ export const TECHNOLOGIES = [
     id: "tech-lv-power",
     label: "Pin & sạc",
     summary: "Pin LFP/NMC theo phiên bản, sạc AC tại nhà và sạc nhanh DC trên mạng VIETCHARGE.",
+    description:
+      "Hệ thống pin được thiết kế theo phiên bản xe — bản Tiêu chuẩn cho nhu cầu đô thị, bản Mở rộng cho hành trình xa. Chủ xe có thể mua đứt pin hoặc thuê pin theo tháng để giảm giá xe ban đầu, đồng thời sạc tại nhà bằng AC hay sạc nhanh DC tại mạng VIETCHARGE toàn quốc.",
+    highlights: [
+      "Gói thuê pin Tiêu chuẩn 1,9 triệu đồng/tháng — giảm 120 triệu giá xe, tầm hoạt động đến 350 km",
+      "Gói thuê pin Mở rộng 2,9 triệu đồng/tháng — giảm 180 triệu giá xe, tầm hoạt động 351–500 km",
+      "Sạc AC tại nhà qua bộ sạc treo tường, sạc nhanh DC tại trạm VIETCHARGE",
+      "Chi phí vận hành chỉ khoảng 11–21 kWh/100 km tùy mẫu — rẻ hơn nhiều so với xăng",
+      "Bảo hành pin dài hạn theo chính sách hậu mãi của Lạc Việt EV",
+    ],
   },
   {
     id: "tech-lv-safe-sense",
     label: "An toàn chủ động",
     summary: "Hỗ trợ phanh khẩn cấp, giữ làn và giám sát điểm mù trên các bản có gói ADAS.",
+    description:
+      "Các bản trang bị gói hỗ trợ người lái chủ động giúp giảm rủi ro va chạm trong đô thị lẫn đường trường. Hệ thống cảnh báo sớm và can thiệp khi cần thiết, đồng thời giữ trải nghiệm lái tự nhiên — người lái luôn là trung tâm kiểm soát.",
+    highlights: [
+      "Hỗ trợ phanh khẩn cấp khi phát hiện nguy cơ va chạm phía trước",
+      "Cảnh báo và hỗ trợ giữ làn đường trên hành trình dài",
+      "Giám sát điểm mù hai bên thân xe khi chuyển làn",
+      "Trang bị theo phiên bản — kiểm tra trang chi tiết từng mẫu xe trước khi chốt cấu hình",
+    ],
   },
   {
     id: "tech-lv-platform",
     label: "Nền tảng xe",
     summary: "Khung gầm thuần điện, trọng tâm thấp và khoang pin đặt giữa sàn.",
+    description:
+      "Toàn bộ dải xe được phát triển trên nền tảng thuần điện thay vì cải tiến từ khung gầm xe xăng. Pin đặt giữa sàn giúp trọng tâm thấp và phân bố đều hai trục, mang lại cảm giác lái đầm, cabin yên tĩnh và không gian nội thất tối ưu.",
+    highlights: [
+      "Trọng tâm thấp nhờ khoang pin giữa sàn — vào cua ổn định hơn",
+      "Không gian cabin thoáng nhờ sàn phẳng, không hầm truyền động",
+      "Kết cấu thuần điện tối ưu cho độ cứng khung xe và an toàn va chạm",
+      "Vận hành êm — không rung tiếng ồn động cơ đốt trong",
+    ],
   },
   {
     id: "tech-lv-assistant",
     label: "Trợ lý thông minh",
     summary: "Điều khiển bằng tiếng Việt cho điều hòa, dẫn đường và lịch lái thử.",
+    description:
+      "Trợ lý ảo của Lạc Việt EV hiểu tiếng Việt tự nhiên và được nối thẳng vào kho tri thức chính thức của hãng — câu trả lời luôn kèm nguồn tham chiếu. Trên showroom.lacviet-ev, trợ lý tư vấn mẫu xe phù hợp, giải thích thuê pin và trả góp, hướng dẫn đặt cọc và hỗ trợ đặt lịch lái thử.",
+    highlights: [
+      "Trả lời theo tri thức chính thức của hãng kèm trích dẫn nguồn — không phán đoán mò",
+      "Tư vấn mẫu xe theo nhu cầu: gia đình, đô thị, doanh nghiệp hay hiệu năng",
+      "Giải thích chi tiết gói thuê pin, trả góp và chính sách đổi xe cũ",
+      "Hỗ trợ đặt lịch lái thử và tìm showroom gần nhất ngay trong khung chat",
+      "Hoạt động 24/7 — thử ngay bằng nút chat ở góc màn hình",
+    ],
   },
 ] as const;
 
