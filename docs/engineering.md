@@ -91,6 +91,6 @@ with `vi-VN` formatting; antd Table `locale.emptyText` via `TableEmpty`.
 - Never bypass `sanitizeBlocks` when writing CMS content.
 
 ## Docs
-`README.md` (quick start, env vars), `docs/architecture.md` (module
-contracts incl. the RAG section), `docs/prd.md` (scope),
+`README.md` (quick start, demo data, feature tour), `docs/architecture.md` (module
+contracts, the RAG section and the env-var table), `docs/prd.md` (scope),
 `docs/demo-accounts.md` (production demo URLs + seeded role accounts).

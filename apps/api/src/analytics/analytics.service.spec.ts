@@ -41,6 +41,40 @@ function makePrisma(events: Array<{ type: string; valueVnd: bigint; createdAt: D
   };
 }
 
+describe('AnalyticsService.dashboard order funnel', () => {
+  it('counts every post-deposit status (DEPOSIT_PAID + ALLOCATED + DELIVERED) as converted', async () => {
+    const prisma = makePrisma([]);
+    const statusGroups = [
+      { status: 'PENDING_DEPOSIT', _count: { _all: 2 } },
+      { status: 'DEPOSIT_PAID', _count: { _all: 1 } },
+      { status: 'ALLOCATED', _count: { _all: 1 } },
+      { status: 'DELIVERED', _count: { _all: 1 } },
+      { status: 'CANCELLED', _count: { _all: 1 } },
+    ];
+    prisma.order.groupBy = jest.fn().mockImplementation(async (args: { by: string[] }) =>
+      args.by.includes('dealerId') ? [] : statusGroups,
+    ) as never;
+    const service = new AnalyticsService(prisma as unknown as PrismaService);
+
+    const dashboard = await service.dashboard();
+
+    // 3 of 6 orders passed the deposit — DELIVERED/ALLOCATED must not be dropped.
+    expect(dashboard.orders.total).toBe(6);
+    expect(dashboard.orders.conversionRate).toBe(50);
+    expect(dashboard.orders.completionRate).toBe(Number((100 / 6).toFixed(2)));
+  });
+
+  it('reports 0 conversion when there are no orders at all', async () => {
+    const prisma = makePrisma([]);
+    const service = new AnalyticsService(prisma as unknown as PrismaService);
+
+    const dashboard = await service.dashboard();
+
+    expect(dashboard.orders.total).toBe(0);
+    expect(dashboard.orders.conversionRate).toBe(0);
+  });
+});
+
 describe('AnalyticsService.dashboard marketing window', () => {
   it('excludes out-of-window SPEND and CONVERTED from the 30-day overview', async () => {
     const prisma = makePrisma([

@@ -38,7 +38,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { ApiError, apiFetch, type Vehicle } from "@/lib/api";
 import { formatVND } from "@/lib/formatters";
 import { getCarImage, getDisplayColorName, getDisplayVehicleName } from "@/lib/car-assets";
-import { RoleConsultPanel } from "@/components/consult/RoleConsultPanel";
+import { RoleConsultGate } from "@/components/consult/RoleConsultGate";
 import { SavedVehicles } from "@/components/customer/SavedVehicles";
 import { OrderTimeline } from "@/components/customer/OrderTimeline";
 import { apiErrorMessageVi } from "@/lib/api-error-vi";
@@ -928,7 +928,7 @@ export default function CustomerPortalPage() {
 
         <SavedVehicles token={token} />
 
-        <RoleConsultPanel
+        <RoleConsultGate
           title="Tư vấn đơn của tôi"
           detail="Chỉ dùng đơn, cọc, báo giá và lịch lái thử của tài khoản này."
           endpoint="/consult/buyer"

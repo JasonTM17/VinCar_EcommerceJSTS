@@ -130,8 +130,14 @@ export class SellingStatsService {
     const previousMonthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1));
     const fetchStart = windowStart < previousMonthStart ? windowStart : previousMonthStart;
     const nextMonthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
+    // MoM growth compares like-for-like periods: the current month TO DATE vs
+    // the same elapsed span of the previous month (capped at that month's real
+    // length), never a half-finished month against a full one.
+    const elapsedMs = now.getTime() - currentMonthStart.getTime();
+    const daysInPreviousMonth = new Date(Date.UTC(previousMonthStart.getUTCFullYear(), previousMonthStart.getUTCMonth() + 1, 0)).getUTCDate();
+    const previousMtdEnd = new Date(previousMonthStart.getTime() + Math.min(elapsedMs, daysInPreviousMonth * 24 * 60 * 60 * 1000));
 
-    const [orderTotals, payoutTotals, monthRows, topModelRows, ledgerGroups] = await Promise.all([
+    const [orderTotals, payoutTotals, monthRows, topModelRows, ledgerGroups, currentMtdTotals, previousMtdTotals] = await Promise.all([
       // Totals are SUM/COUNT-ed in Postgres over every non-cancelled order in
       // the window; a row-capped read would silently truncate them past the cap.
       this.prisma.order.aggregate({
@@ -210,6 +216,16 @@ export class SellingStatsService {
         LIMIT ${TOP_MODELS}
       `,
       this.prisma.ledgerEntry.groupBy({ by: ['direction'], where: { dealerId }, _sum: { amountVnd: true } }),
+      // Month-to-date net revenue of the current month (up to now)...
+      this.prisma.order.aggregate({
+        where: { dealerId, status: { not: 'CANCELLED' }, createdAt: { gte: currentMonthStart, lt: now } },
+        _sum: { amountVnd: true, discountVnd: true },
+      }),
+      // ...and of the same elapsed span of the previous month.
+      this.prisma.order.aggregate({
+        where: { dealerId, status: { not: 'CANCELLED' }, createdAt: { gte: previousMonthStart, lt: previousMtdEnd } },
+        _sum: { amountVnd: true, discountVnd: true },
+      }),
     ]);
 
     // Every month from the growth baseline to the current one is pre-seeded so
@@ -264,8 +280,8 @@ export class SellingStatsService {
     const ledgerSum = (direction: string) =>
       ledgerGroups.filter((row) => row.direction === direction).reduce((sum, row) => sum + (row._sum.amountVnd ?? 0n), 0n);
 
-    const currentMonthNet = buckets.get(monthKey(currentMonthStart))?.netRevenueVnd ?? 0n;
-    const previousMonthNet = buckets.get(monthKey(previousMonthStart))?.netRevenueVnd ?? 0n;
+    const currentMtdNet = (currentMtdTotals._sum.amountVnd ?? 0n) - (currentMtdTotals._sum.discountVnd ?? 0n);
+    const previousMtdNet = (previousMtdTotals._sum.amountVnd ?? 0n) - (previousMtdTotals._sum.discountVnd ?? 0n);
 
     return {
       dealerId,
@@ -281,7 +297,9 @@ export class SellingStatsService {
         payoutPaidVnd: toStr(payoutPaidVnd),
         balanceVnd: toStr(ledgerSum('CREDIT') - ledgerSum('DEBIT')),
       },
-      growth: { netRevenueMoMPct: toPct(currentMonthNet, previousMonthNet) },
+      // Month-to-date vs the same span of last month; null when there is no
+      // comparable baseline yet (e.g. nothing sold in the previous span).
+      growth: { netRevenueMoMPct: toPct(currentMtdNet, previousMtdNet) },
       series: [...buckets.values()]
         .filter((bucket) => bucket.month >= windowKey)
         .map((bucket) => ({

@@ -18,12 +18,14 @@ type Dealer = {
 export default function ServicesPage() {
   const [dealers, setDealers] = useState<Dealer[]>([]);
   const [loadError, setLoadError] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [selectedProvince, setSelectedProvince] = useState("ALL");
 
   useEffect(() => {
     apiFetch<Dealer[]>("/dealers")
       .then((list) => setDealers(Array.isArray(list) ? list : []))
-      .catch(() => setLoadError(true));
+      .catch(() => setLoadError(true))
+      .finally(() => setLoading(false));
   }, []);
 
   const provinces = ["ALL", ...Array.from(new Set(dealers.map((d) => d.province || d.city).filter(Boolean)))];
@@ -231,9 +233,16 @@ export default function ServicesPage() {
               Không tải được danh sách xưởng dịch vụ. Vui lòng tải lại trang hoặc gọi hotline {LACVIET_INFO.hotline}.
             </div>
           )}
-          {!loadError && filteredDealers.length === 0 && (
+          {!loading && !loadError && filteredDealers.length === 0 && (
             <div className="mb-4 rounded-2xl border border-slate-200 bg-white p-4 text-sm text-slate-600">
-              Chưa có xưởng dịch vụ nào tại khu vực này — chọn “Tất cả khu vực” để xem toàn quốc.
+              {selectedProvince === "ALL"
+                ? "Chưa có xưởng dịch vụ nào trong hệ thống."
+                : "Chưa có xưởng dịch vụ nào tại khu vực này — chọn “Tất cả khu vực” để xem toàn quốc."}
+            </div>
+          )}
+          {loading && !loadError && (
+            <div className="mb-4 rounded-2xl border border-slate-200 bg-white p-4 text-sm text-slate-500">
+              Đang tải danh sách xưởng dịch vụ…
             </div>
           )}
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">

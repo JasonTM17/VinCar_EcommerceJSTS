@@ -20,9 +20,29 @@ test("security headers cover every route with the hardened set", async () => {
   const csp = byKey.get("Content-Security-Policy");
   assert.ok(csp, "a Content-Security-Policy header is required while the session token sits in localStorage");
   assert.ok(csp.includes("default-src 'self'"), "CSP default-src");
-  assert.ok(csp.includes("frame-ancestors 'none'"), "CSP must forbid framing");
+  assert.ok(csp.includes("frame-ancestors 'none'"), "CSP must forbid framing on the catch-all");
+  assert.ok(csp.includes("frame-src 'self' https:"), "CSP frame-src must allow the same-origin /vr embed and https 360 tours");
   assert.ok(csp.includes("connect-src 'self'"), "CSP connect-src must include self");
   assert.ok(!csp.includes("connect-src *"), "connect-src must not be wide open");
+});
+
+test("the /vr/:path* embed stage is frameable same-origin only", async () => {
+  const rules = await nextConfig.headers();
+  // Next.js header precedence: for the same key on matching paths, the LAST rule wins,
+  // so the /vr rule must come after the catch-all.
+  const catchAllIndex = rules.findIndex((rule) => rule.source === "/:path*");
+  const vrIndex = rules.findIndex((rule) => rule.source === "/vr/:path*");
+  assert.ok(vrIndex > catchAllIndex, "/vr/:path* rule must come after /:path* to override it");
+
+  const vr = rules[vrIndex];
+  const byKey = new Map(vr.headers.map((h) => [h.key, h.value]));
+  assert.equal(byKey.get("X-Frame-Options"), "SAMEORIGIN", "VR stage may be framed by our own origin only");
+  const csp = byKey.get("Content-Security-Policy");
+  assert.ok(csp.includes("frame-ancestors 'self'"), "VR stage CSP must allow same-origin framing");
+  assert.ok(!csp.includes("frame-ancestors 'none'"), "VR stage must not inherit the catch-all frame ban");
+  // The embed stage still needs the full pipeline (GLB fetch, WASM, workers).
+  assert.ok(csp.includes("'wasm-unsafe-eval'"), "VR stage keeps the WebGL pipeline CSP");
+  assert.ok(csp.includes("worker-src 'self' blob:"), "VR stage keeps blob workers");
 });
 
 test("CSP connect-src whitelists the configured API origin without its path", async () => {

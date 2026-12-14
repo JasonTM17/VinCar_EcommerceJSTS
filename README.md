@@ -14,7 +14,7 @@
 
 ## Hành trình người mua end-to-end
 
-Nghiên cứu danh mục 12 mẫu xe → xem chi tiết với **showroom 3D tương tác** (model GLB, đổi màu sơn trực tiếp) → so sánh tới 3 mẫu → ước tính chi phí lăn bánh theo tỉnh thành → mô phỏng trả góp → cấu hình xe (trim, màu, gói pin thuê/mua, phụ kiện) → đăng ký lái thử theo slot showroom → đặt cọc trực tuyến → thanh toán (mock gateway demo + webhook VNPAY/VietQR) → theo dõi đơn, hoàn tiền, lịch bảo dưỡng tại trang cá nhân.
+Nghiên cứu danh mục 12 mẫu xe → xem chi tiết với **showroom 3D tương tác** (model GLB, đổi màu sơn trực tiếp) → so sánh tới 3 mẫu → ước tính chi phí lăn bánh theo tỉnh thành → mô phỏng trả góp → cấu hình xe (trim, màu, gói pin thuê/mua, phụ kiện) → đăng ký lái thử theo slot showroom → đặt cọc trực tuyến → thanh toán (mock gateway demo + webhook HMAC-SHA256 qua header `x-signature`; dữ liệu demo gắn nhãn provider vnpay/vietqr mô phỏng, chưa tích hợp SDK riêng) → theo dõi đơn, hoàn tiền, lịch bảo dưỡng tại trang cá nhân.
 
 Mọi bước đều chạy được trên production với dữ liệu demo đầy đủ — không phải mockup tĩnh.
 
@@ -37,7 +37,7 @@ Mọi bước đều chạy được trên production với dữ liệu demo đ�
 
 ## AI/RAG — cấu hình chuyên sâu ba vai trò
 
-Pipeline retrieval nội bộ (không vector store ngoài): hybrid full-text + trigram similarity trên knowledge base CMS, catalog fact sheets và support facts. Sinh câu trả lời qua **DeepSeek** (primary) → **LongCat** (fallback) → extractive fallback xác định khi không có key — thiết kế **fail-closed**: chatbot không bao giờ 500 vì lỗi retrieval, flag tắt thì trả lời nguyên bản rule-based. Knowledge base 8 trang chuyên sâu (thuê pin, trả góp, đổi xe cũ, sạc pin, bảo hành, lái thử, cam kết showroom) với 42 chunks, prewarm khi khởi động. Mọi câu trả lời kèm citation, mọi consult đều ghi audit.
+Pipeline retrieval nội bộ (không vector store ngoài): hybrid cosine trên hashed n-gram embedding 384-dim (FNV-1a, trọng số 0,65) + IDF-weighted lexical overlap (0,35) trên knowledge base CMS, catalog fact sheets và support facts. Sinh câu trả lời qua **DeepSeek** (primary) → **LongCat** (fallback) → extractive fallback xác định khi không có key — thiết kế **fail-closed**: chatbot không bao giờ 500 vì lỗi retrieval, flag tắt thì trả lời nguyên bản rule-based. Knowledge base 8 trang chuyên sâu (thuê pin, trả góp, đổi xe cũ, sạc pin, bảo hành, đặt lịch lái thử, cam kết showroom, chỉ số kinh doanh) với 42 chunks, prewarm khi khởi động. Mọi câu trả lời kèm citation, mọi consult đều ghi audit.
 
 ## Kiến trúc
 
@@ -80,7 +80,7 @@ docker compose -f docker-compose.prod.yml up -d --build
 ## Chất lượng & vận hành
 
 - **CI:** gitleaks quét secret theo commit range, typecheck strict (kể cả seed.ts), ~1.400 unit tests, build — concurrency cancel-in-progress, timeout 20 phút
-- **Docker:** multi-stage pruned images (api 685 MB / web 479 MB / worker 631 MB), layer caching (rebuild sau đổi source ~95 s), context 82 MB nhờ exclude `**/node_modules`, non-root runtime, healthcheck đầy đủ
+- **Docker:** multi-stage pruned images (api 685 MB / web 479 MB / worker 631 MB), layer caching (rebuild sau đổi source ~95 s), context 82 MB nhờ exclude `**/node_modules`, non-root runtime, healthcheck cho api/web (worker cố ý không probe — xem `apps/worker/Dockerfile`)
 - **Deploy:** push `main` → Render (API, Docker) + Vercel (storefront) tự động; release → workflow publish images lên ghcr.io
 - **Dữ liệu demo production:** 420 đơn · 709 thanh toán · 1.387 payment events · 55 hoàn tiền · 194 users · 209 reviews · 244 lái thử · 8 trang knowledge · 42 chunks RAG
 

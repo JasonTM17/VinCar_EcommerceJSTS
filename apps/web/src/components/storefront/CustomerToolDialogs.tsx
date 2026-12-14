@@ -111,7 +111,9 @@ function VrPanel({ onClose }: { onClose: () => void }) {
             allow="xr; fullscreen; gyroscope; accelerometer"
             allowFullScreen
             loading="lazy"
-            sandbox="allow-scripts allow-same-origin allow-forms allow-popups"
+            // No allow-same-origin: the embed never needs our cookies/storage,
+            // and scripts+same-origin together would be a sandbox escape.
+            sandbox="allow-scripts allow-forms allow-popups"
             className="h-80 w-full rounded-2xl border-0 sm:h-[60vh]"
           />
           <a href={dealer.vrUrl} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-6 items-center text-sm font-semibold text-[#0066CC]">
@@ -120,8 +122,14 @@ function VrPanel({ onClose }: { onClose: () => void }) {
         </div>
       ) : (
         <div className="rounded-2xl bg-slate-950 px-6 py-10 text-white">
-          <p className="text-lg font-extrabold">Chưa có showroom VR tại {dealer?.name ?? "điểm này"}</p>
-          <Link href="/dealers" onClick={onClose} className="mt-4 inline-flex rounded-full bg-white px-4 py-2 text-sm font-semibold text-slate-950">
+          <p className="text-lg font-extrabold">Xem showroom ảo tại {dealer?.name ?? "điểm này"}</p>
+          <p className="mt-1 text-sm text-white/70">Trải nghiệm xe 3D ngay trong ứng dụng của Lạc Việt EV.</p>
+          {dealer && (
+            <Link href={`/vr/${dealer.id}`} onClick={onClose} className="mt-4 inline-flex rounded-full bg-white px-4 py-2 text-sm font-semibold text-slate-950">
+              Mở showroom ảo
+            </Link>
+          )}
+          <Link href="/dealers" onClick={onClose} className="ml-3 mt-4 inline-flex rounded-full border border-white/30 px-4 py-2 text-sm font-semibold text-white">
             Xem hệ thống showroom
           </Link>
         </div>

@@ -1,13 +1,12 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { HERO_CAMPAIGNS, heroPriceLabel } from "@/lib/storefront-ui";
 import { useStorefront } from "@/components/storefront/storefront-context";
 
 export function CampaignHero() {
   const { vehicles, openTool } = useStorefront();
-  const router = useRouter();
   const [active, setActive] = useState(0);
   const current = HERO_CAMPAIGNS[active] ?? HERO_CAMPAIGNS[0];
 
@@ -43,17 +42,24 @@ export function CampaignHero() {
               <p className="mt-4 max-w-xl text-sm leading-7 sm:text-base">{campaign.subtitle}</p>
               {price && <p className="mt-4 text-lg font-semibold">{price}</p>}
               <div className="mt-6 flex flex-wrap gap-3">
-                <button
-                  type="button"
-                  onClick={() =>
-                    "primaryHref" in campaign && typeof campaign.primaryHref === "string"
-                      ? router.push(campaign.primaryHref)
-                      : openTool(campaign.primaryTool, { modelSlug: campaign.vehicleSlug })
-                  }
-                  className="rounded-full bg-[#0066CC] px-5 py-2.5 text-sm font-semibold text-white"
-                >
-                  {campaign.primaryLabel}
-                </button>
+                {"primaryHref" in campaign && typeof campaign.primaryHref === "string" ? (
+                  <Link
+                    href={campaign.primaryHref}
+                    className="rounded-full bg-[#0066CC] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#3385D6] transition-colors"
+                  >
+                    {campaign.primaryLabel}
+                  </Link>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if ("primaryTool" in campaign) openTool(campaign.primaryTool, { modelSlug: campaign.vehicleSlug });
+                    }}
+                    className="rounded-full bg-[#0066CC] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#3385D6] transition-colors cursor-pointer"
+                  >
+                    {campaign.primaryLabel}
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => openTool("test-drive", { modelSlug: campaign.vehicleSlug })}

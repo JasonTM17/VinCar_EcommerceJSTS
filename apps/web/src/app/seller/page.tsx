@@ -31,7 +31,7 @@ import {
 } from "@ant-design/icons";
 import { apiFetch } from "@/lib/api";
 import { apiErrorMessageVi } from "@/lib/api-error-vi";
-import { RoleConsultPanel } from "@/components/consult/RoleConsultPanel";
+import { RoleConsultGate } from "@/components/consult/RoleConsultGate";
 import { SellerGuard } from "@/app/seller/SellerGuard";
 import { TableEmpty } from "@/components/admin/antd/TableEmpty";
 import { DeltaPctChip } from "@/components/finance/StatDeltaCard";
@@ -328,7 +328,7 @@ function SellerOverviewContent() {
 
   return (
     <div className="space-y-6">
-      <RoleConsultPanel
+      <RoleConsultGate
         title="Tư vấn showroom"
         detail="Chỉ dùng đơn, kho, lịch lái thử và khoản chi trả của showroom đang chọn."
         endpoint="/consult/seller"

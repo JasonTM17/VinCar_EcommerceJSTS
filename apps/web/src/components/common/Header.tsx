@@ -213,7 +213,8 @@ function MegaPanel({
             <PanelLink href="/cms/thue-pin-va-tra-gop" label="Thuê pin & trả góp" onClick={onClose} />
             <PanelLink href="/cms/chinh-sach-doi-xe-cu" label="Đổi xe cũ lấy xe mới" onClick={onClose} />
             <PanelLink href="/cms/huong-dan-sac-pin" label="Hướng dẫn sạc pin" onClick={onClose} />
-            <PanelLink href="/cms/huong-dan-lai-thu" label="Hướng dẫn lái thử" onClick={onClose} />
+            <PanelLink href="/cms/huong-dan-lai-thu" label="Đặt lịch lái thử" onClick={onClose} />
+            <PanelLink href="/cms/cam-ket-dich-vu-showroom" label="Cam kết dịch vụ" onClick={onClose} />
             <PanelLink href="/recommend" label="Gợi ý chọn xe" onClick={onClose} />
           </div>
         )}

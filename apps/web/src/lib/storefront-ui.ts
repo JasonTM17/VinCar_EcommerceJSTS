@@ -113,7 +113,6 @@ export const HERO_CAMPAIGNS = [
     headline: "BẢO VỆ MỌI HÀNH TRÌNH",
     subtitle: "Bảo hành pin 10 năm · Cứu hộ 24/7 · Sạc VIETCHARGE toàn quốc",
     primaryLabel: "Xem chính sách bảo hành",
-    primaryTool: "product-detail" as ToolId,
     primaryHref: "/cms/chinh-sach-bao-hanh",
   },
 ] as const;
@@ -130,8 +129,9 @@ export const TECHNOLOGIES = [
     highlights: [
       "Gói thuê pin Tiêu chuẩn 1,9 triệu đồng/tháng — giảm 120 triệu giá xe, tầm hoạt động đến 350 km",
       "Gói thuê pin Mở rộng 2,9 triệu đồng/tháng — giảm 180 triệu giá xe, tầm hoạt động 351–500 km",
+      "Gói thuê pin Cao cấp 3,9 triệu đồng/tháng — giảm 240 triệu giá xe, tầm hoạt động trên 500 km",
       "Sạc AC tại nhà qua bộ sạc treo tường, sạc nhanh DC tại trạm VIETCHARGE",
-      "Chi phí vận hành chỉ khoảng 11–21 kWh/100 km tùy mẫu — rẻ hơn nhiều so với xăng",
+      "Chi phí vận hành chỉ khoảng 8–21 kWh/100 km tùy mẫu — rẻ hơn nhiều so với xăng",
       "Bảo hành pin dài hạn theo chính sách hậu mãi của Lạc Việt EV",
     ],
   },
@@ -462,8 +462,18 @@ export function installmentLabel(simulation: { monthlyPaymentVnd?: string | null
   return formatVND(value);
 }
 
+/**
+ * Only same-app paths (/vr/..., never protocol-relative //host) or absolute
+ * https URLs may be embedded or linked — anything else (javascript:, data:)
+ * is treated as unavailable so a bad vrUrl can never become an XSS vector.
+ * The API validates the same shape server-side; this is the client-side guard.
+ */
+export function isSafeVrUrl(vrUrl: string | null | undefined): vrUrl is string {
+  return typeof vrUrl === "string" && /^(\/(?!\/)[^\s]*|https:\/\/[^\s]+)$/.test(vrUrl.trim());
+}
+
 export function vrAvailability(vrUrl: string | null | undefined): "embed" | "unavailable" {
-  return vrUrl && vrUrl.trim().length > 0 ? "embed" : "unavailable";
+  return isSafeVrUrl(vrUrl) && vrUrl.trim().length > 0 ? "embed" : "unavailable";
 }
 
 export const AI_FALLBACK_REPLY =

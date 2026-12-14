@@ -11,6 +11,7 @@ import { STORAGE_KEYS } from "@/lib/storage-keys";
 import { TableEmpty } from "@/components/admin/antd/TableEmpty";
 import { StatusDotChip } from "@/components/admin/cockpit/StatusDotChip";
 import { FormattedAnswer } from "@/components/common/FormattedAnswer";
+import { useFeatureFlag } from "@/lib/feature-flags";
 
 const token = () => localStorage.getItem(STORAGE_KEYS.token);
 
@@ -138,6 +139,8 @@ export default function AdminAssistantPage() {
   const [busy, setBusy] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState("");
+  // null = unknown (render; the API enforces the flag fail-closed), false = hide the consult form.
+  const assistantEnabled = useFeatureFlag("RAG_ADMIN_ASSISTANT_ENABLED");
 
   const load = useCallback(async () => {
     setError("");
@@ -216,6 +219,14 @@ export default function AdminAssistantPage() {
         title="Trợ lý AI quản trị"
         extra={snapshot ? <StatusDotChip status={snapshot.refundsRequested > 0 ? "PENDING" : "COMPLETED"} label={`${snapshot.refundsRequested} hoàn cọc chờ duyệt`} /> : null}
       >
+        {assistantEnabled === false ? (
+          <Alert
+            type="warning"
+            showIcon
+            message="Trợ lý AI đang tắt"
+            description="Bật cờ tính năng RAG_ADMIN_ASSISTANT_ENABLED trong mục Cờ tính năng để sử dụng trợ lý."
+          />
+        ) : (
         <Space orientation="vertical" size={12} style={{ width: "100%" }}>
           <Input.TextArea
             aria-label="Câu hỏi cho trợ lý AI"
@@ -243,6 +254,7 @@ export default function AdminAssistantPage() {
             ))}
           </Space>
         </Space>
+        )}
       </Card>
 
       {loaded && error && !snapshot ? (

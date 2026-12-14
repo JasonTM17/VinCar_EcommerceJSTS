@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import type { Metadata } from "next";
 import { Footer } from "@/components/common/Footer";
-import { ChatWidget } from "@/components/chat/ChatWidget";
+import { ChatWidgetGate } from "@/components/chat/ChatWidgetGate";
 import { JsonLd } from "@/components/seo/JsonLd";
 import { StorefrontShell } from "@/components/storefront/StorefrontShell";
 import { LACVIET_INFO } from "@/lib/constants";
@@ -56,7 +56,7 @@ export default function StorefrontLayout({ children }: { children: ReactNode }) 
       <JsonLd data={websiteJsonLd} />
       <StorefrontShell>{children}</StorefrontShell>
       <Footer />
-      <ChatWidget />
+      <ChatWidgetGate />
     </div>
   );
 }

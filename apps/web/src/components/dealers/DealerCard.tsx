@@ -40,12 +40,18 @@ export function DealerCard({ dealer }: DealerCardProps) {
         </div>
       </div>
 
-      <div className="grid grid-cols-2 gap-2 text-xs">
+      <div className="grid grid-cols-3 gap-2 text-xs">
         <Link
           href={`/test-drive?dealerId=${dealer.id}`}
           className="bg-slate-950 hover:bg-[#0066CC] text-white font-semibold py-2.5 rounded-full text-center transition-colors shadow-sm"
         >
           Lái thử tại đây
+        </Link>
+        <Link
+          href={`/vr/${dealer.id}`}
+          className="border border-[#0066CC]/40 text-[#0066CC] hover:bg-blue-50 font-semibold py-2.5 rounded-full text-center transition-colors"
+        >
+          Showroom ảo
         </Link>
         <a
           href={`tel:${dealer.phone.replace(/\s+/g, "")}`}

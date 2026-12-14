@@ -56,6 +56,7 @@ export class AnalyticsService {
     const ordersByStatus = Object.fromEntries(orderGroups.map((row) => [row.status, row._count._all]));
     const totalOrders = orderGroups.reduce((sum, row) => sum + row._count._all, 0);
     const paidOrders = ordersByStatus.DEPOSIT_PAID ?? 0;
+    const allocatedOrders = ordersByStatus.ALLOCATED ?? 0;
     const deliveredOrders = ordersByStatus.DELIVERED ?? 0;
     const cancelledOrders = ordersByStatus.CANCELLED ?? 0;
 
@@ -80,8 +81,10 @@ export class AnalyticsService {
       orders: {
         total: totalOrders,
         byStatus: ordersByStatus,
-        // A deposit is the first committed step, so it is the funnel's conversion point.
-        conversionRate: totalOrders === 0 ? 0 : Number(((paidOrders / totalOrders) * 100).toFixed(2)),
+        // Conversion = every order that passed the deposit (DEPOSIT_PAID,
+        // ALLOCATED, DELIVERED) — a delivered order has obviously converted.
+        conversionRate:
+          totalOrders === 0 ? 0 : Number((((paidOrders + allocatedOrders + deliveredOrders) / totalOrders) * 100).toFixed(2)),
         completionRate: totalOrders === 0 ? 0 : Number(((deliveredOrders / totalOrders) * 100).toFixed(2)),
         cancelled: cancelledOrders,
       },

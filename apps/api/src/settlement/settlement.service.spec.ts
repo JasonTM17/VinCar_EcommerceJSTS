@@ -498,7 +498,7 @@ describe('SettlementService.revenue', () => {
     expect(prisma.order.aggregate).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({
-          createdAt: { gte: new Date('2025-01-01T00:00:00.000Z'), lte: new Date('2025-03-01T00:00:00.000Z') },
+          createdAt: { gte: new Date('2025-01-01T00:00:00.000Z'), lt: new Date('2025-03-01T00:00:00.000Z') },
           status: { not: 'CANCELLED' },
         }),
         _sum: { amountVnd: true, discountVnd: true, commissionVnd: true },
@@ -540,6 +540,31 @@ describe('SettlementService.revenue', () => {
     expect(prisma.$queryRaw).toHaveBeenCalled();
   });
 
+  it('keeps the day-of-month when stepping back months (31 Mar - 1 month = 28/29 Feb, never 3 Mar)', async () => {
+    const prisma = {
+      order: {
+        aggregate: jest.fn().mockResolvedValue({ _sum: { amountVnd: null, discountVnd: null, commissionVnd: null } }),
+        groupBy: jest.fn().mockResolvedValue([]),
+      },
+      dealer: { findMany: jest.fn().mockResolvedValue([]) },
+      payment: { aggregate: jest.fn().mockResolvedValue({ _sum: { amountVnd: null } }) },
+      refund: { aggregate: jest.fn().mockResolvedValue({ _sum: { amountVnd: null } }) },
+      ledgerEntry: { groupBy: jest.fn().mockResolvedValue([]) },
+      $queryRaw: jest.fn().mockResolvedValue([]),
+    } as unknown as PrismaService;
+    const service = new SettlementService(prisma, { record: jest.fn().mockResolvedValue(undefined) } as never);
+
+    // 2025-03-31 minus 12 months must be 2024-03-31, not 2024-04-01/02 (setMonth rollover).
+    const report = await service.revenue({ to: '2025-03-31T12:00:00.000Z' });
+    expect(report.from).toBe('2024-03-31T12:00:00.000Z');
+    // 2025-03-31 minus 24 months (the clamp floor) must be 2023-03-31.
+    const wide = await service.revenue({ from: '2020-01-01T00:00:00.000Z', to: '2025-03-31T12:00:00.000Z' });
+    expect(wide.from).toBe('2023-03-31T12:00:00.000Z');
+    // February clamps to its real length: 2025-03-31 - 1 month = 2025-02-28.
+    const feb = await service.revenue({ from: '2025-02-01T00:00:00.000Z', to: '2025-03-31T00:00:00.000Z' });
+    expect(feb.to).toBe('2025-03-31T00:00:00.000Z');
+  });
+
   it('clamps the window to 24 months', async () => {
     const prisma = {
       order: {
@@ -560,7 +585,7 @@ describe('SettlementService.revenue', () => {
     expect(report.from).toBe('2023-01-01T00:00:00.000Z');
     expect(report.to).toBe('2025-01-01T00:00:00.000Z');
     expect(prisma.order.aggregate).toHaveBeenCalledWith(
-      expect.objectContaining({ where: expect.objectContaining({ createdAt: { gte: new Date('2023-01-01T00:00:00.000Z'), lte: new Date('2025-01-01T00:00:00.000Z') } }) }),
+      expect.objectContaining({ where: expect.objectContaining({ createdAt: { gte: new Date('2023-01-01T00:00:00.000Z'), lt: new Date('2025-01-01T00:00:00.000Z') } }) }),
     );
   });
 });

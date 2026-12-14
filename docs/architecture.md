@@ -12,7 +12,7 @@ Modules in api (see `apps/api/src/app.module.ts`): health, auth, audit, catalog,
 
 ## Web design system
 
-`apps/web` mixes a bespoke Tailwind storefront (hero posters, campaign art) with an Ant Design v6 tooling layer: admin (`AdminShell` antd Layout + Sider/Menu) and the seller portal run on antd components (Table, Statistic, Modal+Form, Segmented, Tag, Skeleton, Empty, Alert, Popconfirm) via `AntdRegistry` + `ConfigProvider` (locale vi_VN, colorPrimary `#003F87`). All data logic, fetch calls and payloads stay framework-agnostic; only presentation differs. Status colors are centralized: green ok/gold pending/blue approved/slate inactive/red failure.
+`apps/web` mixes a bespoke Tailwind storefront (hero posters, campaign art) with an Ant Design v6 tooling layer: the admin hub (`AdminShell`: hand-built Tailwind `<aside>`/`<nav>` chrome plus per-page antd tables/forms) and the seller portal (antd `Layout`/`Menu` in `seller/_shared.tsx`) run on antd components (Table, Statistic, Modal+Form, Segmented, Tag, Skeleton, Empty, Alert, Popconfirm) via `AntdRegistry` + `ConfigProvider` (locale vi_VN; admin theme: dark algorithm, colorPrimary `#3b9dff`, canvas `#051424`; the seller portal nests a second ConfigProvider with `#003F87`). All data logic, fetch calls and payloads stay framework-agnostic; only presentation differs. Status colors are centralized: green ok/gold pending/blue approved/slate inactive/red failure.
 
 ## Storefront SEO
 

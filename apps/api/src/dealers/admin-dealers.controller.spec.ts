@@ -53,6 +53,19 @@ describe('AdminDealersController authorization', () => {
     });
   });
 
+  it('defaults vrUrl to the dealer\'s native /vr/<id> page when not provided', async () => {
+    const { controller, tx } = makeController();
+    await controller.create(admin, body);
+    expect(tx.dealer.update).toHaveBeenCalledWith({ where: { id: 'dealer-1' }, data: { vrUrl: '/vr/dealer-1' } });
+  });
+
+  it('keeps an explicit vrUrl instead of the default', async () => {
+    const { controller, tx } = makeController();
+    tx.dealer.create.mockResolvedValueOnce({ id: 'dealer-9', name: 'X', vrUrl: 'https://vr.example.com/tour' });
+    await controller.create(admin, { ...body, vrUrl: 'https://vr.example.com/tour' });
+    expect(tx.dealer.update).not.toHaveBeenCalled();
+  });
+
   it('records DEALER_CREATED with the actor id inside the same transaction', async () => {
     const { controller, tx } = makeController();
     await controller.create(admin, body);
@@ -142,5 +155,40 @@ describe('AdminDealersController update', () => {
         data: expect.objectContaining({ action: 'DEALER_UPDATED', actorId: 'admin-1', resourceId: 'dealer-1' }),
       }),
     );
+  });
+
+  it('audits the before/after values of every changed field', async () => {
+    const { controller, tx } = makeController();
+    tx.dealer.findUnique.mockResolvedValueOnce({ id: 'dealer-1', status: 'ACTIVE', name: 'Showroom Test', vrUrl: '/vr/dealer-1' });
+    await controller.update(admin, 'dealer-1', { vrUrl: 'https://vr.example.com/tour' });
+    expect(tx.auditLog.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          meta: expect.objectContaining({ changes: { vrUrl: { from: '/vr/dealer-1', to: 'https://vr.example.com/tour' } } }),
+        }),
+      }),
+    );
+  });
+
+  it('rejects an empty update body with 400 instead of writing a no-op audit row', async () => {
+    const { controller, tx } = makeController();
+    await expect(controller.update(admin, 'dealer-1', {})).rejects.toThrow('No fields to update');
+    expect(tx.dealer.update).not.toHaveBeenCalled();
+    expect(tx.auditLog.create).not.toHaveBeenCalled();
+  });
+
+  it('rejects explicit null on a non-nullable field with 400 (never a 500 from Prisma)', async () => {
+    const { controller, tx } = makeController();
+    await expect(controller.update(admin, 'dealer-1', { name: null as never })).rejects.toThrow('must not be null');
+    await expect(controller.update(admin, 'dealer-1', { vrUrl: null as never })).rejects.toThrow('must not be null');
+    expect(tx.dealer.update).not.toHaveBeenCalled();
+  });
+
+  it('rejects empty-string required fields and non-URL vrUrl schemes', async () => {
+    const { controller, tx } = makeController();
+    await expect(controller.update(admin, 'dealer-1', { name: '   ' })).rejects.toThrow('must not be empty');
+    await expect(controller.update(admin, 'dealer-1', { vrUrl: 'javascript:alert(1)' })).rejects.toThrow('vrUrl');
+    await expect(controller.update(admin, 'dealer-1', { vrUrl: '//evil.example.com' })).rejects.toThrow('vrUrl');
+    expect(tx.dealer.update).not.toHaveBeenCalled();
   });
 });

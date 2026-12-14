@@ -28,6 +28,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     { url: `${SITE_URL}/compare`, changeFrequency: "weekly", priority: 0.6 },
     { url: `${SITE_URL}/configurator`, changeFrequency: "weekly", priority: 0.6 },
     { url: `${SITE_URL}/recommend`, changeFrequency: "monthly", priority: 0.6 },
+    { url: `${SITE_URL}/trade-in`, changeFrequency: "weekly", priority: 0.7 },
   ];
 
   const [vehicleEntries, cmsEntries] = await Promise.all([

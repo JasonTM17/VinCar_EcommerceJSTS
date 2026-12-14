@@ -47,9 +47,18 @@ const PAYOUT_INCLUDE = {
 
 const DEALER_INCLUDE = { select: { id: true, name: true } } as const;
 
+/**
+ * Same instant `months` earlier, clamped so the day-of-month never overflows
+ * (31 Mar minus one month is 28/29 Feb, NOT 3 Mar — setMonth alone rolls over).
+ * Works in UTC like every other date boundary in this service.
+ */
 function monthsBefore(date: Date, months: number): Date {
-  const d = new Date(date);
-  d.setMonth(d.getMonth() - months);
+  const d = new Date(date.getTime());
+  const day = d.getUTCDate();
+  d.setUTCDate(1);
+  d.setUTCMonth(d.getUTCMonth() - months);
+  const daysInMonth = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate();
+  d.setUTCDate(Math.min(day, daysInMonth));
   return d;
 }
 
@@ -232,7 +241,7 @@ export class SettlementService {
     if (from > to) throw new BadRequestException('from must be before to');
     const clampedFrom = from < monthsBefore(to, 24) ? monthsBefore(to, 24) : from;
 
-    const orderWhere: Prisma.OrderWhereInput = { createdAt: { gte: clampedFrom, lte: to }, status: { not: 'CANCELLED' } };
+    const orderWhere: Prisma.OrderWhereInput = { createdAt: { gte: clampedFrom, lt: to }, status: { not: 'CANCELLED' } };
     const [orderTotals, dealerGroups, paymentTotals, refundTotals, ledgerFlow, monthRows] = await Promise.all([
       this.prisma.order.aggregate({
         where: orderWhere,
@@ -250,17 +259,17 @@ export class SettlementService {
         take: 50,
       }),
       this.prisma.payment.aggregate({
-        where: { status: 'SUCCEEDED', createdAt: { gte: clampedFrom, lte: to } },
+        where: { status: 'SUCCEEDED', createdAt: { gte: clampedFrom, lt: to } },
         _sum: { amountVnd: true },
       }),
       // PROCESSED only: money actually returned to buyers (see stats.service).
       this.prisma.refund.aggregate({
-        where: { status: 'PROCESSED', createdAt: { gte: clampedFrom, lte: to } },
+        where: { status: 'PROCESSED', createdAt: { gte: clampedFrom, lt: to } },
         _sum: { amountVnd: true },
       }),
       this.prisma.ledgerEntry.groupBy({
         by: ['type', 'direction'],
-        where: { createdAt: { gte: clampedFrom, lte: to } },
+        where: { createdAt: { gte: clampedFrom, lt: to } },
         _sum: { amountVnd: true },
       }),
       // byMonth cannot be expressed in the Prisma query API. date_trunc does
@@ -274,7 +283,7 @@ export class SettlementService {
           SUM("amountVnd" - "discountVnd")::bigint AS "netRevenueVnd",
           SUM("commissionVnd")::bigint AS "commissionVnd"
         FROM "Order"
-        WHERE "createdAt" >= ${clampedFrom} AND "createdAt" <= ${to} AND "status" <> 'CANCELLED'
+        WHERE "createdAt" >= ${clampedFrom} AND "createdAt" < ${to} AND "status" <> 'CANCELLED'
         GROUP BY 1
         ORDER BY 1 ASC
       `,

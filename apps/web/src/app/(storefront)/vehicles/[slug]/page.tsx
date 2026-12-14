@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { ApiError, apiFetch, type Vehicle } from "@/lib/api";
 import { VehicleDetailClient } from "@/components/vehicles/VehicleDetailClient";
+import { VehiclePromotions, type VehiclePromotion } from "@/components/vehicles/VehiclePromotions";
 import { JsonLd } from "@/components/seo/JsonLd";
 import { getDisplayVehicleName, getHeroImage, getRealGalleryViews } from "@/lib/car-assets";
 import { schemaPrice } from "@/lib/commerce";
@@ -69,6 +70,15 @@ export default async function Detail({ params }: { params: Promise<{ slug: strin
     notFound();
   }
 
+  // Active promotions for this model; a failed fetch must not break the page.
+  let promotions: VehiclePromotion[] = [];
+  try {
+    const rows = await apiFetch<VehiclePromotion[]>(`/promotions?modelId=${vehicle.id}`);
+    promotions = Array.isArray(rows) ? rows : [];
+  } catch {
+    promotions = [];
+  }
+
   const displayName = getDisplayVehicleName(vehicle.slug, vehicle.name);
   const heroImage = vehicle.heroImage || vehicle.cardImage || getHeroImage(vehicle.slug)?.src;
   const baseTrim = vehicle.trims[0];
@@ -108,6 +118,7 @@ export default async function Detail({ params }: { params: Promise<{ slug: strin
     <main>
       <JsonLd data={productJsonLd} />
       <JsonLd data={breadcrumbJsonLd} />
+      <VehiclePromotions promotions={promotions} />
       <VehicleDetailClient vehicle={vehicle} />
     </main>
   );

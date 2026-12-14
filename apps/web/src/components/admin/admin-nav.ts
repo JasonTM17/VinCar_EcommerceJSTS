@@ -1,4 +1,5 @@
 import {
+  ArrowLeftRight,
   BadgeCheck,
   BarChart3,
   Bot,
@@ -39,6 +40,7 @@ export const ADMIN_NAV_ITEMS: AdminNavItem[] = [
   { href: "/admin/assistant", label: "Trợ lý AI", icon: Bot, roles: ["ADMIN"] },
   { href: "/admin/feature-flags", label: "Cờ tính năng", icon: Flag, roles: ["ADMIN"] },
   { href: "/admin/dealers", label: "Showroom", icon: Store, roles: ["ADMIN"] },
+  { href: "/admin/trade-in", label: "Định giá xe cũ", icon: ArrowLeftRight, roles: ["ADMIN"] },
   { href: "/admin/audit", label: "Nhật ký", icon: History, roles: ["ADMIN"] },
   { href: "/admin/operations", label: "Vận hành", icon: Settings, roles: ["ADMIN"] },
 ];

@@ -19,15 +19,19 @@ function apiOrigin() {
 // 'unsafe-inline' because Next.js serializes hydration data into inline boot
 // scripts and there is no per-request nonce pipeline yet; style-src keeps it
 // for antd's CSS-in-JS. The meaningful rails here: external script injection
-// is blocked, framing is denied everywhere, and connect-src whitelists the
-// exact API origin a token thief could exfiltrate to.
-function contentSecurityPolicy() {
+// is blocked, framing is denied everywhere EXCEPT the /vr/:path* embed stage
+// (allowed same-origin only, see the dedicated rule below), and connect-src
+// whitelists the exact API origin a token thief could exfiltrate to.
+function contentSecurityPolicy(frameAncestors = "'none'") {
   return [
     "default-src 'self'",
     "base-uri 'self'",
-    "frame-ancestors 'none'",
+    `frame-ancestors ${frameAncestors}`,
     "form-action 'self'",
     "object-src 'none'",
+    // The Showroom VR dialog embeds a dealer's vrUrl: the in-app /vr/<id> stage
+    // (same-origin) or an external https 360-tour provider.
+    "frame-src 'self' https:",
     // https://vercel.com is the Vercel Blob client-upload data plane: trade-in
     // photo bytes travel browser → that API directly (never through this
     // server), so the exact host is whitelisted next to the app API origin.
@@ -61,8 +65,21 @@ const nextConfig = {
       headers.push({ key: "Strict-Transport-Security", value: "max-age=31536000; includeSubDomains" });
     }
     // One catch-all source: every storefront/admin/seller route is covered,
-    // including routes added later without a headers update.
-    return [{ source: "/:path*", headers }];
+    // including routes added later without a headers update. The /vr/:path*
+    // rule comes AFTER it on purpose: for matching paths the later rule wins
+    // per key, so the VR stage may be framed same-origin while everything else
+    // stays XFO DENY / frame-ancestors 'none'.
+    return [
+      { source: "/:path*", headers },
+      {
+        source: "/vr/:path*",
+        headers: [
+          { key: "X-Frame-Options", value: "SAMEORIGIN" },
+          { key: "Content-Security-Policy", value: contentSecurityPolicy("'self'") },
+
+        ],
+      },
+    ];
   },
   // Standalone output exists for the self-hosted Docker image. On Vercel it
   // conflicts with the build-output API (the nested monorepo path inside

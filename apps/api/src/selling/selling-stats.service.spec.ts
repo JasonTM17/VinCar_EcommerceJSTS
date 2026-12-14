@@ -45,8 +45,8 @@ function monthKey(date: Date): string {
 }
 
 /** Mirrors the windowed order aggregate Postgres computes over the scenario rows. */
-function aggregateOrders(orders: SellerOrderRow[], gte: Date) {
-  const rows = orders.filter((row) => row.createdAt >= gte);
+function aggregateOrders(orders: SellerOrderRow[], gte: Date, lt?: Date) {
+  const rows = orders.filter((row) => row.createdAt >= gte && (lt === undefined || row.createdAt < lt));
   return {
     _count: { _all: rows.length },
     _sum: rows.length
@@ -129,8 +129,8 @@ function makeService(data: MockData = {}) {
   const prisma = {
     user: { findUnique: jest.fn().mockResolvedValue(data.user ?? { dealerId: 'd-own' }) },
     order: {
-      aggregate: jest.fn().mockImplementation(async (args: { where: { createdAt: { gte: Date } } }) =>
-        data.orderAggregate ?? aggregateOrders(orders, args.where.createdAt.gte),
+      aggregate: jest.fn().mockImplementation(async (args: { where: { createdAt: { gte: Date; lt?: Date } } }) =>
+        data.orderAggregate ?? aggregateOrders(orders, args.where.createdAt.gte, args.where.createdAt.lt),
       ),
     },
     payout: {
@@ -246,8 +246,9 @@ describe('SellingStatsService.stats aggregation', () => {
       payoutPaidVnd: '15000', // the March payout never leaks in
       balanceVnd: '37000', // CREDIT 50_000 - DEBIT 13_000
     });
-    // June net 32_000 vs May net 25_000 => +28.00%.
-    expect(result.growth).toEqual({ netRevenueMoMPct: 28 });
+    // MoM is month-to-date vs the same span of May (up to the 15th 10:30):
+    // June-to-date net 32_000 vs May-to-date net 5_000 (only the 05-05 order) => +540%.
+    expect(result.growth).toEqual({ netRevenueMoMPct: 540 });
     expect(result.series).toEqual([
       { month: '2025-04', orders: 1, gmvVnd: '40000', netRevenueVnd: '40000', commissionVnd: '2000', discountVnd: '0', payoutsVnd: '2000' },
       { month: '2025-05', orders: 2, gmvVnd: '26000', netRevenueVnd: '25000', commissionVnd: '1300', discountVnd: '1000', payoutsVnd: '8000' },
@@ -345,7 +346,7 @@ describe('SellingStatsService.stats aggregation', () => {
       },
     ]);
     expect(result.topModels).toEqual([{ modelId: 'm1', modelName: 'Model One', orders: 10_001, gmvVnd: '50000000' }]);
-    expect(prisma.order.aggregate).toHaveBeenCalledTimes(1);
+    expect(prisma.order.aggregate).toHaveBeenCalledTimes(3); // window totals + 2 month-to-date MoM probes
     expect(prisma.payout.aggregate).toHaveBeenCalledTimes(1);
     expect(prisma.$queryRaw).toHaveBeenCalledTimes(2);
   });
@@ -360,8 +361,9 @@ describe('SellingStatsService.stats MoM growth window', () => {
     const { service, prisma } = makeService({
       orders: [
         sellerOrder({ amountVnd: 10_000n, commissionVnd: 500n, createdAt: '2025-06-10T08:00:00Z', trimId: 't1' }),
-        // May is outside the 1-month window but is the MoM baseline.
-        sellerOrder({ amountVnd: 8_000n, commissionVnd: 400n, createdAt: '2025-05-20T08:00:00Z', trimId: 't1' }),
+        // May is outside the 1-month window but feeds the MoM baseline; it
+        // sits before the 15th so it is inside the month-to-date comparison span.
+        sellerOrder({ amountVnd: 8_000n, commissionVnd: 400n, createdAt: '2025-05-10T08:00:00Z', trimId: 't1' }),
       ],
       trims: [{ id: 't1', model: { id: 'm1', name: 'Model One' } }],
     });
@@ -391,8 +393,29 @@ describe('SellingStatsService.stats MoM growth window', () => {
     });
     expect(result.totals.orders).toBe(1); // the May order feeds growth only
     expect(result.totals.gmvVnd).toBe('10000');
-    expect(result.growth).toEqual({ netRevenueMoMPct: 25 }); // (10_000 - 8_000) / 8_000
+    expect(result.growth).toEqual({ netRevenueMoMPct: 25 }); // June-to-date 10_000 vs May-to-date 8_000
     expect(result.topModels).toEqual([{ modelId: 'm1', modelName: 'Model One', orders: 1, gmvVnd: '10000' }]);
+  });
+
+  it('probes the current month-to-date against the same elapsed span of the previous month', async () => {
+    jest.useFakeTimers();
+    jest.setSystemTime(NOW); // 2025-06-15T10:30:00.000Z
+    const { service, prisma } = makeService({ orders: [] });
+
+    await service.stats(SELLER, undefined, 1);
+
+    // Current month to date: [2025-06-01, now); previous month same span:
+    // [2025-05-01, 2025-05-15T10:30) — 14d10h30m later, capped at May's length.
+    expect(prisma.order.aggregate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ createdAt: { gte: new Date('2025-06-01T00:00:00.000Z'), lt: new Date('2025-06-15T10:30:00.000Z') } }),
+      }),
+    );
+    expect(prisma.order.aggregate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ createdAt: { gte: new Date('2025-05-01T00:00:00.000Z'), lt: new Date('2025-05-15T10:30:00.000Z') } }),
+      }),
+    );
   });
 
   it('nulls MoM growth when the previous calendar month has no net revenue', async () => {

@@ -167,7 +167,7 @@ model Dealer {
   city            String
   address         String
   phone           String
-  /// Empty until a 360 tour is published. The storefront shows “Sắp ra mắt” instead of an embed.
+  /// Embed target of the storefront Showroom VR dialog. Defaults to the native in-app stage /vr/<dealerId> on create; an external https 360-tour URL may override it, and PATCH with an empty string retracts the embed.
   vrUrl           String?
   status          String           @default("ACTIVE")
   testDrives      TestDrive[]

@@ -269,6 +269,15 @@ test("search uses the catalog text query and a missing VR url is unavailable", (
   assert.equal(ui.vrAvailability(""), "unavailable");
   assert.equal(ui.vrAvailability(null), "unavailable");
   assert.equal(ui.vrAvailability("https://tours.example/lacviet"), "embed");
+  assert.equal(ui.vrAvailability("/vr/dealer-hcm"), "embed");
+  // Unsafe schemes must never become an iframe src or link href.
+  assert.equal(ui.vrAvailability("javascript:alert(1)"), "unavailable");
+  assert.equal(ui.vrAvailability("data:text/html,<script>1</script>"), "unavailable");
+  assert.equal(ui.vrAvailability("//evil.example.com/x"), "unavailable");
+  assert.equal(ui.vrAvailability("  javascript:alert(1) "), "unavailable");
+  assert.equal(ui.isSafeVrUrl("http://insecure.example"), false);
+  assert.equal(ui.isSafeVrUrl("https://tours.example/lacviet"), true);
+  assert.equal(ui.isSafeVrUrl("/vr/dealer-hcm"), true);
   assert.equal(ui.themeFromStorage("dark"), "dark");
   assert.equal(ui.themeFromStorage("light"), "light");
   assert.equal(ui.themeFromStorage(null), "light");
