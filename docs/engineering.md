@@ -30,9 +30,11 @@ Node 24, pnpm 11, TypeScript 5.9. API: NestJS 11 + Prisma 6 + PostgreSQL 16
 - `pnpm typecheck` / `pnpm test` / `pnpm build` — the exact CI gates;
   `pnpm lint` — ESLint flat-config gate over plain JS/MJS (scripts, configs);
   TS is covered by typecheck. All four run in the CI `quality` job.
-- CI also has an `e2e` job: fresh postgres+redis services, `prisma migrate
-  deploy` + `pnpm db:seed`, `pnpm build`, API on :4000 and web on :3000
-  (the e2e defaults), then `pnpm test:e2e`.
+- CI also has an `e2e` job: fresh postgres+redis services, `prisma generate` +
+  `migrate deploy` + `pnpm db:seed`, API production build started on :4000,
+  web in `next dev` on :3000 (dev chunks stay unminified so the chunk-content
+  assertions in `e2e-vehicle-color`/`e2e-paint-polish*` hold), `NODE_ENV=test`
+  so the disabled-email sender no-ops instead of throwing, then `pnpm test:e2e`.
 - `pnpm --filter @autonova/api test` — jest; `pnpm --filter @autonova/web test`
   — Node test runner. Single suite: `pnpm --filter @autonova/api exec jest
   src/rag/rag-index.service.spec.ts`.

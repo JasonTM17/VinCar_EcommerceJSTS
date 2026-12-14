@@ -70,8 +70,9 @@ jobs:
         run: pnpm build
 
   # Live journey tests: a fresh Postgres + Redis, migrated and seeded, with the
-  # built API on :4000 and the built storefront on :3000 (the e2e scripts'
-  # default API_URL/WEB_URL). e2e-rate-limit.mjs additionally spawns its own
+  # built API on :4000 and the storefront in dev mode on :3000 (the e2e scripts'
+  # default API_URL/WEB_URL; dev mode keeps client chunks unminified for the
+  # chunk-content assertions). e2e-rate-limit.mjs additionally spawns its own
   # API instance on :4100 from the same dist build.
   e2e:
     runs-on: ubuntu-latest
@@ -95,6 +96,11 @@ jobs:
       NEXT_PUBLIC_SITE_URL: http://127.0.0.1:3000
       API_URL: http://127.0.0.1:4000/api/v1
       WEB_URL: http://127.0.0.1:3000
+      # The WEB_URL journeys scan dev-mode chunks (Turbopack dev serves the
+      # module graph unminified, so identifiers like userMovedCam survive);
+      # the web therefore runs via `next dev` below. Give first-hit on-demand
+      # compiles room to finish.
+      E2E_REQUEST_TIMEOUT_MS: "60000"
     services:
       postgres:
         image: postgres:16-alpine
@@ -139,8 +145,14 @@ jobs:
           pnpm --filter @autonova/api exec prisma migrate deploy
           pnpm db:seed
 
-      - name: Build
-        run: pnpm build
+      # Only the API needs a production dist (it is started directly, and
+      # e2e-rate-limit.mjs spawns a second instance from it); the web runs in
+      # dev mode below, so skip the slow `next build` here — the quality job
+      # already proves the production build.
+      - name: Build API
+        run: |
+          pnpm build:packages
+          pnpm --filter @autonova/api build
 
       - name: Start API and wait for health
         env:
@@ -153,15 +165,14 @@ jobs:
           done
           curl -sf http://127.0.0.1:4000/api/v1/health
 
-      - name: Start web and wait for readiness
-        env:
-          # start-standalone.mjs prefers ambient PORT/HOSTNAME; pin both so the
-          # web never collides with the API on :4000 or binds a runner hostname.
-          PORT: "3000"
-          HOSTNAME: 127.0.0.1
+      # Dev mode on purpose: e2e-vehicle-color/e2e-paint-polish* pin client
+      # identifiers (userMovedCam, tween re-base, idle skip) that only survive
+      # unminified dev chunks. Bind explicitly so the API on :4000 never
+      # collides and no runner hostname leaks in.
+      - name: Start web (dev) and wait for readiness
         run: |
-          nohup pnpm --filter @autonova/web start > /tmp/web.log 2>&1 &
-          for i in $(seq 1 60); do
+          nohup pnpm --filter @autonova/web exec next dev -p 3000 -H 127.0.0.1 > /tmp/web.log 2>&1 &
+          for i in $(seq 1 120); do
             if curl -sf -o /dev/null http://127.0.0.1:3000/; then break; fi
             sleep 1
           done
