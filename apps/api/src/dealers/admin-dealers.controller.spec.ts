@@ -94,3 +94,53 @@ describe('AdminDealersController authorization', () => {
     expect(prisma.dealer.findMany).not.toHaveBeenCalled();
   });
 });
+
+describe('AdminDealersController update', () => {
+  const admin = { sub: 'admin-1', role: 'ADMIN' };
+
+  beforeEach(() => jest.clearAllMocks());
+
+  it.each([{ role: 'CUSTOMER' }, { role: 'SELLER' }, { role: 'DEALER_MANAGER' }, {}])(
+    'rejects update with 403 for role %s',
+    async (user) => {
+      const { controller, prisma } = makeController();
+      await expect(controller.update(user as never, 'dealer-1', { vrUrl: '/vr/dealer-1' })).rejects.toThrow('Admin only');
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+    },
+  );
+
+  it('updates only the provided fields', async () => {
+    const { controller, tx } = makeController();
+    await controller.update(admin, 'dealer-1', { vrUrl: '/vr/dealer-1', phone: '0901111111' });
+    expect(tx.dealer.update).toHaveBeenCalledWith({
+      where: { id: 'dealer-1' },
+      data: { vrUrl: '/vr/dealer-1', phone: '0901111111' },
+    });
+  });
+
+  it('clears vrUrl to null when an empty string is sent', async () => {
+    const { controller, tx } = makeController();
+    await controller.update(admin, 'dealer-1', { vrUrl: '' });
+    expect(tx.dealer.update).toHaveBeenCalledWith({
+      where: { id: 'dealer-1' },
+      data: { vrUrl: null },
+    });
+  });
+
+  it('throws NotFound for a missing dealer', async () => {
+    const { controller, tx } = makeController();
+    tx.dealer.findUnique.mockResolvedValueOnce(null);
+    await expect(controller.update(admin, 'missing', { name: 'X' })).rejects.toThrow('Dealer not found');
+    expect(tx.dealer.update).not.toHaveBeenCalled();
+  });
+
+  it('records DEALER_UPDATED inside the same transaction', async () => {
+    const { controller, tx } = makeController();
+    await controller.update(admin, 'dealer-1', { city: 'Hue' });
+    expect(tx.auditLog.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ action: 'DEALER_UPDATED', actorId: 'admin-1', resourceId: 'dealer-1' }),
+      }),
+    );
+  });
+});

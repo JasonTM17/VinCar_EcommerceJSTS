@@ -32,6 +32,38 @@ class CreateDealerDto {
   vrUrl?: string;
 }
 
+class UpdateDealerDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  name?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  province?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  city?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(300)
+  address?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  phone?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  vrUrl?: string;
+}
+
 class SetDealerStatusDto {
   @IsIn(['ACTIVE', 'INACTIVE'])
   status!: 'ACTIVE' | 'INACTIVE';
@@ -77,6 +109,29 @@ export class AdminDealersController {
         meta: { name: dealer.name, province: dealer.province, city: dealer.city },
       });
       return dealer;
+    });
+  }
+
+  @Patch(':id')
+  async update(@CurrentUser() user: { sub: string; role: string }, @Param('id') id: string, @Body() body: UpdateDealerDto) {
+    this.requireAdmin(user);
+    return this.prisma.$transaction(async (tx) => {
+      const dealer = await tx.dealer.findUnique({ where: { id } });
+      if (!dealer) throw new NotFoundException('Dealer not found');
+      const data: Record<string, string | null> = {};
+      for (const key of ['name', 'province', 'city', 'address', 'phone'] as const) {
+        if (body[key] !== undefined) data[key] = body[key] as string;
+      }
+      if (body.vrUrl !== undefined) data.vrUrl = body.vrUrl === '' ? null : body.vrUrl;
+      const updated = await tx.dealer.update({ where: { id }, data });
+      await this.audit.record(tx, {
+        actorId: user.sub,
+        action: 'DEALER_UPDATED',
+        resource: 'dealer',
+        resourceId: id,
+        meta: { name: updated.name, fields: Object.keys(data) },
+      });
+      return updated;
     });
   }
 
