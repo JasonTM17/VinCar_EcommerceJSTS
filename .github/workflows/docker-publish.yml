@@ -73,3 +73,23 @@ jobs:
             ${{ steps.meta.outputs.image }}:latest
           cache-from: type=gha,scope=${{ matrix.service }}
           cache-to: type=gha,mode=max,scope=${{ matrix.service }}
+
+      # Packages first-pushed by this workflow are repo-connected, which is
+      # what makes the visibility endpoint reachable at all (user-namespace
+      # packages pushed by a personal PAT return 404 there). Flip each image
+      # to public so the demo images are anonymous-pullable; verify loudly.
+      - name: Make package public
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          PKG="vincar-${{ matrix.service }}"
+          OWNER="${{ github.repository_owner }}"
+          for path in "/user/packages/container/$PKG/visibility" "/users/$OWNER/packages/container/$PKG/visibility"; do
+            if gh api -X PATCH "$path" -f visibility=public --silent; then
+              echo "visibility=public set via $path"
+              break
+            fi
+          done
+          VIS=$(gh api "/users/$OWNER/packages/container/$PKG" --jq .visibility)
+          echo "reported visibility: $VIS"
+          test "$VIS" = "public"
