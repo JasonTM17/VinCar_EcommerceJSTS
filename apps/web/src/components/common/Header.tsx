@@ -52,7 +52,7 @@ export function Header() {
           <span className="text-sm font-bold tracking-[0.16em]">LẠC VIỆT</span>
         </Link>
         <div className="ml-auto hidden items-center gap-1 lg:flex">
-          {HEADER_TOOLS.map((tool) => (
+          {HEADER_TOOLS.filter((tool) => tool.id !== "intro-film").map((tool) => (
             <button
               key={tool.id}
               type="button"
@@ -224,6 +224,7 @@ function MegaPanel({
             <div className="grid gap-3">
               <PanelLink href="/dealers" label="Hệ thống showroom" onClick={onClose} />
               <PanelLink href="/recommend" label="Gợi ý chọn xe" onClick={onClose} />
+              <PanelButton label="Phim giới thiệu" onClick={() => openTool("intro-film")} />
               <PanelButton label="Không gian VR" onClick={() => openTool("vr-showroom")} />
             </div>
           </div>

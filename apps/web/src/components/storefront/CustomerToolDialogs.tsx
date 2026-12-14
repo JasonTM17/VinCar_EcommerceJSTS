@@ -5,6 +5,7 @@ import Link from "next/link";
 import { X } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { EditorialPanel } from "@/components/storefront/EditorialPanel";
+import { IntroFilmPanel } from "@/components/storefront/IntroFilmPanel";
 import { useStorefront } from "@/components/storefront/storefront-context";
 import {
   compareFacts,
@@ -53,6 +54,7 @@ export function CustomerToolDialogs() {
             <X className="h-5 w-5" />
           </button>
         </div>
+        {dialogId === "intro-film" && <IntroFilmPanel onClose={dismiss} />}
         {dialogId === "vr-showroom" && <VrPanel onClose={dismiss} />}
         {dialogId === "compare" && <ComparePanel initialSlugs={tool.compareSlugs} vehicles={vehicles} />}
         {dialogId === "cost-estimator" && <CostPanel vehicles={vehicles} modelSlug={tool.modelSlug} />}

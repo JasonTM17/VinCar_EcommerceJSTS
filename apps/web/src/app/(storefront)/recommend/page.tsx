@@ -1,9 +1,11 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
+import { Mic, MicOff } from "lucide-react";
 import { apiFetch, type RecommendationReasonCode, type VehicleRecommendationResponse } from "@/lib/api";
 import { getCarImage } from "@/lib/car-assets";
+import { useVoiceInput } from "@/lib/speech";
 import { powertrainLabelVi } from "@/lib/storefront-ui";
 
 const REASON_LABELS: Record<RecommendationReasonCode, string> = {
@@ -19,6 +21,28 @@ export default function RecommendPage() {
   const [result, setResult] = useState<VehicleRecommendationResponse | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  // Monotonic sequence so a slow stale response can never overwrite a newer one.
+  const requestSeq = useRef(0);
+
+  async function runSearch(requestNeed: string) {
+    const seq = ++requestSeq.current;
+    setLoading(true);
+    setError("");
+    setResult(null);
+    try {
+      const response = await apiFetch<VehicleRecommendationResponse>("/recommendations", {
+        method: "POST",
+        body: JSON.stringify({ need: requestNeed }),
+      });
+      if (seq !== requestSeq.current) return; // a newer search already started
+      setResult(response);
+    } catch (cause) {
+      if (seq !== requestSeq.current) return;
+      setError(messageFor(cause));
+    } finally {
+      if (seq === requestSeq.current) setLoading(false);
+    }
+  }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -28,22 +52,22 @@ export default function RecommendPage() {
       setResult(null);
       return;
     }
-
-    setLoading(true);
-    setError("");
-    setResult(null);
-    try {
-      const response = await apiFetch<VehicleRecommendationResponse>("/recommendations", {
-        method: "POST",
-        body: JSON.stringify({ need: requestNeed }),
-      });
-      setResult(response);
-    } catch (cause) {
-      setError(messageFor(cause));
-    } finally {
-      setLoading(false);
-    }
+    await runSearch(requestNeed);
   }
+
+  // Voice input: nói nhu cầu, AI tự điền và tìm xe ngay khi hết câu.
+  const [voiceInterim, setVoiceInterim] = useState("");
+  const voice = useVoiceInput({
+    onInterim: (text) => setVoiceInterim(text),
+    onFinal: (transcript) => {
+      setVoiceInterim("");
+      // Merge with anything the user already typed instead of clobbering it.
+      const base = need.trim();
+      const merged = (base ? `${base} ${transcript}` : transcript).slice(0, 600);
+      setNeed(merged);
+      void runSearch(merged);
+    },
+  });
 
   function setExample(text: string) {
     setNeed(text);
@@ -104,11 +128,36 @@ export default function RecommendPage() {
             className="w-full resize-y rounded-xl border border-slate-300 bg-slate-50 px-4 py-3 text-xs sm:text-sm leading-6 text-slate-800 outline-none transition focus:border-[#003F87] focus:ring-2 focus:ring-[#003F87]/15"
           />
           <div className="mt-2 flex flex-wrap justify-between gap-2 text-[11px] text-slate-400">
-            <span>Yêu cầu được phân tích bằng mô hình ngôn ngữ lớn bảo mật.</span>
+            <span>
+              {voice.listening
+                ? voiceInterim
+                  ? `Đang nghe: “${voiceInterim}”…`
+                  : "Đang nghe… bạn cứ nói tự nhiên, hết câu là AI tìm xe ngay."
+                : "Yêu cầu được phân tích bằng mô hình ngôn ngữ lớn bảo mật."}
+            </span>
             <span>{need.length}/600 ký tự</span>
           </div>
+          {voice.error ? <p className="mt-1 text-[11px] font-medium text-red-600">{voice.error}</p> : null}
 
-          <div className="mt-5 flex justify-end">
+          <div className="mt-5 flex items-center justify-end gap-2">
+            {voice.supported && (
+              <button
+                type="button"
+                onClick={() => (voice.listening ? voice.stop() : voice.start())}
+                disabled={loading && !voice.listening}
+                aria-pressed={voice.listening}
+                aria-label={voice.listening ? "Dừng ghi âm giọng nói" : "Tìm xe bằng giọng nói"}
+                title={voice.listening ? "Dừng ghi âm" : "Nhấn rồi nói nhu cầu xe — AI sẽ tự tìm"}
+                className={`inline-flex min-h-11 items-center gap-2 rounded-full border px-5 py-3 text-xs font-semibold transition-all disabled:opacity-60 cursor-pointer ${
+                  voice.listening
+                    ? "border-red-300 bg-red-50 text-red-600 animate-pulse"
+                    : "border-slate-300 bg-white text-slate-700 hover:border-[#003F87] hover:text-[#003F87]"
+                }`}
+              >
+                {voice.listening ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
+                <span>{voice.listening ? "Dừng" : "Nói để tìm xe"}</span>
+              </button>
+            )}
             <button
               type="submit"
               disabled={loading}

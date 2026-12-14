@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { ArrowRight, BatteryCharging, Calendar, MapPin, ShieldCheck, Zap } from "lucide-react";
+import { ArrowRight, BatteryCharging, Calendar, MapPin, Pause, Play, ShieldCheck, Volume2, VolumeX, Zap } from "lucide-react";
 import { CAMPAIGN_ASSETS } from "@/lib/car-assets";
 
 const HIGHLIGHTS = [
@@ -34,6 +34,8 @@ const HIGHLIGHTS = [
 
 export function HomeCampaignSection() {
   const filmRef = useRef<HTMLVideoElement>(null);
+  const [playing, setPlaying] = useState(false);
+  const [muted, setMuted] = useState(true);
 
   useEffect(() => {
     const film = filmRef.current;
@@ -41,10 +43,29 @@ export function HomeCampaignSection() {
     film.muted = true;
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
       film.pause();
+      setPlaying(false);
       return;
     }
-    void film.play().catch(() => {});
+    void film.play().then(() => setPlaying(true)).catch(() => setPlaying(false));
   }, []);
+
+  function togglePlay() {
+    const film = filmRef.current;
+    if (!film) return;
+    if (film.paused) {
+      void film.play().then(() => setPlaying(true)).catch(() => {});
+    } else {
+      film.pause();
+      setPlaying(false);
+    }
+  }
+
+  function toggleMute() {
+    const film = filmRef.current;
+    if (!film) return;
+    film.muted = !film.muted;
+    setMuted(film.muted);
+  }
 
   return (
     <section className="bg-white text-slate-900 py-20 px-6 lg:px-16 border-b border-slate-200/80">
@@ -147,20 +168,40 @@ export function HomeCampaignSection() {
               </Link>
             </div>
           </div>
-          <div className="lg:col-span-7 bg-black">
+          <div className="relative lg:col-span-7 overflow-hidden rounded-b-3xl bg-black lg:rounded-b-none lg:rounded-r-3xl">
             <video
               ref={filmRef}
               autoPlay
               muted
               loop
               playsInline
-              preload="auto"
+              preload="metadata"
               poster={CAMPAIGN_ASSETS.video.poster}
               aria-label="Phim giới thiệu Lạc Việt EV"
-              className="w-full h-[260px] sm:h-[340px] object-cover"
+              onPlay={() => setPlaying(true)}
+              onPause={() => setPlaying(false)}
+              className="h-[300px] w-full object-cover sm:h-[420px] lg:h-[480px]"
             >
               <source src={CAMPAIGN_ASSETS.video.src} type="video/mp4" />
             </video>
+            <div className="absolute bottom-3 right-3 flex gap-2">
+              <button
+                type="button"
+                onClick={togglePlay}
+                aria-label={playing ? "Tạm dừng phim" : "Phát phim"}
+                className="rounded-full bg-black/60 p-3 text-white backdrop-blur transition hover:bg-black/80 cursor-pointer"
+              >
+                {playing ? <Pause className="h-5 w-5" /> : <Play className="h-5 w-5" />}
+              </button>
+              <button
+                type="button"
+                onClick={toggleMute}
+                aria-label={muted ? "Bật tiếng" : "Tắt tiếng"}
+                className="rounded-full bg-black/60 p-3 text-white backdrop-blur transition hover:bg-black/80 cursor-pointer"
+              >
+                {muted ? <VolumeX className="h-5 w-5" /> : <Volume2 className="h-5 w-5" />}
+              </button>
+            </div>
           </div>
         </div>
       </div>

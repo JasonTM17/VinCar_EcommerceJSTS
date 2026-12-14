@@ -79,6 +79,15 @@ const nextConfig = {
 
         ],
       },
+      {
+        // The AI "tìm xe bằng giọng nói" page records the mic via the Web
+        // Speech API, so it needs microphone=(self). Every other route keeps
+        // the catch-all microphone=() lockdown (later rules win per key).
+        source: "/recommend",
+        headers: [
+          { key: "Permissions-Policy", value: "camera=(), microphone=(self), geolocation=()" },
+        ],
+      },
     ];
   },
   // Standalone output exists for the self-hosted Docker image. On Vercel it

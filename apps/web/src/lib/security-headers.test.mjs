@@ -26,6 +26,20 @@ test("security headers cover every route with the hardened set", async () => {
   assert.ok(!csp.includes("connect-src *"), "connect-src must not be wide open");
 });
 
+test("the /recommend page may use the microphone (voice search) while the catch-all locks it", async () => {
+  const rules = await nextConfig.headers();
+  const catchAll = rules.find((rule) => rule.source === "/:path*");
+  const catchAllPolicy = new Map(catchAll.headers.map((h) => [h.key, h.value])).get("Permissions-Policy");
+  assert.ok(catchAllPolicy?.includes("microphone=()"), "catch-all must deny the microphone");
+
+  // Later rules win per key on matching paths, so /recommend must come after.
+  const recommendIndex = rules.findIndex((rule) => rule.source === "/recommend");
+  assert.ok(recommendIndex > rules.findIndex((rule) => rule.source === "/:path*"), "/recommend rule must come after /:path*");
+  const recommendPolicy = new Map(rules[recommendIndex].headers.map((h) => [h.key, h.value])).get("Permissions-Policy");
+  assert.ok(recommendPolicy?.includes("microphone=(self)"), "/recommend must allow microphone for itself");
+  assert.ok(recommendPolicy?.includes("camera=()"), "/recommend must still deny the camera");
+});
+
 test("the /vr/:path* embed stage is frameable same-origin only", async () => {
   const rules = await nextConfig.headers();
   // Next.js header precedence: for the same key on matching paths, the LAST rule wins,

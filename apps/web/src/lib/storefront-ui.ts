@@ -17,6 +17,7 @@ export type NavId = (typeof NAV_DESTINATIONS)[number]["id"];
 export const NAV_LABELS = ["Sản phẩm", "Công nghệ", "Dịch vụ", "Tin tức", "Về Lạc Việt"] as const;
 
 export const HEADER_TOOLS = [
+  { id: "intro-film", label: "Phim giới thiệu" },
   { id: "vr-showroom", label: "Showroom VR" },
   { id: "compare", label: "So sánh xe" },
   { id: "cost-estimator", label: "Ước tính chi phí" },

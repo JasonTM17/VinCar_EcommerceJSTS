@@ -228,7 +228,7 @@ export const CAMPAIGN_ASSETS = {
     detail: { src: `${CAMPAIGN_DIR}/story-detail.webp`, width: 1000, height: 746, alt: "Chi tiết khí động học Lạc Việt EV" },
     motion: { src: `${CAMPAIGN_DIR}/story-motion.webp`, width: 1000, height: 746, alt: "Lạc Việt EV vận hành trên đường trường" },
   },
-  video: { src: "/assets/videos/ev-intro.mp4", poster: `${CAMPAIGN_DIR}/story-motion.webp` },
+  video: { src: "/assets/videos/ev-intro.mp4", poster: "/assets/videos/ev-intro-poster.webp" },
 };
 
 export const HERO_SPORT_GT_IMAGE = `${REAL_DIR}/lv-sport-gt-showroom-1.jpg`;

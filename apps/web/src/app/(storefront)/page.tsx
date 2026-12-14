@@ -7,12 +7,31 @@ import { HomeLineup } from "@/components/home/HomeLineup";
 import { HomeChargingNetwork } from "@/components/home/HomeChargingNetwork";
 import { HomePillars } from "@/components/home/HomePillars";
 import { HomeCostCalculator } from "@/components/home/HomeCostCalculator";
+import { JsonLd } from "@/components/seo/JsonLd";
+
+const SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000").replace(/\/+$/, "");
+
+// Declared only on the page that actually shows the film (Google requires the
+// video to be present where VideoObject is emitted).
+const introFilmJsonLd = {
+  "@context": "https://schema.org",
+  "@type": "VideoObject",
+  "@id": `${SITE_URL}/#intro-film`,
+  name: "Phim giới thiệu Lạc Việt EV",
+  description: "Hành trình từ studio đến đường trường: các mẫu xe điện thuần Việt thế hệ mới của Lạc Việt EV.",
+  thumbnailUrl: `${SITE_URL}/assets/videos/ev-intro-poster.webp`,
+  contentUrl: `${SITE_URL}/assets/videos/ev-intro.mp4`,
+  uploadDate: "2026-12-01T00:00:00+07:00",
+  duration: "PT12.667S", // ffprobe: 12.666667 s
+  publisher: { "@type": "Organization", name: "Lạc Việt EV", url: SITE_URL },
+};
 
 // No server-side fetch here: every section is a client component that loads
 // its data in the browser, so the page can be prerendered statically.
 export default function Home() {
   return (
     <main className="flex min-h-screen flex-col bg-transparent">
+      <JsonLd data={introFilmJsonLd} />
       <CampaignHero />
       <PurchasePath />
       <CatalogShowcase />
