@@ -36,6 +36,27 @@ Node 24, pnpm 11, TypeScript 5.9. API: NestJS 11 + Prisma 6 + PostgreSQL 16
 - `scripts/stop-api.ps1` / `scripts/stop-api.cjs` and `scripts/stop-web.ps1` —
   stop local Windows servers before Prisma generate or `.next` rebuilds.
 
+## Docker & deploy
+- Dockerfiles are multi-stage with manifest-first layer caching: dependency
+  install is cached until a manifest/lockfile change, source-only rebuilds
+  finish in ~95s. `.dockerignore` must keep `**/node_modules` (nested, not just
+  root) or the host tree corrupts the container pnpm layout, and must exclude
+  every `.env*` variant at any depth.
+- `pnpm deploy` corrupts the workspace node_modules state of the stage it runs
+  in, so it is isolated in a dedicated `pack` stage — the compose `migrate`
+  service runs from the pristine `build` target.
+- The generated Prisma client is copied into the `.pnpm` instance only (the
+  deploy-root copy is unreachable dead weight; no source imports `.prisma/client`
+  directly). rm before cp or the stub shadows the real client.
+- Images publish to ghcr.io (`vincar-api`/`vincar-web`/`vincar-worker`) via the
+  docker-publish workflow on release; OCI source labels link them to the repo.
+- Full production-like local stack: `docker compose -f docker-compose.prod.yml
+  up -d --build` (db, redis, migrate, api, worker, web; strict env guards fail
+  fast on missing secrets).
+- Production: Render builds the api Dockerfile and Vercel builds the storefront
+  natively on push to `main`; migrations run externally against the production
+  database, not in the boot path.
+
 ## Layout
 `apps/api/src/<module>` (auth, catalog, chat, cms, rag, marketing,
 settlement, selling, …) — co-located `*.spec.ts`; `apps/web/src/app`

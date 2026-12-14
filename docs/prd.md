@@ -1,22 +1,44 @@
-# AutoNova — PRD (C001)
+# PRD — Lạc Việt EV (C001)
 
-## Product
-AutoNova is an O2O online car commerce platform: research → configure → estimate on-road cost / finance → quote → dealer test-drive → deposit order → payment → allocation → delivery.
+## Sản phẩm
+
+Nền tảng thương mại điện tử O2O cho xe điện: nghiên cứu → cấu hình → dự toán lăn bánh/trả góp → báo giá → lái thử tại showroom → đặt cọc → thanh toán → phân bổ xe → giao xe. Bao trọn ba bề mặt: storefront công khai cho người mua, cổng `/seller` cho nhân viên/quản lý đại lý, trung tâm `/admin` cho quản trị viên — cùng một backend làm source of truth.
 
 ## Actors
-- Customer (storefront), Dealer staff / Sales, Dealer manager (dealer-scoped admin surface), Admin.
 
-## Scope
-- MVP: catalog, auth/RBAC, configurator, pricing/on-road/finance, dealers, test drives, quotes, orders, mock deposit payment + signed webhook, inventory reservation, admin basics, notifications (outbox log), and one-shot catalog-grounded vehicle recommendations.
-- Advanced (after MVP): complex promotions, real payment provider, CRM analytics, caching.
-- The recommender sends one natural-language need to LongCat to extract bounded constraints; the API validates them and filters/ranks only published vehicle models and their trims from PostgreSQL. Returned facts and reason codes come from database comparisons. The feature stores no conversation history and does not imply live stock.
-- The native RAG layer (C0xx) adds a feature-flagged retrieval pipeline over the CMS Live knowledge base (published revisions), catalog fact sheets and builtin support facts: deterministic hashed n-gram embeddings (no external vector store or embedding API), hybrid cosine+IDF retrieval, LLM generation primarily via DeepSeek (`DEEPSEEK_API_KEY`) with the legacy LongCat-compatible endpoint (`LONGCAT_API_KEY`) as fallback provider and a deterministic extractive fallback when neither is set. The storefront chatbot (`RAG_CHAT_ENABLED`) keeps its rule-based replies verbatim while the flag is off; the admin assistant (`RAG_ADMIN_ASSISTANT_ENABLED`, ADMIN only) grounds answers in a bounded 30-day business snapshot; role consults (`RAG_ROLE_CONSULT_ENABLED`) give the buyer owner-scoped and the seller dealer-scoped AI briefs. Every reply carries citations; every consult is audited.
-- Trade-in: customers submit a used-vehicle appraisal request (with optional direct-to-Blob photo upload); staff review and offer a credit that is applied server-side to the order total at checkout.
-- Out of scope: market or price forecasting, digital contracts, mobile app.
+| Vai trò | Bề mặt | Phạm vi |
+|---|---|---|
+| Customer | storefront + `/me` | đơn của mình, trade-in, referral, reviews, thông báo |
+| SELLER | `/seller` | dealer-scoped: chỉ đơn/kho/payout/lái thử của đại lý mình |
+| DEALER_MANAGER | `/admin` (ghim đại lý) | như seller cộng thêm sellers, refund queue, slots — pinned `User.dealerId`, fail-closed khi unbound |
+| ADMIN | `/admin` platform-wide | mọi số liệu, feature flags, finance insights, audit |
 
-## Key rules
-- Backend is source of truth for price, stock, order status. Frontend never decides payment amounts.
-- Money stored as integer VND (BigInt/Decimal), never float.
-- Orders snapshot price + config at confirmation; expired quotes must be re-priced.
-- Double-submit / duplicate webhook must not double-create orders/payments (idempotency keys, unique provider event IDs).
-- Keep DB transaction short; never hold it while waiting for a payment gateway.
+## Scope đã hiện thực
+
+**Catalog & storefront** — 12 mẫu xe (PUBLISHED/ARCHIVED), trims với giá/tầm/công suất, màu ngoại thất, 6 model 3D GLB tương tác đổi màu trực tiếp, showroom VR 360° nhúng theo đại lý, SEO đầy đủ (JSON-LD, sitemap, OG image), accessories aggregate theo trim, compare tới 3 xe, đề xuất xe bằng ngôn ngữ tự nhiên.
+
+**Commerce** — configurator (trim/màu/pin/phụ kiện/bảo hiểm), báo giá snapshot, đặt cọc 10% số net, coupon (basis points + cap), trade-in credit (atomic consumption), referral attribution, mock payments demo + VNPAY/VietQR signed webhooks, refunds có approve/reject, inventory reservation có expiry release.
+
+**Dịch vụ hậu mãi** — đặt lịch bảo dưỡng theo slot, đăng ký lái thử, cứu hộ/showroom locator với lọc tỉnh thành.
+
+**Marketing** — campaigns UTM-attributed (conversion ghi trong order transaction), coupons, banners có tracking, newsletter, funnel events batch-collapsed.
+
+**Settlement** — commission rules phân tầng (dealer+category → global ALL), accrual khi cọc thành công, reversal idempotent khi hủy, payout PENDING→APPROVED→PAID re-validate balance từng bước.
+
+**AI/RAG** — retrieval nội bộ (không vector store ngoài): hashed n-gram embeddings 384-dim, hybrid cosine+IDF, per-document chunk cap, confidence threshold fail-closed về rule-based. Nguồn tri thức: CMS published revisions (re-index ngay khi publish qua lifecycle events), catalog fact sheets, builtin support facts. Ba bề mặt: chatbot storefront (flag `RAG_CHAT_ENABLED`), admin assistant với business snapshot 30 ngày (`RAG_ADMIN_ASSISTANT_ENABLED`), role consults buyer owner-scoped/seller dealer-scoped (`RAG_ROLE_CONSULT_ENABLED`). Mọi reply kèm citations, mọi consult audited. Generation: DeepSeek primary → LongCat fallback → deterministic extractive khi không có key.
+
+**Trade-in** — khách gửi yêu cầu định giá xe cũ (upload ảnh direct-to-Blob), staff review và offer credit áp dụng server-side vào tổng đơn.
+
+## Key rules (bất biến)
+
+- Backend là source of truth cho giá, tồn kho, trạng thái đơn. Frontend không bao giờ quyết định số tiền.
+- Tiền lưu integer VND (BigInt), serialize string — không bao giờ float.
+- Order snapshot giá+config tại xác nhận; quote hết hạn phải re-price; order không bao giờ re-price.
+- Idempotency chống double-submit/double-webhook (idempotency keys, unique provider event ids — một event chỉ ghi nhận đúng một lần).
+- Transaction DB ngắn; không chờ payment gateway trong transaction.
+- Dealer scope fail-closed: unbound manager/seller resolve về dealer không tồn tại thay vì lộ dữ liệu.
+- Chat/RAG fail-closed: lỗi retrieval hay flag không được phép 500 chatbot; flag OFF giữ nguyên rule-based replies byte-identical.
+
+## Out of scope
+
+Dự báo thị trường/giá, hợp đồng điện tử, mobile app native, thanh toán trả thường xuyên (recurring).

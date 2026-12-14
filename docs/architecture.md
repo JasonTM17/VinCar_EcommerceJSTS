@@ -1,6 +1,8 @@
 # Architecture (C003)
 
-Modular monolith: Next.js (apps/web) → NestJS REST API (apps/api) → PostgreSQL (Prisma) + Redis; BullMQ worker later. Shared pure-TS logic in packages/pricing + shared-js (JS/ESM with JSDoc).
+Modular monolith: Next.js (apps/web) → NestJS REST API (apps/api) → PostgreSQL (Prisma) + Redis, plus a standalone outbox worker (apps/worker, plain PrismaClient poller). Shared pure-TS logic in packages/pricing + shared-js (JS/ESM with JSDoc).
+
+Deployment topology: the production service runs the api image alone with the in-process maintenance loop (inventory release + outbox dispatch); the worker and redis services exist in `render.yaml`/`docker-compose.prod.yml` as the scale-out topology when dedicated dispatch is needed. Images are multi-stage pruned builds published to ghcr.io on release (see `docs/engineering.md` for the Docker pitfalls already encoded in the Dockerfiles).
 
 Modules in api (see `apps/api/src/app.module.ts`): health, auth, audit, catalog, recommendations, pricing, promotions, battery-rental, notifications, inventory, analytics, finance, quotes, orders, payments, dealers, test-drives, chat, cms, rag, marketing, settlement, selling, service-booking, trade-in, my-finance, referral, reviews, admin. `docs/engineering.md` is the authoritative invariant list; this document describes the contracts behind them.
 
