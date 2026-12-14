@@ -70,9 +70,9 @@ pnpm db:seed                           # seed idempotent, corpus demo đầy đ�
 pnpm dev                               # API :4000 + web :3000 (+ worker)
 ```
 
-Gates (giống hệt CI): `pnpm typecheck` · `pnpm test` · `pnpm build`
+Gates (giống hệt CI): `pnpm lint` · `pnpm typecheck` · `pnpm test` · `pnpm build`
 
-Production-like stack đầy đủ một lệnh (db, redis, migrate, api, worker, web):
+Production-like stack đầy đủ một lệnh (db, redis, migrate, api, worker, web, db-backup):
 
 ```bash
 docker compose -f docker-compose.prod.yml up -d --build

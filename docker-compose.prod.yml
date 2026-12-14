@@ -109,9 +109,63 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
+  # Dump loop: pg_dump -Fc into the backups volume every BACKUP_INTERVAL_SECONDS,
+  # keeping the newest BACKUP_KEEP dumps (integer >= 1, default 7). Dumps are
+  # written to a .tmp name and mv'd into place so a killed dump never leaves a
+  # truncated file that retention would keep. Restore (stop api/worker first,
+  # then run from the db-backup container which mounts the backups volume and
+  # carries PGPASSWORD/DB_USER/DB_NAME):
+  #   docker compose -p autonova-prod -f docker-compose.prod.yml --env-file .env.prod stop api worker
+  #   docker compose -p autonova-prod -f docker-compose.prod.yml --env-file .env.prod \
+  #     run --rm --no-deps db-backup sh -c 'pg_restore -h db -U "$DB_USER" -d "$DB_NAME" --clean --if-exists /backups/<file>.dump'
+  # (drop and recreate the DB empty first for a full restore).
+  db-backup:
+    image: postgres:16-alpine
+    environment:
+      PGPASSWORD: ${DB_PASSWORD:?DB_PASSWORD is required}
+      DB_HOST: db
+      DB_PORT: "5432"
+      DB_USER: ${DB_USER:-autonova}
+      DB_NAME: ${DB_NAME:-autonova}
+      BACKUP_INTERVAL_SECONDS: ${BACKUP_INTERVAL_SECONDS:-86400}
+      BACKUP_KEEP: ${BACKUP_KEEP:-7}
+    volumes:
+      - backups:/backups
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    command:
+      - sh
+      - -c
+      - |
+        set -eu
+        mkdir -p /backups
+        rm -f /backups/.autonova-*.dump.tmp
+        case "$$BACKUP_KEEP" in ''|*[!0-9]*|0) BACKUP_KEEP=7;; esac
+        while true; do
+          ts=$$(date +%Y%m%d-%H%M%S)
+          if pg_dump -h "$$DB_HOST" -p "$$DB_PORT" -U "$$DB_USER" -Fc -f "/backups/.autonova-$$ts.dump.tmp" "$$DB_NAME"; then
+            mv "/backups/.autonova-$$ts.dump.tmp" "/backups/autonova-$$ts.dump"
+            echo "[db-backup] wrote /backups/autonova-$$ts.dump"
+          else
+            rm -f "/backups/.autonova-$$ts.dump.tmp"
+            echo "[db-backup] dump failed; retrying in 60 s"
+            sleep 60
+            continue
+          fi
+          ls -1t /backups/autonova-*.dump 2>/dev/null | tail -n +$$((BACKUP_KEEP + 1)) | xargs -r rm -f --
+          echo "[db-backup] kept newest $$BACKUP_KEEP dumps; next run in $$BACKUP_INTERVAL_SECONDS s"
+          sleep "$$BACKUP_INTERVAL_SECONDS"
+        done
+    restart: unless-stopped
+
 volumes:
   # Named explicitly so a prod stack never reuses the dev project's pgdata
   # volume (POSTGRES_PASSWORD is only applied on first init of an empty
   # volume; sharing it with dev would silently keep the dev password).
   pgdata:
     name: autonova_prod_pgdata
+  backups:
+    name: autonova_prod_backups

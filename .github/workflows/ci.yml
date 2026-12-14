@@ -57,6 +57,9 @@ jobs:
       - name: Prisma schema validation
         run: pnpm --filter @autonova/api exec prisma validate
 
+      - name: Lint
+        run: pnpm lint
+
       - name: Typecheck
         run: pnpm typecheck
 
@@ -65,3 +68,106 @@ jobs:
 
       - name: Build
         run: pnpm build
+
+  # Live journey tests: a fresh Postgres + Redis, migrated and seeded, with the
+  # built API on :4000 and the built storefront on :3000 (the e2e scripts'
+  # default API_URL/WEB_URL). e2e-rate-limit.mjs additionally spawns its own
+  # API instance on :4100 from the same dist build.
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      # 5433 on the host so a runner-local Postgres on 5432 can never shadow
+      # the service container.
+      DATABASE_URL: postgresql://ci:ci@localhost:5433/ci?schema=public
+      REDIS_URL: redis://localhost:6379
+      JWT_SECRET: ci-e2e-secret
+      # Must not be the insecure default "mock-secret": outside development/test
+      # the API refuses to boot with it (apps/api/src/common/env.ts).
+      # e2e-checkout.mjs reads the same var, so the webhook HMAC stays consistent.
+      PAYMENT_WEBHOOK_SECRET: ci-e2e-webhook
+      WEB_ORIGIN: http://127.0.0.1:3000
+      NEXT_PUBLIC_API_URL: http://127.0.0.1:4000/api/v1
+      NEXT_PUBLIC_SITE_URL: http://127.0.0.1:3000
+      API_URL: http://127.0.0.1:4000/api/v1
+      WEB_URL: http://127.0.0.1:3000
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: ci
+        ports:
+          - "5433:5432"
+        options: >-
+          --health-cmd "pg_isready -U ci"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports:
+          - "6379:6379"
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Generate Prisma client
+        run: pnpm prisma:generate
+
+      - name: Migrate and seed
+        run: |
+          pnpm --filter @autonova/api exec prisma migrate deploy
+          pnpm db:seed
+
+      - name: Build
+        run: pnpm build
+
+      - name: Start API and wait for health
+        env:
+          PORT: "4000"
+        run: |
+          nohup node apps/api/dist/main.js > /tmp/api.log 2>&1 &
+          for i in $(seq 1 60); do
+            if curl -sf http://127.0.0.1:4000/api/v1/health; then echo; break; fi
+            sleep 1
+          done
+          curl -sf http://127.0.0.1:4000/api/v1/health
+
+      - name: Start web and wait for readiness
+        env:
+          # start-standalone.mjs prefers ambient PORT/HOSTNAME; pin both so the
+          # web never collides with the API on :4000 or binds a runner hostname.
+          PORT: "3000"
+          HOSTNAME: 127.0.0.1
+        run: |
+          nohup pnpm --filter @autonova/web start > /tmp/web.log 2>&1 &
+          for i in $(seq 1 60); do
+            if curl -sf -o /dev/null http://127.0.0.1:3000/; then break; fi
+            sleep 1
+          done
+          curl -sf -o /dev/null http://127.0.0.1:3000/
+
+      - name: Run e2e journeys
+        run: pnpm test:e2e
+
+      - name: Dump server logs on failure
+        if: failure()
+        run: |
+          echo "=== /tmp/api.log (tail) ==="; tail -200 /tmp/api.log || true
+          echo "=== /tmp/web.log (tail) ==="; tail -200 /tmp/web.log || true

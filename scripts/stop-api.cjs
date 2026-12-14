@@ -1,4 +1,3 @@
-/* eslint-disable */
 // Dev utility: stops the locally running API so Prisma can replace its engine DLL.
 const { execSync } = require('node:child_process');
 

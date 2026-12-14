@@ -27,7 +27,12 @@ Node 24, pnpm 11, TypeScript 5.9. API: NestJS 11 + Prisma 6 + PostgreSQL 16
   The seed refuses `NODE_ENV=production` or a non-local `DATABASE_URL` unless
   `ALLOW_PRODUCTION_SEED=true` is set for an intentional one-time bootstrap.
 - `pnpm dev` — API :4000 + web :3000 (+ worker).
-- `pnpm typecheck` / `pnpm test` / `pnpm build` — the exact CI gates.
+- `pnpm typecheck` / `pnpm test` / `pnpm build` — the exact CI gates;
+  `pnpm lint` — ESLint flat-config gate over plain JS/MJS (scripts, configs);
+  TS is covered by typecheck. All four run in the CI `quality` job.
+- CI also has an `e2e` job: fresh postgres+redis services, `prisma migrate
+  deploy` + `pnpm db:seed`, `pnpm build`, API on :4000 and web on :3000
+  (the e2e defaults), then `pnpm test:e2e`.
 - `pnpm --filter @autonova/api test` — jest; `pnpm --filter @autonova/web test`
   — Node test runner. Single suite: `pnpm --filter @autonova/api exec jest
   src/rag/rag-index.service.spec.ts`.
@@ -42,6 +47,9 @@ Node 24, pnpm 11, TypeScript 5.9. API: NestJS 11 + Prisma 6 + PostgreSQL 16
   `apps/web/src/lib/speech.test.mjs` + `security-headers.test.mjs`.
 - `node apps/web/scripts/make-intro-poster.mjs [--seek 5]` — regenerates the intro
   film poster (requires ffmpeg on PATH).
+- `prettier` is a devDependency but the repo is not prettier-formatted yet, so a
+  repo-wide `format:check` gate is a deliberate follow-up — CI enforces `pnpm lint`
+  (ESLint) instead of reformatting 297 files in one commit.
 - `scripts/stop-api.ps1` / `scripts/stop-api.cjs` and `scripts/stop-web.ps1` —
   stop local Windows servers before Prisma generate or `.next` rebuilds.
 
@@ -61,10 +69,24 @@ Node 24, pnpm 11, TypeScript 5.9. API: NestJS 11 + Prisma 6 + PostgreSQL 16
   docker-publish workflow on release; OCI source labels link them to the repo.
 - Full production-like local stack: copy `.env.prod.example` to `.env.prod`, fill
   it in, then `docker compose -p autonova-prod -f docker-compose.prod.yml
-  --env-file .env.prod up -d --build` (db, redis, migrate, api, worker, web;
-  strict env guards fail fast on missing secrets — `config` errors out naming
-  each missing var). `.env*` at any depth is gitignored; only the examples are
-  committed.
+  --env-file .env.prod up -d --build` (db, redis, migrate, api, worker, web,
+  db-backup; strict env guards fail fast on missing secrets — `config` errors
+  out naming each missing var). `.env*` at any depth is gitignored; only the
+  examples are committed.
+- `db-backup` dumps the DB with `pg_dump -Fc` into the `autonova_prod_backups`
+  volume every `BACKUP_INTERVAL_SECONDS` (default 86400), keeping the newest
+  `BACKUP_KEEP` dumps (integer >= 1, default 7); dumps are written to a `.tmp`
+  name and moved into place so a killed dump never survives retention.
+  Restore (stop the app first, then run pg_restore from the `db-backup`
+  container, which mounts the backups volume and carries PGPASSWORD/DB_USER/
+  DB_NAME — the `db` container cannot see /backups):
+  `docker compose -p autonova-prod -f docker-compose.prod.yml --env-file .env.prod stop api worker`
+  then `docker compose -p autonova-prod -f docker-compose.prod.yml --env-file .env.prod run --rm --no-deps db-backup sh -c 'pg_restore -h db -U "$DB_USER" -d "$DB_NAME" --clean --if-exists /backups/<file>.dump'`
+  (drop and recreate the DB empty first for a full restore). Dumps live in a
+  Docker volume, never in git — copy them off-host for off-site retention, and
+  note `docker compose ... down -v` destroys `autonova_prod_backups` too.
+  `PGPASSWORD` in the sidecar env is visible via `docker inspect`, same as the
+  `db` service — acceptable for a single-host stack, keep the host locked down.
 - Production: Render builds the api Dockerfile and Vercel builds the storefront
   natively on push to `main`; migrations run externally against the production
   database, not in the boot path.

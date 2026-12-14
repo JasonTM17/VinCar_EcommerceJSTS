@@ -1,4 +1,3 @@
-/* eslint-disable */
 // Regenerates apps/web/public/assets/videos/ev-intro-poster.webp from the
 // intro film. Requires ffmpeg on PATH (e.g. `scoop install ffmpeg`).
 //   node scripts/make-intro-poster.mjs [--seek 5]

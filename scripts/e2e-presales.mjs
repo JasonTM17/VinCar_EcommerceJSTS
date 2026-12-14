@@ -138,7 +138,7 @@ check("5 racing users registered", users.every((u) => [200, 201].includes(u.stat
 
 const raceSlot = slotB.json;
 const results = await Promise.all(
-  users.map((u, i) =>
+  users.map((u) =>
     call("/test-drives", { method: "POST", token: u.json.token, body: { dealerId: "dealer-hcm", slotId: raceSlot.id, modelSlug: "lv-sedan-s8" } }),
   ),
 );
