@@ -1,21 +1,51 @@
 # syntax=docker/dockerfile:1
-FROM node:24-alpine AS build
+# Layered so dependency installation is cached until a manifest or the
+# lockfile changes — source-only pushes rebuild in minutes instead of
+# reinstalling the world (Render caches intermediate layers between deploys).
+FROM node:24-alpine AS deps
 WORKDIR /app
 RUN corepack enable
-COPY . .
+# Workspace manifests first: this layer invalidates only when dependencies
+# change. Every workspace package.json must be present because pnpm resolves
+# the whole workspace at install time — add new packages here when created.
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY apps/api/package.json apps/api/
+COPY apps/web/package.json apps/web/
+COPY apps/worker/package.json apps/worker/
+COPY packages/outbox/package.json packages/outbox/
+COPY packages/pricing/package.json packages/pricing/
+COPY packages/shared-js/package.json packages/shared-js/
+# @prisma/client's postinstall generates into node_modules, which needs the
+# schema present even in this sourceless layer.
+COPY apps/api/prisma apps/api/prisma
 RUN pnpm install --frozen-lockfile
+
+FROM deps AS build
+# node_modules is dockerignored, so this copy never clobbers the installed
+# dependencies from the previous stage.
+COPY . .
 RUN pnpm --filter @autonova/api exec prisma generate
 RUN pnpm --filter @autonova/outbox build && pnpm --filter @autonova/pricing build && pnpm --filter @autonova/api build
+# Production-only standalone deploy tree: api + its runtime dependencies,
+# no devDependencies, sources or test tooling. The generated Prisma client
+# lives outside the deploy output, so it is copied alongside explicitly.
+# rm first: the deploy output already carries a stub .prisma from the client
+# postinstall, and cp -r into an existing directory would nest .prisma/.prisma
+# — the stub then shadows the real generated client and boot fails closed.
+RUN pnpm --filter @autonova/api deploy --legacy --prod /prod/api \
+  && rm -rf /prod/api/node_modules/.prisma /prod/api/node_modules/.pnpm/@prisma+client*/node_modules/.prisma \
+  && cp -r node_modules/.pnpm/@prisma+client*/node_modules/.prisma /prod/api/node_modules/.prisma \
+  && cp -r node_modules/.pnpm/@prisma+client*/node_modules/.prisma /prod/api/node_modules/.pnpm/@prisma+client*/node_modules/
 
 FROM node:24-alpine AS runtime
 WORKDIR /app
 ENV NODE_ENV=production
-RUN corepack enable && addgroup -S app && adduser -S app -G app
-COPY --from=build /app ./
+RUN addgroup -S app && adduser -S app -G app
+COPY --from=build /prod/api ./
 USER app
 EXPOSE 4000
 # CMD-SHELL so ${PORT:-4000} expands: platforms like Render inject their own
 # PORT, and a hardcoded 4000 would make the healthcheck always fail there.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s \
-  CMD-SHELL wget -qO- "http://127.0.0.1:${PORT:-4000}/api/v1/health" || exit 1
-CMD ["node", "apps/api/dist/main.js"]
+  CMD wget -qO- "http://127.0.0.1:${PORT:-4000}/api/v1/health" || exit 1
+CMD ["node", "dist/main.js"]

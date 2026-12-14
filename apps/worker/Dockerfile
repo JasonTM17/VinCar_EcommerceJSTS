@@ -1,18 +1,48 @@
 # syntax=docker/dockerfile:1
-FROM node:24-alpine AS build
+# Layered so dependency installation is cached until a manifest or the
+# lockfile changes (Render caches intermediate layers between deploys).
+FROM node:24-alpine AS deps
 WORKDIR /app
 RUN corepack enable
-COPY . .
+# Workspace manifests first: this layer invalidates only when dependencies
+# change. Every workspace package.json must be present because pnpm resolves
+# the whole workspace at install time — add new packages here when created.
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY apps/api/package.json apps/api/
+COPY apps/web/package.json apps/web/
+COPY apps/worker/package.json apps/worker/
+COPY packages/outbox/package.json packages/outbox/
+COPY packages/pricing/package.json packages/pricing/
+COPY packages/shared-js/package.json packages/shared-js/
+# @prisma/client's postinstall generates into node_modules, which needs the
+# schema present even in this sourceless layer.
+COPY apps/api/prisma apps/api/prisma
 RUN pnpm install --frozen-lockfile
+
+FROM deps AS build
+# node_modules is dockerignored, so this copy never clobbers the installed
+# dependencies from the previous stage.
+COPY . .
 RUN pnpm --filter @autonova/api exec prisma generate
 RUN pnpm --filter @autonova/outbox build && pnpm --filter @autonova/worker build
+# Production-only standalone deploy tree: worker + its runtime dependencies,
+# no devDependencies, sources or test tooling. The generated Prisma client
+# lives outside the deploy output, so it is copied alongside explicitly.
+# rm first: the deploy output already carries a stub .prisma from the client
+# postinstall, and cp -r into an existing directory would nest .prisma/.prisma
+# — the stub then shadows the real generated client and boot fails closed.
+RUN pnpm --filter @autonova/worker deploy --legacy --prod /prod/worker \
+  && rm -rf /prod/worker/node_modules/.prisma /prod/worker/node_modules/.pnpm/@prisma+client*/node_modules/.prisma \
+  && cp -r node_modules/.pnpm/@prisma+client*/node_modules/.prisma /prod/worker/node_modules/.prisma \
+  && cp -r node_modules/.pnpm/@prisma+client*/node_modules/.prisma /prod/worker/node_modules/.pnpm/@prisma+client*/node_modules/
+
 FROM node:24-alpine AS runtime
 WORKDIR /app
 ENV NODE_ENV=production
-RUN corepack enable && addgroup -S app && adduser -S app -G app
-COPY --from=build /app ./
+RUN addgroup -S app && adduser -S app -G app
+COPY --from=build /prod/worker ./
 USER app
 # No HEALTHCHECK by design: the worker exposes no port, and its only honest
 # liveness signal is the poller process itself — a dead or hung PID 1 already
 # ends the container, so a probe would re-check what Docker already guarantees.
-CMD ["node", "apps/worker/dist/main.js"]
+CMD ["node", "dist/main.js"]
