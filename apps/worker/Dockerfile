@@ -25,6 +25,12 @@ FROM deps AS build
 COPY . .
 RUN pnpm --filter @autonova/api exec prisma generate
 RUN pnpm --filter @autonova/outbox build && pnpm --filter @autonova/worker build
+
+FROM build AS pack
+# pnpm deploy corrupts the workspace node_modules state it runs in
+# (subsequent pnpm exec/run demand a reinstall), so it must live in its
+# own stage — docker-compose.prod.yml runs prisma migrate from the
+# pristine "build" stage.
 # Production-only standalone deploy tree: worker + its runtime dependencies,
 # no devDependencies, sources or test tooling. The generated Prisma client
 # lives outside the deploy output, so it is copied alongside explicitly.
@@ -43,7 +49,7 @@ FROM node:24-alpine AS runtime
 WORKDIR /app
 ENV NODE_ENV=production
 RUN addgroup -S app && adduser -S app -G app
-COPY --from=build /prod/worker ./
+COPY --from=pack /prod/worker ./
 USER app
 # No HEALTHCHECK by design: the worker exposes no port, and its only honest
 # liveness signal is the poller process itself — a dead or hung PID 1 already
