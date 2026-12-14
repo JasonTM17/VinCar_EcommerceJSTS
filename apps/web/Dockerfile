@@ -21,9 +21,12 @@ COPY apps/api/prisma apps/api/prisma
 RUN pnpm install --frozen-lockfile
 
 FROM deps AS build
-ARG NEXT_PUBLIC_API_URL
+# NEXT_PUBLIC_* values are inlined into the client bundle at build time.
+# Localhost defaults make a bare `docker build` usable for local self-hosting;
+# compose and real deployments must pass their public URLs as build args.
+ARG NEXT_PUBLIC_API_URL=http://localhost:4000/api/v1
 ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL
-ARG NEXT_PUBLIC_SITE_URL
+ARG NEXT_PUBLIC_SITE_URL=http://localhost:3000
 ENV NEXT_PUBLIC_SITE_URL=$NEXT_PUBLIC_SITE_URL
 # node_modules is dockerignored, so this copy never clobbers the installed
 # dependencies from the previous stage.
@@ -37,10 +40,11 @@ ENV PORT=3000
 ENV HOSTNAME=0.0.0.0
 RUN addgroup -S app && adduser -S app -G app
 # Next.js standalone output already carries its own minimal production
-# node_modules — no workspace tree ships in this image.
+# node_modules — no workspace tree ships in this image. The build's
+# sync-standalone.mjs step also copies .next/static and public/ into the
+# standalone tree, so those must NOT be copied again here: Docker layers
+# keep both copies even though the files overlap, doubling ~80MB of assets.
 COPY --from=build /app/apps/web/.next/standalone ./
-COPY --from=build /app/apps/web/.next/static ./apps/web/.next/static
-COPY --from=build /app/apps/web/public ./apps/web/public
 USER app
 EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s \

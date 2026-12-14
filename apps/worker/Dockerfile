@@ -31,9 +31,12 @@ RUN pnpm --filter @autonova/outbox build && pnpm --filter @autonova/worker build
 # rm first: the deploy output already carries a stub .prisma from the client
 # postinstall, and cp -r into an existing directory would nest .prisma/.prisma
 # — the stub then shadows the real generated client and boot fails closed.
+# Only the instance-nested copy is needed: every import goes through
+# @prisma/client, whose symlink Node realpaths into the .pnpm instance
+# before resolving .prisma upward, and no source imports .prisma/client
+# directly — so the deploy root copy would be dead weight.
 RUN pnpm --filter @autonova/worker deploy --legacy --prod /prod/worker \
-  && rm -rf /prod/worker/node_modules/.prisma /prod/worker/node_modules/.pnpm/@prisma+client*/node_modules/.prisma \
-  && cp -r node_modules/.pnpm/@prisma+client*/node_modules/.prisma /prod/worker/node_modules/.prisma \
+  && rm -rf /prod/worker/node_modules/.pnpm/@prisma+client*/node_modules/.prisma \
   && cp -r node_modules/.pnpm/@prisma+client*/node_modules/.prisma /prod/worker/node_modules/.pnpm/@prisma+client*/node_modules/
 
 FROM node:24-alpine AS runtime
