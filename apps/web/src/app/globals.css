@@ -53,6 +53,10 @@ body {
   letter-spacing: -0.025em;
 }
 
+.custom-scrollbar {
+  scrollbar-width: thin;
+  scrollbar-color: #cbd5e1 #f1f5f9;
+}
 .custom-scrollbar::-webkit-scrollbar {
   height: 6px;
   width: 6px;

@@ -46,7 +46,7 @@ export function CustomerToolDialogs() {
 
   return (
     <div className="fixed inset-0 z-[80] flex items-start justify-center bg-black/60 px-4 py-10" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && dismiss()}>
-      <div role="dialog" aria-modal="true" aria-label={title} className="max-h-[85vh] w-full max-w-4xl overflow-y-auto rounded-3xl bg-white p-5 text-slate-900 shadow-2xl sm:p-7">
+      <div role="dialog" aria-modal="true" aria-label={title} className="custom-scrollbar max-h-[85vh] w-full max-w-4xl overflow-y-auto rounded-3xl bg-white p-5 text-slate-900 shadow-2xl sm:p-7">
         <div className="mb-4 flex items-center justify-between gap-3">
           <h2 className="font-display text-2xl text-slate-950">{title}</h2>
           <button type="button" onClick={dismiss} aria-label="Đóng" className="rounded-full p-2 text-slate-500 hover:bg-slate-100">

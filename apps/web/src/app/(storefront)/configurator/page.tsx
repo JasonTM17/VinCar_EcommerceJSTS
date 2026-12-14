@@ -724,8 +724,8 @@ export default function Configurator({
               </button>
 
               <div className="space-y-1.5 text-center text-[11px] leading-relaxed text-slate-500">
-                <p>✓ Bảo mật thông tin chuẩn mã hóa SSL 256-bit</p>
-                <p>✓ Hoàn trả tiền cọc minh bạch theo điều khoản Lạc Việt EV</p>
+                <p>✓ Cam kết bảo mật thông tin theo chuẩn mã hoá SSL 256-bit</p>
+                <p>✓ Hoàn trả tiền cọc minh bạch theo chính sách Lạc Việt EV</p>
               </div>
             </aside>
           </div>

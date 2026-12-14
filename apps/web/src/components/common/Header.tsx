@@ -117,19 +117,21 @@ export function Header() {
         </button>
       </div>
 
-      <nav aria-label="Điều hướng chính" className="mx-auto hidden h-12 max-w-[1440px] items-center gap-6 px-4 lg:flex lg:px-10">
-        {NAV_DESTINATIONS.map((item) => (
-          <button
-            key={item.id}
-            type="button"
-            aria-expanded={overlay.menuId === item.id}
-            onClick={() => openMenu(item.id)}
-            className={`border-b-2 py-3 text-sm font-medium ${overlay.menuId === item.id ? "border-[#0066CC]" : "border-transparent"} ${muted}`}
-          >
-            {item.label}
-          </button>
-        ))}
-      </nav>
+      <div className={`hidden border-t lg:block ${dark ? "border-white/10 bg-white/[0.05]" : "border-slate-200 bg-slate-50"}`}>
+        <nav aria-label="Điều hướng chính" className="mx-auto flex h-12 max-w-[1440px] items-center gap-6 px-4 lg:px-10">
+          {NAV_DESTINATIONS.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              aria-expanded={overlay.menuId === item.id}
+              onClick={() => openMenu(item.id)}
+              className={`border-b-2 py-3 text-sm font-semibold ${overlay.menuId === item.id ? "border-[#0066CC]" : "border-transparent"} ${muted}`}
+            >
+              {item.label}
+            </button>
+          ))}
+        </nav>
+      </div>
 
       {overlay.narrowOpen && (
         <nav aria-label="Điều hướng chính" className="border-t px-4 py-3 lg:hidden">
