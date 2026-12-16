@@ -1,26 +1,84 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { MapPin, Navigation, PiggyBank, Zap } from "lucide-react";
-import { CHARGING_MAP_IMAGE } from "@/lib/car-assets";
+import { apiFetch, type Vehicle } from "@/lib/api";
+import { CHARGING_MAP_IMAGE, getDisplayVehicleName, isShowroomVehicle } from "@/lib/car-assets";
 import { LACVIET_INFO } from "@/lib/constants";
 
-const CHARGING_MODELS = [
+type ChargingModelOption = {
+  slug: string;
+  label: string;
+  kwhPer100Km: number;
+};
+
+const CURATED_KWH_PER_100KM: Record<string, number> = {
+  "lv-mini-m4": 11,
+  "lv-urban-c5": 13,
+  "lv-5-suv": 15,
+  "lv-sport-gt": 17,
+  "lv-7-mpv": 21,
+  "lv-cargo-v9": 18,
+  "lv-city-h3": 12,
+  "lv-sedan-s3": 14,
+  "lv-pickup-p6": 19,
+  "lv-7-prestige": 20,
+  "lv-trail-x7": 19,
+};
+
+const CHARGING_MODELS: ChargingModelOption[] = [
   { slug: "lv-mini-m4", label: "Lạc Việt LV-Mini M4 (Tiêu thụ ~11 kWh/100km)", kwhPer100Km: 11 },
   { slug: "lv-urban-c5", label: "Lạc Việt LV-Urban C5 (Tiêu thụ ~13 kWh/100km)", kwhPer100Km: 13 },
   { slug: "lv-5-suv", label: "Lạc Việt LV-5 SUV (Tiêu thụ ~15 kWh/100km)", kwhPer100Km: 15 },
   { slug: "lv-sport-gt", label: "Lạc Việt LV-Sport GT (Tiêu thụ ~17 kWh/100km)", kwhPer100Km: 17 },
   { slug: "lv-7-mpv", label: "Lạc Việt LV-7 MPV (Tiêu thụ ~21 kWh/100km)", kwhPer100Km: 21 },
   { slug: "lv-cargo-v9", label: "Lạc Việt LV-Cargo V9 (Tiêu thụ ~18 kWh/100km)", kwhPer100Km: 18 },
-] as const;
+];
+
+function estimateKwhPer100Km(vehicle: Vehicle): number {
+  const curated = CURATED_KWH_PER_100KM[vehicle.slug];
+  if (curated) return curated;
+  const trim = vehicle.trims[0];
+  const battery = trim?.batteryKwh ? Number(trim.batteryKwh) : NaN;
+  const range = trim?.rangeKm ?? 0;
+  if (Number.isFinite(battery) && battery > 0 && range > 0) {
+    return Math.max(9, Math.min(28, Math.round((battery / range) * 100)));
+  }
+  return 16;
+}
 
 export default function ChargingPage() {
+  const [models, setModels] = useState<ChargingModelOption[]>(CHARGING_MODELS);
   const [carModel, setCarModel] = useState("lv-sport-gt");
   const [kmPerMonth, setKmPerMonth] = useState(1500);
   const [mapFailed, setMapFailed] = useState(false);
 
-  const selectedModel = CHARGING_MODELS.find((m) => m.slug === carModel) ?? CHARGING_MODELS[3];
+  useEffect(() => {
+    let cancelled = false;
+    apiFetch<{ data: Vehicle[] }>("/vehicles?limit=50")
+      .then((res) => {
+        if (cancelled || !Array.isArray(res?.data)) return;
+        const live = res.data.filter((v) => isShowroomVehicle(v.slug));
+        if (live.length === 0) return;
+        setModels(
+          live.map((v) => {
+            const kwh = estimateKwhPer100Km(v);
+            return {
+              slug: v.slug,
+              label: `${getDisplayVehicleName(v.slug, v.name)} (Tiêu thụ ~${kwh} kWh/100km)`,
+              kwhPer100Km: kwh,
+            };
+          }),
+        );
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const selectedModel = models.find((m) => m.slug === carModel) ?? models[0];
   const evCost = Math.round((kmPerMonth * selectedModel.kwhPer100Km * 3858) / 100);
   const gasCost = Math.round((kmPerMonth * 8.5 * 24000) / 100);
   const savings = gasCost - evCost;
@@ -222,7 +280,7 @@ export default function ChargingPage() {
                   onChange={(e) => setCarModel(e.target.value)}
                   className="w-full rounded-xl border border-slate-300 bg-slate-50 px-4 py-3 text-xs font-semibold focus:border-[#0066CC] outline-none"
                 >
-                  {CHARGING_MODELS.map((m) => (
+                  {models.map((m) => (
                     <option key={m.slug} value={m.slug}>
                       {m.label}
                     </option>

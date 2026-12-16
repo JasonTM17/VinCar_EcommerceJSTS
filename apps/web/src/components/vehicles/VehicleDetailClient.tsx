@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, ArrowRight, Check, ChevronLeft, ChevronRight } from "lucide-react";
 import type { Vehicle } from "@/lib/api";
-import { getDisplayColorName, getDisplayVehicleName, getEditorialVehicle, isVehicleAssetSlug } from "@/lib/car-assets";
+import { getDisplayColorName, getDisplayVehicleName, getEditorialVehicle } from "@/lib/car-assets";
 import { buildConfiguratorQuery } from "@/lib/configurator-share";
 import { formatVND } from "@/lib/formatters";
 import { powertrainLabelVi,
@@ -156,15 +156,12 @@ export function VehicleDetailClient({ vehicle }: VehicleDetailClientProps) {
                   <ArrowRight className="h-4 w-4" />
                 </Link>
                 <SaveVehicleButton slug={vehicle.slug} />
-                {/* The compare table covers the six editorial flagship models only. */}
-                {isVehicleAssetSlug(vehicle.slug) && (
-                  <Link
-                    href={`/compare?models=${vehicle.slug}`}
-                    className="text-xs font-bold uppercase tracking-[0.1em] text-[#111111] underline-offset-4 transition hover:text-[#FF1B2D] hover:underline"
-                  >
-                    So sánh xe
-                  </Link>
-                )}
+                <Link
+                  href={`/compare?models=${vehicle.slug}`}
+                  className="text-xs font-bold uppercase tracking-[0.1em] text-[#111111] underline-offset-4 transition hover:text-[#FF1B2D] hover:underline"
+                >
+                  So sánh xe
+                </Link>
                 {activeColor ? (
                   <span className="text-xs font-semibold text-[#666666]">
                     Màu đang xem: <strong className="text-[#111111]">{getDisplayColorName(activeColor.name)}</strong>

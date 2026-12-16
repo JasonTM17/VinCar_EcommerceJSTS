@@ -1,4 +1,4 @@
-import { ConflictException, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, ConflictException, UnauthorizedException } from '@nestjs/common';
 
 import { JwtService } from '@nestjs/jwt';
 
@@ -13,9 +13,11 @@ jest.mock('bcryptjs', () => ({ hash: jest.fn(), compare: jest.fn() }));
 describe('AuthService', () => {
   const findUnique = jest.fn();
   const create = jest.fn();
-  const prisma = { user: { findUnique, create } } as unknown as PrismaService;
+  const update = jest.fn();
+  const prisma = { user: { findUnique, create, update } } as unknown as PrismaService;
   const sign = jest.fn().mockReturnValue('signed-jwt');
-  const service = new AuthService(prisma, { sign } as unknown as JwtService);
+  const verify = jest.fn();
+  const service = new AuthService(prisma, { sign, verify } as unknown as JwtService);
 
   const bcryptMock = bcrypt as unknown as { hash: jest.Mock; compare: jest.Mock };
 
@@ -30,7 +32,9 @@ describe('AuthService', () => {
   beforeEach(() => {
     findUnique.mockReset();
     create.mockReset();
+    update.mockReset();
     sign.mockClear();
+    verify.mockReset();
     bcryptMock.hash.mockReset();
     bcryptMock.compare.mockReset();
   });
@@ -60,6 +64,54 @@ describe('AuthService', () => {
     expect(sign).not.toHaveBeenCalled();
   });
 
+  it('issues a short-lived password-reset token for an existing user without leaking unknown emails', async () => {
+    findUnique.mockResolvedValueOnce(null).mockResolvedValueOnce(storedUser);
+
+    const unknown = await service.forgotPassword('ghost@example.com');
+    expect(unknown).toEqual({ message: expect.any(String) });
+    expect(sign).not.toHaveBeenCalled();
+
+    const known = await service.forgotPassword('ann@example.com');
+    expect(sign).toHaveBeenCalledWith(
+      {
+        sub: 'user-1',
+        email: 'ann@example.com',
+        purpose: 'password-reset',
+        pwdFp: storedUser.passwordHash.slice(-12),
+      },
+      { expiresIn: '15m' },
+    );
+    expect(known.message).toEqual(expect.any(String));
+  });
+
+  it('resets the password when the reset token and fingerprint match, and rejects stale tokens', async () => {
+    verify.mockReturnValueOnce({
+      sub: 'user-1',
+      purpose: 'password-reset',
+      pwdFp: storedUser.passwordHash.slice(-12),
+    });
+    findUnique.mockResolvedValueOnce(storedUser);
+    bcryptMock.hash.mockResolvedValueOnce('$2a$12$updatedhash');
+    update.mockResolvedValueOnce({ ...storedUser, passwordHash: '$2a$12$updatedhash' });
+
+    await expect(service.resetPassword('valid-reset-token', 'new-password-123')).resolves.toEqual({
+      message: 'Password updated successfully',
+    });
+    expect(bcryptMock.hash).toHaveBeenCalledWith('new-password-123', 12);
+    expect(update).toHaveBeenCalledWith({
+      where: { id: 'user-1' },
+      data: { passwordHash: '$2a$12$updatedhash' },
+    });
+
+    verify.mockReturnValueOnce({
+      sub: 'user-1',
+      purpose: 'password-reset',
+      pwdFp: storedUser.passwordHash.slice(-12),
+    });
+    findUnique.mockResolvedValueOnce({ ...storedUser, passwordHash: '$2a$12$updatedhash' });
+    await expect(service.resetPassword('reused-token', 'another-pass-123')).rejects.toBeInstanceOf(BadRequestException);
+  });
+
   it('rejects an unknown email with the same UnauthorizedException and still pays the bcrypt cost', async () => {
     findUnique.mockResolvedValue(null);
 
@@ -83,6 +135,54 @@ describe('AuthService', () => {
     await expect(service.login('ghost@example.com', 'whatever123')).rejects.toBeInstanceOf(UnauthorizedException);
     await expect(service.login('ghost@example.com', 'whatever123')).rejects.toThrow('Invalid credentials');
     expect(sign).not.toHaveBeenCalled();
+  });
+
+  it('issues a short-lived password-reset token for an existing user without leaking unknown emails', async () => {
+    findUnique.mockResolvedValueOnce(null).mockResolvedValueOnce(storedUser);
+
+    const unknown = await service.forgotPassword('ghost@example.com');
+    expect(unknown).toEqual({ message: expect.any(String) });
+    expect(sign).not.toHaveBeenCalled();
+
+    const known = await service.forgotPassword('ann@example.com');
+    expect(sign).toHaveBeenCalledWith(
+      {
+        sub: 'user-1',
+        email: 'ann@example.com',
+        purpose: 'password-reset',
+        pwdFp: storedUser.passwordHash.slice(-12),
+      },
+      { expiresIn: '15m' },
+    );
+    expect(known.message).toEqual(expect.any(String));
+  });
+
+  it('resets the password when the reset token and fingerprint match, and rejects stale tokens', async () => {
+    verify.mockReturnValueOnce({
+      sub: 'user-1',
+      purpose: 'password-reset',
+      pwdFp: storedUser.passwordHash.slice(-12),
+    });
+    findUnique.mockResolvedValueOnce(storedUser);
+    bcryptMock.hash.mockResolvedValueOnce('$2a$12$updatedhash');
+    update.mockResolvedValueOnce({ ...storedUser, passwordHash: '$2a$12$updatedhash' });
+
+    await expect(service.resetPassword('valid-reset-token', 'new-password-123')).resolves.toEqual({
+      message: 'Password updated successfully',
+    });
+    expect(bcryptMock.hash).toHaveBeenCalledWith('new-password-123', 12);
+    expect(update).toHaveBeenCalledWith({
+      where: { id: 'user-1' },
+      data: { passwordHash: '$2a$12$updatedhash' },
+    });
+
+    verify.mockReturnValueOnce({
+      sub: 'user-1',
+      purpose: 'password-reset',
+      pwdFp: storedUser.passwordHash.slice(-12),
+    });
+    findUnique.mockResolvedValueOnce({ ...storedUser, passwordHash: '$2a$12$updatedhash' });
+    await expect(service.resetPassword('reused-token', 'another-pass-123')).rejects.toBeInstanceOf(BadRequestException);
   });
 
   it('registers a new user with a bcrypt hash of 12 rounds and never stores plaintext', async () => {
@@ -112,6 +212,54 @@ describe('AuthService', () => {
     expect(bcryptMock.hash).not.toHaveBeenCalled();
     expect(create).not.toHaveBeenCalled();
     expect(sign).not.toHaveBeenCalled();
+  });
+
+  it('issues a short-lived password-reset token for an existing user without leaking unknown emails', async () => {
+    findUnique.mockResolvedValueOnce(null).mockResolvedValueOnce(storedUser);
+
+    const unknown = await service.forgotPassword('ghost@example.com');
+    expect(unknown).toEqual({ message: expect.any(String) });
+    expect(sign).not.toHaveBeenCalled();
+
+    const known = await service.forgotPassword('ann@example.com');
+    expect(sign).toHaveBeenCalledWith(
+      {
+        sub: 'user-1',
+        email: 'ann@example.com',
+        purpose: 'password-reset',
+        pwdFp: storedUser.passwordHash.slice(-12),
+      },
+      { expiresIn: '15m' },
+    );
+    expect(known.message).toEqual(expect.any(String));
+  });
+
+  it('resets the password when the reset token and fingerprint match, and rejects stale tokens', async () => {
+    verify.mockReturnValueOnce({
+      sub: 'user-1',
+      purpose: 'password-reset',
+      pwdFp: storedUser.passwordHash.slice(-12),
+    });
+    findUnique.mockResolvedValueOnce(storedUser);
+    bcryptMock.hash.mockResolvedValueOnce('$2a$12$updatedhash');
+    update.mockResolvedValueOnce({ ...storedUser, passwordHash: '$2a$12$updatedhash' });
+
+    await expect(service.resetPassword('valid-reset-token', 'new-password-123')).resolves.toEqual({
+      message: 'Password updated successfully',
+    });
+    expect(bcryptMock.hash).toHaveBeenCalledWith('new-password-123', 12);
+    expect(update).toHaveBeenCalledWith({
+      where: { id: 'user-1' },
+      data: { passwordHash: '$2a$12$updatedhash' },
+    });
+
+    verify.mockReturnValueOnce({
+      sub: 'user-1',
+      purpose: 'password-reset',
+      pwdFp: storedUser.passwordHash.slice(-12),
+    });
+    findUnique.mockResolvedValueOnce({ ...storedUser, passwordHash: '$2a$12$updatedhash' });
+    await expect(service.resetPassword('reused-token', 'another-pass-123')).rejects.toBeInstanceOf(BadRequestException);
   });
 
   // SKIPPED CASES FROM THE BRIEF — refresh-token rotation does not exist:

@@ -11,7 +11,7 @@ import { STORAGE_KEYS } from "@/lib/storage-keys";
 
 export default function Login() {
   const router = useRouter();
-  const [mode, setMode] = useState<"login" | "register">("login");
+  const [mode, setMode] = useState<"login" | "register" | "forgot" | "reset">("login");
 
   useEffect(() => {
     const tab = new URLSearchParams(window.location.search).get("tab");
@@ -20,6 +20,7 @@ export default function Login() {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [resetToken, setResetToken] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [msg, setMsg] = useState("");
   const [error, setError] = useState("");
@@ -32,6 +33,32 @@ export default function Login() {
     setMsg("");
 
     try {
+      if (mode === "forgot") {
+        const res = await apiFetch<{ message: string; resetToken?: string }>("/auth/forgot-password", {
+          method: "POST",
+          body: JSON.stringify({ email: email.trim() }),
+        });
+        if (res.resetToken) {
+          setResetToken(res.resetToken);
+        }
+        setMsg(res.message);
+        setPassword("");
+        setMode("reset");
+        return;
+      }
+
+      if (mode === "reset") {
+        await apiFetch<{ message: string }>("/auth/reset-password", {
+          method: "POST",
+          body: JSON.stringify({ token: resetToken.trim(), newPassword: password }),
+        });
+        setMsg("Đặt lại mật khẩu thành công! Vui lòng đăng nhập bằng mật khẩu mới.");
+        setPassword("");
+        setResetToken("");
+        setMode("login");
+        return;
+      }
+
       const endpoint = mode === "login" ? "/auth/login" : "/auth/register";
       const payload =
         mode === "login"
@@ -57,6 +84,7 @@ export default function Login() {
       // the error object for logs and never reaches the UI (F-41).
       setError(
         apiErrorMessageVi(err, {
+          400: mode === "reset" ? "Mã đặt lại mật khẩu không hợp lệ hoặc đã hết hạn." : "Thông tin không hợp lệ. Vui lòng kiểm tra lại.",
           // On this form a 401 is a failed login and a 409 a duplicate
           // registration email, so both get context-specific copy.
           401: "Email hoặc mật khẩu chưa đúng. Vui lòng kiểm tra lại rồi thử lại.",
@@ -76,7 +104,13 @@ export default function Login() {
             <img src={BRAND_MARK_IMAGE} alt="Lạc Việt EV" className="w-full h-full object-cover" />
           </div>
           <h1 className="font-display text-3xl font-medium text-slate-950 tracking-tight">
-            {mode === "login" ? "Đăng Nhập Lạc Việt ID" : "Tạo Tài Khoản Lạc Việt ID"}
+            {mode === "login"
+              ? "Đăng Nhập Lạc Việt ID"
+              : mode === "register"
+                ? "Tạo Tài Khoản Lạc Việt ID"
+                : mode === "forgot"
+                  ? "Quên Mật Khẩu"
+                  : "Đặt Lại Mật Khẩu"}
           </h1>
           <p className="text-xs text-slate-500">
             Quản lý đơn hàng đặt cọc xe điện, lịch hẹn lái thử và dịch vụ hậu mãi.
@@ -139,44 +173,82 @@ export default function Login() {
             </div>
           )}
 
-          <div>
-            <label htmlFor="login-email" className="block text-slate-700 font-semibold mb-1">Email / Tài khoản</label>
-            <input
-              type="email"
-              id="login-email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              required
-              className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-2.5 focus:border-[#0066CC] outline-none"
-              placeholder="example@lacvietev.vn"
-            />
-          </div>
-
-          <div>
-            <label htmlFor="login-password" className="block text-slate-700 font-semibold mb-1">
-              Mật khẩu {mode === "register" && <span className="font-normal text-slate-400">(tối thiểu 8 ký tự)</span>}
-            </label>
-            <div className="relative">
+          {mode !== "reset" && (
+            <div>
+              <label htmlFor="login-email" className="block text-slate-700 font-semibold mb-1">Email / Tài khoản</label>
               <input
-                type={showPassword ? "text" : "password"}
-                id="login-password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
+                type="email"
+                id="login-email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
                 required
-                minLength={mode === "register" ? 8 : undefined}
-                className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-2.5 pr-10 focus:border-[#0066CC] outline-none"
-                placeholder="••••••••"
+                className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-2.5 focus:border-[#0066CC] outline-none"
+                placeholder="example@lacvietev.vn"
               />
-              <button
-                type="button"
-                onClick={() => setShowPassword((prev) => !prev)}
-                aria-label={showPassword ? "Ẩn mật khẩu" : "Hiện mật khẩu"}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
-              >
-                {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-              </button>
             </div>
-          </div>
+          )}
+
+          {mode === "reset" && (
+            <div>
+              <label htmlFor="reset-token" className="block text-slate-700 font-semibold mb-1">Mã đặt lại mật khẩu</label>
+              <input
+                type="text"
+                id="reset-token"
+                value={resetToken}
+                onChange={(e) => setResetToken(e.target.value)}
+                required
+                minLength={16}
+                className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-2.5 focus:border-[#0066CC] outline-none font-mono text-[11px]"
+                placeholder="Dán mã đặt lại mật khẩu"
+              />
+            </div>
+          )}
+
+          {mode !== "forgot" && (
+            <div>
+              <div className="flex items-center justify-between mb-1">
+                <label htmlFor="login-password" className="block text-slate-700 font-semibold">
+                  {mode === "reset" ? "Mật khẩu mới" : "Mật khẩu"}{" "}
+                  {(mode === "register" || mode === "reset") && (
+                    <span className="font-normal text-slate-400">(tối thiểu 8 ký tự)</span>
+                  )}
+                </label>
+                {mode === "login" && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMode("forgot");
+                      setError("");
+                      setMsg("");
+                    }}
+                    className="text-[11px] font-semibold text-[#0066CC] hover:underline cursor-pointer"
+                  >
+                    Quên mật khẩu?
+                  </button>
+                )}
+              </div>
+              <div className="relative">
+                <input
+                  type={showPassword ? "text" : "password"}
+                  id="login-password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  required
+                  minLength={mode === "register" || mode === "reset" ? 8 : undefined}
+                  className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-2.5 pr-10 focus:border-[#0066CC] outline-none"
+                  placeholder="••••••••"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  aria-label={showPassword ? "Ẩn mật khẩu" : "Hiện mật khẩu"}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+                >
+                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
+            </div>
+          )}
 
           <button
             type="submit"
@@ -187,7 +259,11 @@ export default function Login() {
               ? "Đang xác thực..."
               : mode === "login"
                 ? "Đăng nhập ngay"
-                : "Tạo tài khoản & Đăng nhập"}
+                : mode === "register"
+                  ? "Tạo tài khoản & Đăng nhập"
+                  : mode === "forgot"
+                    ? "Gửi yêu cầu đặt lại mật khẩu"
+                    : "Xác nhận đổi mật khẩu"}
           </button>
         </form>
 
