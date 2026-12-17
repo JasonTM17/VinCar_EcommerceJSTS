@@ -4,6 +4,7 @@ import { PurchasePath } from "@/components/home/PurchasePath";
 import { MarketingBannerStrip } from "@/components/home/MarketingBannerStrip";
 import { HomeCampaignSection } from "@/components/home/HomeCampaignSection";
 import { HomeLineup } from "@/components/home/HomeLineup";
+import { Home3DShowcase } from "@/components/home/Home3DShowcase";
 import { HomeChargingNetwork } from "@/components/home/HomeChargingNetwork";
 import { HomePillars } from "@/components/home/HomePillars";
 import { HomeCostCalculator } from "@/components/home/HomeCostCalculator";
@@ -39,6 +40,7 @@ export default function Home() {
       <MarketingBannerStrip />
       <HomeCampaignSection />
       <HomeLineup />
+      <Home3DShowcase />
       <HomeChargingNetwork />
       <HomePillars />
       <HomeCostCalculator />

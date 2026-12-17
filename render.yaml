@@ -50,6 +50,15 @@ services:
         sync: false
       - key: LONGCAT_API_KEY
         sync: false
+      # RAG feature flag bootstrap defaults. The seed defaults these ON unless
+      # explicitly 'false'. Set to 'false' in the Render dashboard to seed
+      # disabled; admins toggle live at /admin/feature-flags regardless.
+      - key: RAG_CHAT_ENABLED
+        value: "true"
+      - key: RAG_ADMIN_ASSISTANT_ENABLED
+        value: "true"
+      - key: RAG_ROLE_CONSULT_ENABLED
+        value: "true"
 
   - type: keyvalue
     name: autonova-redis

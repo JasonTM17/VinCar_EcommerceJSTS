@@ -9,13 +9,47 @@ import type { SellingService } from '../selling/selling.service';
 function makeService(options?: { enabled?: boolean; llm?: jest.Mock }) {
   const prisma = {
     order: {
-      // amountVnd stays on the default rows because the seller brief reduces
-      // it; the buyer sample reads status only.
-      findMany: jest.fn().mockResolvedValue([{ status: 'PENDING_DEPOSIT', amountVnd: 5000n }]),
+      // First call: counts-only sample (status only). Second call: detailed
+      // rows for the personalized brief. Both share one mock; the implementation
+      // distinguishes by the select shape.
+      findMany: jest.fn().mockImplementation((args: { select?: Record<string, unknown> }) => {
+        if (args?.select?.status && Object.keys(args.select).length === 1) {
+          return Promise.resolve([{ status: 'PENDING_DEPOSIT' }]);
+        }
+        return Promise.resolve([
+          {
+            status: 'DEPOSIT_PAID',
+            amountVnd: 5000n,
+            createdAt: new Date('2025-01-01'),
+            dealer: { name: 'Lạc Việt Quận 1' },
+            quote: { config: { trimId: 'trim-1' } },
+          },
+        ]);
+      }),
       aggregate: jest.fn().mockResolvedValue({ _sum: { depositVnd: 1000n } }),
     },
-    quote: { count: jest.fn().mockResolvedValue(1) },
-    testDrive: { count: jest.fn().mockResolvedValue(2) },
+    quote: {
+      count: jest.fn().mockResolvedValue(1),
+      findMany: jest.fn().mockResolvedValue([
+        { config: { trimId: 'trim-1' }, totalVnd: 850000000n, expiresAt: new Date('2025-02-01') },
+      ]),
+    },
+    testDrive: {
+      count: jest.fn().mockResolvedValue(2),
+      findMany: jest.fn().mockResolvedValue([
+        {
+          modelSlug: 'lv-5-suv',
+          dealer: { name: 'Lạc Việt Quận 1' },
+          slot: { date: new Date('2025-02-01'), startTime: '09:00' },
+        },
+      ]),
+    },
+    savedVehicle: {
+      findMany: jest.fn().mockResolvedValue([{ model: { name: 'LV-5 SUV' } }]),
+    },
+    vehicleTrim: {
+      findMany: jest.fn().mockResolvedValue([{ id: 'trim-1', model: { name: 'LV-5 SUV' } }]),
+    },
     dealer: { findUnique: jest.fn().mockResolvedValue({ name: 'Lạc Việt Quận 1' }) },
     vehicleUnit: { count: jest.fn().mockResolvedValue(4) },
     payout: { aggregate: jest.fn().mockResolvedValue({ _sum: { amountVnd: 2000n } }) },
@@ -41,10 +75,42 @@ describe('RoleConsultService', () => {
       depositDueVnd: '47900000',
       upcomingTestDrives: 1,
       activeQuotes: 0,
+      recentOrders: [],
+      activeQuoteDetails: [],
+      savedVehicles: [],
+      upcomingTestDriveDetails: [],
     });
-    expect(text).toContain('47900000');
+    expect(text).toContain('47.900.000');
     expect(text).toContain('Đơn đã tạo: 2');
     expect(text).not.toMatch(/email|số điện thoại/i);
+  });
+
+  it('renders detailed buyer brief rows for personalized consulting', () => {
+    const text = buyerConsultText({
+      audience: 'buyer',
+      orderCount: 1,
+      openOrderCount: 1,
+      depositDueVnd: '0',
+      upcomingTestDrives: 1,
+      activeQuotes: 1,
+      recentOrders: [
+        { vehicleName: 'LV-5 SUV', status: 'DEPOSIT_PAID', amountVnd: '850000000', dealerName: 'Lạc Việt Quận 1' },
+      ],
+      activeQuoteDetails: [
+        { vehicleName: 'LV-Urban C5', totalVnd: '548000000', expiresAt: '2025-02-01' },
+      ],
+      savedVehicles: ['LV-Sport GT'],
+      upcomingTestDriveDetails: [
+        { modelSlug: 'lv-5-suv', dealerName: 'Lạc Việt Quận 1', date: '2025-02-01', startTime: '09:00' },
+      ],
+    });
+    expect(text).toContain('LV-5 SUV');
+    expect(text).toContain('đã đặt cọc');
+    expect(text).toContain('Lạc Việt Quận 1');
+    expect(text).toContain('LV-Urban C5');
+    expect(text).toContain('LV-Sport GT');
+    expect(text).toContain('lv-5-suv');
+    expect(text).toContain('09:00');
   });
 
   it('writes seller advice only from that showroom brief', () => {
@@ -152,7 +218,7 @@ describe('RoleConsultService', () => {
     const { service } = makeService();
     const result = await service.buyer('user-1', 'Tôi còn phải cọc bao nhiêu?');
     expect(result.brief.depositDueVnd).toBe('1000');
-    expect(result.answer).toContain('1000');
+    expect(result.answer).toContain('1.000');
     expect(result.audience).toBe('buyer');
   });
 
@@ -161,10 +227,15 @@ describe('RoleConsultService', () => {
     // The slice sums to 1000n while the server-side aggregate is 47900000n —
     // an implementation reading money from the bounded slice can only produce
     // the wrong figure here, which is what makes this test fail before the fix.
-    prisma.order.findMany.mockResolvedValue([
-      { status: 'PENDING_DEPOSIT', depositVnd: 1000n },
-      { status: 'DEPOSIT_PAID', depositVnd: 500n },
-    ]);
+    (prisma.order.findMany as jest.Mock).mockImplementation((args: { select?: Record<string, unknown> }) => {
+      if (args?.select?.status && Object.keys(args.select).length === 1) {
+        return Promise.resolve([
+          { status: 'PENDING_DEPOSIT' },
+          { status: 'DEPOSIT_PAID' },
+        ]);
+      }
+      return Promise.resolve([]);
+    });
     prisma.order.aggregate.mockResolvedValue({ _sum: { depositVnd: 47_900_000n } });
 
     const result = await service.buyer('user-1', 'Tôi còn phải cọc bao nhiêu?');
@@ -174,12 +245,12 @@ describe('RoleConsultService', () => {
       _sum: { depositVnd: true },
     });
     expect(result.brief.depositDueVnd).toBe('47900000');
-    expect(result.answer).toContain('47900000');
+    expect(result.answer).toContain('47.900.000');
   });
 
   it('reads a null deposit aggregate as zero instead of crashing the consult', async () => {
     const { service, prisma } = makeService();
-    prisma.order.findMany.mockResolvedValue([]);
+    (prisma.order.findMany as jest.Mock).mockResolvedValue([]);
     prisma.order.aggregate.mockResolvedValue({ _sum: { depositVnd: null } });
 
     const result = await service.buyer('user-1', 'Tôi còn phải cọc bao nhiêu?');
@@ -187,16 +258,34 @@ describe('RoleConsultService', () => {
     expect(result.brief.depositDueVnd).toBe('0');
   });
 
-  it('bounds the buyer order sample newest-first and selects status only for the counts', async () => {
+  it('bounds the buyer order counts sample newest-first and selects status only', async () => {
     const { service, prisma } = makeService();
 
     await service.buyer('user-1', 'Đơn của tôi thế nào?');
 
-    expect(prisma.order.findMany).toHaveBeenCalledWith({
+    // The counts query is the one with select: { status: true } and take: 200.
+    const countsCall = (prisma.order.findMany as jest.Mock).mock.calls.find(
+      ([args]) => args?.take === 200,
+    );
+    expect(countsCall?.[0]).toEqual({
       where: { userId: 'user-1' },
       select: { status: true },
       orderBy: { createdAt: 'desc' },
       take: 200,
     });
+  });
+
+  it('enriches the buyer brief with order, quote, saved-vehicle and test-drive details', async () => {
+    const { service } = makeService();
+    const result = await service.buyer('user-1', 'Tôi nên làm gì tiếp theo?');
+
+    expect(result.brief.recentOrders).toHaveLength(1);
+    expect(result.brief.recentOrders[0].vehicleName).toBe('LV-5 SUV');
+    expect(result.brief.recentOrders[0].dealerName).toBe('Lạc Việt Quận 1');
+    expect(result.brief.activeQuoteDetails).toHaveLength(1);
+    expect(result.brief.activeQuoteDetails[0].vehicleName).toBe('LV-5 SUV');
+    expect(result.brief.savedVehicles).toContain('LV-5 SUV');
+    expect(result.brief.upcomingTestDriveDetails).toHaveLength(1);
+    expect(result.brief.upcomingTestDriveDetails[0].modelSlug).toBe('lv-5-suv');
   });
 });

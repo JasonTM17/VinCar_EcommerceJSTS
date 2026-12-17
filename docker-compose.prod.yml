@@ -64,6 +64,12 @@ services:
       DEEPSEEK_MODEL: ${DEEPSEEK_MODEL:-deepseek-chat}
       DEEPSEEK_BASE_URL: ${DEEPSEEK_BASE_URL:-https://api.deepseek.com}
       LONGCAT_API_KEY: ${LONGCAT_API_KEY:-}
+      # RAG feature flag bootstrap defaults. The seed now defaults these ON
+      # unless explicitly 'false'; set 'false' here to seed them disabled.
+      # Runtime toggling happens at /admin/feature-flags, not via env.
+      RAG_CHAT_ENABLED: ${RAG_CHAT_ENABLED:-true}
+      RAG_ADMIN_ASSISTANT_ENABLED: ${RAG_ADMIN_ASSISTANT_ENABLED:-true}
+      RAG_ROLE_CONSULT_ENABLED: ${RAG_ROLE_CONSULT_ENABLED:-true}
     depends_on:
       db:
         condition: service_healthy

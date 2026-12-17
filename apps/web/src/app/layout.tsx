@@ -29,18 +29,45 @@ export const metadata: Metadata = {
   },
   description:
     "Showroom ô tô điện thuần Việt Lạc Việt EV: LV-Sport GT, LV-5 SUV, LV-7 MPV, LV-Urban C5, LV-Mini M4, LV-Cargo V9. Cấu hình xe, xoay 3D, dự toán lăn bánh và đặt cọc trực tuyến.",
+  keywords: [
+    "ô tô điện",
+    "xe điện Việt Nam",
+    "Lạc Việt EV",
+    "xe điện giá rẻ",
+    "SUV điện",
+    "MPV điện",
+    "sedan điện",
+    "cấu hình xe điện",
+    "lái thử xe điện",
+    "trả góp xe điện",
+    "EV Vietnam",
+    "electric vehicle",
+  ],
+  category: "automotive",
   openGraph: {
     type: "website",
     locale: "vi_VN",
     siteName: "Lạc Việt EV",
     url: SITE_URL,
+    title: "LẠC VIỆT EV — Showroom Ô Tô Điện Thuần Việt",
+    description:
+      "Khám phá dải xe điện thuần Việt: cấu hình 3D tương tác, dự toán chi phí lăn bánh, đặt lịch lái thử và đặt cọc trực tuyến.",
   },
   twitter: {
     card: "summary_large_image",
+    title: "LẠC VIỆT EV — Showroom Ô Tô Điện Thuần Việt",
+    description:
+      "Khám phá dải xe điện thuần Việt: cấu hình 3D tương tác, dự toán chi phí lăn bánh, đặt lịch lái thử và đặt cọc trực tuyến.",
   },
   robots: {
     index: true,
     follow: true,
+    googleBot: {
+      index: true,
+      follow: true,
+      "max-image-preview": "large",
+      "max-snippet": -1,
+    },
   },
 };
 

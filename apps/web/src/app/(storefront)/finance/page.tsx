@@ -2,11 +2,13 @@
 
 import { useMemo, useState, useEffect, use } from "react";
 import Link from "next/link";
-import { Loader2 } from "lucide-react";
+import { Loader2, ChevronDown, ChevronUp } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { apiErrorMessageVi } from "@/lib/api-error-vi";
 import { loanPrincipalVnd } from "@/lib/commerce";
 import { formatVND } from "@/lib/formatters";
+import { TcoComparison } from "@/components/finance/TcoComparison";
+import { BatteryBreakEven } from "@/components/finance/BatteryBreakEven";
 
 type FinanceResult = {
   monthlyPaymentVnd: string;
@@ -36,6 +38,7 @@ export default function Finance({
   const [result, setResult] = useState<FinanceResult | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const [showFullSchedule, setShowFullSchedule] = useState(false);
 
   useEffect(() => {
     if (sp?.price) {
@@ -87,8 +90,8 @@ export default function Finance({
 
   const preview = useMemo(() => {
     if (!result) return null;
-    return result.schedule.slice(0, 12);
-  }, [result]);
+    return showFullSchedule ? result.schedule : result.schedule.slice(0, 12);
+  }, [result, showFullSchedule]);
 
   return (
     <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
@@ -268,12 +271,29 @@ export default function Finance({
 
                 {/* Schedule Table Preview */}
                 <div>
-                  <h4 className="text-xs font-bold text-[#003F87] uppercase tracking-wider mb-3">
-                    Lịch trả góp 12 tháng đầu tiên:
-                  </h4>
-                  <div className="overflow-x-auto custom-scrollbar border border-slate-200 rounded-xl">
+                  <div className="flex items-center justify-between mb-3">
+                    <h4 className="text-xs font-bold text-[#003F87] uppercase tracking-wider">
+                      {showFullSchedule
+                        ? `Toàn bộ lịch trả góp ${months} tháng:`
+                        : "Lịch trả góp 12 tháng đầu tiên:"}
+                    </h4>
+                    {result.schedule.length > 12 && (
+                      <button
+                        type="button"
+                        onClick={() => setShowFullSchedule((v) => !v)}
+                        className="flex items-center gap-1 text-[11px] font-semibold text-[#003F87] hover:underline"
+                      >
+                        {showFullSchedule ? (
+                          <>Thu gọn <ChevronUp className="h-3 w-3" /></>
+                        ) : (
+                          <>Xem đủ {months} tháng <ChevronDown className="h-3 w-3" /></>
+                        )}
+                      </button>
+                    )}
+                  </div>
+                  <div className={`overflow-x-auto custom-scrollbar border border-slate-200 rounded-xl ${showFullSchedule ? "max-h-[480px] overflow-y-auto" : ""}`}>
                     <table className="w-full min-w-[540px] text-left text-xs">
-                      <thead className="bg-slate-50 text-slate-500 border-b border-slate-200">
+                      <thead className="bg-slate-50 text-slate-500 border-b border-slate-200 sticky top-0">
                         <tr>
                           <th className="py-2.5 px-3">Kỳ</th>
                           <th className="py-2.5 px-3">Tiền trả hàng tháng</th>
@@ -324,6 +344,19 @@ export default function Finance({
           </div>
         </div>
       </div>
+
+      {/* TCO Comparison — EV vs Gasoline */}
+      <section className="mt-12">
+        <TcoComparison
+          evPriceVnd={principal > 0n ? BigInt(priceText || "0") : 548_000_000n}
+          financingInterestVnd={result ? BigInt(result.totalInterestVnd) : 0n}
+        />
+      </section>
+
+      {/* Battery Rental vs Purchase Break-even */}
+      <section className="mt-8">
+        <BatteryBreakEven />
+      </section>
     </main>
   );
 }
