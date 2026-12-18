@@ -11,6 +11,7 @@ const smallButton = "rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs fo
 const BLOCK_TYPE_LABELS: Record<CmsBlock["type"], string> = {
   hero: "Khối mở đầu",
   "rich-text": "Văn bản",
+  faq: "Câu hỏi thường gặp",
   image: "Hình ảnh",
   cta: "Kêu gọi hành động",
   "vehicle-grid": "Lưới xe",
@@ -35,6 +36,8 @@ function createBlock(type: CmsBlock["type"]): CmsBlock {
       return { type, eyebrow: "", title: "", subtitle: "", description: "", vehicleSlug: "lv-sport-gt", image: "/assets/cars/hero-transparent/lv-sport-gt.webp", primaryCta: { label: "Khám phá", href: "/vehicles/lv-sport-gt" } };
     case "rich-text":
       return { type, heading: "", text: "" };
+    case "faq":
+      return { type, heading: "", items: [{ question: "", answer: "" }] };
     case "image":
       return { type, url: "/assets/cars/campaign/story-detail.webp", alt: "", caption: "" };
     case "cta":
@@ -98,6 +101,33 @@ export function CmsBlocksEditor({ value, onChange }: { value: CmsBlock[]; onChan
                 <Field label="Nội dung"><textarea className={`${textarea} min-h-36`} value={block.text} onChange={(e) => update(index, { ...block, text: e.target.value })} /></Field>
               </>
             )}
+            {block.type === "faq" && (
+              <>
+                <Field label="Tiêu đề"><input className={input} value={block.heading ?? ""} onChange={(e) => update(index, { ...block, heading: e.target.value })} /></Field>
+                <div className="space-y-3">
+                  {block.items.map((item, itemIndex) => (
+                    <div key={itemIndex} className="rounded-xl border border-slate-200 p-3 space-y-2">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-bold text-slate-500">Câu hỏi {itemIndex + 1}</span>
+                        <button
+                          type="button"
+                          className={`${smallButton} text-red-600`}
+                          disabled={block.items.length <= 1}
+                          onClick={() => update(index, { ...block, items: block.items.filter((_, i) => i !== itemIndex) })}
+                        >Xóa</button>
+                      </div>
+                      <Field label="Câu hỏi"><input className={input} value={item.question} onChange={(e) => update(index, { ...block, items: block.items.map((it, i) => i === itemIndex ? { ...it, question: e.target.value } : it) })} /></Field>
+                      <Field label="Câu trả lời"><textarea className={textarea} value={item.answer} onChange={(e) => update(index, { ...block, items: block.items.map((it, i) => i === itemIndex ? { ...it, answer: e.target.value } : it) })} /></Field>
+                    </div>
+                  ))}
+                  <button
+                    type="button"
+                    className={smallButton}
+                    onClick={() => update(index, { ...block, items: [...block.items, { question: "", answer: "" }] })}
+                  >+ Thêm câu hỏi</button>
+                </div>
+              </>
+            )}
             {block.type === "image" && (
               <>
                 <Field label="Ảnh"><input className={input} value={block.url} onChange={(e) => update(index, { ...block, url: e.target.value })} /></Field>
@@ -128,7 +158,7 @@ export function CmsBlocksEditor({ value, onChange }: { value: CmsBlock[]; onChan
       ))}
       <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-slate-200 bg-white p-3">
         <span className="text-xs font-bold uppercase tracking-wide text-slate-500">Thêm khối</span>
-        {(["hero", "rich-text", "image", "cta", "vehicle-grid"] as const).map((type) => (
+        {(["hero", "rich-text", "faq", "image", "cta", "vehicle-grid"] as const).map((type) => (
           <button key={type} type="button" className={smallButton} onClick={() => onChange([...value, createBlock(type)])}>{BLOCK_TYPE_LABELS[type]}</button>
         ))}
       </div>

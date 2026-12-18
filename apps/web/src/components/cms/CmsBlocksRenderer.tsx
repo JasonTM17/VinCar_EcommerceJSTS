@@ -99,6 +99,38 @@ export function CmsBlocksRenderer({ blocks, vehicles = [] }: { blocks: CmsBlock[
                 <p className="mt-4 whitespace-pre-line text-base leading-8 text-slate-600">{block.text}</p>
               </section>
             );
+          case "faq":
+            return (
+              <section key={index} className="mx-auto max-w-4xl px-4 py-12 sm:px-6 lg:px-8">
+                {block.heading && (
+                  <h2 className="font-display text-3xl font-bold text-[#0B0B0C] mb-8">{block.heading}</h2>
+                )}
+                <div className="space-y-3">
+                  {block.items.map((item, i) => (
+                    <details
+                      key={i}
+                      className="group rounded-xl border border-slate-200 bg-white open:shadow-sm transition-shadow"
+                    >
+                      <summary className="flex cursor-pointer items-center justify-between gap-4 px-5 py-4 text-left text-sm font-semibold text-[#0B0B0C] list-none [&::-webkit-details-marker]:hidden">
+                        <span>{item.question}</span>
+                        <svg
+                          className="h-4 w-4 shrink-0 text-slate-400 transition-transform group-open:rotate-180"
+                          fill="none"
+                          viewBox="0 0 24 24"
+                          stroke="currentColor"
+                          strokeWidth={2}
+                        >
+                          <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
+                        </svg>
+                      </summary>
+                      <div className="border-t border-slate-100 px-5 py-4 text-sm leading-7 text-slate-600">
+                        {item.answer}
+                      </div>
+                    </details>
+                  ))}
+                </div>
+              </section>
+            );
           case "image":
             return (
               <figure key={index} className="mx-auto max-w-6xl px-4 py-10 sm:px-6 lg:px-8">

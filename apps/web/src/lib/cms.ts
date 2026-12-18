@@ -13,6 +13,11 @@ export type CmsBlock =
       secondaryCta?: CmsCtaLink;
     }
   | { type: "rich-text"; heading?: string; text: string }
+  | {
+      type: "faq";
+      heading?: string;
+      items: Array<{ question: string; answer: string }>;
+    }
   | { type: "image"; url: string; alt: string; caption?: string }
   | { type: "cta"; title: string; text: string; cta: CmsCtaLink; backgroundImage?: string }
   | {
