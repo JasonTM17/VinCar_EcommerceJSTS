@@ -6,6 +6,7 @@ import { ArrowUpRight, Box, Calendar, Palette } from "lucide-react";
 import { PaintStage3D } from "@/components/vehicles/PaintStage3D";
 import { FLAGSHIP_SLUGS, getEditorialVehicle } from "@/lib/car-assets";
 import { DEFAULT_PAINT, hasGlbModel } from "@/lib/vehicle-3d";
+import { getSketchfabEmbed, hasSketchfabEmbed } from "@/lib/vehicle-embeds";
 
 type ShowcaseColor = { name: string; hex: string };
 
@@ -50,7 +51,10 @@ const SHOWCASE_COLORS: Record<string, ShowcaseColor[]> = {
 };
 
 export function Home3DShowcase() {
-  const capableSlugs = useMemo(() => FLAGSHIP_SLUGS.filter((slug) => hasGlbModel(slug)), []);
+  const capableSlugs = useMemo(
+    () => FLAGSHIP_SLUGS.filter((slug) => hasGlbModel(slug) || hasSketchfabEmbed(slug)),
+    [],
+  );
   const [activeSlug, setActiveSlug] = useState<string>(capableSlugs[0] ?? "lv-sport-gt");
   const colors = SHOWCASE_COLORS[activeSlug] ?? [{ name: "Mặc định", hex: DEFAULT_PAINT[activeSlug] ?? "#B91C1C" }];
   const [colorIndex, setColorIndex] = useState(0);
@@ -60,6 +64,7 @@ export function Home3DShowcase() {
   const displayName = editorial?.displayName ?? activeSlug;
   const categoryLabel = editorial?.posterCategoryLabel ?? "";
   const posterImage = editorial?.heroTransparent ?? `/assets/cars/hero-transparent/${activeSlug}.webp`;
+  const activeEmbed = getSketchfabEmbed(activeSlug);
 
   const selectSlug = (slug: string) => {
     setActiveSlug(slug);
@@ -91,12 +96,13 @@ export function Home3DShowcase() {
               Showroom 3D tương tác
             </span>
             <h2 className="mt-3 font-display text-3xl font-medium leading-tight sm:text-4xl lg:text-5xl">
-              Xoay 360° · Đổi màu trực tiếp
+              {activeEmbed ? "Xoay 360° · Viewer Sketchfab" : "Xoay 360° · Đổi màu trực tiếp"}
               <span className="mt-1 block font-light text-white/60">Trải nghiệm xe trước khi đến showroom</span>
             </h2>
             <p className="mt-3 max-w-2xl text-sm leading-relaxed text-white/50">
-              Kéo chuột để xoay mô hình 3D, cuộn để thu phóng. Chọn màu sơn và cảm nhận
-              diện mạo chiếc xe điện của bạn ngay trên trình duyệt — không cần cài đặt.
+              {activeEmbed
+                ? "Mở viewer để xoay và thu phóng model của tác giả. Màu chọn cập nhật cấu hình và ảnh catalog khi có file riêng; viewer Sketchfab luôn giữ màu gốc."
+                : "Kéo chuột để xoay mô hình 3D, cuộn để thu phóng. Chọn màu sơn và cảm nhận diện mạo chiếc xe điện của bạn ngay trên trình duyệt — không cần cài đặt."}
             </p>
           </div>
 
@@ -179,7 +185,7 @@ export function Home3DShowcase() {
             <div>
               <p className="mb-3 flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.18em] text-white/50">
                 <Palette className="h-3.5 w-3.5" />
-                Màu ngoại thất — {activeColor.name}
+                {activeEmbed ? "Màu cấu hình" : "Màu ngoại thất"} — {activeColor.name}
               </p>
               <div className="flex flex-wrap gap-3">
                 {colors.map((color, index) => (
@@ -199,6 +205,11 @@ export function Home3DShowcase() {
                   />
                 ))}
               </div>
+              {activeEmbed ? (
+                <p className="mt-3 text-[11px] leading-relaxed text-white/45">
+                  Viewer không đổi màu theo lựa chọn. Ảnh catalog chỉ khớp màu khi có file riêng cho màu đó.
+                </p>
+              ) : null}
             </div>
 
             {/* CTAs */}

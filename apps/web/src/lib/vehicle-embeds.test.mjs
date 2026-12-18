@@ -1,0 +1,93 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+
+const mod = await import("./vehicle-embeds.ts");
+
+const EXPECTED_SLUGS = [
+  "lv-mini-m4",
+  "lv-urban-c5",
+  "lv-5-suv",
+  "lv-sport-gt",
+  "lv-sedan-s8",
+  "lv-7-mpv",
+  "lv-cargo-v9",
+  "lv-city-h3",
+  "lv-sedan-s3",
+  "lv-pickup-p6",
+  "lv-7-prestige",
+  "lv-trail-x7",
+];
+
+test("Sketchfab embeds cover every current catalog slug exactly once", () => {
+  assert.deepEqual(Object.keys(mod.SKETCHFAB_EMBEDS).sort(), [...EXPECTED_SLUGS].sort());
+  const uids = Object.values(mod.SKETCHFAB_EMBEDS).map((entry) => entry.modelUid);
+  assert.equal(new Set(uids).size, uids.length, "each catalog slug must use a distinct public model");
+});
+
+test("every embed has a verifiable public URL, credit and an allowed license contract", () => {
+  for (const [slug, entry] of Object.entries(mod.SKETCHFAB_EMBEDS)) {
+    assert.match(entry.modelUid, /^[0-9a-f]{32}$/, `${slug}: invalid Sketchfab uid`);
+    assert.equal(entry.embedUrl, `https://sketchfab.com/models/${entry.modelUid}/embed`, `${slug}: embed URL must match uid`);
+    assert.ok(entry.modelUrl.includes(entry.modelUid), `${slug}: model page must match uid`);
+    assert.ok(entry.modelName.trim().length > 0, `${slug}: model name is required for attribution`);
+    assert.ok(entry.authorName.trim().length > 0, `${slug}: author name is required for attribution`);
+    assert.match(entry.authorUrl, /^https:\/\/sketchfab\.com\//, `${slug}: invalid author URL`);
+    assert.ok(entry.fit === "exact" || entry.fit === "illustrative", `${slug}: invalid fit label`);
+    assert.doesNotMatch(entry.licenseLabel ?? "", /Editorial|NonCommercial/i, `${slug}: restricted license`);
+    if (entry.licenseLabel?.includes("CC Attribution")) {
+      assert.equal(entry.licenseUrl, "https://creativecommons.org/licenses/by/4.0/", `${slug}: CC-BY link missing`);
+    }
+    if (entry.licenseLabel === null) {
+      assert.equal(entry.licenseUrl, null, `${slug}: null license must not invent a license URL`);
+    }
+  }
+});
+
+test("lookup helpers fail closed for unknown slugs", () => {
+  for (const slug of EXPECTED_SLUGS) {
+    assert.equal(mod.hasSketchfabEmbed(slug), true, slug);
+    assert.equal(mod.getSketchfabEmbed(slug)?.modelUid, mod.SKETCHFAB_EMBEDS[slug].modelUid, slug);
+  }
+  for (const slug of ["unknown", "lv-nonexistent-x9", ""]) {
+    assert.equal(mod.hasSketchfabEmbed(slug), false, slug);
+    assert.equal(mod.getSketchfabEmbed(slug), null, slug);
+  }
+});
+
+test("LV-5 keeps the user-selected VF9 embed and labels it honestly as illustrative", () => {
+  const entry = mod.getSketchfabEmbed("lv-5-suv");
+  assert.equal(entry?.modelUid, "cac6cb95b9084d0abee37dccb46fa10b");
+  assert.equal(entry?.authorName, "Giang Trần");
+  assert.equal(entry?.licenseLabel, "CC Attribution 4.0");
+  assert.equal(entry?.fit, "illustrative", "legacy catalog mapping is VF6, so VF9 must not be called exact");
+});
+
+test("only legacy-mapped real models are marked exact", () => {
+  const exact = Object.entries(mod.SKETCHFAB_EMBEDS)
+    .filter(([, entry]) => entry.fit === "exact")
+    .map(([slug]) => slug)
+    .sort();
+  assert.deepEqual(exact, ["lv-7-mpv", "lv-mini-m4", "lv-sedan-s8", "lv-urban-c5"]);
+});
+
+test("embed component preserves viewer permissions and visible attribution", () => {
+  const src = readFileSync(new URL("../components/vehicles/SketchfabEmbed.tsx", import.meta.url), "utf8");
+  for (const token of [
+    "allowFullScreen",
+    'allow="autoplay; fullscreen; xr-spatial-tracking"',
+    "config.modelName",
+    "config.authorName",
+    "config.authorUrl",
+    "config.licenseLabel",
+    'href="https://sketchfab.com"',
+    "không đồng bộ với bộ chọn màu",
+  ]) {
+    assert.ok(src.includes(token), `SketchfabEmbed.tsx must retain ${token}`);
+  }
+});
+
+test("embed config stays a pure data module", () => {
+  const src = readFileSync(new URL("./vehicle-embeds.ts", import.meta.url), "utf8");
+  assert.doesNotMatch(src, /from ["'](?:react|three)["']/);
+});

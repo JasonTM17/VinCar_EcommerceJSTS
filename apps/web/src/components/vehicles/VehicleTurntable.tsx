@@ -34,7 +34,9 @@ import {
 import { ColorStage } from "@/components/vehicles/ColorStage";
 import { detailTurntableMode } from "@/lib/storefront-ui";
 import { hasGlbModel, preferredCameraPreset, supportsInteriorPeek } from "@/lib/vehicle-3d";
+import { getSketchfabEmbed } from "@/lib/vehicle-embeds";
 import { CAMERA_PRESETS, type CameraPresetId } from "./camera-presets";
+import { SketchfabEmbed } from "./SketchfabEmbed";
 import type { RimStyle, StudioTheme } from "./Vehicle3DCanvas";
 
 const Vehicle3DCanvas = dynamic(
@@ -110,13 +112,18 @@ export function VehicleTurntable({
   const spinViews = getSpinViews(slug);
   const name = getDisplayVehicleName(slug, vehicleName ?? "Lạc Việt EV");
   const photoSrc = posterImage?.trim() || getCarImage(slug);
+  const sketchfabEmbed = getSketchfabEmbed(slug);
+  const usesSketchfab = sketchfabEmbed !== null;
+  const modelAvailable = hasGlbModel(slug) || usesSketchfab;
 
   const [viewMode, setViewMode] = useState<ViewMode>(
-    detailTurntableMode({
-      posterImage: photoSrc,
-      hasSpin: Boolean(spinViews?.length),
-      hasReal: Boolean(realViews?.length),
-    }),
+    usesSketchfab
+      ? "3d"
+      : detailTurntableMode({
+          posterImage: photoSrc,
+          hasSpin: Boolean(spinViews?.length),
+          hasReal: Boolean(realViews?.length),
+        }),
   );
   // Opening preset is per-slug (P-10, see lib/vehicle-3d.ts): lv-7-mpv opens on
   // its side profile, every other slug on the hero34 showcase angle.
@@ -150,16 +157,18 @@ export function VehicleTurntable({
   const autoSpinDefaultAppliedRef = useRef(false);
   const interiorReturnPresetRef = useRef<CameraPresetId | null>(null);
 
-  const interiorAvailable = supportsInteriorPeek(slug) && !shellFallback;
+  const interiorAvailable = supportsInteriorPeek(slug) && !shellFallback && !usesSketchfab;
   const effectiveInteriorPeek = interiorPeek && interiorAvailable;
   const visibleCameraPresets = CAMERA_PRESETS.filter((item) => item.id !== "cabin" || interiorAvailable);
 
   useEffect(() => {
-    // Only auto-switch when the swatch itself changed for THIS vehicle —
-    // arriving with seq>0 from another slug must not yank photo browsers.
-    if (colorChangeSeq > 0 && colorChangeSeq !== lastSeqRef.current && hasGlbModel(slug)) setViewMode("3d");
+    // Only local WebGL auto-opens on a swatch change. Sketchfab keeps the
+    // current mode because its author-owned paint cannot be repainted here.
+    if (colorChangeSeq > 0 && colorChangeSeq !== lastSeqRef.current && hasGlbModel(slug) && !usesSketchfab) {
+      setViewMode("3d");
+    }
     lastSeqRef.current = colorChangeSeq;
-  }, [colorChangeSeq, slug]);
+  }, [colorChangeSeq, slug, usesSketchfab]);
 
   useEffect(() => {
     if (typeof window.matchMedia !== "function") return;
@@ -190,8 +199,9 @@ export function VehicleTurntable({
     setShellFallback(false);
     interiorReturnPresetRef.current = null;
     setPreset(preferredCameraPreset(slug));
+    if (usesSketchfab) setViewMode("3d");
     setResetSeq((s) => s + 1);
-  }, [slug]);
+  }, [slug, usesSketchfab]);
 
   useEffect(() => {
     if (zoom <= 1) setPan({ x: 0, y: 0 });
@@ -316,7 +326,7 @@ export function VehicleTurntable({
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLElement>) => {
-    if (viewMode === "3d") {
+    if (viewMode === "3d" && !usesSketchfab) {
       if (e.key === "ArrowLeft") {
         e.preventDefault();
         rotate3d(-Math.PI / 5);
@@ -355,7 +365,7 @@ export function VehicleTurntable({
       {/* Top Mode Selector Bar */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#C9C5BD]/15 bg-[#0E0E10] px-4 py-2.5">
         <div className="inline-flex rounded-full bg-white/5 p-0.5 border border-[#C9C5BD]/15">
-          {hasGlbModel(slug) ? (
+          {modelAvailable ? (
           <button
             type="button"
             aria-pressed={viewMode === "3d"}
@@ -409,7 +419,7 @@ export function VehicleTurntable({
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-[#C9C5BD]/85">
-          {viewMode === "3d" ? (
+          {viewMode === "3d" && !usesSketchfab ? (
             <>
               <button
                 type="button"
@@ -487,6 +497,10 @@ export function VehicleTurntable({
                 <span>{xrayMode ? "Đang soi Pin LFP" : "Soi Khung & Pin"}</span>
               </button>
             </>
+          ) : viewMode === "3d" && sketchfabEmbed ? (
+            <span className="text-[11px] tracking-[0.06em] text-[#C9C5BD]/80">
+              Viewer Sketchfab • {sketchfabEmbed.modelName}
+            </span>
           ) : viewMode === "real" && realViews ? (
             <span className="text-[11px] tracking-[0.06em] text-[#C9C5BD]/80">
               {realIdx + 1} / {realViews.length} • {activeReal?.category ?? "Ảnh thực tế"}
@@ -511,6 +525,10 @@ export function VehicleTurntable({
                   : "bg-gradient-to-b from-[#171920] via-[#111216] to-[#09090B]"
             }`}
           >
+            {sketchfabEmbed ? (
+              <SketchfabEmbed config={sketchfabEmbed} className="absolute inset-0" />
+            ) : (
+              <>
             {accentHex && (
               <div
                 aria-hidden="true"
@@ -609,6 +627,8 @@ export function VehicleTurntable({
                 ? "Kéo một ngón để xoay 360° • Chụm hai ngón để thu phóng"
                 : "Kéo chuột xoay 360° • Cuộn để thu phóng"}
             </span>
+              </>
+            )}
           </div>
         ) : (
           <div
@@ -725,7 +745,8 @@ export function VehicleTurntable({
           </div>
         )}
 
-        {/* Right Vertical Control Rail */}
+        {/* Right Vertical Control Rail — local WebGL/photo only; Sketchfab has its own controls. */}
+        {!(viewMode === "3d" && usesSketchfab) ? (
         <div className="w-11 shrink-0 border-l border-[#C9C5BD]/15 bg-[#0E0E10] flex flex-col items-center justify-center gap-2 py-3">
           {viewMode === "studio" && spinViews && spinViews.length > 0 && (
             <button
@@ -839,6 +860,7 @@ export function VehicleTurntable({
             {isFullscreen ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
           </button>
         </div>
+        ) : null}
       </div>
 
       {/* Bottom Photo Thumbnails / Camera / Angle Selector Strip */}
@@ -867,7 +889,13 @@ export function VehicleTurntable({
                 <span>{photo.label}</span>
               </button>
             ))
-          : viewMode === "3d"
+          : viewMode === "3d" && usesSketchfab
+            ? (
+                <span className="shrink-0 px-3 py-1.5 text-[11px] text-[#C9C5BD]/80">
+                  Dùng điều khiển xoay/thu phóng trong khung Sketchfab
+                </span>
+              )
+            : viewMode === "3d"
             ? visibleCameraPresets.map((item) => (
                 <button
                   key={item.id}
@@ -909,7 +937,7 @@ export function VehicleTurntable({
 
         <span className="ml-auto shrink-0 text-[11px] uppercase tracking-[0.14em] text-[#C9C5BD]/80" aria-live="polite">
           {viewMode === "3d"
-            ? (CAMERA_PRESETS.find((c) => c.id === preset)?.label ?? "3D")
+            ? (usesSketchfab ? "Sketchfab" : (CAMERA_PRESETS.find((c) => c.id === preset)?.label ?? "3D"))
             : (activePhoto?.label ?? "Studio")}
         </span>
       </figcaption>

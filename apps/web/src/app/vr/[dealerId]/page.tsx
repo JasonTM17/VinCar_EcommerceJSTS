@@ -4,8 +4,9 @@ import { notFound } from "next/navigation";
 import { use, useEffect, useState } from "react";
 import { apiFetch } from "@/lib/api";
 import { PaintStage3D } from "@/components/vehicles/PaintStage3D";
-import { getDisplayVehicleName } from "@/lib/car-assets";
+import { getCarImage, getDisplayVehicleName, getHeroImage } from "@/lib/car-assets";
 import { hasGlbModel } from "@/lib/vehicle-3d";
+import { hasSketchfabEmbed } from "@/lib/vehicle-embeds";
 
 type DealerRow = { id: string; name: string; city: string; address: string };
 type VehicleRow = { slug: string; name: string };
@@ -37,7 +38,7 @@ export default function VrShowroomPage({ params }: { params: Promise<{ dealerId:
       .then((res) => {
         if (cancelled) return;
         const rows = Array.isArray(res?.data) ? res.data : [];
-        const capable = rows.filter((row) => hasGlbModel(row.slug));
+        const capable = rows.filter((row) => hasGlbModel(row.slug) || hasSketchfabEmbed(row.slug));
         // Unknown-but-capable slugs sort AFTER the curated lineup (indexOf
         // returns -1, so map it to +Infinity instead of leaving it at -1).
         const rank = (slug: string) => {
@@ -96,7 +97,7 @@ export default function VrShowroomPage({ params }: { params: Promise<{ dealerId:
             <PaintStage3D
               key={active.slug}
               slug={active.slug}
-              posterImage={`/assets/cars/hero-transparent/${active.slug}.webp`}
+              posterImage={getHeroImage(active.slug)?.src ?? getCarImage(active.slug)}
               className="h-full min-h-[52vh] w-full max-w-5xl"
               imageClassName="h-auto w-full object-contain"
             />

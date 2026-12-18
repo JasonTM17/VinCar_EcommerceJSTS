@@ -23,6 +23,7 @@ import { SaveVehicleButton } from "@/components/vehicles/SaveVehicleButton";
 import { ReviewsSection } from "@/components/reviews/ReviewsSection";
 import { swatchInk } from "@/lib/color-stage";
 import { hasGlbModel } from "@/lib/vehicle-3d";
+import { getSketchfabEmbed } from "@/lib/vehicle-embeds";
 
 interface VehicleDetailClientProps {
   vehicle: Vehicle;
@@ -32,13 +33,15 @@ export function VehicleDetailClient({ vehicle }: VehicleDetailClientProps) {
   const editorial = getEditorialVehicle(vehicle.slug);
   const displayName = getDisplayVehicleName(vehicle.slug, vehicle.name);
   const heroImage = detailHeroImage(vehicle);
+  const sketchfabEmbed = getSketchfabEmbed(vehicle.slug);
+  const hasInteractiveModel = hasGlbModel(vehicle.slug) || sketchfabEmbed !== null;
 
   const [selectedTrimId, setSelectedTrimId] = useState(vehicle.trims[0]?.id ?? "");
   const [selectedColorId, setSelectedColorId] = useState(vehicle.trims[0]?.colors[0]?.id ?? "");
   const [specsOpen, setSpecsOpen] = useState(false);
 
-  // Repaint is driven entirely by the hex passed to PaintStage3D — no
-  // change-counter needed (identical-hex colors still update the name chip).
+  // Local WebGL repaint is driven by the hex passed to PaintStage3D. Embed
+  // viewers keep the author's paint and label catalog photos separately.
   const selectColor = (id: string) => {
     setSelectedColorId(id);
   };
@@ -167,12 +170,12 @@ export function VehicleDetailClient({ vehicle }: VehicleDetailClientProps) {
                     Màu đang xem: <strong className="text-[#111111]">{getDisplayColorName(activeColor.name)}</strong>
                   </span>
                 ) : null}
-                {hasGlbModel(vehicle.slug) ? (
+                {hasInteractiveModel ? (
                   <a
                     href="#configurator"
                     className="text-xs font-bold uppercase tracking-[0.1em] text-[#FF1B2D] underline-offset-4 transition hover:underline"
                   >
-                    Xem mô hình 3D theo màu
+                    {sketchfabEmbed ? "Xem mô hình 3D Sketchfab" : "Xem mô hình 3D theo màu"}
                   </a>
                 ) : null}
               </div>

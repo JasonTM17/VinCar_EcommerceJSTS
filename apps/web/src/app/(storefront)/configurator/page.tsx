@@ -9,6 +9,7 @@ import { getDisplayColorName, getDisplayVehicleName, isShowroomVehicle } from "@
 import { detailTurntableImage } from "@/lib/storefront-ui";
 import { buildConfiguratorQuery, parseConfiguratorLink } from "@/lib/configurator-share";
 import { formatVND } from "@/lib/formatters";
+import { getSketchfabEmbed } from "@/lib/vehicle-embeds";
 import {
   BatteryRentalPicker,
   batteryRentalDeductionVnd,
@@ -186,6 +187,7 @@ export default function Configurator({
 
   const currentTrim = selectedVehicle?.trims.find((t) => t.id === selectedTrimId) || null;
   const currentColor = currentTrim?.colors.find((c) => c.id === selectedColorId) || null;
+  const selectedEmbed = selectedVehicle ? getSketchfabEmbed(selectedVehicle.slug) : null;
 
   function resetBatterySelection() {
     setBatterySelection({ mode: "PURCHASE", planId: "" });
@@ -423,6 +425,11 @@ export default function Configurator({
                   </span>
                 </span>
               </div>
+              {selectedEmbed ? (
+                <p className="px-1 text-[11px] leading-relaxed text-slate-500">
+                  Viewer Sketchfab giữ màu gốc của tác giả. Màu bạn chọn dùng cho cấu hình/báo giá và ảnh catalog khi có file riêng, không đổi màu trong iframe.
+                </p>
+              ) : null}
             </div>
 
             <ConfiguratorStep step="01" title="Chọn dòng xe Lạc Việt EV">

@@ -4,6 +4,8 @@ import dynamic from "next/dynamic";
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { Box, Image as ImageIcon, Pause, Play } from "lucide-react";
 import { ColorStage } from "@/components/vehicles/ColorStage";
+import { getSketchfabEmbed } from "@/lib/vehicle-embeds";
+import { SketchfabPaintStage } from "./SketchfabPaintStage";
 import {
   GLB_MODEL_CONFIG,
   formatVehicleModelProgress,
@@ -57,7 +59,7 @@ export type PaintStage3DProps = {
   imageClassName?: string;
 };
 
-export function PaintStage3D({
+function LocalPaintStage3D({
   slug,
   accentHex,
   colorName,
@@ -400,4 +402,9 @@ export function PaintStage3D({
       ) : null}
     </div>
   );
+}
+
+export function PaintStage3D(props: PaintStage3DProps) {
+  const embed = getSketchfabEmbed(props.slug);
+  return embed ? <SketchfabPaintStage {...props} embed={embed} /> : <LocalPaintStage3D {...props} />;
 }
