@@ -1,6 +1,6 @@
 import { BadRequestException } from '@nestjs/common';
 
-export const CMS_BLOCK_TYPES = ['hero', 'rich-text', 'image', 'cta', 'vehicle-grid'] as const;
+export const CMS_BLOCK_TYPES = ['hero', 'rich-text', 'faq', 'image', 'cta', 'vehicle-grid'] as const;
 
 export type CmsBlockType = (typeof CMS_BLOCK_TYPES)[number];
 
@@ -15,6 +15,7 @@ export const CMS_LIMITS = {
   seoTitle: 160,
   seoDescription: 320,
   maxVehicles: 8,
+  maxFaqItems: 20,
   slug: 100,
 } as const;
 
@@ -78,7 +79,18 @@ export interface VehicleGridBlock {
   vehicles: VehicleGridItem[];
 }
 
-export type CmsBlock = HeroBlock | RichTextBlock | ImageBlock | CtaBlock | VehicleGridBlock;
+export interface FaqItem {
+  question: string;
+  answer: string;
+}
+
+export interface FaqBlock {
+  type: 'faq';
+  heading?: string;
+  items: FaqItem[];
+}
+
+export type CmsBlock = HeroBlock | RichTextBlock | FaqBlock | ImageBlock | CtaBlock | VehicleGridBlock;
 
 function fail(message: string): never {
   throw new BadRequestException(message);
@@ -179,6 +191,23 @@ function sanitizeBlock(raw: unknown, index: number): CmsBlock {
         ...(b.heading !== undefined && b.heading !== null ? { heading: sanitizeText(b.heading, at('heading'), CMS_LIMITS.title, false)! } : {}),
         text: sanitizeText(b.text, at('text'), CMS_LIMITS.text, true)!,
       };
+    case 'faq': {
+      if (!Array.isArray(b.items)) fail(`"${at('items')}" must be an array`);
+      if (b.items.length === 0) fail(`"${at('items')}" must contain at least 1 entry`);
+      if (b.items.length > CMS_LIMITS.maxFaqItems) fail(`"${at('items')}" must contain at most ${CMS_LIMITS.maxFaqItems} entries`);
+      return {
+        type,
+        ...(b.heading !== undefined && b.heading !== null ? { heading: sanitizeText(b.heading, at('heading'), CMS_LIMITS.title, false)! } : {}),
+        items: b.items.map((item, i) => {
+          if (typeof item !== 'object' || item === null || Array.isArray(item)) fail(`blocks[${index}].items[${i}] must be an object`);
+          const f = item as Record<string, unknown>;
+          return {
+            question: sanitizeText(f.question, `blocks[${index}].items[${i}].question`, CMS_LIMITS.title, true)!,
+            answer: sanitizeText(f.answer, `blocks[${index}].items[${i}].answer`, CMS_LIMITS.text, true)!,
+          };
+        }),
+      };
+    }
     case 'image':
       return {
         type,
