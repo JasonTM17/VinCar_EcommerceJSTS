@@ -275,6 +275,21 @@ describe('RoleConsultService', () => {
     });
   });
 
+  it('passes detailed buyer rows to the LLM as data instead of object coercion', async () => {
+    const llm = jest.fn().mockResolvedValue('Đã xem hồ sơ.');
+    const { service } = makeService({ llm });
+
+    await service.buyer('user-1', 'Tôi nên làm gì tiếp theo?');
+
+    expect(llm).toHaveBeenCalledTimes(1);
+    const prompt = llm.mock.calls[0][1] as string;
+    expect(prompt).toContain('"vehicleName":"LV-5 SUV"');
+    expect(prompt).toContain('"dealerName":"Lạc Việt Quận 1"');
+    expect(prompt).toContain('"expiresAt":"2025-02-01"');
+    expect(prompt).toContain('"startTime":"09:00"');
+    expect(prompt).not.toContain('[object Object]');
+  });
+
   it('enriches the buyer brief with order, quote, saved-vehicle and test-drive details', async () => {
     const { service } = makeService();
     const result = await service.buyer('user-1', 'Tôi nên làm gì tiếp theo?');

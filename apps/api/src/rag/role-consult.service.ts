@@ -279,8 +279,26 @@ function extractTrimId(config: unknown): string | null {
 
 function formatBrief(brief: Record<string, unknown>): string {
   return Object.entries(brief)
-    .map(([key, value]) => `${key}: ${value}`)
+    .map(([key, value]) => `${key}: ${formatBriefValue(value)}`)
     .join('\n');
+}
+
+/**
+ * Keeps nested buyer rows readable to the LLM. String interpolation would turn
+ * every detailed order/quote/test-drive row into "[object Object]", silently
+ * removing the personalization this brief exists to provide. The brief is
+ * built internally from plain rows; the guard still keeps a malformed value
+ * from breaking the fail-closed consult path.
+ */
+function formatBriefValue(value: unknown): string {
+  if (typeof value !== 'object' || value === null) return String(value);
+  try {
+    return JSON.stringify(value, (_key, nested: unknown) =>
+      typeof nested === 'bigint' ? nested.toString() : nested,
+    );
+  } catch {
+    return String(value);
+  }
 }
 
 /** Prompt-facing keys only: the order figures sample recent orders, so the

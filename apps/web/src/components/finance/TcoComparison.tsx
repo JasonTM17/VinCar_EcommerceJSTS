@@ -1,28 +1,11 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { Car, Fuel, Zap, TrendingDown, Calculator } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { Car, Fuel, Zap, TrendingDown } from "lucide-react";
 import { formatVND } from "@/lib/formatters";
+import { computeTco, type TcoInputs } from "@/lib/finance-analysis";
 
-type TcoInputs = {
-  evPriceVnd: bigint;
-  gasPriceVnd: bigint;
-  annualKm: number;
-  years: number;
-  electricityVndPerKwh: number;
-  evKwhPer100Km: number;
-  gasolineVndPerLiter: number;
-  gasLitersPer100Km: number;
-  evMaintenanceVndPerYear: bigint;
-  gasMaintenanceVndPerYear: bigint;
-  evInsuranceRateBps: number;
-  gasInsuranceRateBps: number;
-  evResaleRateBps: number;
-  gasResaleRateBps: number;
-  financingInterestVnd: bigint;
-};
-
-const DEFAULTS: TcoInputs = {
+const DEFAULTS = {
   evPriceVnd: 548_000_000n,
   gasPriceVnd: 620_000_000n,
   annualKm: 20_000,
@@ -37,84 +20,47 @@ const DEFAULTS: TcoInputs = {
   gasInsuranceRateBps: 150,
   evResaleRateBps: 5_000,
   gasResaleRateBps: 4_000,
-  financingInterestVnd: 0n,
-};
+  evFinancingInterestVnd: 0n,
+  gasFinancingInterestVnd: 0n,
+} satisfies TcoInputs;
 
-function computeTco(inputs: TcoInputs) {
-  const totalKm = BigInt(inputs.annualKm * inputs.years);
-
-  // Energy costs
-  const evEnergyVnd =
-    (totalKm * BigInt(inputs.evKwhPer100Km) * BigInt(inputs.electricityVndPerKwh)) / 100n;
-  const gasEnergyVnd =
-    (totalKm * BigInt(inputs.gasLitersPer100Km) * BigInt(inputs.gasolineVndPerLiter)) / 100n;
-
-  // Maintenance
-  const evMaintenanceVnd = inputs.evMaintenanceVndPerYear * BigInt(inputs.years);
-  const gasMaintenanceVnd = inputs.gasMaintenanceVndPerYear * BigInt(inputs.years);
-
-  // Insurance (rate in bps of vehicle price per year)
-  const evInsuranceVnd =
-    (inputs.evPriceVnd * BigInt(inputs.evInsuranceRateBps) * BigInt(inputs.years)) / 10_000n;
-  const gasInsuranceVnd =
-    (inputs.gasPriceVnd * BigInt(inputs.gasInsuranceRateBps) * BigInt(inputs.years)) / 10_000n;
-
-  // Resale value (rate in bps of original price)
-  const evResaleVnd = (inputs.evPriceVnd * BigInt(inputs.evResaleRateBps)) / 10_000n;
-  const gasResaleVnd = (inputs.gasPriceVnd * BigInt(inputs.gasResaleRateBps)) / 10_000n;
-
-  // Total cost of ownership = price + financing + energy + maintenance + insurance - resale
-  const evTco =
-    inputs.evPriceVnd +
-    inputs.financingInterestVnd +
-    evEnergyVnd +
-    evMaintenanceVnd +
-    evInsuranceVnd -
-    evResaleVnd;
-  const gasTco =
-    inputs.gasPriceVnd +
-    inputs.financingInterestVnd +
-    gasEnergyVnd +
-    gasMaintenanceVnd +
-    gasInsuranceVnd -
-    gasResaleVnd;
-
-  return {
-    ev: {
-      priceVnd: inputs.evPriceVnd,
-      energyVnd: evEnergyVnd,
-      maintenanceVnd: evMaintenanceVnd,
-      insuranceVnd: evInsuranceVnd,
-      resaleVnd: evResaleVnd,
-      financingVnd: inputs.financingInterestVnd,
-      tcoVnd: evTco,
-    },
-    gas: {
-      priceVnd: inputs.gasPriceVnd,
-      energyVnd: gasEnergyVnd,
-      maintenanceVnd: gasMaintenanceVnd,
-      insuranceVnd: gasInsuranceVnd,
-      resaleVnd: gasResaleVnd,
-      financingVnd: inputs.financingInterestVnd,
-      tcoVnd: gasTco,
-    },
-    savingsVnd: gasTco - evTco,
-    totalKm,
-  };
+function parseVndText(value: string): bigint | null {
+  const normalized = value.trim();
+  if (!/^\d+$/.test(normalized)) return null;
+  try {
+    return BigInt(normalized);
+  } catch {
+    return null;
+  }
 }
 
 export function TcoComparison({
   evPriceVnd,
   financingInterestVnd,
+  gasFinancingInterestVnd = 0n,
   className = "",
 }: {
   evPriceVnd: bigint;
+  /** Interest from the EV simulation shown above this component. */
   financingInterestVnd?: bigint;
+  /** Optional matching gasoline-loan interest; defaults to a disclosed cash assumption. */
+  gasFinancingInterestVnd?: bigint;
   className?: string;
 }) {
   const [annualKm, setAnnualKm] = useState(DEFAULTS.annualKm);
   const [years, setYears] = useState(DEFAULTS.years);
   const [gasPriceVnd, setGasPriceVnd] = useState(DEFAULTS.gasPriceVnd);
+  const [electricityPrice, setElectricityPrice] = useState(DEFAULTS.electricityVndPerKwh);
+  const [gasolinePrice, setGasolinePrice] = useState(DEFAULTS.gasolineVndPerLiter);
+  const [gasInterestText, setGasInterestText] = useState(gasFinancingInterestVnd.toString());
+
+  useEffect(() => {
+    setGasInterestText(gasFinancingInterestVnd.toString());
+  }, [gasFinancingInterestVnd]);
+
+  const parsedGasInterest = gasInterestText.trim() === "" ? 0n : parseVndText(gasInterestText);
+  const gasInterestError = parsedGasInterest === null ? "Nhập lãi vay xe xăng bằng số nguyên VNĐ không âm." : "";
+  const effectiveGasInterest = parsedGasInterest ?? 0n;
 
   const inputs: TcoInputs = useMemo(
     () => ({
@@ -123,17 +69,20 @@ export function TcoComparison({
       gasPriceVnd,
       annualKm,
       years,
-      financingInterestVnd: financingInterestVnd ?? 0n,
+      electricityVndPerKwh: electricityPrice,
+      gasolineVndPerLiter: gasolinePrice,
+      evFinancingInterestVnd: financingInterestVnd ?? 0n,
+      gasFinancingInterestVnd: effectiveGasInterest,
     }),
-    [evPriceVnd, gasPriceVnd, annualKm, years, financingInterestVnd],
+    [evPriceVnd, gasPriceVnd, annualKm, years, electricityPrice, gasolinePrice, financingInterestVnd, effectiveGasInterest],
   );
 
-  const result = useMemo(() => computeTco(inputs), [inputs]);
-  const savingsPositive = result.savingsVnd >= 0n;
-
-  // Cost per km
-  const evCostPerKm = result.totalKm > 0n ? result.ev.tcoVnd / result.totalKm : 0n;
-  const gasCostPerKm = result.totalKm > 0n ? result.gas.tcoVnd / result.totalKm : 0n;
+  const result = useMemo(
+    () => (parsedGasInterest === null ? null : computeTco(inputs)),
+    [inputs, parsedGasInterest],
+  );
+  const savingsPositive = result !== null && result.savingsVnd > 0n;
+  const savingsEqual = result?.savingsVnd === 0n;
 
   return (
     <div className={`rounded-2xl border border-slate-200 bg-white p-6 sm:p-8 shadow-sm ${className}`}>
@@ -148,12 +97,13 @@ export function TcoComparison({
       </div>
 
       {/* Controls */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4 mb-6">
         <div>
-          <label className="block text-[11px] font-bold text-slate-500 uppercase tracking-wider mb-1.5">
+          <label htmlFor="tco-annual-km" className="block text-[11px] font-bold text-slate-500 uppercase tracking-wider mb-1.5">
             Km mỗi năm
           </label>
           <input
+            id="tco-annual-km"
             type="range"
             min={10_000}
             max={40_000}
@@ -165,14 +115,15 @@ export function TcoComparison({
           <span className="text-xs font-semibold text-slate-700">{annualKm.toLocaleString("vi-VN")} km/năm</span>
         </div>
         <div>
-          <label className="block text-[11px] font-bold text-slate-500 uppercase tracking-wider mb-1.5">
+          <span className="block text-[11px] font-bold text-slate-500 uppercase tracking-wider mb-1.5">
             Thời gian sở hữu
-          </label>
-          <div className="flex gap-1.5">
+          </span>
+          <div className="flex gap-1.5" role="group" aria-label="Thời gian sở hữu">
             {[3, 5, 7, 10].map((y) => (
               <button
                 key={y}
                 type="button"
+                aria-pressed={years === y}
                 onClick={() => setYears(y)}
                 className={`flex-1 py-1.5 rounded-lg text-xs font-bold border transition ${
                   years === y
@@ -186,22 +137,80 @@ export function TcoComparison({
           </div>
         </div>
         <div>
-          <label className="block text-[11px] font-bold text-slate-500 uppercase tracking-wider mb-1.5">
+          <label htmlFor="tco-gas-price" className="block text-[11px] font-bold text-slate-500 uppercase tracking-wider mb-1.5">
             Giá xe xăng tương đương
           </label>
           <input
+            id="tco-gas-price"
             type="number"
+            min={1}
             step={10_000_000}
             value={Number(gasPriceVnd)}
             onChange={(e) => {
-              const v = Number(e.target.value);
-              if (Number.isSafeInteger(v) && v > 0) setGasPriceVnd(BigInt(v));
+              const value = Number(e.target.value);
+              if (Number.isSafeInteger(value) && value > 0) setGasPriceVnd(BigInt(value));
             }}
             className="w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-800 outline-none focus:border-emerald-500"
           />
         </div>
+        <div>
+          <label htmlFor="tco-electricity-price" className="block text-[11px] font-bold text-slate-500 uppercase tracking-wider mb-1.5">
+            Giá điện (₫/kWh)
+          </label>
+          <input
+            id="tco-electricity-price"
+            type="number"
+            min={0}
+            step={500}
+            value={electricityPrice}
+            onChange={(e) => {
+              const value = Number(e.target.value);
+              if (Number.isSafeInteger(value) && value >= 0) setElectricityPrice(value);
+            }}
+            className="w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-800 outline-none focus:border-emerald-500"
+          />
+        </div>
+        <div>
+          <label htmlFor="tco-gasoline-price" className="block text-[11px] font-bold text-slate-500 uppercase tracking-wider mb-1.5">
+            Giá xăng (₫/lít)
+          </label>
+          <input
+            id="tco-gasoline-price"
+            type="number"
+            min={0}
+            step={1_000}
+            value={gasolinePrice}
+            onChange={(e) => {
+              const value = Number(e.target.value);
+              if (Number.isSafeInteger(value) && value >= 0) setGasolinePrice(value);
+            }}
+            className="w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-800 outline-none focus:border-emerald-500"
+          />
+        </div>
+        <div>
+          <label htmlFor="tco-gas-interest" className="block text-[11px] font-bold text-slate-500 uppercase tracking-wider mb-1.5">
+            Lãi vay xe xăng (₫)
+          </label>
+          <input
+            id="tco-gas-interest"
+            type="text"
+            inputMode="numeric"
+            value={gasInterestText}
+            aria-invalid={Boolean(gasInterestError)}
+            aria-describedby={gasInterestError ? "tco-gas-interest-error" : undefined}
+            onChange={(e) => setGasInterestText(e.target.value)}
+            className="w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-800 outline-none focus:border-emerald-500"
+          />
+          {gasInterestError && <p id="tco-gas-interest-error" role="alert" className="mt-1 text-[11px] text-red-600">{gasInterestError}</p>}
+        </div>
       </div>
 
+      <p className="mb-4 text-[11px] leading-relaxed text-slate-500">
+        Lãi vay xe điện lấy từ mô phỏng phía trên. Lãi vay xe xăng là một giả định riêng (mặc định 0 ₫); hãy nhập khoản tương ứng để so sánh hai phương án cùng kịch bản vay.
+      </p>
+
+      {result ? (
+        <>
       {/* Comparison table */}
       <div className="overflow-x-auto rounded-xl border border-slate-200">
         <table className="w-full min-w-[560px] text-left text-xs">
@@ -219,43 +228,43 @@ export function TcoComparison({
           <tbody className="divide-y divide-slate-100">
             <tr>
               <td className="py-2.5 px-4 text-slate-600">Giá mua xe</td>
-              <td className="py-2.5 px-4 font-semibold text-slate-800">{formatVND(result.ev.priceVnd.toString())}</td>
-              <td className="py-2.5 px-4 font-semibold text-slate-800">{formatVND(result.gas.priceVnd.toString())}</td>
+              <td className="py-2.5 px-4 font-semibold text-slate-800">{formatVND(result.ev.priceVnd)}</td>
+              <td className="py-2.5 px-4 font-semibold text-slate-800">{formatVND(result.gas.priceVnd)}</td>
             </tr>
             <tr>
-              <td className="py-2.5 px-4 text-slate-600">Lãi vay (nếu có)</td>
-              <td className="py-2.5 px-4 text-slate-700">{formatVND(result.ev.financingVnd.toString())}</td>
-              <td className="py-2.5 px-4 text-slate-700">{formatVND(result.gas.financingVnd.toString())}</td>
+              <td className="py-2.5 px-4 text-slate-600">Lãi vay (theo từng phương án)</td>
+              <td className="py-2.5 px-4 text-slate-700">{formatVND(result.ev.financingVnd)}</td>
+              <td className="py-2.5 px-4 text-slate-700">{formatVND(result.gas.financingVnd)}</td>
             </tr>
             <tr className="bg-emerald-50/40">
               <td className="py-2.5 px-4 text-slate-600 font-medium">Nhiên liệu / Điện ({result.totalKm.toLocaleString("vi-VN")} km)</td>
-              <td className="py-2.5 px-4 font-bold text-emerald-700">{formatVND(result.ev.energyVnd.toString())}</td>
-              <td className="py-2.5 px-4 font-bold text-orange-700">{formatVND(result.gas.energyVnd.toString())}</td>
+              <td className="py-2.5 px-4 font-bold text-emerald-700">{formatVND(result.ev.energyVnd)}</td>
+              <td className="py-2.5 px-4 font-bold text-orange-700">{formatVND(result.gas.energyVnd)}</td>
             </tr>
             <tr>
               <td className="py-2.5 px-4 text-slate-600">Bảo dưỡng định kỳ</td>
-              <td className="py-2.5 px-4 text-slate-700">{formatVND(result.ev.maintenanceVnd.toString())}</td>
-              <td className="py-2.5 px-4 text-slate-700">{formatVND(result.gas.maintenanceVnd.toString())}</td>
+              <td className="py-2.5 px-4 text-slate-700">{formatVND(result.ev.maintenanceVnd)}</td>
+              <td className="py-2.5 px-4 text-slate-700">{formatVND(result.gas.maintenanceVnd)}</td>
             </tr>
             <tr>
               <td className="py-2.5 px-4 text-slate-600">Bảo hiểm thân vỏ</td>
-              <td className="py-2.5 px-4 text-slate-700">{formatVND(result.ev.insuranceVnd.toString())}</td>
-              <td className="py-2.5 px-4 text-slate-700">{formatVND(result.gas.insuranceVnd.toString())}</td>
+              <td className="py-2.5 px-4 text-slate-700">{formatVND(result.ev.insuranceVnd)}</td>
+              <td className="py-2.5 px-4 text-slate-700">{formatVND(result.gas.insuranceVnd)}</td>
             </tr>
             <tr>
               <td className="py-2.5 px-4 text-slate-600">Giá trị bán lại (sau {years} năm)</td>
-              <td className="py-2.5 px-4 text-emerald-600">−{formatVND(result.ev.resaleVnd.toString())}</td>
-              <td className="py-2.5 px-4 text-orange-600">−{formatVND(result.gas.resaleVnd.toString())}</td>
+              <td className="py-2.5 px-4 text-emerald-600">−{formatVND(result.ev.resaleVnd)}</td>
+              <td className="py-2.5 px-4 text-orange-600">−{formatVND(result.gas.resaleVnd)}</td>
             </tr>
             <tr className="bg-slate-950 text-white">
               <td className="py-3 px-4 font-bold">TỔNG CHI PHÍ SỞ HỮU</td>
-              <td className="py-3 px-4 font-extrabold text-emerald-400">{formatVND(result.ev.tcoVnd.toString())}</td>
-              <td className="py-3 px-4 font-extrabold text-orange-400">{formatVND(result.gas.tcoVnd.toString())}</td>
+              <td className="py-3 px-4 font-extrabold text-emerald-400">{formatVND(result.ev.tcoVnd)}</td>
+              <td className="py-3 px-4 font-extrabold text-orange-400">{formatVND(result.gas.tcoVnd)}</td>
             </tr>
             <tr className="bg-slate-50">
               <td className="py-2.5 px-4 text-slate-600">Chi phí mỗi km</td>
-              <td className="py-2.5 px-4 font-bold text-emerald-700">{formatVND(evCostPerKm.toString())} ₫/km</td>
-              <td className="py-2.5 px-4 font-bold text-orange-700">{formatVND(gasCostPerKm.toString())} ₫/km</td>
+              <td className="py-2.5 px-4 font-bold text-emerald-700">{formatVND(result.ev.costPerKmVnd)} ₫/km</td>
+              <td className="py-2.5 px-4 font-bold text-orange-700">{formatVND(result.gas.costPerKmVnd)} ₫/km</td>
             </tr>
           </tbody>
         </table>
@@ -264,21 +273,29 @@ export function TcoComparison({
       {/* Savings highlight */}
       <div
         className={`mt-4 p-4 rounded-xl flex items-center gap-4 ${
-          savingsPositive ? "bg-emerald-50 border border-emerald-200" : "bg-orange-50 border border-orange-200"
+          savingsPositive || savingsEqual ? "bg-emerald-50 border border-emerald-200" : "bg-orange-50 border border-orange-200"
         }`}
       >
-        <Car className={`h-8 w-8 shrink-0 ${savingsPositive ? "text-emerald-600" : "text-orange-600"}`} />
+        <Car className={`h-8 w-8 shrink-0 ${savingsPositive || savingsEqual ? "text-emerald-600" : "text-orange-600"}`} />
         <div>
-          <p className={`text-sm font-bold ${savingsPositive ? "text-emerald-800" : "text-orange-800"}`}>
-            {savingsPositive
-              ? `Tiết kiệm ${formatVND(result.savingsVnd.toString())} sau ${years} năm khi chọn xe điện`
-              : `Xe xăng rẻ hơn ${formatVND((-result.savingsVnd).toString())} trong kịch bản này`}
+          <p className={`text-sm font-bold ${savingsPositive || savingsEqual ? "text-emerald-800" : "text-orange-800"}`}>
+            {savingsEqual
+              ? `Hai phương án có cùng tổng chi phí sau ${years} năm trong kịch bản này.`
+              : savingsPositive
+                ? `Tiết kiệm ${formatVND(result.savingsVnd)} sau ${years} năm khi chọn xe điện`
+                : `Xe xăng rẻ hơn ${formatVND(-result.savingsVnd)} trong kịch bản này`}
           </p>
           <p className="text-xs text-slate-500 mt-0.5">
-            Giả định: điện {DEFAULTS.electricityVndPerKwh.toLocaleString("vi-VN")} ₫/kWh, xăng {DEFAULTS.gasolineVndPerLiter.toLocaleString("vi-VN")} ₫/lít, xe điện tiêu thụ {DEFAULTS.evKwhPer100Km} kWh/100km, xe xăng {DEFAULTS.gasLitersPer100Km} lít/100km.
+            Giả định: điện {electricityPrice.toLocaleString("vi-VN")} ₫/kWh, xăng {gasolinePrice.toLocaleString("vi-VN")} ₫/lít, xe điện tiêu thụ {DEFAULTS.evKwhPer100Km} kWh/100km, xe xăng {DEFAULTS.gasLitersPer100Km} lít/100km. Chi phí được làm tròn nửa lên tới đồng.
           </p>
         </div>
       </div>
+        </>
+      ) : (
+        <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700" role="alert">
+          {gasInterestError || "Không thể tính TCO với giả định hiện tại."}
+        </div>
+      )}
     </div>
   );
 }

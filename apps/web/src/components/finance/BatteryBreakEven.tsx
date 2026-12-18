@@ -1,63 +1,123 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Battery, BatteryCharging, Scale } from "lucide-react";
+import { apiFetch, type BatteryRentalPlan } from "@/lib/api";
+import { apiErrorMessageVi } from "@/lib/api-error-vi";
 import { formatVND } from "@/lib/formatters";
+import { calculateBatteryBreakEven, formatTenthsVi } from "@/lib/finance-analysis";
+import { normalizeBatteryRentalPlans } from "@/components/vehicles/BatteryRentalPicker";
 
-type BatteryPlan = {
-  code: string;
-  name: string;
-  monthlyFeeVnd: bigint;
-  batteryValueVnd: bigint;
-  rangeLabel: string;
-};
-
-// Mirrors the seeded BatteryRentalPlan rows (apps/api/prisma/seed.ts §5b).
-// These are demo business figures, not committed commercial pricing.
-const BATTERY_PLANS: BatteryPlan[] = [
-  {
-    code: "THUEPIN-TIEU-CHUAN",
-    name: "Tiêu chuẩn",
-    monthlyFeeVnd: 1_900_000n,
-    batteryValueVnd: 120_000_000n,
-    rangeLabel: "đến 350 km",
-  },
-  {
-    code: "THUEPIN-MO-RONG",
-    name: "Mở rộng",
-    monthlyFeeVnd: 2_900_000n,
-    batteryValueVnd: 180_000_000n,
-    rangeLabel: "351–500 km",
-  },
-  {
-    code: "THUEPIN-CAO-CAP",
-    name: "Cao cấp",
-    monthlyFeeVnd: 3_900_000n,
-    batteryValueVnd: 240_000_000n,
-    rangeLabel: "trên 500 km",
-  },
-];
+function rangeLabel(plan: BatteryRentalPlan): string {
+  if (plan.minRangeKm === null && plan.maxRangeKm === null) return "Phạm vi linh hoạt";
+  if (plan.minRangeKm === null) return `đến ${plan.maxRangeKm} km`;
+  if (plan.maxRangeKm === null) return `từ ${plan.minRangeKm} km`;
+  return `${plan.minRangeKm}–${plan.maxRangeKm} km`;
+}
 
 export function BatteryBreakEven({ className = "" }: { className?: string }) {
-  const [selectedCode, setSelectedCode] = useState(BATTERY_PLANS[0].code);
+  const [plans, setPlans] = useState<BatteryRentalPlan[] | null>(null);
+  const [selectedPlanId, setSelectedPlanId] = useState("");
   const [years, setYears] = useState(5);
+  const [error, setError] = useState("");
+  const [reloadToken, setReloadToken] = useState(0);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setPlans(null);
+    setError("");
+    apiFetch<unknown>("/battery-rental/plans", { signal: controller.signal, timeoutMs: 8000 })
+      .then((payload) => {
+        if (controller.signal.aborted) return;
+        // A meaningful rent-vs-buy comparison needs both a positive fee and a positive purchase value.
+        const activePlans = normalizeBatteryRentalPlans(payload).filter(
+          (item) => BigInt(item.monthlyFeeVnd) > 0n && BigInt(item.batteryValueVnd) > 0n,
+        );
+        setPlans(activePlans);
+        setSelectedPlanId((current) =>
+          activePlans.some((plan) => plan.id === current) ? current : (activePlans[0]?.id ?? ""),
+        );
+      })
+      .catch((reason: unknown) => {
+        if (controller.signal.aborted) return;
+        setPlans([]);
+        setError(apiErrorMessageVi(reason));
+      });
+    return () => controller.abort();
+  }, [reloadToken]);
 
   const plan = useMemo(
-    () => BATTERY_PLANS.find((p) => p.code === selectedCode) ?? BATTERY_PLANS[0],
-    [selectedCode],
+    () => plans?.find((item) => item.id === selectedPlanId) ?? plans?.[0] ?? null,
+    [plans, selectedPlanId],
+  );
+  const months = years * 12;
+  const result = useMemo(
+    () =>
+      plan
+        ? calculateBatteryBreakEven({
+            monthlyFeeVnd: BigInt(plan.monthlyFeeVnd),
+            batteryValueVnd: BigInt(plan.batteryValueVnd),
+            months,
+          })
+        : null,
+    [plan, months],
   );
 
-  const months = years * 12;
-  const totalRentalVnd = plan.monthlyFeeVnd * BigInt(months);
-  const breakEvenMonths = Number(
-    (plan.batteryValueVnd * 100n) / plan.monthlyFeeVnd / 100n,
-  );
-  const breakEvenYears = (Number(plan.batteryValueVnd) / Number(plan.monthlyFeeVnd) / 12).toFixed(1);
-  const purchaseCheaper = totalRentalVnd > plan.batteryValueVnd;
-  const differenceVnd =
-    totalRentalVnd > plan.batteryValueVnd
-      ? totalRentalVnd - plan.batteryValueVnd
-      : plan.batteryValueVnd - totalRentalVnd;
+  if (plans === null) {
+    return (
+      <div className={`rounded-2xl border border-slate-200 bg-white p-6 sm:p-8 shadow-sm ${className}`} aria-live="polite">
+        <div className="h-5 w-56 animate-pulse rounded bg-slate-200" />
+        <p className="mt-3 text-sm text-slate-500">Đang tải các gói thuê pin hiện hành...</p>
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div className={`rounded-2xl border border-red-200 bg-red-50 p-6 sm:p-8 ${className}`} role="alert">
+        <h3 className="text-lg font-bold text-red-900">Không tải được dữ liệu gói pin</h3>
+        <p className="mt-2 text-sm text-red-700">{error}</p>
+        <button
+          type="button"
+          onClick={() => setReloadToken((value) => value + 1)}
+          className="mt-4 rounded-lg border border-red-300 bg-white px-4 py-2 text-xs font-bold text-red-700"
+        >
+          Thử lại
+        </button>
+      </div>
+    );
+  }
+
+  if (!plan || !result) {
+    return (
+      <div className={`rounded-2xl border border-slate-200 bg-white p-6 sm:p-8 shadow-sm ${className}`}>
+        <h3 className="text-lg font-bold text-slate-950">Thuê pin hay Mua đứt pin?</h3>
+        <p className="mt-2 text-sm text-slate-500">Chưa có gói thuê pin đang hoạt động để so sánh.</p>
+      </div>
+    );
+  }
+
+  const breakEvenMonths = result.breakEvenMonths;
+  // breakEvenMonths is a ceiling, not necessarily an exact-equality month.
+  // Derive guidance from the actual money comparison so the two messages cannot contradict.
+  const timingMessage =
+    result.comparison === "EQUAL"
+      ? "Đây là thời điểm hai phương án có cùng chi phí."
+      : result.comparison === "PURCHASE"
+        ? "Bạn đang ở sau điểm hòa vốn, nên mua đứt pin kinh tế hơn."
+        : "Bạn đang ở trước điểm hòa vốn, nên thuê pin kinh tế hơn.";
+  const verdict =
+    result.comparison === "PURCHASE"
+      ? `Với ${years} năm sử dụng, MUA ĐỨT PIN tiết kiệm ${formatVND(result.differenceVnd)} so với thuê pin.`
+      : result.comparison === "RENTAL"
+        ? `Với ${years} năm sử dụng, THUÊ PIN tiết kiệm ${formatVND(result.differenceVnd)} so với mua đứt.`
+        : `Với ${years} năm sử dụng, hai phương án có cùng chi phí.`;
+  const verdictStyle =
+    result.comparison === "PURCHASE"
+      ? "bg-emerald-50 border-emerald-200 text-emerald-800"
+      : result.comparison === "RENTAL"
+        ? "bg-blue-50 border-blue-200 text-blue-800"
+        : "bg-slate-50 border-slate-200 text-slate-800";
 
   return (
     <div className={`rounded-2xl border border-slate-200 bg-white p-6 sm:p-8 shadow-sm ${className}`}>
@@ -71,25 +131,26 @@ export function BatteryBreakEven({ className = "" }: { className?: string }) {
         </div>
       </div>
 
-      {/* Plan selector */}
-      <div className="grid grid-cols-3 gap-2 mb-6">
-        {BATTERY_PLANS.map((p) => (
+      {/* Live ACTIVE plans from the API, never a second hardcoded price list. */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 mb-6" role="group" aria-label="Chọn gói thuê pin">
+        {plans?.map((item) => (
           <button
-            key={p.code}
+            key={item.id}
             type="button"
-            onClick={() => setSelectedCode(p.code)}
+            aria-pressed={selectedPlanId === item.id}
+            onClick={() => setSelectedPlanId(item.id)}
             className={`py-3 px-2 rounded-xl text-center border transition ${
-              selectedCode === p.code
+              selectedPlanId === item.id
                 ? "bg-[#003F87] text-white border-[#003F87]"
                 : "bg-white text-slate-700 border-slate-200 hover:border-blue-400"
             }`}
           >
-            <div className="text-xs font-bold">{p.name}</div>
-            <div className={`text-[10px] mt-0.5 ${selectedCode === p.code ? "text-blue-200" : "text-slate-400"}`}>
-              {p.rangeLabel}
+            <div className="text-xs font-bold">{item.name}</div>
+            <div className={`text-[10px] mt-0.5 ${selectedPlanId === item.id ? "text-blue-200" : "text-slate-400"}`}>
+              {rangeLabel(item)}
             </div>
-            <div className={`text-[10px] mt-1 font-semibold ${selectedCode === p.code ? "text-white" : "text-slate-600"}`}>
-              {formatVND(p.monthlyFeeVnd.toString())}/tháng
+            <div className={`text-[10px] mt-1 font-semibold ${selectedPlanId === item.id ? "text-white" : "text-slate-600"}`}>
+              {formatVND(item.monthlyFeeVnd)}/tháng
             </div>
           </button>
         ))}
@@ -98,12 +159,13 @@ export function BatteryBreakEven({ className = "" }: { className?: string }) {
       {/* Years slider */}
       <div className="mb-6">
         <div className="flex justify-between items-center mb-2">
-          <label className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
+          <label htmlFor="battery-break-even-years" className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
             Thời gian dự kiến sở hữu xe
           </label>
           <span className="text-xs font-bold text-[#003F87]">{years} năm ({months} tháng)</span>
         </div>
         <input
+          id="battery-break-even-years"
           type="range"
           min={1}
           max={10}
@@ -126,12 +188,12 @@ export function BatteryBreakEven({ className = "" }: { className?: string }) {
             <BatteryCharging className="h-4 w-4 text-blue-600" />
             <span className="text-xs font-bold text-blue-800">Thuê pin</span>
           </div>
-          <div className="text-2xl font-extrabold text-blue-900">{formatVND(totalRentalVnd.toString())}</div>
+          <div className="text-2xl font-extrabold text-blue-900">{formatVND(result.totalRentalVnd)}</div>
           <p className="text-[11px] text-blue-600 mt-1">
-            {formatVND(plan.monthlyFeeVnd.toString())} × {months} tháng
+            {formatVND(plan.monthlyFeeVnd)} × {months} tháng
           </p>
           <ul className="mt-3 space-y-1 text-[11px] text-slate-600">
-            <li>• Giảm ngay {formatVND(plan.batteryValueVnd.toString())} giá xe</li>
+            <li>• Giảm ngay {formatVND(plan.batteryValueVnd)} giá xe</li>
             <li>• Pin suy giảm vượt ngưỡng được thay miễn phí</li>
             <li>• Không lo chi phí thay pin lớn</li>
           </ul>
@@ -141,7 +203,7 @@ export function BatteryBreakEven({ className = "" }: { className?: string }) {
             <Battery className="h-4 w-4 text-emerald-600" />
             <span className="text-xs font-bold text-emerald-800">Mua đứt pin</span>
           </div>
-          <div className="text-2xl font-extrabold text-emerald-900">{formatVND(plan.batteryValueVnd.toString())}</div>
+          <div className="text-2xl font-extrabold text-emerald-900">{formatVND(plan.batteryValueVnd)}</div>
           <p className="text-[11px] text-emerald-600 mt-1">Trả một lần khi mua xe</p>
           <ul className="mt-3 space-y-1 text-[11px] text-slate-600">
             <li>• Sở hữu trọn vẹn, không phí định kỳ</li>
@@ -152,28 +214,15 @@ export function BatteryBreakEven({ className = "" }: { className?: string }) {
       </div>
 
       {/* Break-even verdict */}
-      <div
-        className={`p-4 rounded-xl border ${
-          purchaseCheaper
-            ? "bg-emerald-50 border-emerald-200"
-            : "bg-blue-50 border-blue-200"
-        }`}
-      >
-        <p className={`text-sm font-bold ${purchaseCheaper ? "text-emerald-800" : "text-blue-800"}`}>
-          {purchaseCheaper
-            ? `Với ${years} năm sử dụng, MUA ĐỨT PIN tiết kiệm ${formatVND(differenceVnd.toString())} so với thuê pin.`
-            : `Với ${years} năm sử dụng, THUÊ PIN tiết kiệm ${formatVND(differenceVnd.toString())} so với mua đứt.`}
-        </p>
-        <p className="text-xs text-slate-500 mt-1">
-          Điểm hòa vốn: khoảng <strong>{breakEvenYears} năm</strong> ({breakEvenMonths} tháng).
-          {years * 12 < breakEvenMonths
-            ? " Nếu bạn đổi xe trước thời điểm này, thuê pin kinh tế hơn."
-            : " Nếu bạn giữ xe lâu hơn thời điểm này, mua đứt pin kinh tế hơn."}
+      <div className={`p-4 rounded-xl border ${verdictStyle}`}>
+        <p className="text-sm font-bold">{verdict}</p>
+        <p className="text-xs mt-1 opacity-80">
+          Điểm hòa vốn: khoảng <strong>{formatTenthsVi(result.breakEvenYearsTenths)} năm</strong> ({breakEvenMonths.toString()} tháng). {timingMessage}
         </p>
       </div>
 
       <p className="text-[11px] text-slate-400 mt-4 italic">
-        Số liệu minh họa theo gói thuê pin hiện hành; phí thuê pin không nằm trong tổng chi phí lăn bánh một lần.
+        Dữ liệu lấy trực tiếp từ các gói pin ACTIVE trên API; phí thuê pin không nằm trong tổng chi phí lăn bánh một lần. Kết quả chỉ mang tính tham khảo.
       </p>
     </div>
   );
