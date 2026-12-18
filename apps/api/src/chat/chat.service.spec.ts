@@ -176,6 +176,31 @@ describe('ChatService RAG hybrid (feature-flagged)', () => {
     });
   });
 
+  it('keeps the exact catalog range answer on a focused vehicle page', async () => {
+    const { service, mock, rag } = makeService({ flag: true, rag: 'answer' });
+    mock.vehicleModel.findMany.mockResolvedValue([
+      {
+        id: 'model-lv7',
+        name: 'LV-7 MPV',
+        slug: 'lv-7-mpv',
+        category: 'MPV',
+        seats: 7,
+        powertrain: 'Electric',
+        brand: { name: 'Lạc Việt EV' },
+        trims: [{ name: 'Eco', basePriceVnd: 1_566_000_000n, rangeKm: 626 }],
+      },
+    ]);
+
+    const result = await service.postMessage({
+      message: 'Mẫu này chạy được bao xa?',
+      pageContext: '/vehicles/lv-7-mpv',
+    });
+
+    expect(rag.answer).not.toHaveBeenCalled();
+    expect(result.message.content).toContain('LV-7 MPV');
+    expect(result.message.content).toContain('626');
+  });
+
   it('lets a confident RAG answer replace the fallback line for a knowledge question', async () => {
     const { service } = makeService({ flag: true, rag: 'answer' });
     const result = await service.postMessage({ message: 'pin có bị chai không' });

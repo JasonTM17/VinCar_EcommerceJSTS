@@ -117,7 +117,11 @@ export class ChatService {
       ragEnabled = false;
     }
     let ragAnswer: RagAnswer | null = null;
-    if (ragEnabled) {
+    // A page-focused range question already has an exact answer from the
+    // server-owned catalog. Keep that answer instead of letting an unrelated
+    // retrieved CMS chunk replace it; every other intent keeps the hybrid path.
+    const hasExactPageRangeAnswer = pageVehicle !== null && understanding.intent === 'RANGE';
+    if (ragEnabled && !hasExactPageRangeAnswer) {
       // Catalog and greeting answers are served by the rule plan, so RAG text
       // must be clearly confident to override them; support/policy questions —
       // including cue-less ones routed to FALLBACK — ground at the base bar so
