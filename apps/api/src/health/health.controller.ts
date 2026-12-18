@@ -13,15 +13,46 @@ export class HealthController {
   }
 
   @Get('nlu-debug')
-  debugNlu(@Query('msg') msg: string) {
+  async debugNlu(@Query('msg') msg: string) {
     const text = msg || 'Xe có bảo hiểm không?';
     const normalized = normalizeText(text);
-    const result = analyzeMessage(text, []);
+    // Test with empty catalog
+    const emptyResult = analyzeMessage(text, []);
+    // Test with real catalog from DB
+    let realResult: any = null;
+    let catalogSize = 0;
+    try {
+      const vehicles = await this.prisma.vehicleModel.findMany({
+        where: { status: 'PUBLISHED' },
+        include: { brand: true, trims: { include: { colors: true } } },
+      });
+      catalogSize = vehicles.length;
+      const catalog = vehicles.map((v) => ({
+        id: v.id,
+        name: v.name,
+        slug: v.slug,
+        category: v.category,
+        seats: v.seats,
+        powertrain: v.powertrain,
+        brand: { name: v.brand?.name ?? '' },
+        trims: v.trims.map((t) => ({
+          name: t.name,
+          basePriceVnd: t.basePriceVnd,
+          rangeKm: t.rangeKm,
+          colors: t.colors?.map((c) => ({ name: c.name, surchargeVnd: c.surchargeVnd })) ?? [],
+        })),
+      }));
+      realResult = analyzeMessage(text, catalog);
+    } catch (e) {
+      realResult = { error: String(e) };
+    }
     return {
       input: text,
       normalized,
-      intent: result.intent,
-      build: 'nlu-debug-v3-20251218',
+      emptyCatalogIntent: emptyResult.intent,
+      realCatalogIntent: realResult?.intent ?? realResult,
+      catalogSize,
+      build: 'nlu-debug-v4-20251218',
     };
   }
 }

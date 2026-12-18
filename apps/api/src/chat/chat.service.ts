@@ -100,6 +100,9 @@ export class ChatService {
     }
     const pageVehicle = this.applyPageContext(pageContext, understanding, catalog);
 
+    // TEMP DEBUG: log the computed intent to verify production NLU behavior
+    this.logger.warn(`DEBUG-NLU intent=${understanding.intent} msg="${message}" catalogSize=${catalog.length} build=nlu-debug-v4`);
+
     const dealerSummaries = understanding.intent === 'DEALERS' ? await this.loadDealers() : [];
     const reply = buildReply(understanding, catalog, dealerSummaries);
 
