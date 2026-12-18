@@ -4,7 +4,7 @@ import { ApiError, apiFetch, type Vehicle } from "@/lib/api";
 import { VehicleDetailClient } from "@/components/vehicles/VehicleDetailClient";
 import { VehiclePromotions, type VehiclePromotion } from "@/components/vehicles/VehiclePromotions";
 import { JsonLd } from "@/components/seo/JsonLd";
-import { getDisplayVehicleName, getHeroImage, getRealGalleryViews } from "@/lib/car-assets";
+import { getCarImage, getDisplayVehicleName, getHeroImage, getRealGalleryViews } from "@/lib/car-assets";
 import { schemaPrice } from "@/lib/commerce";
 
 export const dynamic = "force-dynamic";
@@ -24,13 +24,19 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
     const description = `${displayName} (${vehicle.category} ${vehicle.seats} chỗ), ${priceText}, tầm di chuyển đến ${baseTrim?.rangeKm ?? 400} km/lần sạc. Đặt cọc trực tuyến hoặc đăng ký lái thử tại Lạc Việt EV.`;
     const heroImage = getHeroImage(vehicle.slug)?.src;
     // Social crawlers prefer opaque JPGs over the transparent webp cutouts:
-    // prefer a real gallery photo, then the hero cutout.
+    // prefer a real gallery photo, then the hero cutout, then the API-provided
+    // card/hero image, then the brand mark fallback from getCarImage.
     const realPhoto = getRealGalleryViews(vehicle.slug)?.[0];
+    const apiGallery = vehicle.gallery?.[0] ?? null;
+    const apiImage = apiGallery?.src ?? vehicle.cardImage ?? vehicle.heroImage ?? null;
+    const fallbackCardImage = getCarImage(vehicle.slug);
     const ogImage = realPhoto
       ? { url: `${SITE_URL}${realPhoto.src}`, width: realPhoto.width, height: realPhoto.height, alt: realPhoto.label || displayName }
       : heroImage
         ? { url: `${SITE_URL}${heroImage}`, alt: displayName }
-        : null;
+        : apiImage
+          ? { url: `${SITE_URL}${apiImage}`, alt: apiGallery?.label || displayName }
+          : { url: `${SITE_URL}${fallbackCardImage}`, alt: displayName };
     return {
       title: `${displayName} — Giá bán, thông số & đặt cọc`,
       description,
@@ -42,7 +48,7 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
         description,
         url: canonical,
         type: "website",
-        ...(ogImage ? { images: [ogImage] } : {}),
+        images: [ogImage],
       },
     };
   } catch {
