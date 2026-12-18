@@ -7,6 +7,9 @@ test("vehicle-3d module exists and exposes the pure paint-data API", () => {
   assert.ok(mod, "lib/vehicle-3d must exist as a pure data module");
   assert.equal(typeof mod.hasGlbModel, "function");
   assert.equal(typeof mod.resolvePaintHex, "function");
+  assert.equal(typeof mod.getPaintStageVisibility, "function");
+  assert.equal(typeof mod.getVehicleModelProgressPercent, "function");
+  assert.equal(typeof mod.formatVehicleModelProgress, "function");
   assert.ok(mod.GLB_MODEL_CONFIG, "GLB_MODEL_CONFIG exported");
   assert.ok(mod.DEFAULT_PAINT, "DEFAULT_PAINT exported");
 });
@@ -25,6 +28,43 @@ test("resolvePaintHex prefers the color hex, then the per-slug default, then the
   assert.equal(mod.resolvePaintHex(null, "lv-sport-gt"), mod.DEFAULT_PAINT["lv-sport-gt"]);
   assert.equal(mod.resolvePaintHex(undefined, "lv-7-mpv"), mod.DEFAULT_PAINT["lv-7-mpv"]);
   assert.equal(mod.resolvePaintHex(null, "lv-sedan-s8"), "#B91C1C");
+});
+
+test("paint stage never presents catalog art as the selected 3D model while loading", () => {
+  const loading = mod.getPaintStageVisibility({ showCanvas: true, modelReady: false, posterMounted: true });
+  assert.equal(loading.isModelLoading, true);
+  assert.equal(loading.showPoster, false, "the white pearl poster must not masquerade as Deep Ocean 3D");
+  assert.equal(loading.showModelControls, false, "pause/orbit controls wait for a visible model");
+
+  const ready = mod.getPaintStageVisibility({ showCanvas: true, modelReady: true, posterMounted: false });
+  assert.equal(ready.isModelLoading, false);
+  assert.equal(ready.showPoster, false);
+  assert.equal(ready.showModelControls, true);
+
+  const crossfade = mod.getPaintStageVisibility({ showCanvas: true, modelReady: true, posterMounted: true });
+  assert.equal(crossfade.showPoster, true, "the mounted poster may finish its opacity crossfade");
+
+  for (const input of [
+    { showCanvas: false, modelReady: false, posterMounted: true },
+    { showCanvas: false, modelReady: true, posterMounted: false },
+  ]) {
+    const fallback = mod.getPaintStageVisibility(input);
+    assert.equal(fallback.isModelLoading, false);
+    assert.equal(fallback.showPoster, true, "SSR, photo mode and WebGL fallback keep their poster");
+    assert.equal(fallback.showModelControls, false);
+  }
+});
+
+test("model progress uses percent only with a total and bytes for chunked responses", () => {
+  assert.equal(mod.getVehicleModelProgressPercent(null), null);
+  assert.equal(mod.formatVehicleModelProgress(null), "");
+  assert.equal(mod.getVehicleModelProgressPercent({ loadedBytes: 50, totalBytes: 200 }), 25);
+  assert.equal(mod.formatVehicleModelProgress({ loadedBytes: 50, totalBytes: 200 }), "25%");
+  assert.equal(mod.getVehicleModelProgressPercent({ loadedBytes: 200, totalBytes: 200 }), 99);
+  assert.equal(mod.getVehicleModelProgressPercent({ loadedBytes: 5 * 1024 * 1024, totalBytes: null }), null);
+  assert.equal(mod.formatVehicleModelProgress({ loadedBytes: 5 * 1024 * 1024, totalBytes: null }), "~5.0 MB");
+  assert.equal(mod.formatVehicleModelProgress({ loadedBytes: 0, totalBytes: null }), "0 MB");
+  assert.equal(mod.getVehicleModelProgressPercent({ loadedBytes: 10, totalBytes: 0 }), null);
 });
 
 test("every showroom slug has both a GLB entry and a DEFAULT_PAINT entry", () => {

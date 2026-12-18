@@ -169,3 +169,51 @@ export function preferredCameraPreset(slug: string): CameraPresetId {
 export function resolvePaintHex(colorHex: string | null | undefined, slug: string): string {
   return colorHex ?? DEFAULT_PAINT[slug] ?? "#B91C1C";
 }
+
+export type PaintStageVisibilityInput = {
+  showCanvas: boolean;
+  modelReady: boolean;
+  posterMounted: boolean;
+};
+
+/**
+ * Keeps the static catalog art out of the interactive loading state. The art
+ * is still used for SSR, photo mode and genuine WebGL fallbacks, but must not
+ * look like the selected 3D paint while the GLB is still being downloaded.
+ */
+export function getPaintStageVisibility({ showCanvas, modelReady, posterMounted }: PaintStageVisibilityInput) {
+  const isModelLoading = showCanvas && !modelReady;
+  return {
+    isModelLoading,
+    showPoster: !isModelLoading && (!showCanvas || !modelReady || posterMounted),
+    showModelControls: showCanvas && modelReady,
+  };
+}
+
+export type VehicleModelProgress = {
+  loadedBytes: number;
+  totalBytes: number | null;
+};
+
+/** Percent is capped at 99 until decoding and scene installation finish. */
+export function getVehicleModelProgressPercent(progress: VehicleModelProgress | null): number | null {
+  if (
+    !progress ||
+    progress.totalBytes === null ||
+    !Number.isFinite(progress.loadedBytes) ||
+    !Number.isFinite(progress.totalBytes) ||
+    progress.totalBytes <= 0
+  ) {
+    return null;
+  }
+  return Math.min(99, Math.max(0, Math.round((progress.loadedBytes / progress.totalBytes) * 100)));
+}
+
+/** Use bytes when a chunked/compressed response does not expose a total. */
+export function formatVehicleModelProgress(progress: VehicleModelProgress | null): string {
+  if (!progress) return "";
+  const percent = getVehicleModelProgressPercent(progress);
+  if (percent !== null) return `${percent}%`;
+  if (!Number.isFinite(progress.loadedBytes) || progress.loadedBytes <= 0) return "0 MB";
+  return `~${(progress.loadedBytes / (1024 * 1024)).toFixed(1)} MB`;
+}

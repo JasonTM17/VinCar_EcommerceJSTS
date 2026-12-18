@@ -4,7 +4,16 @@ import dynamic from "next/dynamic";
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { Box, Image as ImageIcon, Pause, Play } from "lucide-react";
 import { ColorStage } from "@/components/vehicles/ColorStage";
-import { GLB_MODEL_CONFIG, hasGlbModel, preferredCameraPreset, resolvePaintHex } from "@/lib/vehicle-3d";
+import {
+  GLB_MODEL_CONFIG,
+  formatVehicleModelProgress,
+  getPaintStageVisibility,
+  getVehicleModelProgressPercent,
+  hasGlbModel,
+  preferredCameraPreset,
+  resolvePaintHex,
+  type VehicleModelProgress,
+} from "@/lib/vehicle-3d";
 
 const Vehicle3DCanvas = dynamic(
   () => import("./Vehicle3DCanvas").then((mod) => mod.Vehicle3DCanvas),
@@ -59,7 +68,10 @@ export function PaintStage3D({
   const hostRef = useRef<HTMLDivElement>(null);
   const [shouldMountCanvas, setShouldMountCanvas] = useState(false);
   const [webglFallback, setWebglFallback] = useState(false);
-  const [modelReady, setModelReady] = useState(false);
+  // Readiness belongs to the loaded slug, not to whichever canvas happened
+  // to mount previously. This prevents a slug change reusing stale readiness.
+  const [readySlug, setReadySlug] = useState<string | null>(null);
+  const [progressState, setProgressState] = useState<{ slug: string; value: VehicleModelProgress | null } | null>(null);
   const [saveData, setSaveData] = useState(false);
   const [quality, setQuality] = useState<"high" | "low" | null>(null);
   const [motionOK, setMotionOK] = useState(true);
@@ -79,11 +91,21 @@ export function PaintStage3D({
   const displayColorName = colorName?.trim() || null;
   const posterAlt = displayColorName ? `Mẫu xe điện màu ${displayColorName}` : "Mẫu xe điện Lạc Việt EV";
   const stageLabel = displayColorName ? `Mô hình 3D xe, màu ${displayColorName}` : "Mô hình 3D xe";
-  const showCanvas = shouldMountCanvas && modelAvailable && !webglFallback && quality !== null && viewMode === "3d";
+  const interactiveAvailable = modelAvailable && !webglFallback && !saveData;
+  const showCanvas = shouldMountCanvas && interactiveAvailable && quality !== null && viewMode === "3d";
+  const modelReady = readySlug === slug;
+  const modelProgress = progressState && progressState.slug === slug ? progressState.value : null;
+  const modelProgressPercent = getVehicleModelProgressPercent(modelProgress);
+  const modelProgressLabel = formatVehicleModelProgress(modelProgress);
+  const { isModelLoading, showPoster, showModelControls } = getPaintStageVisibility({
+    showCanvas,
+    modelReady,
+    posterMounted,
+  });
   // Preload starts only after client-side detection so saveData visitors on
   // metered connections never pull the multi-MB GLB (same gate as the idle warm).
   const glbPreloadUrl =
-    modelAvailable && quality !== null && !saveData && !GLB_MODEL_CONFIG[slug]?.useParametric ? (GLB_MODEL_CONFIG[slug]?.url ?? null) : null;
+    interactiveAvailable && quality !== null && !GLB_MODEL_CONFIG[slug]?.useParametric ? (GLB_MODEL_CONFIG[slug]?.url ?? null) : null;
   let fallbackCaption: string | null = null;
   if (saveData) {
     fallbackCaption = "Mô hình 3D tạm tắt để tiết kiệm dữ liệu — bạn đang xem ảnh tĩnh.";
@@ -114,7 +136,7 @@ export function PaintStage3D({
   // Idle-time preload: the GLB bytes land in the HTTP cache before the stage
   // scrolls into view, so the multi-MB download rarely starts cold.
   useEffect(() => {
-    if (!modelAvailable || saveData) return;
+    if (!interactiveAvailable) return;
     if (GLB_MODEL_CONFIG[slug]?.useParametric) return;
     const url = GLB_MODEL_CONFIG[slug]?.url;
     if (!url) return;
@@ -131,7 +153,7 @@ export function PaintStage3D({
     }
     const timeout = setTimeout(warm, 2000);
     return () => clearTimeout(timeout);
-  }, [modelAvailable, saveData, slug]);
+  }, [interactiveAvailable, slug]);
 
   useEffect(() => {
     if (!modelAvailable || webglFallback || quality === null || saveData) return;
@@ -176,8 +198,22 @@ export function PaintStage3D({
   }, []);
 
   const handleModelReady = useCallback(() => {
-    setModelReady(true);
-  }, []);
+    setReadySlug(slug);
+  }, [slug]);
+
+  const handleModelProgress = useCallback((value: VehicleModelProgress | null) => {
+    setProgressState({ slug, value });
+  }, [slug]);
+
+  const handleViewModeChange = useCallback((mode: "3d" | "photo") => {
+    if (mode === viewMode) return;
+    // A photo -> 3D transition creates a fresh canvas. Never reuse the
+    // previous canvas's ready flag while that new model is still loading.
+    setReadySlug(null);
+    setProgressState(null);
+    setPosterMounted(true);
+    setViewMode(mode);
+  }, [viewMode]);
 
   const handleStagePointerDown = useCallback(() => {
     setHintDismissed(true);
@@ -223,12 +259,12 @@ export function PaintStage3D({
       className={`relative min-h-[clamp(300px,48dvh,480px)] w-full overflow-hidden rounded-[20px] bg-gradient-to-b from-[#171920] via-[#111216] to-[#09090B] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#FF1B2D] ${className}`}
     >
       {/* View mode toggle — switch between interactive 3D and static photo */}
-      {modelAvailable && !webglFallback ? (
+      {interactiveAvailable ? (
         <div className="absolute left-3 top-3 z-30 inline-flex rounded-full border border-white/15 bg-[#0B0B0C]/80 p-0.5 backdrop-blur-md">
           <button
             type="button"
             aria-pressed={viewMode === "3d"}
-            onClick={() => setViewMode("3d")}
+            onClick={() => handleViewModeChange("3d")}
             className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-semibold transition ${
               viewMode === "3d"
                 ? "bg-[#F5F3EE] text-[#0B0B0C]"
@@ -241,7 +277,7 @@ export function PaintStage3D({
           <button
             type="button"
             aria-pressed={viewMode === "photo"}
-            onClick={() => setViewMode("photo")}
+            onClick={() => handleViewModeChange("photo")}
             className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-semibold transition ${
               viewMode === "photo"
                 ? "bg-[#F5F3EE] text-[#0B0B0C]"
@@ -256,6 +292,7 @@ export function PaintStage3D({
       {glbPreloadUrl ? <link rel="preload" as="fetch" href={glbPreloadUrl} crossOrigin="anonymous" /> : null}
       {showCanvas ? (
         <div
+          aria-hidden={!modelReady}
           className={`absolute inset-0 transition-opacity duration-500 motion-reduce:transition-none ${modelReady ? "opacity-100" : "opacity-0"}`}
         >
           <Vehicle3DCanvas
@@ -273,10 +310,26 @@ export function PaintStage3D({
             onWebglFallback={handleWebglFallback}
             onModelError={handleWebglFallback}
             onModelReady={handleModelReady}
+            onModelProgress={handleModelProgress}
           />
         </div>
       ) : null}
-      {!showCanvas || !modelReady || posterMounted ? (
+      {isModelLoading ? (
+        <div
+          role="status"
+          aria-live="polite"
+          className="pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 bg-[#111216] px-6 text-center"
+        >
+          <span aria-hidden="true" className="h-7 w-7 animate-spin rounded-full border-2 border-white/15 border-t-sky-300 motion-reduce:animate-none" />
+          <span className="text-sm font-medium text-[#F5F3EE]">
+            {modelProgress === null ? "Đang tải mô hình 3D…" : `Đang tải mô hình 3D… ${modelProgressLabel}`}
+          </span>
+          <span className="max-w-[280px] text-[11px] leading-relaxed text-[#C9C5BD]">
+            Màu {displayColorName ?? "đang chọn"} sẽ hiển thị trên mô hình khi tải xong.
+          </span>
+        </div>
+      ) : null}
+      {showPoster ? (
         <div
           role="img"
           aria-label={posterAlt}
@@ -296,10 +349,15 @@ export function PaintStage3D({
           aria-hidden="true"
           className="pointer-events-none absolute inset-x-0 bottom-0 z-20 h-[3px] overflow-hidden bg-white/10"
         >
-          <div className="h-full w-full animate-pulse bg-gradient-to-r from-transparent via-sky-300/80 to-transparent motion-reduce:animate-none" />
+          <div
+            className={modelProgressPercent === null
+              ? "h-full w-full animate-pulse bg-gradient-to-r from-transparent via-sky-300/80 to-transparent motion-reduce:animate-none"
+              : "h-full bg-sky-300/80 transition-[width] duration-200 motion-reduce:transition-none"}
+            style={modelProgressPercent === null ? undefined : { width: `${modelProgressPercent}%` }}
+          />
         </div>
       ) : null}
-      {showCanvas ? (
+      {showModelControls ? (
         <span
           aria-hidden={hintDismissed}
           className={`pointer-events-none absolute bottom-12 left-3 z-20 text-[10px] tracking-[0.04em] text-[#C9C5BD]/80 transition-opacity duration-500 motion-reduce:transition-none sm:bottom-3 sm:left-4 ${hintDismissed ? "opacity-0" : "opacity-100"}`}
@@ -309,7 +367,7 @@ export function PaintStage3D({
             : "Kéo chuột xoay 360° • Cuộn để thu phóng"}
         </span>
       ) : null}
-      {showCanvas && quality === "high" ? (
+      {showModelControls && quality === "high" ? (
         <button
           type="button"
           aria-label={userPaused ? "Tiếp tục xoay" : "Tạm dừng xoay"}

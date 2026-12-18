@@ -11,7 +11,7 @@ import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.j
 import { CAMERA_PRESETS, type CameraPresetId } from "./camera-presets";
 import { buildMiniCar, buildMpvCar } from "./parametric-car";
 import { fitDistance, fitProjectedDistance, scaleForLength } from "@/lib/camera-fit";
-import { DEFAULT_PAINT, GLB_MODEL_CONFIG } from "@/lib/vehicle-3d";
+import { DEFAULT_PAINT, GLB_MODEL_CONFIG, type VehicleModelProgress } from "@/lib/vehicle-3d";
 
 const PARAMETRIC_BUILDERS: Partial<Record<string, () => THREE.Group>> = {
   "lv-mini-m4": buildMiniCar,
@@ -672,6 +672,10 @@ export interface Vehicle3DCanvasProps {
   // Fired when the GLB fetch/decode fails — parents that prefer the static
   // poster over the parametric shell (PaintStage3D) key on this.
   onModelError?: () => void;
+  // Byte counts for the parent loading UI; null means reset. totalBytes is
+  // null for chunked/compressed responses where the browser cannot know it.
+  // Optional so the turntable and other canvas consumers keep their behavior.
+  onModelProgress?: (progress: VehicleModelProgress | null) => void;
   // "low" caps pixel ratio and disables shadow mapping for constrained
   // devices (the PaintStage3D wrapper decides; the turntable stays "high").
   quality?: "high" | "low";
@@ -693,6 +697,7 @@ export function Vehicle3DCanvas({
   onWebglFallback,
   onModelReady,
   onModelError,
+  onModelProgress,
   quality = "high",
 }: Vehicle3DCanvasProps) {
   const hostRef = useRef<HTMLDivElement>(null);
@@ -706,6 +711,8 @@ export function Vehicle3DCanvas({
   onModelReadyRef.current = onModelReady;
   const onModelErrorRef = useRef(onModelError);
   onModelErrorRef.current = onModelError;
+  const onModelProgressRef = useRef(onModelProgress);
+  onModelProgressRef.current = onModelProgress;
 
   const stateRef = useRef({
     lightsOn,
@@ -803,6 +810,7 @@ export function Vehicle3DCanvas({
     const fallbackRadius = glbConfig.targetLength / 2;
     setModelLoading(true);
     setLoadProgress(null);
+    onModelProgressRef.current?.(null);
 
     const width = Math.max(container.clientWidth, 320);
     const height = Math.max(container.clientHeight, 260);
@@ -1587,6 +1595,7 @@ export function Vehicle3DCanvas({
       renderSignalRef.current = true;
       setModelLoading(false);
       setLoadProgress(null);
+      onModelProgressRef.current?.(null);
       onModelReadyRef.current?.();
     };
 
@@ -1610,9 +1619,13 @@ export function Vehicle3DCanvas({
           installVehicleModel(gltfScene, true);
         },
         (progress) => {
-          if (!cancelled && progress.lengthComputable && progress.total > 0) {
-            setLoadProgress(Math.min(99, Math.round((progress.loaded / progress.total) * 100)));
-          }
+          if (cancelled) return;
+          const totalBytes = progress.lengthComputable && progress.total > 0 ? progress.total : null;
+          const nextProgress = totalBytes === null
+            ? null
+            : Math.min(99, Math.max(0, Math.round((progress.loaded / totalBytes) * 100)));
+          setLoadProgress(nextProgress);
+          onModelProgressRef.current?.({ loadedBytes: progress.loaded, totalBytes });
         },
         (loadError) => {
           // eslint-disable-next-line no-console
@@ -1623,6 +1636,7 @@ export function Vehicle3DCanvas({
             renderSignalRef.current = true;
             setModelLoading(false);
             setLoadProgress(null);
+            onModelProgressRef.current?.(null);
             onModelErrorRef.current?.();
             onModelReadyRef.current?.();
           }
