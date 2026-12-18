@@ -59,11 +59,20 @@ export async function generateMetadata({ params }: PageParams): Promise<Metadata
   const page = await getCmsPage(slug);
   if (!page) return { title: "Không tìm thấy trang" };
   const title = page.seoTitle || page.title;
-  const description = page.seoDescription || undefined;
+
+  // Meta description fallback chain: seoDescription → hero description →
+  // first rich-text/faq content (truncated) → generic title-based fallback.
+  // Without this, pages with null seoDescription emit no meta description at all.
+  const heroBlock = page.blocks.find((b) => b.type === "hero") as { description?: string; image?: string } | undefined;
+  const firstRichText = page.blocks.find((b) => b.type === "rich-text") as { text?: string } | undefined;
+  const firstFaq = page.blocks.find((b) => b.type === "faq") as { items?: Array<{ answer: string }> } | undefined;
+  const contentFallback = firstRichText?.text ?? firstFaq?.items?.[0]?.answer ?? "";
+  const truncated = contentFallback.length > 160 ? `${contentFallback.slice(0, 157)}...` : contentFallback;
+  const description = page.seoDescription || heroBlock?.description || truncated || `${title} — Thông tin chi tiết từ Lạc Việt EV.`;
+
   // Extract the first available image from blocks for social sharing:
   // hero block image → first image block → site-wide OG image fallback.
   const SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000").replace(/\/+$/, "");
-  const heroBlock = page.blocks.find((b) => b.type === "hero") as { image?: string } | undefined;
   const imageBlock = page.blocks.find((b) => b.type === "image") as { url?: string; alt?: string } | undefined;
   const ogImageSrc = heroBlock?.image ?? imageBlock?.url ?? null;
   const ogImageAlt = imageBlock?.alt ?? title;
