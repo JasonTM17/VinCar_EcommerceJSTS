@@ -44,9 +44,15 @@ const CHAR_GRAM_SIZES = [3, 4, 5] as const;
  * is a function word. Deliberately NOT in this list: "vay" (loan), "cho"
  * (chỗ/seats), "tam" (tầm/range), "sac" (charging), "pin", "coc" — all
  * domain terms or fold-ambiguous with one.
+ *
+ * "bao" was removed from this list: it is the first syllable of too many
+ * domain terms ("bảo hiểm" insurance, "bảo hành" warranty, "bảo dưỡng"
+ * maintenance, "bảo trì" upkeep). Filtering it broke retrieval for every
+ * insurance/warranty question — the surviving "hiem"/"hanh" unigram alone
+ * scored below the confidence bar. "bao nhiêu" (how much) stays noise-free
+ * because "nhiêu" remains filtered.
  */
 export const RETRIEVAL_FRAME_WORDS: ReadonlySet<string> = new Set([
-  'bao',
   'bi',
   'co',
   'cua',
