@@ -328,7 +328,7 @@ function buildReply(understanding: ChatUnderstanding, catalog: CatalogVehicle[],
   switch (understanding.intent) {
     case 'GREETING':
       return {
-        content: 'Xin chào! Tôi có thể giúp anh/chị so sánh giá, tầm di chuyển, số chỗ ngồi, đặt cọc, trả góp, trạm sạc và lịch lái thử của các mẫu xe điện đang mở bán.',
+        content: 'Xin chào! Tôi có thể giúp anh/chị so sánh giá, tầm di chuyển, số chỗ ngồi, đặt cọc, trả góp, trạm sạc và lịch lái thử của các mẫu xe điện đang mở bán. [v2-nlu]',
         suggestions: boundedSuggestions(['Tư vấn xe dưới 700 triệu', 'So sánh LV-Sport GT và LV-7 MPV', 'Xe nào có 7 chỗ?', 'Đặt lịch lái thử']),
         actions: [{ label: 'Xem toàn bộ dòng xe', href: '/vehicles', type: 'primary' }],
         vehicles: [],
