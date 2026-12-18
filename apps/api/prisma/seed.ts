@@ -2,6 +2,7 @@ import { PrismaClient } from '@prisma/client';
 import type { Prisma } from '@prisma/client';
 import * as bcrypt from 'bcryptjs';
 import { accessorySeedsForTrim, upsertAccessoryOptions } from './accessory-options';
+import { colorImageOverride } from './color-image-overrides';
 import { upsertInsuranceOptions } from './insurance-options';
 import { seedCommerceDemo } from './seed-commerce-demo';
 import { seedStorefrontCatalog } from './storefront-catalog';
@@ -486,6 +487,7 @@ async function main() {
 
       // Colors
       for (const col of trim.colors) {
+        const imageUrl = colorImageOverride(car.slug, col.name);
         const existingColor = await prisma.exteriorColor.findFirst({
           where: { trimId: vTrim.id, name: col.name },
         });
@@ -496,7 +498,15 @@ async function main() {
               name: col.name,
               hex: col.hex,
               surchargeVnd: col.surchargeVnd,
+              imageUrl: imageUrl ?? null,
             },
+          });
+        } else if (imageUrl && existingColor.imageUrl !== imageUrl) {
+          // Reseeding must repair older databases whose color rows were created
+          // before per-color catalog imagery existed.
+          await prisma.exteriorColor.update({
+            where: { id: existingColor.id },
+            data: { imageUrl },
           });
         }
       }

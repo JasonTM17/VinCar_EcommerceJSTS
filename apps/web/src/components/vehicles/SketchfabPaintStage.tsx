@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { Box, Image as ImageIcon } from "lucide-react";
 import { ColorStage } from "@/components/vehicles/ColorStage";
+import { isDerivedColorImage } from "@/lib/color-images";
 import { resolvePaintHex } from "@/lib/vehicle-3d";
 import type { SketchfabEmbedConfig } from "@/lib/vehicle-embeds";
 import { SketchfabEmbed } from "./SketchfabEmbed";
@@ -47,9 +48,14 @@ export function SketchfabPaintStage({
   const isLoading = showViewer && shouldMount && !loaded;
   const displayColorName = colorName?.trim() || null;
   const stageLabel = `Mô hình 3D xe — Sketchfab: ${embed.modelName}`;
-  const posterAlt = displayColorName
-    ? `Mẫu xe điện màu ${displayColorName} — tên màu đang chọn trong cấu hình; ảnh catalog chỉ minh họa và có thể không khớp màu đã chọn hoặc viewer`
-    : "Mẫu xe điện Lạc Việt EV — ảnh catalog minh họa";
+  const derivedPoster = isDerivedColorImage(posterImage);
+  const posterAlt = derivedPoster
+    ? displayColorName
+      ? `Mẫu xe điện màu ${displayColorName} — ảnh catalog minh họa màu, không phải ảnh chụp chính hãng`
+      : "Mẫu xe điện Lạc Việt EV — ảnh catalog minh họa màu"
+    : displayColorName
+      ? `Mẫu xe điện màu ${displayColorName} — tên màu đang chọn trong cấu hình; ảnh catalog chỉ minh họa và có thể không khớp màu đã chọn hoặc viewer`
+      : "Mẫu xe điện Lạc Việt EV — ảnh catalog minh họa";
 
   useEffect(() => {
     setSaveData(detectSaveData());
@@ -215,7 +221,7 @@ export function SketchfabPaintStage({
         </p>
       ) : null}
 
-      {showPoster ? (
+      {showPoster && !derivedPoster ? (
         <div className="pointer-events-none absolute right-3 top-3 z-20 rounded-full border border-white/15 bg-[#0B0B0C]/80 px-3 py-1 text-[11px] font-medium text-[#F5F3EE] shadow-sm backdrop-blur-md">
           Ảnh catalog
         </div>

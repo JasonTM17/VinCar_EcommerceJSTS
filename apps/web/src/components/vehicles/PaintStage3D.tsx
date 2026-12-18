@@ -4,6 +4,7 @@ import dynamic from "next/dynamic";
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { Box, Image as ImageIcon, Pause, Play } from "lucide-react";
 import { ColorStage } from "@/components/vehicles/ColorStage";
+import { isDerivedColorImage } from "@/lib/color-images";
 import { getSketchfabEmbed } from "@/lib/vehicle-embeds";
 import { SketchfabPaintStage } from "./SketchfabPaintStage";
 import {
@@ -91,7 +92,14 @@ function LocalPaintStage3D({
   const modelAvailable = hasGlbModel(slug);
   const paintHex = resolvePaintHex(accentHex?.trim() || null, slug);
   const displayColorName = colorName?.trim() || null;
-  const posterAlt = displayColorName ? `Mẫu xe điện màu ${displayColorName}` : "Mẫu xe điện Lạc Việt EV";
+  const derivedPoster = isDerivedColorImage(posterImage);
+  const posterAlt = derivedPoster
+    ? displayColorName
+      ? `Mẫu xe điện màu ${displayColorName} — ảnh catalog minh họa màu, không phải ảnh chụp chính hãng`
+      : "Mẫu xe điện Lạc Việt EV — ảnh catalog minh họa màu"
+    : displayColorName
+      ? `Mẫu xe điện màu ${displayColorName}`
+      : "Mẫu xe điện Lạc Việt EV";
   const stageLabel = displayColorName ? `Mô hình 3D xe, màu ${displayColorName}` : "Mô hình 3D xe";
   const interactiveAvailable = modelAvailable && !webglFallback && !saveData;
   const showCanvas = shouldMountCanvas && interactiveAvailable && quality !== null && viewMode === "3d";

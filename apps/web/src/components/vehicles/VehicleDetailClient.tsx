@@ -6,6 +6,7 @@ import { ArrowLeft, ArrowRight, Check, ChevronLeft, ChevronRight } from "lucide-
 import type { Vehicle } from "@/lib/api";
 import { getDisplayColorName, getDisplayVehicleName, getEditorialVehicle } from "@/lib/car-assets";
 import { buildConfiguratorQuery } from "@/lib/configurator-share";
+import { isDerivedColorImage } from "@/lib/color-images";
 import { formatVND } from "@/lib/formatters";
 import { powertrainLabelVi,
   detailHeroImage,
@@ -65,6 +66,7 @@ export function VehicleDetailClient({ vehicle }: VehicleDetailClientProps) {
   const maxRange = Math.max(editorial?.rangeKm ?? 0, ...vehicle.trims.map((t) => t.rangeKm || 0));
   const readout = detailReadout({ seats: vehicle.seats, trim: activeTrim, editorial });
   const cutout = detailTurntableImage(vehicle, activeColor);
+  const cutoutAlt = isDerivedColorImage(cutout) ? `${displayName} — ảnh catalog minh họa màu` : displayName;
   const story = detailStoryPower(readout.powerLabel);
   const heroStats = detailHeroStats({
     powerLabel: readout.powerLabel,
@@ -136,7 +138,7 @@ export function VehicleDetailClient({ vehicle }: VehicleDetailClientProps) {
               <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
                 <ColorStage
                   src={cutout}
-                  alt={displayName}
+                  alt={cutoutAlt}
                   hex={activeColor?.hex}
                   className="relative w-full max-w-[650px]"
                   imageClassName="h-auto max-h-[370px] w-full object-contain drop-shadow-[0_18px_22px_rgba(0,0,0,0.14)] sm:max-h-[410px]"
