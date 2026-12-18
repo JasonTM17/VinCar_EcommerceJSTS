@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { Box, Image as ImageIcon } from "lucide-react";
 import { ColorStage } from "@/components/vehicles/ColorStage";
 import { resolvePaintHex } from "@/lib/vehicle-3d";
@@ -24,6 +24,7 @@ export type SketchfabPaintStageProps = PaintStage3DProps & {
 export function SketchfabPaintStage({
   slug,
   accentHex,
+  colorName,
   posterImage,
   className = "",
   imageClassName = "",
@@ -44,8 +45,11 @@ export function SketchfabPaintStage({
   const showViewer = viewerAvailable && viewMode === "3d";
   const showPoster = !showViewer || !shouldMount;
   const isLoading = showViewer && shouldMount && !loaded;
-  const stageLabel = `Mô hình 3D Sketchfab: ${embed.modelName}`;
-  const posterAlt = "Ảnh catalog của mẫu xe điện Lạc Việt EV";
+  const displayColorName = colorName?.trim() || null;
+  const stageLabel = `Mô hình 3D xe — Sketchfab: ${embed.modelName}`;
+  const posterAlt = displayColorName
+    ? `Mẫu xe điện màu ${displayColorName} — tên màu đang chọn trong cấu hình; ảnh catalog chỉ minh họa và có thể không khớp màu đã chọn hoặc viewer`
+    : "Mẫu xe điện Lạc Việt EV — ảnh catalog minh họa";
 
   useEffect(() => {
     setSaveData(detectSaveData());
@@ -86,15 +90,13 @@ export function SketchfabPaintStage({
   }, [isLoading, modelUid]);
 
   const handleViewModeChange = useCallback((mode: "3d" | "photo") => {
-    setViewMode((current) => {
-      if (current === mode) return current;
-      if (mode === "3d") {
-        setLoadedUid(null);
-        setLoadFailed(false);
-      }
-      return mode;
-    });
-  }, []);
+    if (viewMode === mode) return;
+    if (mode === "3d") {
+      setLoadedUid(null);
+      setLoadFailed(false);
+    }
+    setViewMode(mode);
+  }, [viewMode]);
 
   const handleLoad = useCallback(() => {
     setLoadedUid(modelUid);
@@ -103,14 +105,38 @@ export function SketchfabPaintStage({
 
   const handleError = useCallback(() => setLoadFailed(true), []);
 
+  const handleStageKeyDown = useCallback((event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.target !== event.currentTarget || saveData) return;
+    if (event.key === "Escape" && viewMode === "3d") {
+      event.preventDefault();
+      handleViewModeChange("photo");
+      return;
+    }
+    if (event.key !== "Enter" && event.key !== " ") return;
+    const iframe = hostRef.current?.querySelector("iframe");
+    if (iframe) {
+      event.preventDefault();
+      iframe.focus();
+    } else {
+      event.preventDefault();
+      setLoadedUid(null);
+      setLoadFailed(false);
+      setShouldMount(true);
+      setViewMode("3d");
+    }
+  }, [handleViewModeChange, saveData, viewMode]);
+
   return (
     <div
       ref={hostRef}
       role="group"
       aria-label={stageLabel}
+      aria-keyshortcuts={saveData ? undefined : viewMode === "3d" ? "Enter Space Escape" : "Enter Space"}
+      tabIndex={0}
+      onKeyDown={handleStageKeyDown}
       data-view-mode={saveData ? "photo" : viewMode}
       data-save-data={saveData ? "true" : "false"}
-      className={`relative min-h-[clamp(320px,48dvh,480px)] w-full overflow-hidden rounded-[20px] bg-gradient-to-b from-[#171920] via-[#111216] to-[#09090B] ${className}`}
+      className={`relative min-h-[clamp(300px,48dvh,480px)] w-full overflow-hidden rounded-[20px] bg-gradient-to-b from-[#171920] via-[#111216] to-[#09090B] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#FF1B2D] ${className}`}
     >
       {detected && !saveData ? (
         <div className="absolute bottom-24 left-1/2 z-30 inline-flex -translate-x-1/2 rounded-full border border-white/15 bg-[#0B0B0C]/80 p-0.5 backdrop-blur-md">
@@ -180,7 +206,7 @@ export function SketchfabPaintStage({
       ) : null}
 
       {loadFailed && !saveData ? (
-        <p className="absolute inset-x-4 bottom-3 z-20 rounded-lg border border-white/15 bg-[#0B0B0C]/90 px-3 py-2 text-center text-[11px] leading-relaxed text-[#F5F3EE]">
+        <p role="alert" className="absolute inset-x-4 bottom-3 z-20 rounded-lg border border-white/15 bg-[#0B0B0C]/90 px-3 py-2 text-center text-[11px] leading-relaxed text-[#F5F3EE]">
           Không tải được viewer.{" "}
           <a href={embed.modelUrl} target="_blank" rel="nofollow noopener noreferrer" className="text-sky-300 underline-offset-2 hover:underline">
             Mở model trực tiếp trên Sketchfab
@@ -192,6 +218,12 @@ export function SketchfabPaintStage({
       {showPoster ? (
         <div className="pointer-events-none absolute right-3 top-3 z-20 rounded-full border border-white/15 bg-[#0B0B0C]/80 px-3 py-1 text-[11px] font-medium text-[#F5F3EE] shadow-sm backdrop-blur-md">
           Ảnh catalog
+        </div>
+      ) : null}
+
+      {displayColorName ? (
+        <div aria-live="polite" aria-atomic="true" className="sr-only">
+          <span className="sr-only">{`Màu ${displayColorName} — màu cấu hình; viewer Sketchfab giữ màu gốc của tác giả, không đổi theo bộ chọn màu.`}</span>
         </div>
       ) : null}
     </div>
