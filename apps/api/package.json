@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "nest start --watch",
-    "build": "nest build",
+    "build": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\" && tsc -p tsconfig.json",
     "start": "node dist/main.js",
     "test": "jest --passWithNoTests && node --test src/finance/finance.simulate.test.mjs src/catalog/storefront-migration.test.mjs",
     "typecheck": "tsc --noEmit && tsc --noEmit --strict --skipLibCheck --esModuleInterop --target ES2023 --module commonjs prisma/seed.ts"
