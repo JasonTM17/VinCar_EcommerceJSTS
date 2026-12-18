@@ -89,7 +89,7 @@ test("lv-mini-m4 uses the parametric Mini body while keeping the city-car repain
   const cfg = mod.GLB_MODEL_CONFIG["lv-mini-m4"];
   assert.equal(cfg.useParametric, true);
   assert.equal(cfg.url, "/assets/models/lv-mini-m4.glb");
-  assert.equal(cfg.targetLength, 3.3);
+  assert.equal(cfg.targetLength, 3.95);
   assert.equal(cfg.bodyMatMatchers.some((re) => re.test("bodypaint.001")), true);
   assert.equal(cfg.bodyMatMatchers.some((re) => re.test("bodypaint.002 roof")), true);
   assert.equal(cfg.glassMatMatchers.some((re) => re.test("WindowsGlass")), true);

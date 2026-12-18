@@ -190,18 +190,19 @@ function buildRoofGeometry(): THREE.ExtrudeGeometry {
   return geometry;
 }
 
-// Mini-specific planform taper: the nose and tail are softly rounded, but the
-// center cabin stays upright and space-efficient. The stronger nose rounding
-// is what keeps the short city car friendly rather than utilitarian.
+// Mini-specific planform taper: the real LV-Mini M4 hero cutout is a boxy
+// Kia-Soul-like city car with flat sides and an upright face — NOT a rounded
+// blob. Taper is deliberately weak: just enough to avoid a perfect slab at
+// the nose, while the center cabin stays upright and space-efficient.
 function applyMiniPlanformTaper(geometry: THREE.BufferGeometry, strength = 1): void {
   const position = geometry.getAttribute("position") as THREE.BufferAttribute;
   for (let i = 0; i < position.count; i++) {
     const x = position.getX(i);
     const y = position.getY(i);
-    const noseTaper = smoothstep(0.68, 1.62, x) * 0.105;
-    const tailTaper = smoothstep(1.16, 1.56, -x) * 0.052;
-    const upperTaper = smoothstep(0.94, 1.5, y) * 0.032;
-    const factor = Math.max(0.84, 1 - (noseTaper + tailTaper + upperTaper) * strength);
+    const noseTaper = smoothstep(0.68, 1.62, x) * 0.055;
+    const tailTaper = smoothstep(1.16, 1.56, -x) * 0.028;
+    const upperTaper = smoothstep(0.94, 1.5, y) * 0.018;
+    const factor = Math.max(0.90, 1 - (noseTaper + tailTaper + upperTaper) * strength);
     position.setZ(i, position.getZ(i) * factor);
   }
   position.needsUpdate = true;

@@ -38,7 +38,7 @@ export type GlbModelConfig = {
 export const GLB_MODEL_CONFIG: Record<string, GlbModelConfig> = {
   "lv-sport-gt": {
     url: "/assets/models/lv-sport-gt.glb",
-    targetLength: 4.5,
+    targetLength: 4.6,
     rotationY: -Math.PI / 2,
     bodyMatMatchers: [/^Body_Color$/i],
     glassMatMatchers: [/^Glass_Gray$/i],
@@ -55,7 +55,7 @@ export const GLB_MODEL_CONFIG: Record<string, GlbModelConfig> = {
   },
   "lv-urban-c5": {
     url: "/assets/models/lv-urban-c5.glb",
-    targetLength: 4.45,
+    targetLength: 4.7,
     rotationY: -Math.PI / 2,
     bodyMatMatchers: [/^PaletteMaterial002$/i, /^primary(\.\d+)?$/i],
     glassMatMatchers: [/^glass\.\d+$/i],
@@ -68,7 +68,7 @@ export const GLB_MODEL_CONFIG: Record<string, GlbModelConfig> = {
   },
   "lv-mini-m4": {
     url: "/assets/models/lv-mini-m4.glb",
-    targetLength: 3.3,
+    targetLength: 3.95,
     rotationY: Math.PI / 2,
     // The binary at this URL is a boxy SUV, while lv-mini-m4 is the small tall-boy
     // city car. Use the parametric Mini body but keep the original matcher
@@ -85,7 +85,7 @@ export const GLB_MODEL_CONFIG: Record<string, GlbModelConfig> = {
   },
   "lv-5-suv": {
     url: "/assets/models/lv-5-suv.glb",
-    targetLength: 4.55,
+    targetLength: 4.75,
     rotationY: Math.PI / 2,
     // Exact match only: AO_CarPaint_Int (cabin) and AO_Carpaint_Door (13
     // interior door panels) keep their original material so the interior
@@ -101,7 +101,7 @@ export const GLB_MODEL_CONFIG: Record<string, GlbModelConfig> = {
   },
   "lv-7-mpv": {
     url: "/assets/models/lv-7-mpv.glb",
-    targetLength: 4.75,
+    targetLength: 5.05,
     rotationY: Math.PI / 2,
     // The binary at this URL is sports-car shaped, so lv-7-mpv uses the true-MPV
     // parametric body instead; the matchers below intentionally remain the
@@ -126,7 +126,7 @@ export const GLB_MODEL_CONFIG: Record<string, GlbModelConfig> = {
   },
   "lv-cargo-v9": {
     url: "/assets/models/lv-cargo-v9.glb",
-    targetLength: 4.45,
+    targetLength: 5.0,
     rotationY: 0,
     bodyMatMatchers: [/^Body_MT$/i],
     glassMatMatchers: [/^ftc_glass/i],
