@@ -446,10 +446,50 @@ function buildReply(understanding: ChatUnderstanding, catalog: CatalogVehicle[],
     case 'WARRANTY':
       return {
         content: `${SUPPORT.brandName} đang công bố bảo hành ${SUPPORT.warrantyYears} năm hoặc ${SUPPORT.warrantyKm.toLocaleString('vi-VN')} km tùy điều kiện nào đến trước, cùng dịch vụ hậu mãi tại ${SUPPORT.serviceProvinces} tỉnh thành. Điều khoản chi tiết phụ thuộc mẫu xe và thời điểm mua.`,
-        suggestions: boundedSuggestions(['Dịch vụ hậu mãi gồm gì?', 'Tìm showroom gần tôi', 'Đặt lịch lái thử', 'Tư vấn chọn xe']),
+        suggestions: boundedSuggestions(['Dịch vụ hậu mãi gồm gì?', 'Bảo hiểm xe điện thế nào?', 'Tìm showroom gần tôi', 'Đặt lịch lái thử']),
         actions: [
           { label: 'Dịch vụ hậu mãi', href: '/services', type: 'primary' },
           { label: `Gọi ${SUPPORT.hotlineDisplay}`, href: SUPPORT.hotlineHref, type: 'external' },
+        ],
+        vehicles: [],
+      };
+    case 'PROMOTIONS':
+      return {
+        content: 'Lạc Việt EV thường xuyên có các chương trình ưu đãi: hỗ trợ lãi suất vay, miễn lệ phí trước bạ cho xe điện, coupon giảm giá và quà tặng phụ kiện. Ưu đãi cụ thể thay đổi theo từng thời kỳ — anh/chị xem banner trên trang chủ hoặc hỏi tôi để biết chương trình hiện hành.',
+        suggestions: boundedSuggestions(['Coupon giảm giá hiện tại?', 'Ưu đãi lãi suất vay?', 'Quà tặng khi mua xe?', 'Đặt lịch lái thử']),
+        actions: [
+          { label: 'Xem dòng xe', href: '/vehicles', type: 'primary' },
+          { label: 'Dự toán lăn bánh', href: '/on-road', type: 'secondary' },
+        ],
+        vehicles: [],
+      };
+    case 'REGISTRATION':
+      return {
+        content: 'Sau khi nhận xe, anh/chị cần đăng ký biển số tại cơ quan công an nơi cư trú và đăng kiểm định kỳ. Hồ sơ gồm căn cước công dân, hợp đồng mua bán, phiếu xuất xưởng và giấy nộp lệ phí trước bạ. Hầu hết showroom Lạc Việt EV hỗ trợ thủ tục trọn gói — anh/chị hỏi nhân viên tư vấn khi ký hợp đồng.',
+        suggestions: boundedSuggestions(['Lệ phí trước bạ bao nhiêu?', 'Đăng kiểm xe điện thế nào?', 'Showroom hỗ trợ thủ tục?', 'Đặt lịch lái thử']),
+        actions: [
+          { label: 'Tìm showroom', href: '/dealers', type: 'primary' },
+          { label: 'Xem dòng xe', href: '/vehicles', type: 'secondary' },
+        ],
+        vehicles: [],
+      };
+    case 'TRADE_IN':
+      return {
+        content: 'Lạc Việt EV có chương trình thu cũ đổi mới: anh/chị gửi thông tin xe cũ trực tuyến, showroom thẩm định và báo giá bằng văn bản. Giá trị xe cũ được trừ trực tiếp vào báo giá xe mới — anh/chị chỉ thanh toán phần chênh lệch. Định giá minh bạch theo năm sản xuất, số km và tình trạng xe.',
+        suggestions: boundedSuggestions(['Định giá xe cũ thế nào?', 'Giấy tờ cần chuẩn bị?', 'Thu cũ có mất phí không?', 'Xem dòng xe mới']),
+        actions: [
+          { label: 'Định giá xe cũ', href: '/trade-in', type: 'primary' },
+          { label: 'Xem dòng xe', href: '/vehicles', type: 'secondary' },
+        ],
+        vehicles: [],
+      };
+    case 'REFERRAL':
+      return {
+        content: 'Chương trình giới thiệu bạn bè của Lạc Việt EV: anh/chị chia sẻ mã giới thiệu cho bạn bè, khi họ đặt cọc thành công cả hai bên đều nhận ưu đãi. Mã giới thiệu được nhập khi tạo đơn hàng đầu tiên. Anh/chị đăng nhập vào tài khoản để lấy mã giới thiệu riêng của mình.',
+        suggestions: boundedSuggestions(['Làm sao lấy mã giới thiệu?', 'Ưu đãi giới thiệu bao nhiêu?', 'Giới thiệu nhiều người được không?', 'Tạo tài khoản']),
+        actions: [
+          { label: 'Đăng nhập tài khoản', href: '/login', type: 'primary' },
+          { label: 'Tạo tài khoản', href: '/register', type: 'secondary' },
         ],
         vehicles: [],
       };

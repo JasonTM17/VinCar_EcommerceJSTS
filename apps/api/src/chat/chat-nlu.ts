@@ -13,6 +13,10 @@ export type ChatIntent =
   | 'CHARGING'
   | 'WARRANTY'
   | 'DEALERS'
+  | 'PROMOTIONS'
+  | 'REGISTRATION'
+  | 'TRADE_IN'
+  | 'REFERRAL'
   | 'FALLBACK';
 
 /** A published VehicleModel row with brand and trims, as loaded by ChatService. */
@@ -148,10 +152,17 @@ const INTENT_CUES: Record<Exclude<ChatIntent, 'FALLBACK'>, ReadonlyArray<readonl
     ['lai suat', 3],
     ['vay mua xe', 3],
     ['tra truoc', 3],
+    ['goi vay', 3],
+    ['ngan hang', 3],
+    ['vay von', 3],
+    ['tra no truoc han', 3],
+    ['tat toan', 2],
     ['vay', 2],
     ['cong tai chinh', 2],
     ['tra hang thang', 2],
     ['installment', 2],
+    ['ho so vay', 2],
+    ['dieu kien vay', 2],
     ['gop', 1],
   ],
   CHARGING: [
@@ -161,6 +172,8 @@ const INTENT_CUES: Record<Exclude<ChatIntent, 'FALLBACK'>, ReadonlyArray<readonl
     ['thoi gian sac', 3],
     ['sac nhanh', 3],
     ['sac o dau', 3],
+    ['sac chung cu', 3],
+    ['sac tai nha', 3],
     ['charging', 3],
     ['dung luong', 2],
     ['o sac', 2],
@@ -169,6 +182,7 @@ const INTENT_CUES: Record<Exclude<ChatIntent, 'FALLBACK'>, ReadonlyArray<readonl
   ],
   WARRANTY: [
     ['bao hanh', 3],
+    ['bao hiem', 3],
     ['bao duong dinh ky', 3],
     ['bao duong', 3],
     ['dich vu sau ban', 3],
@@ -177,6 +191,10 @@ const INTENT_CUES: Record<Exclude<ChatIntent, 'FALLBACK'>, ReadonlyArray<readonl
     ['sau ban hang', 2],
     ['sua chua', 2],
     ['bao tri', 2],
+    ['doi tra', 2],
+    ['khieu nai', 2],
+    ['hoan coc', 2],
+    ['huy don', 2],
     ['service', 1],
   ],
   DEALERS: [
@@ -203,6 +221,43 @@ const INTENT_CUES: Record<Exclude<ChatIntent, 'FALLBACK'>, ReadonlyArray<readonl
     ['hi', 2],
     ['chao', 1],
   ],
+  PROMOTIONS: [
+    ['uu dai', 3],
+    ['khuyen mai', 3],
+    ['coupon', 3],
+    ['ma giam gia', 3],
+    ['giam gia', 3],
+    ['qua tang', 3],
+    ['chuong trinh uu dai', 3],
+    ['u dai', 2],
+  ],
+  REGISTRATION: [
+    ['dang ky', 3],
+    ['dang kiem', 3],
+    ['bien so', 3],
+    ['thu tuc dang ky', 3],
+    ['le phi truoc ba', 3],
+    ['sang ten', 2],
+    ['giay to xe', 2],
+    ['dang ky xe', 3],
+  ],
+  TRADE_IN: [
+    ['thu cu', 3],
+    ['doi xe cu', 3],
+    ['thu cu doi moi', 3],
+    ['trade in', 3],
+    ['dinh gia xe cu', 3],
+    ['thu mua xe cu', 3],
+    ['doi xe', 2],
+  ],
+  REFERRAL: [
+    ['gioi thieu', 3],
+    ['moi ban', 3],
+    ['referral', 3],
+    ['ma gioi thieu', 3],
+    ['gioi thieu ban be', 3],
+    ['nhan qua', 2],
+  ],
 };
 
 /**
@@ -215,13 +270,17 @@ const INTENT_PRIORITY: ReadonlyArray<Exclude<ChatIntent, 'FALLBACK'>> = [
   'COMPARISON',
   'RANGE',
   'TEST_DRIVE',
-  'ORDER_DEPOSIT',
+  'TRADE_IN',
+  'REGISTRATION',
+  'REFERRAL',
+  'PROMOTIONS',
   'FINANCING',
   'CHARGING',
   'WARRANTY',
   'DEALERS',
   'SEATING',
   'MODEL_INFO',
+  'ORDER_DEPOSIT',
   'PRICE',
   'GREETING',
 ];

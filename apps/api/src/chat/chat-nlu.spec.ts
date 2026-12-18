@@ -157,4 +157,42 @@ describe('chat NLU', () => {
     expect(analyzeMessage('xe nào rẻ nhất', catalog).intent).toBe('PRICE');
     expect(analyzeMessage('cảm ơn bạn', catalog).intent).toBe('GREETING');
   });
+
+  it('routes insurance questions to WARRANTY, not GREETING', () => {
+    expect(analyzeMessage('Bảo hiểm xe điện có bắt buộc không', catalog).intent).toBe('WARRANTY');
+    expect(analyzeMessage('bảo hiểm thân vỏ bao nhiêu tiền', catalog).intent).toBe('WARRANTY');
+    expect(analyzeMessage('chính sách đổi trả khiếu nại', catalog).intent).toBe('WARRANTY');
+    expect(analyzeMessage('hoàn cọc khi hủy đơn', catalog).intent).toBe('WARRANTY');
+  });
+
+  it('routes promotion questions to PROMOTIONS', () => {
+    expect(analyzeMessage('có chương trình ưu đãi gì không', catalog).intent).toBe('PROMOTIONS');
+    expect(analyzeMessage('coupon giảm giá hiện tại', catalog).intent).toBe('PROMOTIONS');
+    expect(analyzeMessage('khuyến mãi khi mua xe', catalog).intent).toBe('PROMOTIONS');
+    expect(analyzeMessage('có quà tặng gì khi mua xe', catalog).intent).toBe('PROMOTIONS');
+  });
+
+  it('routes registration questions to REGISTRATION', () => {
+    expect(analyzeMessage('thủ tục đăng ký biển số xe điện', catalog).intent).toBe('REGISTRATION');
+    expect(analyzeMessage('đăng kiểm xe điện thế nào', catalog).intent).toBe('REGISTRATION');
+    expect(analyzeMessage('lệ phí trước bạ bao nhiêu', catalog).intent).toBe('REGISTRATION');
+  });
+
+  it('routes trade-in questions to TRADE_IN', () => {
+    expect(analyzeMessage('thu cũ đổi mới thế nào', catalog).intent).toBe('TRADE_IN');
+    expect(analyzeMessage('định giá xe cũ ra sao', catalog).intent).toBe('TRADE_IN');
+    expect(analyzeMessage('có nhận thu mua xe cũ không', catalog).intent).toBe('TRADE_IN');
+  });
+
+  it('routes referral questions to REFERRAL', () => {
+    expect(analyzeMessage('giới thiệu bạn bè có quà gì', catalog).intent).toBe('REFERRAL');
+    expect(analyzeMessage('mã giới thiệu lấy ở đâu', catalog).intent).toBe('REFERRAL');
+    expect(analyzeMessage('mời bạn mua xe nhận ưu đãi', catalog).intent).toBe('REFERRAL');
+  });
+
+  it('routes bank loan questions to FINANCING', () => {
+    expect(analyzeMessage('gói vay ngân hàng lãi suất bao nhiêu', catalog).intent).toBe('FINANCING');
+    expect(analyzeMessage('điều kiện vay trả góp', catalog).intent).toBe('FINANCING');
+    expect(analyzeMessage('trả nợ trước hạn có phí không', catalog).intent).toBe('FINANCING');
+  });
 });
