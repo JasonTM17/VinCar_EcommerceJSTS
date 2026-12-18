@@ -60,6 +60,13 @@ export async function generateMetadata({ params }: PageParams): Promise<Metadata
   if (!page) return { title: "Không tìm thấy trang" };
   const title = page.seoTitle || page.title;
   const description = page.seoDescription || undefined;
+  // Extract the first available image from blocks for social sharing:
+  // hero block image → first image block → site-wide OG image fallback.
+  const SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000").replace(/\/+$/, "");
+  const heroBlock = page.blocks.find((b) => b.type === "hero") as { image?: string } | undefined;
+  const imageBlock = page.blocks.find((b) => b.type === "image") as { url?: string; alt?: string } | undefined;
+  const ogImageSrc = heroBlock?.image ?? imageBlock?.url ?? null;
+  const ogImageAlt = imageBlock?.alt ?? title;
   // Self-canonical per article: the parent /cms layout has no index page, so
   // inheriting its "./" would canonicalize every article onto a 404 URL.
   return {
@@ -71,6 +78,7 @@ export async function generateMetadata({ params }: PageParams): Promise<Metadata
       description,
       type: "article",
       url: `/cms/${slug}`,
+      ...(ogImageSrc ? { images: [{ url: `${SITE_URL}${ogImageSrc}`, alt: ogImageAlt }] } : {}),
       ...(page.publishedAt ? { publishedTime: page.publishedAt } : {}),
       ...(pageModifiedAt(page) ? { modifiedTime: pageModifiedAt(page) } : {}),
     },
