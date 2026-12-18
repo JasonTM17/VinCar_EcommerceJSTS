@@ -2,7 +2,7 @@
 
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
-import { Pause, Play } from "lucide-react";
+import { Box, Image as ImageIcon, Pause, Play } from "lucide-react";
 import { ColorStage } from "@/components/vehicles/ColorStage";
 import { GLB_MODEL_CONFIG, hasGlbModel, preferredCameraPreset, resolvePaintHex } from "@/lib/vehicle-3d";
 
@@ -69,13 +69,17 @@ export function PaintStage3D({
   const [coarsePointer, setCoarsePointer] = useState(false);
   const [zoomTrigger, setZoomTrigger] = useState({ delta: 0, seq: 0 });
   const [rotateTrigger, setRotateTrigger] = useState({ deltaRad: 0, seq: 0 });
+  // View mode toggle: "3d" shows the interactive WebGL model, "photo" shows
+  // the static poster image. Mirrors the VehicleTurntable mode selector so
+  // visitors on the detail page can choose their preferred view.
+  const [viewMode, setViewMode] = useState<"3d" | "photo">("3d");
 
   const modelAvailable = hasGlbModel(slug);
   const paintHex = resolvePaintHex(accentHex?.trim() || null, slug);
   const displayColorName = colorName?.trim() || null;
   const posterAlt = displayColorName ? `Mẫu xe điện màu ${displayColorName}` : "Mẫu xe điện Lạc Việt EV";
   const stageLabel = displayColorName ? `Mô hình 3D xe, màu ${displayColorName}` : "Mô hình 3D xe";
-  const showCanvas = shouldMountCanvas && modelAvailable && !webglFallback && quality !== null;
+  const showCanvas = shouldMountCanvas && modelAvailable && !webglFallback && quality !== null && viewMode === "3d";
   // Preload starts only after client-side detection so saveData visitors on
   // metered connections never pull the multi-MB GLB (same gate as the idle warm).
   const glbPreloadUrl =
@@ -218,6 +222,37 @@ export function PaintStage3D({
       onPointerDown={handleStagePointerDown}
       className={`relative min-h-[clamp(300px,48dvh,480px)] w-full overflow-hidden rounded-[20px] bg-gradient-to-b from-[#171920] via-[#111216] to-[#09090B] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#FF1B2D] ${className}`}
     >
+      {/* View mode toggle — switch between interactive 3D and static photo */}
+      {modelAvailable && !webglFallback ? (
+        <div className="absolute left-3 top-3 z-30 inline-flex rounded-full border border-white/15 bg-[#0B0B0C]/80 p-0.5 backdrop-blur-md">
+          <button
+            type="button"
+            aria-pressed={viewMode === "3d"}
+            onClick={() => setViewMode("3d")}
+            className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-semibold transition ${
+              viewMode === "3d"
+                ? "bg-[#F5F3EE] text-[#0B0B0C]"
+                : "text-[#C9C5BD] hover:text-white"
+            }`}
+          >
+            <Box className="h-3.5 w-3.5" />
+            <span>3D</span>
+          </button>
+          <button
+            type="button"
+            aria-pressed={viewMode === "photo"}
+            onClick={() => setViewMode("photo")}
+            className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-semibold transition ${
+              viewMode === "photo"
+                ? "bg-[#F5F3EE] text-[#0B0B0C]"
+                : "text-[#C9C5BD] hover:text-white"
+            }`}
+          >
+            <ImageIcon className="h-3.5 w-3.5" />
+            <span>Ảnh</span>
+          </button>
+        </div>
+      ) : null}
       {glbPreloadUrl ? <link rel="preload" as="fetch" href={glbPreloadUrl} crossOrigin="anonymous" /> : null}
       {showCanvas ? (
         <div
