@@ -6,6 +6,6 @@ export class HealthController {
   @Get()
   async check() {
     await this.prisma.$queryRaw`SELECT 1`;
-    return { status: 'ok', db: 'up', time: new Date().toISOString() };
+    return { status: 'ok', db: 'up', time: new Date().toISOString(), build: 'nlu-fix-v2-20251218' };
   }
 }
