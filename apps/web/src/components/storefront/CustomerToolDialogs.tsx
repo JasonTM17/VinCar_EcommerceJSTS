@@ -46,23 +46,39 @@ export function CustomerToolDialogs() {
   const title = HEADER_TOOLS.find((item) => item.id === dialogId)?.label ?? "Công cụ";
 
   return (
-    <div className="fixed inset-0 z-[80] flex items-start justify-center bg-black/60 px-4 py-10" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && dismiss()}>
-      <div role="dialog" aria-modal="true" aria-label={title} className="custom-scrollbar max-h-[85vh] w-full max-w-4xl overflow-y-auto rounded-3xl bg-white p-5 text-slate-900 shadow-2xl sm:p-7">
-        <div className="mb-4 flex items-center justify-between gap-3">
-          <h2 className="font-display text-2xl text-slate-950">{title}</h2>
-          <button type="button" onClick={dismiss} aria-label="Đóng" className="rounded-full p-2 text-slate-500 hover:bg-slate-100">
+    <div
+      className="fixed inset-0 z-[80] flex items-end justify-center bg-slate-950/60 px-0 py-0 backdrop-blur-sm sm:items-center sm:px-4 sm:py-10"
+      role="presentation"
+      onMouseDown={(event) => event.target === event.currentTarget && dismiss()}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
+        className="flex max-h-[92vh] max-h-[92dvh] w-full min-w-0 max-w-4xl flex-col overflow-hidden rounded-t-3xl bg-white text-slate-900 shadow-2xl sm:max-h-[85vh] sm:max-h-[85dvh] sm:rounded-3xl"
+      >
+        <div className="flex shrink-0 items-center justify-between gap-3 border-b border-slate-100 px-4 py-4 sm:px-7 sm:py-5">
+          <h2 className="min-w-0 break-words font-display text-xl text-slate-950 sm:text-2xl">{title}</h2>
+          <button
+            type="button"
+            onClick={dismiss}
+            aria-label="Đóng"
+            className="shrink-0 rounded-full bg-slate-100 p-2 text-slate-500 transition-colors hover:bg-slate-200 hover:text-slate-900"
+          >
             <X className="h-5 w-5" />
           </button>
         </div>
-        {dialogId === "intro-film" && <IntroFilmPanel onClose={dismiss} />}
-        {dialogId === "vr-showroom" && <VrPanel onClose={dismiss} />}
-        {dialogId === "compare" && <ComparePanel initialSlugs={tool.compareSlugs} vehicles={vehicles} />}
-        {dialogId === "cost-estimator" && <CostPanel vehicles={vehicles} modelSlug={tool.modelSlug} />}
-        {dialogId === "showrooms" && <ShowroomPanel />}
-        {dialogId === "test-drive" && <TestDrivePanel vehicles={vehicles} modelSlug={tool.modelSlug} />}
-        {dialogId === "search" && <SearchPanel />}
-        {dialogId === "product-detail" && <ProductPanel vehicles={vehicles} modelSlug={tool.modelSlug} />}
-        {dialogId === "tech-detail" && <TechPanel techId={tool.techId} />}
+        <div className="custom-scrollbar min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain p-4 sm:p-7">
+          {dialogId === "intro-film" && <IntroFilmPanel onClose={dismiss} />}
+          {dialogId === "vr-showroom" && <VrPanel onClose={dismiss} />}
+          {dialogId === "compare" && <ComparePanel initialSlugs={tool.compareSlugs} vehicles={vehicles} />}
+          {dialogId === "cost-estimator" && <CostPanel vehicles={vehicles} modelSlug={tool.modelSlug} />}
+          {dialogId === "showrooms" && <ShowroomPanel />}
+          {dialogId === "test-drive" && <TestDrivePanel vehicles={vehicles} modelSlug={tool.modelSlug} />}
+          {dialogId === "search" && <SearchPanel />}
+          {dialogId === "product-detail" && <ProductPanel vehicles={vehicles} modelSlug={tool.modelSlug} />}
+          {dialogId === "tech-detail" && <TechPanel techId={tool.techId} />}
+        </div>
       </div>
     </div>
   );
@@ -97,7 +113,7 @@ function VrPanel({ onClose }: { onClose: () => void }) {
     <div className="space-y-4">
       <label className="block text-sm">
         Showroom
-        <select value={dealer?.id ?? ""} onChange={(event) => setDealerId(event.target.value)} aria-label="Showroom" className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2">
+        <select value={dealer?.id ?? ""} onChange={(event) => setDealerId(event.target.value)} aria-label="Showroom" className="mt-1 w-full min-w-0 max-w-full rounded-xl border border-slate-200 px-3 py-2">
           {dealers.map((item) => (
             <option key={item.id} value={item.id}>
               {item.name}
@@ -169,7 +185,7 @@ function ComparePanel({ vehicles, initialSlugs }: { vehicles: CatalogVehicle[]; 
 
   return (
     <div className="space-y-4">
-      <div className="grid gap-2 sm:grid-cols-3">
+      <div className="grid min-w-0 gap-2 sm:grid-cols-3">
         {[0, 1, 2].map((index) => (
           <select
             key={index}
@@ -180,7 +196,7 @@ function ComparePanel({ vehicles, initialSlugs }: { vehicles: CatalogVehicle[]; 
               next[index] = event.target.value;
               setSlugs(next.filter(Boolean));
             }}
-            className="rounded-xl border border-slate-200 px-3 py-2 text-sm"
+            className="w-full min-w-0 max-w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
           >
             <option value="">Chọn xe</option>
             {cards.map((card) => (
@@ -284,7 +300,7 @@ function CostPanel({
 
   return (
     <form
-      className="grid gap-3 sm:grid-cols-2"
+      className="grid min-w-0 gap-3 sm:grid-cols-2"
       onSubmit={(event) => {
         event.preventDefault();
         void simulate();
@@ -292,19 +308,19 @@ function CostPanel({
     >
       <label className="text-sm">
         Số tiền vay (VND)
-        <input value={principal} onChange={(event) => setPrincipal(event.target.value.replace(/[^\d]/g, ""))} inputMode="numeric" className="mt-1 w-full rounded-xl border px-3 py-2" />
+        <input value={principal} onChange={(event) => setPrincipal(event.target.value.replace(/[^\d]/g, ""))} inputMode="numeric" className="mt-1 w-full min-w-0 max-w-full rounded-xl border px-3 py-2" />
       </label>
       <label className="text-sm">
         Lãi suất (bps, 750 = 7,5%/năm)
-        <input value={rateBps} onChange={(event) => setRateBps(event.target.value.replace(/[^\d]/g, ""))} inputMode="numeric" className="mt-1 w-full rounded-xl border px-3 py-2" />
+        <input value={rateBps} onChange={(event) => setRateBps(event.target.value.replace(/[^\d]/g, ""))} inputMode="numeric" className="mt-1 w-full min-w-0 max-w-full rounded-xl border px-3 py-2" />
       </label>
       <label className="text-sm">
         Kỳ hạn (tháng)
-        <input value={termMonths} onChange={(event) => setTermMonths(event.target.value.replace(/[^\d]/g, ""))} inputMode="numeric" className="mt-1 w-full rounded-xl border px-3 py-2" />
+        <input value={termMonths} onChange={(event) => setTermMonths(event.target.value.replace(/[^\d]/g, ""))} inputMode="numeric" className="mt-1 w-full min-w-0 max-w-full rounded-xl border px-3 py-2" />
       </label>
       <label className="text-sm">
         Phương thức
-        <select value={method} onChange={(event) => setMethod(event.target.value as "EQUAL_PAYMENT" | "EQUAL_PRINCIPAL")} className="mt-1 w-full rounded-xl border px-3 py-2">
+        <select value={method} onChange={(event) => setMethod(event.target.value as "EQUAL_PAYMENT" | "EQUAL_PRINCIPAL")} className="mt-1 w-full min-w-0 max-w-full rounded-xl border px-3 py-2">
           <option value="EQUAL_PAYMENT">Trả đều</option>
           <option value="EQUAL_PRINCIPAL">Gốc đều</option>
         </select>
@@ -377,27 +393,27 @@ function TestDrivePanel({ vehicles, modelSlug }: { vehicles: CatalogVehicle[]; m
 
   return (
     <form
-      className="grid gap-3"
+      className="grid min-w-0 gap-3"
       onSubmit={(event) => {
         event.preventDefault();
         void submit();
       }}
     >
-      <select value={dealer} onChange={(event) => setDealerId(event.target.value)} aria-label="Showroom lái thử" className="rounded-xl border px-3 py-2">
+      <select value={dealer} onChange={(event) => setDealerId(event.target.value)} aria-label="Showroom lái thử" className="w-full min-w-0 max-w-full rounded-xl border px-3 py-2">
         {dealers.map((item) => (
           <option key={item.id} value={item.id}>
             {item.name}
           </option>
         ))}
       </select>
-      <select value={slug} onChange={(event) => setSlug(event.target.value)} aria-label="Mẫu xe lái thử" className="rounded-xl border px-3 py-2">
+      <select value={slug} onChange={(event) => setSlug(event.target.value)} aria-label="Mẫu xe lái thử" className="w-full min-w-0 max-w-full rounded-xl border px-3 py-2">
         {cards.map((card) => (
           <option key={card.slug} value={card.slug}>
             {card.name}
           </option>
         ))}
       </select>
-      <select value={slotId} onChange={(event) => setSlotId(event.target.value)} aria-label="Khung giờ lái thử" disabled={slotsLoading} className="rounded-xl border px-3 py-2 disabled:opacity-60">
+      <select value={slotId} onChange={(event) => setSlotId(event.target.value)} aria-label="Khung giờ lái thử" disabled={slotsLoading} className="w-full min-w-0 max-w-full rounded-xl border px-3 py-2 disabled:opacity-60">
         <option value="">
           {slotsLoading ? "Đang tải khung giờ..." : slots.length === 0 ? "Không còn khung giờ trống" : "Khung giờ"}
         </option>
@@ -449,7 +465,7 @@ function SearchPanel() {
 
   return (
     <div>
-      <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Tìm mẫu xe" aria-label="Tìm mẫu xe" className="w-full rounded-xl border px-3 py-2" autoFocus />
+      <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Tìm mẫu xe" aria-label="Tìm mẫu xe" className="w-full min-w-0 max-w-full rounded-xl border px-3 py-2" autoFocus />
       <ul className="mt-4 divide-y">
         {cards.map((card) => (
           <li key={card.slug} className="flex items-center justify-between py-3">
@@ -474,8 +490,8 @@ function ProductPanel({ vehicles, modelSlug }: { vehicles: CatalogVehicle[]; mod
   const [slug, setSlug] = useState(modelSlug ?? cards[0]?.slug ?? "");
   const vehicle = findVehicle(vehicles, slug);
   return (
-    <div className="space-y-4">
-      <select value={slug} onChange={(event) => setSlug(event.target.value)} aria-label="Chọn mẫu xe" className="w-full rounded-xl border px-3 py-2">
+    <div className="min-w-0 space-y-4">
+      <select value={slug} onChange={(event) => setSlug(event.target.value)} aria-label="Chọn mẫu xe" className="w-full min-w-0 max-w-full rounded-xl border px-3 py-2">
         {cards.map((card) => (
           <option key={card.slug} value={card.slug}>
             {card.name}

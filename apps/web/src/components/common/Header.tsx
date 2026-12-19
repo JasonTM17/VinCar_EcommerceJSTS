@@ -46,10 +46,10 @@ export function Header() {
 
   return (
     <header className={`sticky top-0 z-50 border-b backdrop-blur-xl ${bar}`}>
-      <div className="mx-auto flex h-14 max-w-[1440px] items-center gap-3 px-4 lg:px-10">
+      <div className="mx-auto flex h-14 max-w-[1440px] items-center gap-2 px-4 min-[360px]:gap-3 lg:px-10">
         <Link href="/" className="flex shrink-0 items-center gap-2" aria-label="Lạc Việt EV">
           <img src={BRAND_MARK_IMAGE} alt="" width={32} height={32} loading="eager" fetchPriority="high" decoding="async" className="h-8 w-8 rounded-full object-cover" />
-          <span className="text-sm font-bold tracking-[0.16em]">LẠC VIỆT</span>
+          <span className="hidden text-sm font-bold tracking-[0.16em] min-[360px]:inline">LẠC VIỆT</span>
         </Link>
         <div className="ml-auto hidden items-center gap-1 lg:flex">
           {HEADER_TOOLS.filter((tool) => tool.id !== "intro-film").map((tool) => (
@@ -63,10 +63,10 @@ export function Header() {
             </button>
           ))}
         </div>
-        <button type="button" onClick={toggleTheme} aria-label={dark ? "Chuyển giao diện sáng" : "Chuyển giao diện tối"} className={`rounded-full p-2 ${muted}`}>
+        <button type="button" onClick={toggleTheme} aria-label={dark ? "Chuyển giao diện sáng" : "Chuyển giao diện tối"} className={`ml-auto shrink-0 rounded-full p-2 lg:ml-0 ${muted}`}>
           {dark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
         </button>
-        <button type="button" onClick={() => openTool("search")} aria-label="Tìm kiếm" className={`rounded-full p-2 lg:hidden ${muted}`}>
+        <button type="button" onClick={() => openTool("search")} aria-label="Tìm kiếm" className={`shrink-0 rounded-full p-2 lg:hidden ${muted}`}>
           <Search className="h-4 w-4" />
         </button>
         <Link href="/test-drive" className="hidden items-center gap-1 rounded-full bg-[#0066CC] px-3 py-1.5 text-xs font-semibold text-white sm:inline-flex">
@@ -107,11 +107,11 @@ export function Header() {
           </div>
           </>
         ) : (
-          <Link href="/login" aria-label="Đăng nhập Lạc Việt ID" className={`flex h-8 w-8 items-center justify-center rounded-full ${dark ? "bg-white/10" : "bg-slate-100"}`}>
+          <Link href="/login" aria-label="Đăng nhập Lạc Việt ID" className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${dark ? "bg-white/10" : "bg-slate-100"}`}>
             <UserIcon className="h-4 w-4" />
           </Link>
         )}
-        <button type="button" className={`inline-flex items-center gap-1 rounded-full px-2 py-1 text-xs font-semibold lg:hidden ${muted}`} aria-expanded={overlay.narrowOpen} aria-label="Mở menu" onClick={toggleNarrow}>
+        <button type="button" className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-1 text-xs font-semibold lg:hidden ${muted}`} aria-expanded={overlay.narrowOpen} aria-label="Mở menu" onClick={toggleNarrow}>
           {overlay.narrowOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
           Menu
         </button>

@@ -622,3 +622,30 @@ test("parseCompareModelSlugs validates against the showroom list and caps at the
   assert.deepEqual(ui.parseCompareModelSlugs("not-a-car", allowed), []);
   assert.deepEqual(ui.parseCompareModelSlugs(" , ,", allowed), []);
 });
+
+test("mobile dialogs contain horizontal overflow and keep their header accessible", () => {
+  const dialogs = readFileSync(new URL("../components/storefront/CustomerToolDialogs.tsx", import.meta.url), "utf8");
+  const editorial = readFileSync(new URL("../components/storefront/EditorialPanel.tsx", import.meta.url), "utf8");
+
+  assert.match(dialogs, /items-end justify-center[\s\S]*sm:items-center/);
+  assert.match(dialogs, /flex-col overflow-hidden rounded-t-3xl[\s\S]*sm:rounded-3xl/);
+  assert.match(dialogs, /flex shrink-0 items-center justify-between gap-3 border-b/);
+  assert.match(dialogs, /custom-scrollbar min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain/);
+  assert.match(dialogs, /aria-label="Showroom lái thử" className="w-full min-w-0 max-w-full/);
+  assert.match(dialogs, /aria-label="Khung giờ lái thử" disabled=\{slotsLoading\} className="w-full min-w-0 max-w-full/);
+
+  assert.match(editorial, /grid min-w-0 gap-6 lg:grid-cols-\[minmax\(0,1\.1fr\)_minmax\(0,0\.9fr\)\]/);
+  assert.match(editorial, /custom-scrollbar mt-3 flex min-w-0 max-w-full gap-2 overflow-x-auto overscroll-x-contain/);
+  assert.match(editorial, /min-w-0 space-y-4 text-slate-900/);
+  assert.match(editorial, /min-w-0 flex-col gap-1 py-2 min-\[420px\]:flex-row/);
+  assert.match(editorial, /\[overflow-wrap:anywhere\]/);
+  assert.match(editorial, /h-16 w-24 shrink-0 rounded-lg object-cover/);
+});
+
+test("the narrow header keeps brand and controls inside small mobile viewports", () => {
+  const header = readFileSync(new URL("../components/common/Header.tsx", import.meta.url), "utf8");
+  assert.match(header, /items-center gap-2 px-4 min-\[360px\]:gap-3/);
+  assert.match(header, /hidden text-sm font-bold tracking-\[0\.16em\] min-\[360px\]:inline/);
+  assert.match(header, /flex h-8 w-8 shrink-0 items-center justify-center/);
+  assert.match(header, /inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-1/);
+});
