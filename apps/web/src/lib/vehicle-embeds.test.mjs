@@ -71,7 +71,7 @@ test("only legacy-mapped real models are marked exact", () => {
   assert.deepEqual(exact, ["lv-7-mpv", "lv-mini-m4", "lv-sedan-s8", "lv-urban-c5"]);
 });
 
-test("embed component preserves viewer permissions and visible attribution", () => {
+test("embed component preserves viewer permissions and accessible collapsed attribution", () => {
   const src = readFileSync(new URL("../components/vehicles/SketchfabEmbed.tsx", import.meta.url), "utf8");
   for (const token of [
     "allowFullScreen",
@@ -82,9 +82,30 @@ test("embed component preserves viewer permissions and visible attribution", () 
     "config.licenseLabel",
     'href="https://sketchfab.com"',
     "không đồng bộ với bộ chọn màu",
+    "<details",
+    "<summary",
+    "Nguồn model &amp; giấy phép",
+    "ShieldCheck",
+    "ChevronDown",
+    "group-open:rotate-180",
+    "[&::-webkit-details-marker]:hidden",
+    "absolute inset-x-0 bottom-full z-20",
+    "Tác giả:",
   ]) {
     assert.ok(src.includes(token), `SketchfabEmbed.tsx must retain ${token}`);
   }
+  const detailsStart = src.indexOf("<details");
+  const attributionStart = src.indexOf("config.modelName", detailsStart);
+  const detailsEnd = src.indexOf("</details>", detailsStart);
+  assert.ok(detailsStart >= 0 && attributionStart > detailsStart && detailsEnd > attributionStart,
+    "model, author and license attribution must stay inside the collapsible details");
+  assert.doesNotMatch(src, /max-h-24 shrink-0 overflow-y-auto/, "long attribution must not remain always visible");
+});
+
+test("viewer mode switch stays clear of the expanded attribution panel", () => {
+  const src = readFileSync(new URL("../components/vehicles/SketchfabPaintStage.tsx", import.meta.url), "utf8");
+  assert.match(src, /absolute left-1\/2 top-3 z-30/);
+  assert.doesNotMatch(src, /absolute bottom-24 left-1\/2 z-30/);
 });
 
 test("embed config stays a pure data module", () => {

@@ -145,7 +145,7 @@ export function SketchfabPaintStage({
       className={`relative min-h-[clamp(300px,48dvh,480px)] w-full overflow-hidden rounded-[20px] bg-gradient-to-b from-[#171920] via-[#111216] to-[#09090B] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#FF1B2D] ${className}`}
     >
       {detected && !saveData ? (
-        <div className="absolute bottom-24 left-1/2 z-30 inline-flex -translate-x-1/2 rounded-full border border-white/15 bg-[#0B0B0C]/80 p-0.5 backdrop-blur-md">
+        <div className="absolute left-1/2 top-3 z-30 inline-flex -translate-x-1/2 rounded-full border border-white/15 bg-[#0B0B0C]/80 p-0.5 backdrop-blur-md">
           <button
             type="button"
             aria-pressed={viewMode === "3d"}
