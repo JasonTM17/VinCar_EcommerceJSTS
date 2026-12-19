@@ -316,7 +316,10 @@ export function lowestPriceVnd(trims: Array<{ basePriceVnd: string }>): string |
   return prices.reduce((min, price) => (BigInt(price) < BigInt(min) ? price : min));
 }
 
-export function toShowcaseCard(vehicle: CatalogVehicle): ShowcaseCard | null {
+export function toShowcaseCard(
+  vehicle: CatalogVehicle,
+  resolveImage: (vehicle: CatalogVehicle) => string = (item) => item.cardImage || item.heroImage || "",
+): ShowcaseCard | null {
   if (vehicle.status && vehicle.status !== "PUBLISHED") return null;
   const priceVnd = lowestPriceVnd(vehicle.trims);
   if (!priceVnd) return null;
@@ -327,7 +330,7 @@ export function toShowcaseCard(vehicle: CatalogVehicle): ShowcaseCard | null {
     name: vehicle.name,
     segment: vehicle.segment || "khac",
     bodyStyle: vehicle.bodyStyle || vehicle.category || "",
-    image: vehicle.cardImage || vehicle.heroImage || "",
+    image: resolveImage(vehicle),
     priceVnd,
     priceLabel: formatVND(priceVnd),
     rangeKm,
@@ -400,9 +403,12 @@ function leadIndex(values: readonly string[], direction: "low" | "high"): number
   return winners.length === 1 ? winners[0] : null;
 }
 
-export function showcaseCards(vehicles: CatalogVehicle[]): ShowcaseCard[] {
+export function showcaseCards(
+  vehicles: CatalogVehicle[],
+  resolveImage?: (vehicle: CatalogVehicle) => string,
+): ShowcaseCard[] {
   return vehicles.flatMap((vehicle) => {
-    const card = toShowcaseCard(vehicle);
+    const card = toShowcaseCard(vehicle, resolveImage);
     return card ? [card] : [];
   });
 }

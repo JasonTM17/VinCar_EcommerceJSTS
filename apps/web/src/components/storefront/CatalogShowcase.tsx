@@ -2,7 +2,12 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { getDisplayColorName } from "@/lib/car-assets";
+import { getDisplayColorName, getShowcaseCarImage } from "@/lib/car-assets";
+import {
+  DERIVED_COLOR_IMAGE_DESCRIPTION,
+  DERIVED_COLOR_IMAGE_LABEL,
+  isDerivedColorImage,
+} from "@/lib/color-images";
 import { useStorefront } from "@/components/storefront/storefront-context";
 import {
   COMPARE_LIMIT,
@@ -36,7 +41,7 @@ export function CatalogShowcase() {
   const [reduced, setReduced] = useState(false);
   const [counted, setCounted] = useState(0);
 
-  const catalog = useMemo(() => showcaseCards(vehicles), [vehicles]);
+  const catalog = useMemo(() => showcaseCards(vehicles, getShowcaseCarImage), [vehicles]);
   const bodyOptions = useMemo(
     () => [...new Set(catalog.map((card) => card.bodyStyle).filter(Boolean))].sort((a, b) => a.localeCompare(b, "vi")),
     [catalog],
@@ -83,7 +88,7 @@ export function CatalogShowcase() {
   }
 
   const pickedCards = picked
-    .map((slug) => showcaseCards(vehicles).find((card) => card.slug === slug))
+    .map((slug) => catalog.find((card) => card.slug === slug))
     .filter((card): card is NonNullable<typeof card> => Boolean(card));
 
   return (
@@ -214,15 +219,28 @@ export function CatalogShowcase() {
             <article key={card.slug} className="flex flex-col rounded-3xl border border-slate-200 bg-white p-4">
               <Link href={`/vehicles/${card.slug}`} className="block">
                 {card.image ? (
-                  <img
-                    src={card.image}
-                    alt={card.name}
-                    width={960}
-                    height={535}
-                    loading="lazy"
-                    decoding="async"
-                    className="aspect-[16/9] w-full object-contain"
-                  />
+                  <div className="relative aspect-[16/9] w-full">
+                    <img
+                      src={card.image}
+                      alt={isDerivedColorImage(card.image) ? `${card.name} — ảnh catalog minh họa màu` : card.name}
+                      width={960}
+                      height={535}
+                      loading="lazy"
+                      decoding="async"
+                      className="aspect-[16/9] w-full object-contain"
+                    />
+                    {isDerivedColorImage(card.image) ? (
+                      <span
+                        role="note"
+                        aria-label={DERIVED_COLOR_IMAGE_DESCRIPTION}
+                        title={DERIVED_COLOR_IMAGE_DESCRIPTION}
+                        data-image-kind="derived-illustration"
+                        className="pointer-events-none absolute bottom-2 left-2 z-10 rounded-full border border-white/15 bg-[#0B0B0C]/80 px-2.5 py-1 text-[10px] font-medium text-[#F5F3EE] shadow-sm backdrop-blur-md"
+                      >
+                        {DERIVED_COLOR_IMAGE_LABEL}
+                      </span>
+                    ) : null}
+                  </div>
                 ) : (
                   <div className="aspect-[16/9] w-full rounded-2xl bg-slate-100" />
                 )}

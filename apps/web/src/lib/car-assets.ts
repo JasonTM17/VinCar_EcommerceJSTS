@@ -294,6 +294,35 @@ export function getVehicleCardImage(vehicle: {
   return catalogImage?.trim() || getCarImage(vehicle.slug);
 }
 
+/**
+ * Homepage-only art direction: give each model a distinct catalog color while
+ * leaving the API, detail pages and configurator untouched. Files under
+ * color-illustrations are derived from the same model's pearl catalog frame;
+ * the storefront labels them as illustrations rather than official paint photos.
+ * Models without an override retain the catalog-owned image and its fallback.
+ */
+const SHOWCASE_CARD_IMAGES: Readonly<Record<string, string>> = {
+  "lv-7-prestige": "/assets/cars/color-illustrations/lv-7-prestige-indigo.webp",
+  "lv-pickup-p6": "/assets/cars/catalog-32/lv-pickup-p6-black.webp",
+  "lv-sedan-s3": "/assets/cars/color-illustrations/lv-sedan-s3-obsidian.webp",
+  "lv-city-h3": "/assets/cars/color-illustrations/lv-city-h3-yellow.webp",
+  "lv-cargo-v9": "/assets/cars/color-illustrations/lv-cargo-v9-industrial-gray.webp",
+  "lv-sport-gt": "/assets/cars/color-illustrations/lv-sport-gt-crimson-red.webp",
+  "lv-5-suv": "/assets/cars/color-illustrations/lv-5-suv-crimson-red.webp",
+  "lv-urban-c5": "/assets/cars/color-illustrations/lv-urban-c5-emerald.webp",
+  "lv-mini-m4": "/assets/cars/color-illustrations/lv-mini-m4-champagne.webp",
+};
+
+export function getShowcaseCarImage(vehicle: {
+  slug: string;
+  cardImage?: string | null;
+  heroImage?: string | null;
+  gallery?: ReadonlyArray<{ src: string }> | null;
+}): string {
+  const catalogImage = vehicle.cardImage || vehicle.heroImage || "";
+  return SHOWCASE_CARD_IMAGES[vehicle.slug] ?? catalogImage;
+}
+
 export function getHeroBannerImage(slug: string): string {
   return getEditorialVehicle(slug)?.heroDarkBanner ?? HERO_SPORT_GT_IMAGE;
 }
