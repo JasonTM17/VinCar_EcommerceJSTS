@@ -54,31 +54,6 @@ export function shortId(id: string): string {
   return id.slice(-8);
 }
 
-/** Downloads an array of string/number rows as UTF-8 BOM CSV for Excel. */
-export function downloadCsvFile(
-  filename: string,
-  headers: string[],
-  rows: Array<Array<string | number | null | undefined>>,
-): void {
-  const escapeCell = (v: string | number | null | undefined) => {
-    let s = String(v ?? "");
-    // Neutralize CSV formula injection: cells starting with = + - @ or tab
-    // would be evaluated as formulas by spreadsheet apps — prefix with '.
-    if (/^[=+\-@\t]/.test(s)) s = `'${s}`;
-    return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-  };
-  const csv = [headers.map(escapeCell).join(","), ...rows.map((r) => r.map(escapeCell).join(","))].join("\r\n");
-  const blob = new Blob([`\uFEFF${csv}`], { type: "text/csv;charset=utf-8;" });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  URL.revokeObjectURL(url);
-}
-
 export type DealerOption = { id: string; name: string; province?: string; city?: string };
 
 const SELLER_SCOPE_STORAGE_KEY = STORAGE_KEYS.sellerScopeDealer;

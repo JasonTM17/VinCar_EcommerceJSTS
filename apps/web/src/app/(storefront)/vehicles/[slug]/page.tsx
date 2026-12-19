@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import { cache } from "react";
 import { ApiError, apiFetch, type Vehicle } from "@/lib/api";
 import { VehicleDetailClient } from "@/components/vehicles/VehicleDetailClient";
 import { VehiclePromotions, type VehiclePromotion } from "@/components/vehicles/VehiclePromotions";
@@ -11,11 +12,15 @@ export const dynamic = "force-dynamic";
 
 const SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000").replace(/\/+$/, "");
 
+// generateMetadata and the page render share one request-scoped vehicle fetch.
+// React cache does not share data between visitors or retain it across requests.
+const getVehicle = cache(async (slug: string) => apiFetch<Vehicle>(`/vehicles/${slug}`));
+
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
   const { slug } = await params;
   const canonical = `/vehicles/${slug}`;
   try {
-    const vehicle = await apiFetch<Vehicle>(`/vehicles/${slug}`);
+    const vehicle = await getVehicle(slug);
     const displayName = getDisplayVehicleName(vehicle.slug, vehicle.name);
     const baseTrim = vehicle.trims[0];
     const priceText = baseTrim
@@ -65,7 +70,7 @@ export default async function Detail({ params }: { params: Promise<{ slug: strin
   let vehicle: Vehicle | null = null;
 
   try {
-    vehicle = await apiFetch<Vehicle>(`/vehicles/${slug}`);
+    vehicle = await getVehicle(slug);
   } catch (err) {
     if (err instanceof ApiError && err.status === 404) notFound();
     throw err;

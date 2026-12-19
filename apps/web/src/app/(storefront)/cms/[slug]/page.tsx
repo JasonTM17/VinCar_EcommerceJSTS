@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
+import { cache } from "react";
 import { apiFetch, type Vehicle } from "@/lib/api";
 import type { CmsPage } from "@/lib/cms";
 import { CmsBlocksRenderer } from "@/components/cms/CmsBlocksRenderer";
@@ -45,14 +46,16 @@ function pageModifiedAt(page: CmsPage): string | null {
   return typeof value === "string" && value !== "" ? value : null;
 }
 
-async function getCmsPage(slug: string): Promise<CmsPage | null> {
+// Metadata and the page body share one request-scoped CMS fetch. The cache is
+// deliberately request-local; published content is not retained between users.
+const getCmsPage = cache(async (slug: string): Promise<CmsPage | null> => {
   try {
     return await apiFetch<CmsPage>(`/cms/pages/${slug}`);
   } catch (error) {
     if (error instanceof Error && error.message.startsWith("API 404")) return null;
     throw error;
   }
-}
+});
 
 export async function generateMetadata({ params }: PageParams): Promise<Metadata> {
   const { slug } = await params;

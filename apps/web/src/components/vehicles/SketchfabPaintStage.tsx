@@ -21,6 +21,11 @@ export type SketchfabPaintStageProps = PaintStage3DProps & {
   embed: SketchfabEmbedConfig;
 };
 
+// Start the external document shortly before the stage reaches the viewport.
+// The frame is still intersection-gated; this only removes avoidable wait while
+// the visitor scrolls toward it.
+const SKETCHFAB_MOUNT_ROOT_MARGIN = "600px 0px";
+
 /** Embed-backed counterpart of PaintStage3D, including photo and Save-Data fallbacks. */
 export function SketchfabPaintStage({
   slug,
@@ -44,7 +49,9 @@ export function SketchfabPaintStage({
   const loaded = loadedUid === modelUid;
   const viewerAvailable = detected && !saveData && !loadFailed;
   const showViewer = viewerAvailable && viewMode === "3d";
-  const showPoster = !showViewer || !shouldMount;
+  // Keep the catalog image visible until the external document has loaded.
+  // This avoids replacing a useful poster with a blank, opaque spinner.
+  const showPoster = !showViewer || !loaded;
   const isLoading = showViewer && shouldMount && !loaded;
   const displayColorName = colorName?.trim() || null;
   const stageLabel = `Mô hình 3D xe — Sketchfab: ${embed.modelName}`;
@@ -83,7 +90,7 @@ export function SketchfabPaintStage({
         observer.disconnect();
         setShouldMount(true);
       },
-      { rootMargin: "240px" },
+      { rootMargin: SKETCHFAB_MOUNT_ROOT_MARGIN },
     );
     observer.observe(host);
     return () => observer.disconnect();
@@ -144,6 +151,14 @@ export function SketchfabPaintStage({
       data-save-data={saveData ? "true" : "false"}
       className={`relative min-h-[clamp(300px,48dvh,480px)] w-full overflow-hidden rounded-[20px] bg-gradient-to-b from-[#171920] via-[#111216] to-[#09090B] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#FF1B2D] ${className}`}
     >
+      {detected && !saveData && viewMode === "3d" ? (
+        <>
+          <link rel="preconnect" href="https://sketchfab.com" />
+          <link rel="dns-prefetch" href="https://static.sketchfab.com" />
+          <link rel="dns-prefetch" href="https://media.sketchfab.com" />
+        </>
+      ) : null}
+
       {detected && !saveData ? (
         <div className="absolute left-1/2 top-3 z-30 inline-flex -translate-x-1/2 rounded-full border border-white/15 bg-[#0B0B0C]/80 p-0.5 backdrop-blur-md">
           <button
@@ -172,8 +187,16 @@ export function SketchfabPaintStage({
       ) : null}
 
       {showViewer && shouldMount ? (
-        <div className="absolute inset-0">
-          <SketchfabEmbed config={embed} onLoad={handleLoad} onError={handleError} />
+        <div
+          className={`absolute inset-0 ${loaded ? "opacity-100" : "pointer-events-none opacity-0"}`}
+          inert={!loaded}
+        >
+          <SketchfabEmbed
+            config={embed}
+            loading="eager"
+            onLoad={handleLoad}
+            onError={handleError}
+          />
         </div>
       ) : null}
 
@@ -189,19 +212,22 @@ export function SketchfabPaintStage({
             hex={paintHex}
             className="w-full"
             imageClassName={imageClassName || "h-auto max-h-full w-full object-contain"}
+            sizes="(max-width: 640px) 90vw, (max-width: 1024px) 60vw, 700px"
           />
         </div>
       ) : null}
 
       {isLoading ? (
-        <div
-          role="status"
-          aria-live="polite"
-          className="pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 bg-[#111216]/95 px-6 text-center"
-        >
-          <span aria-hidden="true" className="h-7 w-7 animate-spin rounded-full border-2 border-white/15 border-t-sky-300 motion-reduce:animate-none" />
-          <span className="text-sm font-medium text-[#F5F3EE]">Đang tải viewer Sketchfab…</span>
-          <span className="max-w-[320px] text-[11px] leading-relaxed text-[#C9C5BD]">{embed.modelName}</span>
+        <div className="pointer-events-none absolute inset-x-3 top-14 z-20 flex justify-center">
+          <div
+            role="status"
+            aria-live="polite"
+            className="flex max-w-full items-center gap-2 rounded-full border border-white/15 bg-[#0B0B0C]/85 px-3 py-2 text-center shadow-lg backdrop-blur-md"
+          >
+            <span aria-hidden="true" className="h-3.5 w-3.5 shrink-0 animate-spin rounded-full border-2 border-white/15 border-t-sky-300 motion-reduce:animate-none" />
+            <span className="truncate text-[11px] font-medium text-[#F5F3EE]">Đang tải viewer Sketchfab…</span>
+            <span className="hidden max-w-[160px] truncate text-[10px] text-[#C9C5BD] sm:inline">{embed.modelName}</span>
+          </div>
         </div>
       ) : null}
 

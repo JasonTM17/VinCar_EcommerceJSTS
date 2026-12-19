@@ -6,6 +6,7 @@ import {
   DERIVED_COLOR_IMAGE_LABEL,
   isDerivedColorImage,
 } from "@/lib/color-images";
+import { getResponsiveImageSrcSet } from "@/lib/car-assets";
 
 export function ColorStage({
   src,
@@ -13,12 +14,15 @@ export function ColorStage({
   hex,
   className = "",
   imageClassName = "",
+  sizes,
 }: {
   src: string;
   alt: string;
   hex?: string | null;
   className?: string;
   imageClassName?: string;
+  /** Enables same-model responsive candidates when the layout size is known. */
+  sizes?: string;
 }) {
   const [shown, setShown] = useState(src);
   const [cover, setCover] = useState<string | null>(null);
@@ -66,10 +70,18 @@ export function ColorStage({
 
   return (
     <div className={`relative ${className}`}>
-      <img src={shown} alt={alt} className={`relative z-10 ${imageClassName}`} />
+      <img
+        src={shown}
+        srcSet={sizes ? getResponsiveImageSrcSet(shown) : undefined}
+        sizes={sizes}
+        alt={alt}
+        className={`relative z-10 ${imageClassName}`}
+      />
       {cover ? (
         <img
           src={cover}
+          srcSet={sizes ? getResponsiveImageSrcSet(cover) : undefined}
+          sizes={sizes}
           alt=""
           aria-hidden
           className={`absolute inset-0 z-20 ${imageClassName} transition-opacity duration-200 motion-reduce:transition-none ${coverOn ? "opacity-100" : "opacity-0"}`}

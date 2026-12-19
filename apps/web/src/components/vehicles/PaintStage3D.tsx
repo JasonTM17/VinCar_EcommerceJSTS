@@ -115,7 +115,9 @@ function LocalPaintStage3D({
   // Preload starts only after client-side detection so saveData visitors on
   // metered connections never pull the multi-MB GLB (same gate as the idle warm).
   const glbPreloadUrl =
-    interactiveAvailable && quality !== null && !GLB_MODEL_CONFIG[slug]?.useParametric ? (GLB_MODEL_CONFIG[slug]?.url ?? null) : null;
+    interactiveAvailable && quality !== null && viewMode === "3d" && !GLB_MODEL_CONFIG[slug]?.useParametric
+      ? (GLB_MODEL_CONFIG[slug]?.url ?? null)
+      : null;
   let fallbackCaption: string | null = null;
   if (saveData) {
     fallbackCaption = "Mô hình 3D tạm tắt để tiết kiệm dữ liệu — bạn đang xem ảnh tĩnh.";
@@ -144,9 +146,10 @@ function LocalPaintStage3D({
   }, []);
 
   // Idle-time preload: the GLB bytes land in the HTTP cache before the stage
-  // scrolls into view, so the multi-MB download rarely starts cold.
+  // scrolls into view, so the multi-MB download rarely starts cold. Photo mode
+  // opts out completely instead of warming a model the visitor is not viewing.
   useEffect(() => {
-    if (!interactiveAvailable) return;
+    if (!interactiveAvailable || viewMode !== "3d") return;
     if (GLB_MODEL_CONFIG[slug]?.useParametric) return;
     const url = GLB_MODEL_CONFIG[slug]?.url;
     if (!url) return;
@@ -163,7 +166,7 @@ function LocalPaintStage3D({
     }
     const timeout = setTimeout(warm, 2000);
     return () => clearTimeout(timeout);
-  }, [interactiveAvailable, slug]);
+  }, [interactiveAvailable, slug, viewMode]);
 
   useEffect(() => {
     if (!modelAvailable || webglFallback || quality === null || saveData) return;
@@ -351,6 +354,7 @@ function LocalPaintStage3D({
             hex={paintHex}
             className="w-full"
             imageClassName={imageClassName || "h-auto max-h-full w-full object-contain"}
+            sizes="(max-width: 640px) 90vw, (max-width: 1024px) 60vw, 560px"
           />
         </div>
       ) : null}

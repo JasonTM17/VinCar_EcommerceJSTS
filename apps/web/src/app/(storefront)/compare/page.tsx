@@ -420,6 +420,7 @@ export default function ComparePage({
                               hex={activeColor?.hex}
                               className="h-full w-full"
                               imageClassName="h-full w-full object-contain"
+                              sizes="(max-width: 640px) 80vw, 260px"
                             />
                           </div>
                           <Link

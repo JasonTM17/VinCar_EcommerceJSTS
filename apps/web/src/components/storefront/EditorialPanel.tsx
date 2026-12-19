@@ -3,6 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { formatVND } from "@/lib/formatters";
+import { getResponsiveImageSrcSet } from "@/lib/car-assets";
 import type { CatalogVehicle } from "@/lib/storefront-ui";
 
 export function EditorialPanel({ vehicle }: { vehicle: CatalogVehicle }) {
@@ -19,7 +20,14 @@ export function EditorialPanel({ vehicle }: { vehicle: CatalogVehicle }) {
       <div className="min-w-0">
         <div className="overflow-hidden rounded-2xl bg-[#F4F1EA]">
           {activeImage ? (
-            <img src={activeImage} alt={vehicle.name} className="aspect-[16/10] w-full object-contain" />
+            <img
+              src={activeImage}
+              srcSet={getResponsiveImageSrcSet(activeImage)}
+              sizes="(max-width: 1024px) 100vw, 55vw"
+              alt={vehicle.name}
+              decoding="async"
+              className="aspect-[16/10] w-full object-contain"
+            />
           ) : (
             <div className="aspect-[16/10] w-full" />
           )}
@@ -27,7 +35,18 @@ export function EditorialPanel({ vehicle }: { vehicle: CatalogVehicle }) {
         {gallery.length > 0 && (
           <div className="custom-scrollbar mt-3 flex min-w-0 max-w-full gap-2 overflow-x-auto overscroll-x-contain pb-1">
             {gallery.map((image) => (
-              <img key={image.src} src={image.src} alt={image.label} className="h-16 w-24 shrink-0 rounded-lg object-cover" />
+              <img
+                key={image.src}
+                src={image.src}
+                srcSet={getResponsiveImageSrcSet(image.src)}
+                sizes="96px"
+                alt={image.label}
+                width={96}
+                height={64}
+                loading="lazy"
+                decoding="async"
+                className="h-16 w-24 shrink-0 rounded-lg object-cover"
+              />
             ))}
           </div>
         )}

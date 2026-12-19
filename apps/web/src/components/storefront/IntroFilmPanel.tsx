@@ -6,15 +6,18 @@ import { CAMPAIGN_ASSETS } from "@/lib/car-assets";
 /**
  * Full intro-film experience inside the header tool dialog. Starts muted
  * (browsers may still block unmuted autoplay) — the native controls let the
- * user unmute with one tap. prefers-reduced-motion disables autoplay.
+ * user unmute with one tap. Reduced motion and Save-Data disable automatic
+ * playback/download; native controls still allow an explicit play choice.
  */
 export function IntroFilmPanel({ onClose }: { onClose: () => void }) {
-  // null = not resolved yet: autoplay only engages once we know motion is OK,
-  // so reduced-motion users never see the film start by itself.
+  // null = not resolved yet: neither autoplay nor metadata download starts
+  // before motion and Save-Data preferences are known.
   const [reducedMotion, setReducedMotion] = useState<boolean | null>(null);
+  const [saveData, setSaveData] = useState<boolean | null>(null);
 
   useEffect(() => {
     setReducedMotion(window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+    setSaveData(Boolean((navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData));
   }, []);
 
   return (
@@ -23,11 +26,11 @@ export function IntroFilmPanel({ onClose }: { onClose: () => void }) {
         src={CAMPAIGN_ASSETS.video.src}
         poster={CAMPAIGN_ASSETS.video.poster}
         controls
-        autoPlay={reducedMotion === false}
+        autoPlay={reducedMotion === false && saveData === false}
         muted
         loop
         playsInline
-        preload="auto"
+        preload={saveData === false ? "metadata" : "none"}
         aria-label="Phim giới thiệu Lạc Việt EV"
         className="max-h-[65vh] w-full rounded-2xl bg-black object-contain"
       />

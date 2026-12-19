@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, ArrowRight, Check, ChevronLeft, ChevronRight } from "lucide-react";
 import type { Vehicle } from "@/lib/api";
-import { getDisplayColorName, getDisplayVehicleName, getEditorialVehicle } from "@/lib/car-assets";
+import { getDisplayColorName, getDisplayVehicleName, getEditorialVehicle, getResponsiveImageSrcSet } from "@/lib/car-assets";
 import { buildConfiguratorQuery } from "@/lib/configurator-share";
 import { isDerivedColorImage } from "@/lib/color-images";
 import { formatVND } from "@/lib/formatters";
@@ -142,6 +142,7 @@ export function VehicleDetailClient({ vehicle }: VehicleDetailClientProps) {
                   hex={activeColor?.hex}
                   className="relative w-full max-w-[650px]"
                   imageClassName="h-auto max-h-[370px] w-full object-contain drop-shadow-[0_18px_22px_rgba(0,0,0,0.14)] sm:max-h-[410px]"
+                  sizes="(max-width: 768px) 90vw, (max-width: 1280px) 55vw, 650px"
                 />
               </div>
             </div>
@@ -230,7 +231,15 @@ export function VehicleDetailClient({ vehicle }: VehicleDetailClientProps) {
           </div>
           <div className="lg:col-span-7">
             <div className="overflow-hidden rounded-[24px] bg-[#F2F2F2] shadow-[0_24px_60px_-24px_rgba(0,0,0,0.16)] lg:rounded-l-[36px]">
-              <img src={designImage} alt={displayName} className="h-[300px] w-full object-cover sm:h-[400px] lg:h-[440px]" />
+              <img
+                src={designImage}
+                srcSet={designImage ? getResponsiveImageSrcSet(designImage) : undefined}
+                sizes="(max-width: 1024px) 100vw, 58vw"
+                alt={displayName}
+                loading="lazy"
+                decoding="async"
+                className="h-[300px] w-full object-cover sm:h-[400px] lg:h-[440px]"
+              />
             </div>
           </div>
         </div>
@@ -388,7 +397,15 @@ export function VehicleDetailClient({ vehicle }: VehicleDetailClientProps) {
             <div className="mt-10 grid grid-cols-2 gap-3 lg:grid-cols-4">
               {vehicle.gallery?.slice(1).map((image) => (
                 <figure key={image.src} className="overflow-hidden rounded-[20px] bg-white">
-                  <img src={image.src} alt={image.label} className="aspect-[4/3] w-full object-cover" />
+                  <img
+                    src={image.src}
+                    srcSet={getResponsiveImageSrcSet(image.src)}
+                    sizes="(max-width: 640px) 50vw, 25vw"
+                    alt={image.label}
+                    loading="lazy"
+                    decoding="async"
+                    className="aspect-[4/3] w-full object-cover"
+                  />
                   <figcaption className="px-3 py-2 text-xs text-[#666666]">{image.label}</figcaption>
                 </figure>
               ))}

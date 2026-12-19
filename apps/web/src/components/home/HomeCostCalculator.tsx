@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import { EDITORIAL_VEHICLES, FLAGSHIP_SLUGS, isShowroomVehicle } from "@/lib/car-assets";
-import { apiFetch, type Vehicle, type VehicleTrim } from "@/lib/api";
+import { apiFetch } from "@/lib/api";
 import { installmentLabel } from "@/lib/storefront-ui";
 import { formatVND } from "@/lib/formatters";
+import { useStorefront } from "@/components/storefront/storefront-context";
 
 const CITY_FEES = [
   { id: "HCM", name: "TP. Hồ Chí Minh", plateFee: 11_500_000 },
@@ -16,7 +17,7 @@ const CITY_FEES = [
 ];
 
 /** Lowest trim base price as bigint, or null when the model has no usable trim price. */
-function lowestTrimPriceVnd(trims: VehicleTrim[]): bigint | null {
+function lowestTrimPriceVnd(trims: ReadonlyArray<{ basePriceVnd: string }>): bigint | null {
   let lowest: bigint | null = null;
   for (const trim of trims) {
     try {
@@ -30,30 +31,22 @@ function lowestTrimPriceVnd(trims: VehicleTrim[]): bigint | null {
 }
 
 export function HomeCostCalculator() {
+  const { vehicles, vehiclesStatus } = useStorefront();
   const [selectedSlug, setSelectedSlug] = useState("lv-sport-gt");
   const [cityId, setCityId] = useState("HCM");
   const [prepaidPercent, setPrepaidPercent] = useState(30);
   const [years, setYears] = useState(5);
-  const [livePrices, setLivePrices] = useState<Map<string, bigint> | null>(null);
-  const [priceError, setPriceError] = useState(false);
-
-  useEffect(() => {
-    apiFetch<{ data: Vehicle[] }>("/vehicles?limit=50")
-      .then((res) => {
-        if (!Array.isArray(res?.data)) {
-          setPriceError(true);
-          return;
-        }
-        const prices = new Map<string, bigint>();
-        for (const v of res.data) {
-          if (!isShowroomVehicle(v.slug)) continue;
-          const lowest = lowestTrimPriceVnd(v.trims);
-          if (lowest !== null) prices.set(v.slug, lowest);
-        }
-        setLivePrices(prices);
-      })
-      .catch(() => setPriceError(true));
-  }, []);
+  const priceError = vehiclesStatus === "error";
+  const livePrices = useMemo(() => {
+    if (vehiclesStatus !== "ready") return null;
+    const prices = new Map<string, bigint>();
+    for (const vehicle of vehicles) {
+      if (!isShowroomVehicle(vehicle.slug)) continue;
+      const lowest = lowestTrimPriceVnd(vehicle.trims);
+      if (lowest !== null) prices.set(vehicle.slug, lowest);
+    }
+    return prices;
+  }, [vehicles, vehiclesStatus]);
 
   const selectedModel = EDITORIAL_VEHICLES[selectedSlug as keyof typeof EDITORIAL_VEHICLES] ?? EDITORIAL_VEHICLES["lv-sport-gt"];
   const effectivePrice = livePrices?.get(selectedSlug) ?? null;

@@ -9,11 +9,11 @@ import { getDisplayVehicleName } from "@/lib/car-assets";
 import { SellerGuard } from "@/app/seller/SellerGuard";
 import { TableEmpty } from "@/components/admin/antd/TableEmpty";
 import { apiErrorMessageVi } from "@/lib/api-error-vi";
+import { downloadCsvFile } from "@/lib/csv";
 import {
   DealerScopeGate,
   isSellerScopeBlocked,
   buildSellingPath,
-  downloadCsvFile,
   formatDateTime,
   sellerToken,
   shortId,

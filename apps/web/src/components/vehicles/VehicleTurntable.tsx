@@ -698,6 +698,7 @@ export function VehicleTurntable({
                   hex={accentHex}
                   className="h-full w-full"
                   imageClassName="max-h-full max-w-full object-contain p-4"
+                  sizes="(max-width: 768px) 90vw, (max-width: 1280px) 55vw, 700px"
                 />
               )}
             </div>

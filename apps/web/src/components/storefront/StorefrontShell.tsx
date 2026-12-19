@@ -28,6 +28,7 @@ const EMPTY_TOOL: ToolContext = {
 
 export function StorefrontShell({ children }: { children: ReactNode }) {
   const [vehicles, setVehicles] = useState<CatalogVehicle[]>([]);
+  const [vehiclesStatus, setVehiclesStatus] = useState<StorefrontValue["vehiclesStatus"]>("loading");
   const [overlay, setOverlay] = useState<OverlayState>(closedOverlay);
   const [tool, setTool] = useState<ToolContext>(EMPTY_TOOL);
   const [theme, setTheme] = useState<"light" | "dark">("light");
@@ -49,10 +50,19 @@ export function StorefrontShell({ children }: { children: ReactNode }) {
     let cancelled = false;
     apiFetch<{ data: Vehicle[] }>("/vehicles?limit=50")
       .then((response) => {
-        if (!cancelled) setVehicles(response.data ?? []);
+        if (cancelled) return;
+        if (!Array.isArray(response.data)) {
+          setVehicles([]);
+          setVehiclesStatus("error");
+          return;
+        }
+        setVehicles(response.data);
+        setVehiclesStatus("ready");
       })
       .catch(() => {
-        if (!cancelled) setVehicles([]);
+        if (cancelled) return;
+        setVehicles([]);
+        setVehiclesStatus("error");
       });
     return () => {
       cancelled = true;
@@ -77,6 +87,7 @@ export function StorefrontShell({ children }: { children: ReactNode }) {
   const value = useMemo<StorefrontValue>(
     () => ({
       vehicles,
+      vehiclesStatus,
       overlay,
       tool,
       theme,
@@ -89,7 +100,7 @@ export function StorefrontShell({ children }: { children: ReactNode }) {
       dismiss,
       toggleTheme: () => setTheme((current) => (current === "dark" ? "light" : "dark")),
     }),
-    [vehicles, overlay, tool, theme, dismiss],
+    [vehicles, vehiclesStatus, overlay, tool, theme, dismiss],
   );
 
   return (

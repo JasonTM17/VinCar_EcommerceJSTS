@@ -4,7 +4,6 @@ import { use, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AlertCircle, ArrowLeftRight, CheckCircle2, ImagePlus, Loader2, X } from "lucide-react";
-import { upload } from "@vercel/blob/client";
 import { apiFetch } from "@/lib/api";
 import { apiErrorMessageVi } from "@/lib/api-error-vi";
 import { STORAGE_KEYS } from "@/lib/storage-keys";
@@ -164,6 +163,9 @@ export default function TradeInPage({
         return;
       }
       const pathname = `trade-in/${key}.${extensionForImageType(detected)}`;
+      // The Blob client is substantial and is only needed after a valid file
+      // is selected; keep it out of the initial trade-in route bundle.
+      const { upload } = await import("@vercel/blob/client");
       const result = await upload(pathname, file, {
         access: "public",
         handleUploadUrl: "/api/uploads/trade-in",

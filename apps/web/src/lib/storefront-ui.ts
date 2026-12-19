@@ -44,6 +44,8 @@ export type ShowcaseSort = "featured" | "price-asc" | "price-desc" | "range";
 const cover = (name: string) => ({
   image: `/assets/cars/covers/cover-${name}-1920w.webp`,
   srcSet: [
+    `/assets/cars/covers/cover-${name}-960w.webp 960w`,
+    `/assets/cars/covers/cover-${name}-1280w.webp 1280w`,
     `/assets/cars/covers/cover-${name}-1920w.webp 1920w`,
     `/assets/cars/covers/cover-${name}-2560w.webp 2560w`,
     `/assets/cars/covers/cover-${name}-3840w.webp 3840w`,

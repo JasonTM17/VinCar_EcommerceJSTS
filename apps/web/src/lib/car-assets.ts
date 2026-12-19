@@ -281,6 +281,46 @@ export function getCarImage(slug: string): string {
   return getEditorialVehicle(slug)?.cardImage ?? CATALOG_CARD_IMAGES[slug] ?? BRAND_MARK_IMAGE;
 }
 
+// Same-model/same-color smaller renditions already shipped in the catalog.
+// Keeping these as srcSet candidates lets small screens avoid decoding a 4K
+// image without changing the vehicle, paint, or art direction.
+const STUDIO_CARD_EQUIVALENTS: Readonly<Record<string, string>> = {
+  "/assets/cars/studio-4k/lv-5-suv-pearl.webp": "/assets/cars/catalog-32/lv-5-suv-pearl.webp",
+  "/assets/cars/studio-4k/lv-7-prestige-pearl.webp": "/assets/cars/catalog-32/lv-7-prestige-pearl.webp",
+  "/assets/cars/studio-4k/lv-cargo-v9-pearl.webp": "/assets/cars/catalog-32/lv-cargo-v9-pearl.webp",
+  "/assets/cars/studio-4k/lv-city-h3-pearl.webp": "/assets/cars/catalog-32/lv-city-h3-pearl.webp",
+  "/assets/cars/studio-4k/lv-mini-m4-pearl.webp": "/assets/cars/catalog-32/lv-mini-m4-pearl.webp",
+  "/assets/cars/studio-4k/lv-sedan-s3-pearl.webp": "/assets/cars/catalog-32/lv-sedan-s3-pearl.webp",
+  "/assets/cars/studio-4k/lv-sport-gt-pearl.webp": "/assets/cars/catalog-32/lv-sport-gt-pearl.webp",
+  "/assets/cars/studio-4k/lv-urban-c5-pearl.webp": "/assets/cars/catalog-32/lv-urban-c5-pearl.webp",
+};
+
+const RESPONSIVE_COVER_BASES = new Set([
+  "/assets/cars/covers/cover-offer",
+  "/assets/cars/covers/cover-sedan-s3",
+  "/assets/cars/covers/cover-prestige",
+  "/assets/cars/covers/cover-trail-x7",
+  "/assets/cars/covers/cover-warranty",
+]);
+
+/** Responsive candidates for local catalog art; remote/unknown URLs stay untouched. */
+export function getResponsiveImageSrcSet(src: string): string | undefined {
+  const studioSmall = STUDIO_CARD_EQUIVALENTS[src];
+  if (studioSmall) return `${studioSmall} 1920w, ${src} 3840w`;
+
+  const suffix = "-1920w.webp";
+  if (!src.startsWith("/assets/cars/covers/cover-") || !src.endsWith(suffix)) return undefined;
+  const base = src.slice(0, -suffix.length);
+  if (!RESPONSIVE_COVER_BASES.has(base)) return undefined;
+  return [
+    `${base}-960w.webp 960w`,
+    `${base}-1280w.webp 1280w`,
+    `${src} 1920w`,
+    `${base}-2560w.webp 2560w`,
+    `${base}-3840w.webp 3840w`,
+  ].join(", ");
+}
+
 /** Prefer the catalog-owned image when the full Vehicle payload is available;
  * retain the slug mapping for older/partial responses and slug-only surfaces. */
 export function getVehicleCardImage(vehicle: {

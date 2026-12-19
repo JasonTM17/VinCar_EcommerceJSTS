@@ -6,13 +6,13 @@ import type { TableColumnsType } from "antd";
 import { DownloadOutlined } from "@ant-design/icons";
 import { apiFetch } from "@/lib/api";
 import { apiErrorMessageVi } from "@/lib/api-error-vi";
+import { downloadCsvFile } from "@/lib/csv";
 import { SellerGuard } from "@/app/seller/SellerGuard";
 import { TableEmpty } from "@/components/admin/antd/TableEmpty";
 import {
   DealerScopeGate,
   isSellerScopeBlocked,
   buildSellingPath,
-  downloadCsvFile,
   monthLabel,
   sellerToken,
   statusTag,

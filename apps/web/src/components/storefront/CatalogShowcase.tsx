@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { getDisplayColorName, getShowcaseCarImage } from "@/lib/car-assets";
+import { getDisplayColorName, getResponsiveImageSrcSet, getShowcaseCarImage } from "@/lib/car-assets";
 import {
   DERIVED_COLOR_IMAGE_DESCRIPTION,
   DERIVED_COLOR_IMAGE_LABEL,
@@ -222,6 +222,8 @@ export function CatalogShowcase() {
                   <div className="relative aspect-[16/9] w-full">
                     <img
                       src={card.image}
+                      srcSet={getResponsiveImageSrcSet(card.image)}
+                      sizes="(max-width: 640px) 90vw, (max-width: 1280px) 45vw, 30vw"
                       alt={isDerivedColorImage(card.image) ? `${card.name} — ảnh catalog minh họa màu` : card.name}
                       width={960}
                       height={535}

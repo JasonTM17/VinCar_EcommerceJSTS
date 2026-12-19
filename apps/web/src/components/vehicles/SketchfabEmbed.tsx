@@ -8,6 +8,8 @@ export type SketchfabEmbedProps = {
   className?: string;
   onLoad?: () => void;
   onError?: () => void;
+  /** The parent controls when the frame enters the viewport. */
+  loading?: "eager" | "lazy";
 };
 
 const externalLinkProps = {
@@ -20,7 +22,7 @@ const externalLinkProps = {
  * fallback link for networks that block third-party frames. The parent must
  * provide a sized, relative container; the viewer never autoplays by itself.
  */
-export function SketchfabEmbed({ config, className = "", onLoad, onError }: SketchfabEmbedProps) {
+export function SketchfabEmbed({ config, className = "", onLoad, onError, loading = "lazy" }: SketchfabEmbedProps) {
   return (
     <div
       className={`flex h-full min-h-0 flex-col overflow-hidden bg-[#0B0B0C] text-[#F5F3EE] ${className}`}
@@ -33,7 +35,7 @@ export function SketchfabEmbed({ config, className = "", onLoad, onError }: Sket
           className="absolute inset-0 h-full w-full border-0"
           allow="autoplay; fullscreen; xr-spatial-tracking"
           allowFullScreen
-          loading="lazy"
+          loading={loading}
           onLoad={onLoad}
           onError={onError}
           data-sketchfab-iframe

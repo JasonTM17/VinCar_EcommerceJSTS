@@ -209,7 +209,9 @@ test("every seeded catalog slug resolves to its own existing local card image", 
 
 test("vehicle cards prefer API catalog imagery and retain the slug-only fallback", () => {
   const source = readFileSync(new URL("../components/vehicles/VehicleCard.tsx", import.meta.url), "utf8");
-  assert.match(source, /src=\{getVehicleCardImage\(vehicle\)\}/);
+  assert.match(source, /const cardImage = getVehicleCardImage\(vehicle\)/);
+  assert.match(source, /src=\{cardImage\}/);
+  assert.match(source, /srcSet=\{cardSrcSet\}/);
   const apiImage = "/assets/cars/catalog-32/lv-pickup-p6-silver.webp";
   assert.equal(getVehicleCardImage({ slug: "lv-pickup-p6", cardImage: apiImage }), apiImage);
   assert.equal(

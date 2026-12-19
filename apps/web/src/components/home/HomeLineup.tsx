@@ -1,9 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useMemo, useState } from "react";
 import Link from "next/link";
 import { ArrowUpRight, BatteryCharging, Calendar, Gauge, Users, Weight } from "lucide-react";
-import { apiFetch, type Vehicle, type VehicleTrim } from "@/lib/api";
 import {
   EDITORIAL_VEHICLES,
   FLAGSHIP_SLUGS,
@@ -12,6 +11,7 @@ import {
   isShowroomVehicle,
 } from "@/lib/car-assets";
 import { formatVND } from "@/lib/formatters";
+import { useStorefront } from "@/components/storefront/storefront-context";
 
 type CategoryFilter = "ALL" | "SPORT" | "URBAN_SUV" | "MPV" | "MINI_VAN";
 
@@ -33,7 +33,7 @@ function matchCategory(slug: string, filter: CategoryFilter): boolean {
 }
 
 /** Lowest trim base price as bigint, or null when the model has no usable trim price. */
-function lowestTrimPriceVnd(trims: VehicleTrim[]): bigint | null {
+function lowestTrimPriceVnd(trims: ReadonlyArray<{ basePriceVnd: string }>): bigint | null {
   let lowest: bigint | null = null;
   for (const trim of trims) {
     try {
@@ -47,37 +47,34 @@ function lowestTrimPriceVnd(trims: VehicleTrim[]): bigint | null {
 }
 
 export function HomeLineup() {
-  const [vehicles, setVehicles] = useState<Vehicle[]>([]);
-  const [priceError, setPriceError] = useState(false);
+  const { vehicles, vehiclesStatus } = useStorefront();
   const [filter, setFilter] = useState<CategoryFilter>("ALL");
+  const priceError = vehiclesStatus === "error";
 
-  useEffect(() => {
-    apiFetch<{ data: Vehicle[] }>("/vehicles?limit=50")
-      .then((res) => {
-        if (Array.isArray(res?.data)) setVehicles(res.data);
-        else setPriceError(true);
-      })
-      .catch(() => setPriceError(true));
-  }, []);
+  const bySlug = useMemo(
+    () => new Map(vehicles.filter((v) => isShowroomVehicle(v.slug)).map((v) => [v.slug, v])),
+    [vehicles],
+  );
 
-  const bySlug = new Map(vehicles.filter((v) => isShowroomVehicle(v.slug)).map((v) => [v.slug, v]));
-
-  const showcaseList = FLAGSHIP_SLUGS.map((slug) => {
-    const live = bySlug.get(slug);
-    const ed = getEditorialVehicle(slug)!;
-    return {
-      slug,
-      name: ed.displayName,
-      categoryLabel: ed.posterCategoryLabel,
-      tagline: ed.posterSummary,
-      image: getCarImage(slug),
-      priceVnd: live ? lowestTrimPriceVnd(live.trims) : null,
-      seats: live?.seats ?? ed.passengerCapacity,
-      payloadKg: ed.payloadKg,
-      rangeKm: Math.max(ed.rangeKm, ...(live?.trims.map((t) => t.rangeKm || 0) ?? [0])),
-      powerHp: ed.powerHp,
-    };
-  }).filter((item) => matchCategory(item.slug, filter));
+  const showcaseList = useMemo(
+    () => FLAGSHIP_SLUGS.map((slug) => {
+      const live = bySlug.get(slug);
+      const ed = getEditorialVehicle(slug)!;
+      return {
+        slug,
+        name: ed.displayName,
+        categoryLabel: ed.posterCategoryLabel,
+        tagline: ed.posterSummary,
+        image: getCarImage(slug),
+        priceVnd: live ? lowestTrimPriceVnd(live.trims) : null,
+        seats: live?.seats ?? ed.passengerCapacity,
+        payloadKg: ed.payloadKg,
+        rangeKm: Math.max(ed.rangeKm, ...(live?.trims.map((t) => t.rangeKm || 0) ?? [0])),
+        powerHp: ed.powerHp,
+      };
+    }).filter((item) => matchCategory(item.slug, filter)),
+    [bySlug, filter],
+  );
 
   return (
     <section id="lineup" className="bg-white text-slate-900 py-20 px-6 lg:px-16 border-b border-slate-200/80 scroll-mt-16">

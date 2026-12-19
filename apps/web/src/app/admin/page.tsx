@@ -33,7 +33,7 @@ import { CockpitRatioChip } from "@/components/admin/cockpit/CockpitRatioChip";
 import { DarkTrendChart } from "@/components/admin/cockpit/DarkTrendChart";
 import { StatusDotChip } from "@/components/admin/cockpit/StatusDotChip";
 import { CsvDownloadButton } from "@/components/finance/CsvDownloadButton";
-import { downloadCsvFile } from "@/app/seller/_shared";
+import { downloadCsvFile } from "@/lib/csv";
 
 type Order = {
   id: string;

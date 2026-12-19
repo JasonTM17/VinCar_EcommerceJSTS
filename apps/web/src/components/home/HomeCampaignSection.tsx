@@ -34,6 +34,7 @@ const HIGHLIGHTS = [
 
 export function HomeCampaignSection() {
   const filmRef = useRef<HTMLVideoElement>(null);
+  const userPausedRef = useRef(false);
   const [playing, setPlaying] = useState(false);
   const [muted, setMuted] = useState(true);
 
@@ -41,20 +42,68 @@ export function HomeCampaignSection() {
     const film = filmRef.current;
     if (!film) return;
     film.muted = true;
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      film.pause();
-      setPlaying(false);
-      return;
+    const motionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const saveData = Boolean((navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData);
+    let motionAllowed = !motionQuery.matches;
+    let inView = false;
+
+    // preload="none" keeps the 4 MB film out of the initial homepage load.
+    // Only an approaching viewport (or an explicit play click) may fetch it.
+    const playIfAllowed = () => {
+      if (!inView || !motionAllowed || saveData || userPausedRef.current) return;
+      void film.play().then(() => setPlaying(true)).catch(() => setPlaying(false));
+    };
+    const onMotionChange = () => {
+      motionAllowed = !motionQuery.matches;
+      if (!motionAllowed) {
+        film.pause();
+        setPlaying(false);
+      } else {
+        playIfAllowed();
+      }
+    };
+    motionQuery.addEventListener("change", onMotionChange);
+
+    if (!("IntersectionObserver" in window)) {
+      inView = true;
+      playIfAllowed();
+      return () => {
+        motionQuery.removeEventListener("change", onMotionChange);
+        film.pause();
+      };
     }
-    void film.play().then(() => setPlaying(true)).catch(() => setPlaying(false));
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[0];
+        if (!entry) return;
+        inView = entry.isIntersecting;
+        if (inView) {
+          playIfAllowed();
+        } else {
+          // Automatic pausing does not count as a user pause: returning to the
+          // film may resume it, while an explicit pause remains respected.
+          film.pause();
+          setPlaying(false);
+        }
+      },
+      { rootMargin: "200px 0px" },
+    );
+    observer.observe(film);
+    return () => {
+      observer.disconnect();
+      motionQuery.removeEventListener("change", onMotionChange);
+      film.pause();
+    };
   }, []);
 
   function togglePlay() {
     const film = filmRef.current;
     if (!film) return;
     if (film.paused) {
+      userPausedRef.current = false;
       void film.play().then(() => setPlaying(true)).catch(() => {});
     } else {
+      userPausedRef.current = true;
       film.pause();
       setPlaying(false);
     }
@@ -171,11 +220,10 @@ export function HomeCampaignSection() {
           <div className="relative lg:col-span-7 overflow-hidden rounded-b-3xl bg-black lg:rounded-b-none lg:rounded-r-3xl">
             <video
               ref={filmRef}
-              autoPlay
               muted
               loop
               playsInline
-              preload="metadata"
+              preload="none"
               poster={CAMPAIGN_ASSETS.video.poster}
               aria-label="Phim giới thiệu Lạc Việt EV"
               onPlay={() => setPlaying(true)}

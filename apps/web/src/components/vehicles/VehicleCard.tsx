@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { ArrowUpRight } from "lucide-react";
 import { type Vehicle } from "@/types";
-import { getDisplayVehicleName, getEditorialVehicle, getVehicleCardImage, isVehicleAssetSlug } from "@/lib/car-assets";
+import { getDisplayVehicleName, getEditorialVehicle, getResponsiveImageSrcSet, getVehicleCardImage, isVehicleAssetSlug } from "@/lib/car-assets";
 import { formatVND } from "@/lib/formatters";
 import { VehicleSpecsStrip } from "./VehicleSpecsStrip";
 
@@ -15,6 +15,8 @@ export function VehicleCard({ vehicle }: VehicleCardProps) {
   const minTrim = vehicle.trims[0];
   const minPrice = minTrim?.basePriceVnd ? formatVND(minTrim.basePriceVnd) : "0 ₫";
   const maxRange = Math.max(editorial?.rangeKm ?? 0, ...vehicle.trims.map((t) => t.rangeKm), 0);
+  const cardImage = getVehicleCardImage(vehicle);
+  const cardSrcSet = getResponsiveImageSrcSet(cardImage);
 
   return (
     <div className="bg-white rounded-3xl border border-slate-200 overflow-hidden shadow-sm hover:border-[#0066CC] hover:shadow-xl transition-all duration-300 flex flex-col group">
@@ -29,7 +31,9 @@ export function VehicleCard({ vehicle }: VehicleCardProps) {
           {vehicle.seats} chỗ{editorial ? ` • ${editorial.payloadKg} kg` : ""}
         </span>
         <img
-          src={getVehicleCardImage(vehicle)}
+          src={cardImage}
+          srcSet={cardSrcSet}
+          sizes="(max-width: 640px) 90vw, (max-width: 1024px) 45vw, 30vw"
           alt={displayName}
           width={960}
           height={535}

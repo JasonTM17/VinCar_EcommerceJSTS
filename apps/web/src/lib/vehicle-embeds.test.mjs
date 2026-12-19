@@ -108,6 +108,31 @@ test("viewer mode switch stays clear of the expanded attribution panel", () => {
   assert.doesNotMatch(src, /absolute bottom-24 left-1\/2 z-30/);
 });
 
+test("only the intersection-gated paint stage opts into eager iframe loading", () => {
+  const embed = readFileSync(new URL("../components/vehicles/SketchfabEmbed.tsx", import.meta.url), "utf8");
+  const stage = readFileSync(new URL("../components/vehicles/SketchfabPaintStage.tsx", import.meta.url), "utf8");
+  const turntable = readFileSync(new URL("../components/vehicles/VehicleTurntable.tsx", import.meta.url), "utf8");
+  assert.match(embed, /loading = "lazy"/, "direct embeds must remain lazy by default");
+  assert.match(embed, /loading=\{loading\}/);
+  assert.match(stage, /loading="eager"/, "the parent observer already gates this frame");
+  assert.match(turntable, /<SketchfabEmbed config=\{sketchfabEmbed\} className="absolute inset-0" \/>/,
+    "the detail turntable must not become an offscreen eager viewer");
+});
+
+test("viewer warmup stays gated and keeps the poster visible during loading", () => {
+  const src = readFileSync(new URL("../components/vehicles/SketchfabPaintStage.tsx", import.meta.url), "utf8");
+  assert.match(src, /SKETCHFAB_MOUNT_ROOT_MARGIN = "600px 0px"/);
+  assert.match(src, /rootMargin: SKETCHFAB_MOUNT_ROOT_MARGIN/);
+  assert.match(src, /detected && !saveData && viewMode === "3d"/);
+  assert.match(src, /rel="preconnect" href="https:\/\/sketchfab\.com"/);
+  assert.match(src, /const showPoster = !showViewer \|\| !loaded;/);
+  assert.doesNotMatch(src, /const showPoster = !showViewer \|\| !shouldMount;/);
+  assert.match(src, /inert=\{!loaded\}/, "a hidden loading frame must not take keyboard focus");
+  assert.match(src, /absolute inset-x-3 top-14 z-20/, "the compact status must stay visible near the mode switch");
+  assert.doesNotMatch(src, /bg-\[#111216\]\/95/, "loading must not cover the poster with an opaque panel");
+  assert.doesNotMatch(src, /autostart=1|[?&]preload=1/, "warmup must not force model or texture downloads");
+});
+
 test("embed config stays a pure data module", () => {
   const src = readFileSync(new URL("./vehicle-embeds.ts", import.meta.url), "utf8");
   assert.doesNotMatch(src, /from ["'](?:react|three)["']/);
