@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { ArrowUpRight } from "lucide-react";
 import { type Vehicle } from "@/types";
-import { getCarImage, getDisplayVehicleName, getEditorialVehicle, isVehicleAssetSlug } from "@/lib/car-assets";
+import { getDisplayVehicleName, getEditorialVehicle, getVehicleCardImage, isVehicleAssetSlug } from "@/lib/car-assets";
 import { formatVND } from "@/lib/formatters";
 import { VehicleSpecsStrip } from "./VehicleSpecsStrip";
 
@@ -29,7 +29,7 @@ export function VehicleCard({ vehicle }: VehicleCardProps) {
           {vehicle.seats} chỗ{editorial ? ` • ${editorial.payloadKg} kg` : ""}
         </span>
         <img
-          src={getCarImage(vehicle.slug)}
+          src={getVehicleCardImage(vehicle)}
           alt={displayName}
           width={960}
           height={535}

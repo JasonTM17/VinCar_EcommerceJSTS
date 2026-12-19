@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
+import { existsSync, readFileSync } from "node:fs";
 import test from "node:test";
 
 const ui = await import("./storefront-ui.ts");
 const { serializeVehicle } = await import("../../../api/src/catalog/serialize-vehicle.ts");
 const { formatVND } = await import("./formatters.ts");
-const { getCarImage, getHeroBannerImage, getDisplayColorName, BRAND_MARK_IMAGE } = await import("./car-assets.ts");
+const { getCarImage, getVehicleCardImage, getHeroBannerImage, getDisplayColorName, BRAND_MARK_IMAGE } = await import("./car-assets.ts");
 
 test("hero campaigns stay in branch order and point at the cover srcset", () => {
   assert.deepEqual(ui.HERO_CAMPAIGN_IDS, ["offer", "sedan-s3", "prestige", "trail-x7", "warranty"]);
@@ -181,6 +182,46 @@ test("a chat failure still resolves to the deterministic consult reply", () => {
 
 test("unknown vehicle imagery falls back to the neutral brand mark, never another model", () => {
   assert.equal(getCarImage("not-a-catalog-model"), BRAND_MARK_IMAGE);
+});
+
+test("every seeded catalog slug resolves to its own existing local card image", () => {
+  const expected = {
+    "lv-trail-x7": "/assets/cars/covers/cover-trail-x7-1920w.webp",
+    "lv-7-prestige": "/assets/cars/studio-4k/lv-7-prestige-pearl.webp",
+    "lv-pickup-p6": "/assets/cars/catalog-32/lv-pickup-p6-titanium.webp",
+    "lv-sedan-s3": "/assets/cars/studio-4k/lv-sedan-s3-pearl.webp",
+    "lv-city-h3": "/assets/cars/studio-4k/lv-city-h3-pearl.webp",
+    "lv-cargo-v9": "/assets/cars/lv-cargo-v9.webp",
+    "lv-7-mpv": "/assets/cars/lv-7-mpv.webp",
+    "lv-sedan-s8": "/assets/cars/covers/cover-family.webp",
+    "lv-sport-gt": "/assets/cars/lv-sport-gt.webp",
+    "lv-5-suv": "/assets/cars/lv-5-suv.webp",
+    "lv-urban-c5": "/assets/cars/lv-urban-c5.webp",
+    "lv-mini-m4": "/assets/cars/lv-mini-m4.webp",
+  };
+  for (const [slug, image] of Object.entries(expected)) {
+    assert.equal(getCarImage(slug), image, slug);
+    assert.notEqual(image, BRAND_MARK_IMAGE, slug);
+    assert.ok(existsSync(new URL(`../../public${image}`, import.meta.url)), `${slug}: missing ${image}`);
+  }
+});
+
+test("vehicle cards prefer API catalog imagery and retain the slug-only fallback", () => {
+  const source = readFileSync(new URL("../components/vehicles/VehicleCard.tsx", import.meta.url), "utf8");
+  assert.match(source, /src=\{getVehicleCardImage\(vehicle\)\}/);
+  const apiImage = "/assets/cars/catalog-32/lv-pickup-p6-silver.webp";
+  assert.equal(getVehicleCardImage({ slug: "lv-pickup-p6", cardImage: apiImage }), apiImage);
+  assert.equal(
+    getVehicleCardImage({
+      slug: "lv-pickup-p6",
+      cardImage: "  ",
+      gallery: [{ src: " /assets/cars/catalog-32/lv-pickup-p6-black.webp " }],
+      heroImage: apiImage,
+    }),
+    "/assets/cars/catalog-32/lv-pickup-p6-black.webp",
+  );
+  assert.equal(getVehicleCardImage({ slug: "lv-pickup-p6" }), getCarImage("lv-pickup-p6"));
+  assert.equal(getVehicleCardImage({ slug: "not-a-catalog-model" }), BRAND_MARK_IMAGE);
 });
 
 test("detail hero and turntable use catalog image urls instead of the flagship fallback", () => {

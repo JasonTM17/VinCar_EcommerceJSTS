@@ -265,8 +265,33 @@ export function getRealGalleryViews(slug: string): RealPhotoView[] | null {
   return isVehicleAssetSlug(slug) ? REAL_GALLERY_VIEWS[slug] : null;
 }
 
+/** Slug-only surfaces (recommendations, CMS grids) do not receive the API's
+ * Vehicle.cardImage. Keep these non-editorial entries aligned with the catalog
+ * presentation seed so they never fall back to another model or the brand mark. */
+const CATALOG_CARD_IMAGES: Record<string, string> = {
+  "lv-city-h3": "/assets/cars/studio-4k/lv-city-h3-pearl.webp",
+  "lv-sedan-s3": "/assets/cars/studio-4k/lv-sedan-s3-pearl.webp",
+  "lv-pickup-p6": "/assets/cars/catalog-32/lv-pickup-p6-titanium.webp",
+  "lv-7-prestige": "/assets/cars/studio-4k/lv-7-prestige-pearl.webp",
+  "lv-trail-x7": "/assets/cars/covers/cover-trail-x7-1920w.webp",
+  "lv-sedan-s8": "/assets/cars/covers/cover-family.webp",
+};
+
 export function getCarImage(slug: string): string {
-  return getEditorialVehicle(slug)?.cardImage ?? BRAND_MARK_IMAGE;
+  return getEditorialVehicle(slug)?.cardImage ?? CATALOG_CARD_IMAGES[slug] ?? BRAND_MARK_IMAGE;
+}
+
+/** Prefer the catalog-owned image when the full Vehicle payload is available;
+ * retain the slug mapping for older/partial responses and slug-only surfaces. */
+export function getVehicleCardImage(vehicle: {
+  slug: string;
+  cardImage?: string | null;
+  heroImage?: string | null;
+  gallery?: ReadonlyArray<{ src: string }> | null;
+}): string {
+  const candidates = [vehicle.cardImage, vehicle.gallery?.[0]?.src, vehicle.heroImage];
+  const catalogImage = candidates.find((value) => Boolean(value?.trim()));
+  return catalogImage?.trim() || getCarImage(vehicle.slug);
 }
 
 export function getHeroBannerImage(slug: string): string {
