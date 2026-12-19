@@ -21,6 +21,14 @@ const hero: CmsBlock = {
 };
 
 const richText: CmsBlock = { type: 'rich-text', heading: 'Bảo hành pin', text: 'Pin được bảo hành 10 năm. Suy giảm vượt ngưỡng được thay miễn phí.' };
+const faq: CmsBlock = {
+  type: 'faq',
+  heading: 'Câu hỏi thường gặp',
+  items: [
+    { question: 'Pin được bảo hành bao lâu?', answer: 'Pin được bảo hành 10 năm.' },
+    { question: 'Đặt cọc giữ xe bao lâu?', answer: 'Giữ xe 48 giờ sau khi đặt cọc thành công.' },
+  ],
+};
 const image: CmsBlock = { type: 'image', url: '/img.webp', alt: 'Trạm sạc V-GREEN', caption: 'Cổng sạc 360 kW' };
 const cta: CmsBlock = { type: 'cta', title: 'Đặt cọc ngay', text: 'Giữ xe 48 giờ sau khi đặt cọc thành công.', cta: { label: 'Đặt cọc', href: '/configurator' } };
 const grid: CmsBlock = { type: 'vehicle-grid', heading: 'Dòng xe nổi bật', subheading: 'Đang mở bán', vehicles: [{ slug: 'lv-sport-gt', label: 'LV-Sport GT' }, { slug: 'lv-7-mpv' }] };
@@ -33,21 +41,26 @@ const vehicle: CatalogVehicle = {
   seats: 5,
   powertrain: 'ELECTRIC',
   brand: { name: 'Lạc Việt EV' },
+  segment: 'hieu-nang',
+  bodyStyle: 'Coupe 2 chỗ',
   trims: [
-    { name: 'Eco', basePriceVnd: 850_000_000n, rangeKm: 431 },
-    { name: 'Plus', basePriceVnd: 999_000_000n, rangeKm: 431 },
+    { name: 'Eco', basePriceVnd: 850_000_000n, rangeKm: 431, batteryKwh: '80.00', powerHp: 450, accelLabel: '3,1 giây' },
+    { name: 'Plus', basePriceVnd: 999_000_000n, rangeKm: 431, batteryKwh: '90.00', powerHp: 450, accelLabel: '3,1 giây' },
   ],
 };
 
 describe('cmsBlockParagraphs', () => {
-  it('extracts text from every supported block type', () => {
-    const paragraphs = cmsBlockParagraphs([hero, richText, image, cta, grid]);
-    expect(paragraphs).toHaveLength(5);
+  it('extracts text from every supported block type, including each FAQ item', () => {
+    const paragraphs = cmsBlockParagraphs([hero, richText, faq, image, cta, grid]);
+    expect(paragraphs).toHaveLength(7);
     expect(paragraphs[0]).toContain('Chính sách bảo hành');
     expect(paragraphs[1]).toContain('Pin được bảo hành');
-    expect(paragraphs[2]).toContain('Cổng sạc 360 kW');
+    expect(paragraphs[2]).toContain('Pin được bảo hành bao lâu?');
+    expect(paragraphs[2]).toContain('Pin được bảo hành 10 năm.');
     expect(paragraphs[3]).toContain('Giữ xe 48 giờ');
-    expect(paragraphs[4]).toContain('LV-Sport GT');
+    expect(paragraphs[4]).toContain('Cổng sạc 360 kW');
+    expect(paragraphs[5]).toContain('Giữ xe 48 giờ');
+    expect(paragraphs[6]).toContain('LV-Sport GT');
   });
 
   it('drops blocks that carry no indexable text', () => {
@@ -62,6 +75,20 @@ describe('vehicleFactSheet', () => {
     expect(sheet).toContain('LV-Sport GT — phân khúc C-SUV, 5 chỗ');
     expect(sheet).toContain('Eco giá từ 850.000.000 ₫, tầm di chuyển 431 km');
     expect(sheet).toContain('Plus giá từ 999.000.000 ₫');
+    expect(sheet).toContain('Định vị: nhóm sử dụng hieu-nang (hiệu năng), kiểu dáng Coupe 2 chỗ.');
+    expect(sheet).toContain('pin 80.00 kWh, công suất 450 HP, tăng tốc 3,1 giây');
+  });
+
+  it('omits optional presentation and trim details when catalog fields are absent', () => {
+    const sheet = vehicleFactSheet({
+      ...vehicle,
+      segment: null,
+      bodyStyle: null,
+      trims: [{ name: 'Eco', basePriceVnd: 850_000_000n, rangeKm: 431 }],
+    });
+    expect(sheet).not.toContain('Định vị:');
+    expect(sheet).not.toContain('công suất');
+    expect(sheet).not.toContain('tăng tốc');
   });
 
   it('lists distinct exterior colors across trims with the lowest surcharge', () => {

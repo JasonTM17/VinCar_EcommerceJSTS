@@ -27,6 +27,34 @@ const RESYNC_BACKOFF_MS = 10_000;
 const BUILTIN_SUPPORT_KEY = 'support-facts';
 const CMS_HREF_PREFIX = '/cms/';
 
+function abortError(): Error {
+  const error = new Error('The operation was aborted');
+  error.name = 'AbortError';
+  return error;
+}
+
+function throwIfAborted(signal?: AbortSignal): void {
+  if (signal?.aborted) throw abortError();
+}
+
+/** Cancel only this caller's wait. Shared cache reads and index writes must
+ * continue for other callers and leave the cache in a coherent state. */
+async function raceWithSignal<T>(operation: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return operation;
+  throwIfAborted(signal);
+  let onAbort: (() => void) | undefined;
+  const aborted = new Promise<never>((_, reject) => {
+    onAbort = () => reject(abortError());
+    signal.addEventListener('abort', onAbort, { once: true });
+    if (signal.aborted) onAbort();
+  });
+  try {
+    return await Promise.race([operation, aborted]);
+  } finally {
+    if (onAbort) signal.removeEventListener('abort', onAbort);
+  }
+}
+
 interface DocDraft {
   sourceType: 'cms' | 'vehicle' | 'builtin';
   sourceKey: string;
@@ -85,9 +113,12 @@ export class RagIndexService implements OnModuleInit, OnModuleDestroy {
     return next;
   }
 
-  async retrieve(query: string, topK: number = RAG_TOP_K): Promise<RankedChunk[]> {
-    await this.ensureFresh();
-    const chunks = await this.loadCache();
+  async retrieve(query: string, topK: number = RAG_TOP_K, signal?: AbortSignal): Promise<RankedChunk[]> {
+    throwIfAborted(signal);
+    await this.ensureFresh(signal);
+    throwIfAborted(signal);
+    const chunks = await raceWithSignal(this.loadCache(), signal);
+    throwIfAborted(signal);
     if (chunks.length === 0) return [];
     return rankChunks(query, chunks, this.df, topK);
   }
@@ -164,21 +195,23 @@ export class RagIndexService implements OnModuleInit, OnModuleDestroy {
   /**
    * TTL reconciliation — the safety net for sources without lifecycle events
    * (catalog edits). Single-flight and serialized against CMS event writers.
-   * Never rejects: on failure it backs off and retrieval continues with
-   * whatever is cached, so the chat path degrades to the rule engine, never
-   * to an error.
+   * Ordinary failures back off and retrieval continues with whatever is
+   * cached, so the chat path degrades to the rule engine. A caller AbortSignal
+   * cancels only that caller's wait; the shared sync continues for other users.
    */
-  private async ensureFresh(): Promise<void> {
+  private async ensureFresh(signal?: AbortSignal): Promise<void> {
+    throwIfAborted(signal);
     if (Date.now() - this.lastSyncAt <= RAG_REINDEX_TTL_MS) return;
-    if (this.inflight) return this.inflight;
-    this.inflight = this.runExclusive(() => this.syncAll())
-      .catch(() => {
-        this.lastSyncAt = Date.now() - RAG_REINDEX_TTL_MS + RESYNC_BACKOFF_MS;
-      })
-      .finally(() => {
-        this.inflight = null;
-      });
-    return this.inflight;
+    if (!this.inflight) {
+      this.inflight = this.runExclusive(() => this.syncAll())
+        .catch(() => {
+          this.lastSyncAt = Date.now() - RAG_REINDEX_TTL_MS + RESYNC_BACKOFF_MS;
+        })
+        .finally(() => {
+          this.inflight = null;
+        });
+    }
+    await raceWithSignal(this.inflight, signal);
   }
 
   private async syncAll(): Promise<void> {
@@ -214,6 +247,8 @@ export class RagIndexService implements OnModuleInit, OnModuleDestroy {
           category: true,
           seats: true,
           powertrain: true,
+          segment: true,
+          bodyStyle: true,
           brand: { select: { name: true } },
           trims: {
             orderBy: [{ basePriceVnd: 'asc' }, { rangeKm: 'desc' }],
@@ -221,6 +256,9 @@ export class RagIndexService implements OnModuleInit, OnModuleDestroy {
               name: true,
               basePriceVnd: true,
               rangeKm: true,
+              batteryKwh: true,
+              powerHp: true,
+              accelLabel: true,
               colors: { select: { name: true, surchargeVnd: true } },
             },
           },

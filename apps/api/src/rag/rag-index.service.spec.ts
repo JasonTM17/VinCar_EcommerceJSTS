@@ -145,6 +145,41 @@ describe('RagIndexService', () => {
     expect(storedChunks[0].embedding).toEqual(embedText(storedChunks[0].content));
   });
 
+  it('honors an already-aborted signal without reading any sources', async () => {
+    const { service, raw } = makeService({ vehicles: [vf7] });
+    const controller = new AbortController();
+    controller.abort();
+
+    await expect(service.retrieve('LV-Sport GT', 4, controller.signal)).rejects.toMatchObject({ name: 'AbortError' });
+    expect(raw.cmsPage.findMany).not.toHaveBeenCalled();
+    expect(raw.vehicleModel.findMany).not.toHaveBeenCalled();
+  });
+
+  it('lets one caller abort its wait without cancelling the shared reindex', async () => {
+    const { service, raw } = makeService({ vehicles: [vf7] });
+    const controller = new AbortController();
+    const original = raw.$transaction.getMockImplementation()!;
+    let markWriteStarted!: () => void;
+    let releaseWrite!: () => void;
+    const writeStarted = new Promise<void>((resolve) => { markWriteStarted = resolve; });
+    const writeBlocked = new Promise<void>((resolve) => { releaseWrite = resolve; });
+    raw.$transaction.mockImplementationOnce(async (...args: Parameters<typeof raw.$transaction>) => {
+      markWriteStarted();
+      await writeBlocked;
+      return original(...args);
+    });
+
+    const abortedCaller = service.retrieve('LV-Sport GT', 4, controller.signal);
+    await writeStarted;
+    const concurrentCaller = service.retrieve('LV-Sport GT', 4);
+    controller.abort();
+
+    await expect(abortedCaller).rejects.toMatchObject({ name: 'AbortError' });
+    releaseWrite();
+    await expect(concurrentCaller).resolves.toEqual(expect.any(Array));
+    expect(raw.$transaction).toHaveBeenCalledTimes(2);
+  });
+
   it('skips the chunk rewrite when the document hash is unchanged', async () => {
     const vehicleHash = contentHash(paragraphsToChunks([vehicleFactSheet(vf7)]).join('\u0000'));
     const builtinHash = contentHash(paragraphsToChunks([builtinSupportFacts()]).join('\u0000'));

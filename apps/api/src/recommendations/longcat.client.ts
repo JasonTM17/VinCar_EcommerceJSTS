@@ -38,6 +38,8 @@ export class LongCatClient {
                 'Extract only explicit vehicle-shopping preferences from the user message.',
                 'Return exactly one JSON object and no markdown or surrounding prose.',
                 'Allowed optional keys: maxBudgetVnd (positive integer VND, trim base-price ceiling), minRangeKm (positive integer), minSeats (positive integer), category (exact member of allowed categories), powertrain (exact member of allowed powertrains).',
+                'Monthly installment cash flow such as "5 triệu mỗi tháng" or "5 million/month" is not maxBudgetVnd. Seat phrases include "6 người" and "chỗ ngồi cho 7 người". Compound amounts are additive: "1 tỷ 200 triệu" means 1200000000 and "1 tỷ 5" means 1500000000; dot-grouped full VND is valid.',
+                'Respect direction words. The schema supports only a budget ceiling and minimum range: omit floor-only budgets and ceiling-only ranges instead of inverting them. Return {} when no supported hard constraint is explicit.',
                 'Omit keys the user did not clearly request. Do not add any other keys, explanations, vehicle names, prices, ranges, or specifications.',
                 `Allowed categories: ${JSON.stringify(supported.categories)}.`,
                 `Allowed powertrains: ${JSON.stringify(supported.powertrains)}.`,

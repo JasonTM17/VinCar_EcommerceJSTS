@@ -28,10 +28,15 @@ export interface CatalogVehicle {
   seats: number;
   powertrain: string;
   brand: { name: string };
+  segment?: string | null;
+  bodyStyle?: string | null;
   trims: ReadonlyArray<{
     name: string;
     basePriceVnd: bigint;
     rangeKm: number;
+    batteryKwh?: string | number | { toString(): string } | null;
+    powerHp?: number | null;
+    accelLabel?: string | null;
     colors?: ReadonlyArray<{ name: string; surchargeVnd?: bigint | number }>;
   }>;
 }

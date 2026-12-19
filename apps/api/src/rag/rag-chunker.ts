@@ -29,6 +29,11 @@ export function cmsBlockParagraphs(blocks: readonly CmsBlock[]): string[] {
       case 'rich-text':
         paragraphs.push(joinLines(block.heading, block.text));
         break;
+      case 'faq':
+        for (const item of block.items) {
+          paragraphs.push(joinLines(block.heading, item.question, item.answer));
+        }
+        break;
       case 'image':
         paragraphs.push(joinLines(block.alt, block.caption));
         break;
@@ -46,9 +51,26 @@ export function cmsBlockParagraphs(blocks: readonly CmsBlock[]): string[] {
 }
 
 /** Deterministic Vietnamese fact sheet; catalog rows are the source of truth. */
+const SEGMENT_LABELS: Readonly<Record<string, string>> = {
+  'do-thi': 'đô thị',
+  'pho-thong': 'phổ thông',
+  'gia-dinh': 'gia đình',
+  'hieu-nang': 'hiệu năng',
+  'doanh-nghiep': 'doanh nghiệp',
+};
+
 export function vehicleFactSheet(vehicle: CatalogVehicle): string {
   const trims = vehicle.trims
-    .map((trim) => `${trim.name} giá từ ${formatVnd(trim.basePriceVnd)} ₫, tầm di chuyển ${trim.rangeKm} km`)
+    .map((trim) => {
+      const base = `${trim.name} giá từ ${formatVnd(trim.basePriceVnd)} ₫, tầm di chuyển ${trim.rangeKm} km`;
+      const details: string[] = [];
+      if (trim.batteryKwh !== undefined && trim.batteryKwh !== null) {
+        details.push(`pin ${String(trim.batteryKwh)} kWh`);
+      }
+      if (trim.powerHp !== undefined && trim.powerHp !== null) details.push(`công suất ${trim.powerHp} HP`);
+      if (trim.accelLabel) details.push(`tăng tốc ${trim.accelLabel}`);
+      return details.length > 0 ? `${base} (${details.join(', ')})` : base;
+    })
     .join('; ');
   // Distinct exterior colors across trims, annotated with the lowest surcharge
   // when one applies — color availability is the most common showroom question.
@@ -64,8 +86,14 @@ export function vehicleFactSheet(vehicle: CatalogVehicle): string {
     .sort(([a], [b]) => a.localeCompare(b, 'vi'))
     .map(([name, surcharge]) => (surcharge > 0n ? `${name} (phụ thu ${formatVnd(surcharge)} ₫)` : name))
     .join(', ');
+  const segmentLabel = vehicle.segment ? SEGMENT_LABELS[vehicle.segment] ?? vehicle.segment : null;
+  const presentation = [
+    vehicle.segment ? `nhóm sử dụng ${vehicle.segment}${segmentLabel && segmentLabel !== vehicle.segment ? ` (${segmentLabel})` : ''}` : '',
+    vehicle.bodyStyle ? `kiểu dáng ${vehicle.bodyStyle}` : '',
+  ].filter(Boolean).join(', ');
   return [
     `${vehicle.name} — phân khúc ${vehicle.category}, ${vehicle.seats} chỗ, vận hành ${vehicle.powertrain}, thương hiệu ${vehicle.brand.name}.`,
+    presentation ? `Định vị: ${presentation}.` : '',
     trims.length > 0 ? `Các phiên bản đang mở bán: ${trims}.` : '',
     colors.length > 0 ? `Màu ngoại thất: ${colors}.` : '',
   ]

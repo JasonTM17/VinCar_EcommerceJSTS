@@ -1,23 +1,30 @@
 import { BadRequestException, Injectable, ServiceUnavailableException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { CHAT_EXCLUDED_MODEL_SLUGS } from '../chat/chat.constants';
 import { PrismaService } from '../prisma/prisma.service';
+import { RAG_MIN_HYBRID_SCORE } from '../rag/rag.constants';
+import { RagIndexService } from '../rag/rag-index.service';
 import {
-  InvalidPreferenceExtractionError,
   MAX_NEED_LENGTH,
   NoRecognizedPreferencesError,
   extractPreferencesLocally,
   parseVehiclePreferences,
+  type SupportedVehicleFilters,
+  type VehiclePreferences,
 } from './preferences';
 import { LongCatClient } from './longcat.client';
 
 const EXTRACTION_UNAVAILABLE = 'Vehicle recommendations are temporarily unavailable.';
 const NO_PREFERENCE_MESSAGE = 'Please include a budget, range, seating, vehicle type, or powertrain preference.';
+const RAG_RERANK_TOP_K = 8;
+const RAG_RERANK_TIMEOUT_MS = 2_000;
 
 @Injectable()
 export class RecommendationsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly longCat: LongCatClient,
+    private readonly ragIndex: RagIndexService,
   ) {}
 
   async recommend(need: string) {
@@ -27,7 +34,10 @@ export class RecommendationsService {
     }
 
     const publishedFacets = await this.prisma.vehicleModel.findMany({
-      where: { status: 'PUBLISHED' },
+      where: {
+        status: 'PUBLISHED',
+        slug: { notIn: [...CHAT_EXCLUDED_MODEL_SLUGS] },
+      },
       select: { category: true, powertrain: true },
     });
     if (publishedFacets.length === 0) return { recommendations: [] };
@@ -36,31 +46,7 @@ export class RecommendationsService {
       categories: [...new Set(publishedFacets.map((vehicle) => vehicle.category))].sort(),
       powertrains: [...new Set(publishedFacets.map((vehicle) => vehicle.powertrain))].sort(),
     };
-
-    let preferences;
-    try {
-      const extraction = await this.longCat.extractPreferences(normalizedNeed, supported);
-      preferences = parseVehiclePreferences(extraction, supported);
-    } catch (error) {
-      if (error instanceof NoRecognizedPreferencesError) {
-        throw new BadRequestException(NO_PREFERENCE_MESSAGE);
-      }
-      if (error instanceof InvalidPreferenceExtractionError) {
-        throw new ServiceUnavailableException(EXTRACTION_UNAVAILABLE);
-      }
-      if (error instanceof ServiceUnavailableException) {
-        try {
-          preferences = extractPreferencesLocally(normalizedNeed, supported);
-        } catch (localError) {
-          if (localError instanceof NoRecognizedPreferencesError) {
-            throw new BadRequestException(NO_PREFERENCE_MESSAGE);
-          }
-          throw error;
-        }
-      } else {
-        throw new ServiceUnavailableException(EXTRACTION_UNAVAILABLE);
-      }
-    }
+    const preferences = await this.extractPreferences(normalizedNeed, supported);
 
     const trimWhere: Prisma.VehicleTrimWhereInput = {
       ...(preferences.maxBudgetVnd === undefined
@@ -70,6 +56,7 @@ export class RecommendationsService {
     };
     const modelWhere: Prisma.VehicleModelWhereInput = {
       status: 'PUBLISHED',
+      slug: { notIn: [...CHAT_EXCLUDED_MODEL_SLUGS] },
       ...(preferences.category === undefined ? {} : { category: preferences.category }),
       ...(preferences.powertrain === undefined ? {} : { powertrain: preferences.powertrain }),
       ...(preferences.minSeats === undefined ? {} : { seats: { gte: preferences.minSeats } }),
@@ -99,11 +86,25 @@ export class RecommendationsService {
       orderBy: { slug: 'asc' },
     });
 
-    const ranked = vehicles.flatMap((vehicle) => {
-      const trim = vehicle.trims[0];
-      return trim ? [{ vehicle, trim }] : [];
+    const ranked = vehicles
+      .filter((vehicle) => !CHAT_EXCLUDED_MODEL_SLUGS.includes(vehicle.slug))
+      .flatMap((vehicle) => {
+        const trim = vehicle.trims[0];
+        return trim ? [{ vehicle, trim }] : [];
+      });
+    const ragScores = await this.loadRagScores(
+      normalizedNeed,
+      ranked.map(({ vehicle }) => vehicle.slug),
+    );
+    ranked.sort((a, b) => {
+      const aScore = ragScores.get(a.vehicle.slug);
+      const bScore = ragScores.get(b.vehicle.slug);
+      if (aScore !== undefined || bScore !== undefined) {
+        const difference = (bScore ?? 0) - (aScore ?? 0);
+        if (difference !== 0) return difference;
+      }
+      return compareCandidates(a, b, preferences, priceFirst);
     });
-    ranked.sort((a, b) => compareCandidates(a, b, preferences, priceFirst));
 
     return {
       recommendations: ranked.slice(0, 3).map(({ vehicle, trim }) => ({
@@ -123,6 +124,68 @@ export class RecommendationsService {
         reasonCodes: buildReasonCodes(vehicle, trim, preferences),
       })),
     };
+  }
+
+  /** LLM output is untrusted. Any unusable/empty result gets one deterministic
+   * local attempt; the legacy 400/503 mapping is preserved when both fail. */
+  private async extractPreferences(
+    need: string,
+    supported: SupportedVehicleFilters,
+  ): Promise<VehiclePreferences> {
+    let providerError: unknown;
+    try {
+      const extraction = await this.longCat.extractPreferences(need, supported);
+      return parseVehiclePreferences(extraction, supported);
+    } catch (error) {
+      providerError = error;
+    }
+
+    try {
+      return extractPreferencesLocally(need, supported);
+    } catch (localError) {
+      if (
+        localError instanceof NoRecognizedPreferencesError &&
+        (providerError instanceof NoRecognizedPreferencesError || providerError instanceof ServiceUnavailableException)
+      ) {
+        throw new BadRequestException(NO_PREFERENCE_MESSAGE);
+      }
+      throw new ServiceUnavailableException(EXTRACTION_UNAVAILABLE);
+    }
+  }
+
+  /** Confident vehicle-fact retrieval reranks only candidates that already
+   * passed every hard filter. Empty/low-score/failed/aborted retrieval preserves
+   * the legacy deterministic order and never changes the response shape. */
+  private async loadRagScores(
+    need: string,
+    slugs: readonly string[],
+  ): Promise<ReadonlyMap<string, number>> {
+    const scores = new Map<string, number>();
+    if (slugs.length === 0) return scores;
+    const allowed = new Set(slugs);
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const retrieved = await Promise.race([
+        this.ragIndex.retrieve(need, RAG_RERANK_TOP_K, controller.signal),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => {
+            controller.abort();
+            reject(new Error('RAG rerank timeout'));
+          }, RAG_RERANK_TIMEOUT_MS);
+        }),
+      ]);
+      for (const entry of retrieved) {
+        const { sourceType, sourceKey } = entry.chunk;
+        if (sourceType !== 'vehicle' || !allowed.has(sourceKey) || entry.score < RAG_MIN_HYBRID_SCORE) continue;
+        scores.set(sourceKey, Math.max(scores.get(sourceKey) ?? 0, entry.score));
+      }
+    } catch {
+      return new Map();
+    } finally {
+      if (timer !== undefined) clearTimeout(timer);
+    }
+    return scores;
   }
 }
 

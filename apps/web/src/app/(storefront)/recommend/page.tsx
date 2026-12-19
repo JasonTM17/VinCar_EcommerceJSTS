@@ -97,21 +97,21 @@ export default function RecommendPage() {
             onClick={() => setExample("Tôi muốn mua xe đô thị nhỏ gọn, giá dưới 300 triệu để đi làm hàng ngày trong phố.")}
             className="px-3 py-1.5 rounded-full bg-white border border-slate-200 text-slate-700 hover:border-[#003F87] transition-colors"
           >
-            🚗 Xe đô thị dưới 300 triệu
+            Xe đô thị dưới 300 triệu
           </button>
           <button
             type="button"
             onClick={() => setExample("Cần tìm SUV điện gia đình 5 chỗ, tầm di chuyển trên 400 km, thiết kế thể thao mạnh mẽ dưới 1 tỷ.")}
             className="px-3 py-1.5 rounded-full bg-white border border-slate-200 text-slate-700 hover:border-[#003F87] transition-colors"
           >
-            ⚡ SUV thể thao dưới 1 tỷ
+            SUV thể thao dưới 1 tỷ
           </button>
           <button
             type="button"
             onClick={() => setExample("Tìm xe 7 chỗ rộng rãi sang trọng cho doanh nghiệp tiếp đón đối tác và gia đình đi du lịch xa.")}
             className="px-3 py-1.5 rounded-full bg-white border border-slate-200 text-slate-700 hover:border-[#003F87] transition-colors"
           >
-            👑 SUV 7 chỗ hạng sang
+            SUV 7 chỗ hạng sang
           </button>
         </div>
 
@@ -173,7 +173,7 @@ export default function RecommendPage() {
               {loading ? (
                 <span>Đang phân tích tiêu chí…</span>
               ) : (
-                <span>Nhận tư vấn ngay →</span>
+                <span>Nhận tư vấn ngay</span>
               )}
             </button>
           </div>
@@ -252,7 +252,7 @@ export default function RecommendPage() {
                             key={reason}
                             className="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-1 text-[11px] font-semibold text-emerald-800"
                           >
-                            ✓ {REASON_LABELS[reason]}
+                            {REASON_LABELS[reason]}
                           </span>
                         ))}
                       </div>

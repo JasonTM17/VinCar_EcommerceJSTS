@@ -25,6 +25,9 @@ describe('LongCatClient', () => {
     expect(request.max_tokens).toBe(160);
     expect(request.messages[0].content).toContain('["SUV"]');
     expect(request.messages[0].content).toContain('["Electric"]');
+    expect(request.messages[0].content).toContain('Monthly installment cash flow');
+    expect(request.messages[0].content).toContain('1 tỷ 200 triệu');
+    expect(request.messages[0].content).toContain('floor-only budgets');
     expect(request.messages[1].content).toBe('xe gia dinh duoi 1.2 ty');
     expect(fetch.mock.calls[0][1]?.headers).toEqual({
       Authorization: 'Bearer server-secret',

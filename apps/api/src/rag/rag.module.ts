@@ -21,6 +21,6 @@ import { RoleConsultService } from './role-consult.service';
   imports: [AuthModule, AuditModule, CmsModule, SellingModule],
   controllers: [AdminFeatureFlagsController, AdminRagController, AdminAssistantController, RoleConsultController, PublicFeatureFlagsController],
   providers: [FeatureFlagService, RagIndexService, RagLlmClient, RagAnswerService, AssistantService, RoleConsultService, PrismaService],
-  exports: [RagAnswerService, FeatureFlagService],
+  exports: [RagAnswerService, RagIndexService, FeatureFlagService],
 })
 export class RagModule {}
