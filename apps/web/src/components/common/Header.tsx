@@ -48,7 +48,7 @@ export function Header() {
     <header className={`sticky top-0 z-50 border-b backdrop-blur-xl ${bar}`}>
       <div className="mx-auto flex h-14 max-w-[1440px] items-center gap-3 px-4 lg:px-10">
         <Link href="/" className="flex shrink-0 items-center gap-2" aria-label="Lạc Việt EV">
-          <img src={BRAND_MARK_IMAGE} alt="" width={32} height={32} loading="lazy" decoding="async" className="h-8 w-8 rounded-full object-cover" />
+          <img src={BRAND_MARK_IMAGE} alt="" width={32} height={32} loading="eager" fetchPriority="high" decoding="async" className="h-8 w-8 rounded-full object-cover" />
           <span className="text-sm font-bold tracking-[0.16em]">LẠC VIỆT</span>
         </Link>
         <div className="ml-auto hidden items-center gap-1 lg:flex">
