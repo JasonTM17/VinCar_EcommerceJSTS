@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import Link from "next/link";
-import { ArrowRight, BatteryCharging, Calendar, MapPin, Pause, Play, ShieldCheck, Volume2, VolumeX, Zap } from "lucide-react";
+import { ArrowRight, BatteryCharging, Calendar, MapPin, ShieldCheck, Zap } from "lucide-react";
 import { CAMPAIGN_ASSETS } from "@/lib/car-assets";
 
 const HIGHLIGHTS = [
@@ -116,6 +116,17 @@ export function HomeCampaignSection() {
     setMuted(film.muted);
   }
 
+  function handleFilmKeyDown(event: KeyboardEvent<HTMLVideoElement>) {
+    if (event.repeat) return;
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      togglePlay();
+    } else if (event.key.toLowerCase() === "m") {
+      event.preventDefault();
+      toggleMute();
+    }
+  }
+
   return (
     <section className="bg-white text-slate-900 py-20 px-6 lg:px-16 border-b border-slate-200/80">
       <div className="max-w-[1440px] mx-auto">
@@ -225,31 +236,25 @@ export function HomeCampaignSection() {
               playsInline
               preload="none"
               poster={CAMPAIGN_ASSETS.video.poster}
-              aria-label="Phim giới thiệu Lạc Việt EV"
+              role="button"
+              tabIndex={0}
+              aria-label={playing ? "Tạm dừng phim" : "Phát phim"}
+              aria-describedby="campaign-film-instructions"
+              aria-keyshortcuts="Enter Space M"
+              onClick={togglePlay}
+              onKeyDown={handleFilmKeyDown}
               onPlay={() => setPlaying(true)}
               onPause={() => setPlaying(false)}
-              className="h-[300px] w-full object-cover sm:h-[420px] lg:h-[480px]"
+              className="h-[300px] w-full cursor-pointer object-cover focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#C9C5BD] sm:h-[420px] lg:h-[480px]"
             >
               <source src={CAMPAIGN_ASSETS.video.src} type="video/mp4" />
             </video>
-            <div className="absolute bottom-3 right-3 flex gap-2">
-              <button
-                type="button"
-                onClick={togglePlay}
-                aria-label={playing ? "Tạm dừng phim" : "Phát phim"}
-                className="rounded-full bg-black/60 p-3 text-white backdrop-blur transition hover:bg-black/80 cursor-pointer"
-              >
-                {playing ? <Pause className="h-5 w-5" /> : <Play className="h-5 w-5" />}
-              </button>
-              <button
-                type="button"
-                onClick={toggleMute}
-                aria-label={muted ? "Bật tiếng" : "Tắt tiếng"}
-                className="rounded-full bg-black/60 p-3 text-white backdrop-blur transition hover:bg-black/80 cursor-pointer"
-              >
-                {muted ? <VolumeX className="h-5 w-5" /> : <Volume2 className="h-5 w-5" />}
-              </button>
-            </div>
+            <p id="campaign-film-instructions" className="sr-only">
+              Nhấn Enter hoặc Space để phát hoặc tạm dừng phim. Nhấn M để bật hoặc tắt tiếng.
+            </p>
+            <span className="sr-only" aria-live="polite">
+              {muted ? "Đang tắt tiếng phim." : "Đang bật tiếng phim."}
+            </span>
           </div>
         </div>
       </div>

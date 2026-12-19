@@ -48,6 +48,18 @@ test("homepage film is intersection-gated and never autoplays on mount", () => {
   assert.doesNotMatch(source, /\sautoPlay(?:\s|=|>)/);
 });
 
+test("homepage film removes floating icons but keeps click and keyboard controls", () => {
+  const source = readSource("../components/home/HomeCampaignSection.tsx");
+  assert.doesNotMatch(source, /absolute bottom-3 right-3/);
+  assert.doesNotMatch(source, /<(?:Pause|Play|Volume2|VolumeX)\b/);
+  assert.match(source, /onClick=\{togglePlay\}/);
+  assert.match(source, /onKeyDown=\{handleFilmKeyDown\}/);
+  assert.match(source, /event.key === "Enter" \|\| event.key === " "/);
+  assert.match(source, /event.key.toLowerCase\(\) === "m"/);
+  assert.match(source, /aria-keyshortcuts="Enter Space M"/);
+  assert.match(source, /focus-visible:ring-2/);
+});
+
 test("homepage sections consume the shared catalog instead of duplicate fetches", () => {
   const shell = readSource("../components/storefront/StorefrontShell.tsx");
   assert.match(shell, /vehiclesStatus/);
