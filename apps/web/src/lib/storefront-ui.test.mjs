@@ -5,8 +5,7 @@ import test from "node:test";
 const ui = await import("./storefront-ui.ts");
 const { serializeVehicle } = await import("../../../api/src/catalog/serialize-vehicle.ts");
 const { formatVND } = await import("./formatters.ts");
-const { getCarImage, getVehicleCardImage, getShowcaseCarImage, getHeroBannerImage, getDisplayColorName, BRAND_MARK_IMAGE } = await import("./car-assets.ts");
-const { DERIVED_COLOR_IMAGE_LABEL, isDerivedColorImage } = await import("./color-images.ts");
+const { getCarImage, getVehicleCardImage, getHeroBannerImage, getDisplayColorName, BRAND_MARK_IMAGE } = await import("./car-assets.ts");
 
 test("hero campaigns stay in branch order and point at the cover srcset", () => {
   assert.deepEqual(ui.HERO_CAMPAIGN_IDS, ["offer", "sedan-s3", "prestige", "trail-x7", "warranty"]);
@@ -227,64 +226,24 @@ test("vehicle cards prefer API catalog imagery and retain the slug-only fallback
   assert.equal(getVehicleCardImage({ slug: "not-a-catalog-model" }), BRAND_MARK_IMAGE);
 });
 
-test("homepage showcase art direction uses existing same-model images and labels derived paint illustrations", () => {
-  const expected = {
-    "lv-7-prestige": "/assets/cars/color-illustrations/lv-7-prestige-indigo.webp",
-    "lv-pickup-p6": "/assets/cars/catalog-32/lv-pickup-p6-black.webp",
-    "lv-sedan-s3": "/assets/cars/color-illustrations/lv-sedan-s3-obsidian.webp",
-    "lv-city-h3": "/assets/cars/color-illustrations/lv-city-h3-yellow.webp",
-    "lv-cargo-v9": "/assets/cars/color-illustrations/lv-cargo-v9-industrial-gray.webp",
-    "lv-sport-gt": "/assets/cars/color-illustrations/lv-sport-gt-crimson-red.webp",
-    "lv-5-suv": "/assets/cars/color-illustrations/lv-5-suv-crimson-red.webp",
-    "lv-urban-c5": "/assets/cars/color-illustrations/lv-urban-c5-emerald.webp",
-    "lv-mini-m4": "/assets/cars/color-illustrations/lv-mini-m4-champagne.webp",
-  };
-  for (const [slug, image] of Object.entries(expected)) {
-    assert.equal(
-      getShowcaseCarImage({ slug, cardImage: "/api/original-card.webp", heroImage: "/api/original-hero.webp" }),
-      image,
-      slug,
-    );
-    assert.ok(existsSync(new URL(`../../public${image}`, import.meta.url)), `${slug}: missing ${image}`);
-    assert.equal(isDerivedColorImage(image), image.includes("/color-illustrations/"), slug);
-  }
-
-  const source = readFileSync(new URL("../components/storefront/CatalogShowcase.tsx", import.meta.url), "utf8");
-  assert.ok(source.includes("showcaseCards(vehicles, getShowcaseCarImage)"));
-  assert.ok(source.includes("data-image-kind=\"derived-illustration\""));
-  assert.ok(source.includes("DERIVED_COLOR_IMAGE_LABEL"));
-  assert.ok(source.includes("DERIVED_COLOR_IMAGE_DESCRIPTION"));
-  assert.ok(source.includes("`${card.name} — ảnh catalog minh họa màu`"));
-  assert.match(DERIVED_COLOR_IMAGE_LABEL, /minh họa màu/);
-});
-
-test("homepage image overrides preserve the original fallback for unmapped and unknown models", () => {
-  const cardImage = "/api/catalog-card.webp";
-  const heroImage = "/api/catalog-hero.webp";
-  const gallery = [{ src: "/api/gallery.webp", label: "Gallery" }];
-  for (const slug of ["lv-trail-x7", "lv-7-mpv", "lv-sedan-s8", "not-a-catalog-model"]) {
-    assert.equal(getShowcaseCarImage({ slug, cardImage, heroImage, gallery }), cardImage, slug);
-    assert.equal(getShowcaseCarImage({ slug, cardImage: "", heroImage, gallery }), heroImage, slug);
-    assert.equal(getShowcaseCarImage({ slug, cardImage: null, heroImage: null, gallery }), "", slug);
-  }
-
+test("homepage showcase keeps catalog-owned imagery without derived color overrides", () => {
   const vehicle = {
-    slug: "lv-trail-x7",
-    name: "LV-Trail X7",
+    slug: "lv-mini-m4",
+    name: "LV-Mini M4",
     status: "PUBLISHED",
-    cardImage,
-    heroImage,
-    gallery,
+    cardImage: "/api/catalog-card.webp",
+    heroImage: "/api/catalog-hero.webp",
+    gallery: [{ src: "/api/gallery.webp", label: "Gallery" }],
     trims: [{ name: "Standard", basePriceVnd: "100000000", rangeKm: 400, colors: [] }],
   };
-  assert.equal(ui.toShowcaseCard(vehicle).image, cardImage);
-  assert.equal(ui.showcaseCards([vehicle])[0].image, cardImage);
-  assert.equal(ui.showcaseCards([vehicle], getShowcaseCarImage)[0].image, cardImage);
-  assert.equal(
-    ui.showcaseCards([{ ...vehicle, slug: "lv-mini-m4" }], getShowcaseCarImage)[0].image,
-    "/assets/cars/color-illustrations/lv-mini-m4-champagne.webp",
-  );
+  assert.equal(ui.toShowcaseCard(vehicle).image, "/api/catalog-card.webp");
+  assert.equal(ui.showcaseCards([vehicle])[0].image, "/api/catalog-card.webp");
   assert.equal(ui.toShowcaseCard({ ...vehicle, cardImage: "", heroImage: "" }).image, "");
+
+  const source = readFileSync(new URL("../components/storefront/CatalogShowcase.tsx", import.meta.url), "utf8");
+  assert.ok(!source.includes("getShowcaseCarImage"));
+  assert.ok(!source.includes("color-illustrations"));
+  assert.ok(!source.includes("derived-illustration"));
 });
 
 test("detail hero and turntable use catalog image urls instead of the flagship fallback", () => {
