@@ -64,8 +64,10 @@ services:
     name: autonova-redis
     plan: free
     # Internal-only: no public connections. Free Key Value instances drop all
-    # keys on restart, which is acceptable here because REDIS_URL is currently
-    # reserved/infra-only (no application code reads it yet).
+    # keys on restart, which is acceptable: Redis stores only ephemeral
+    # rate-limit counters, feature-flag invalidations and CMS lifecycle pub/sub
+    # messages. Every consumer falls back to in-process behaviour when Redis is
+    # unreachable.
     ipAllowList: []
     maxmemoryPolicy: allkeys-lru
 

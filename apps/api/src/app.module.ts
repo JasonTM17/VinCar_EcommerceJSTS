@@ -33,12 +33,25 @@ import { MyFinanceModule } from './my-finance/my-finance.module';
 import { ReferralModule } from './referral/referral.module';
 import { ReviewsModule } from './reviews/reviews.module';
 import { MaintenanceService } from './maintenance.service';
+import { RedisModule } from './common/redis.module';
+import { RedisService } from './common/redis.service';
+import { RedisThrottlerStorage } from './common/redis-throttler.storage';
 
 @Module({
   imports: [
     ConfigModule.forRoot({ isGlobal: true }),
+    RedisModule,
     // Generous global ceiling; credential endpoints carry a much tighter limit.
-    ThrottlerModule.forRoot([{ ttl: 60_000, limit: 600 }]),
+    // Redis storage shares the counters across replicas and falls back to the
+    // framework's in-process storage when Redis is unset or unavailable.
+    ThrottlerModule.forRootAsync({
+      imports: [RedisModule],
+      inject: [RedisService],
+      useFactory: (redis: RedisService) => ({
+        throttlers: [{ ttl: 60_000, limit: 600 }],
+        storage: new RedisThrottlerStorage(redis),
+      }),
+    }),
     AuthModule,
     CatalogModule,
     RecommendationsModule,

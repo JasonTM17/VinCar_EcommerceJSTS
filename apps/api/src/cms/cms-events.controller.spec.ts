@@ -50,4 +50,36 @@ describe('CmsEventsService.stream', () => {
     expect(payload).toEqual(expect.objectContaining({ action: 'unpublished', pageId: 'p1', slug: 'nova-sedan', status: 'DRAFT', publishedVersion: 3 }));
     subscription.unsubscribe();
   });
+
+  it('broadcasts lifecycle events through Redis and replays peer events without echo loops', () => {
+    let handler: ((message: string) => void) | undefined;
+    const publish = jest.fn().mockResolvedValue(true);
+    const redis = {
+      subscribe: jest.fn((_channel: string, onMessage: (message: string) => void) => {
+        handler = onMessage;
+        return () => undefined;
+      }),
+      publish,
+    } as never;
+    const service = new CmsEventsService(redis);
+    service.onModuleInit();
+    const received: CmsPageLifecycleEvent[] = [];
+    const subscription = service.lifecycle.subscribe((event) => received.push(event));
+
+    service.emit(publishedEvent);
+    expect(publish).toHaveBeenCalledWith('autonova:cms:lifecycle', expect.any(String));
+    const sent = JSON.parse(publish.mock.calls[0][1] as string) as { origin: string; event: CmsPageLifecycleEvent };
+    expect(sent.event.slug).toBe('nova-sedan');
+
+    // Own echo is ignored; a peer replica's event is replayed as a fresh Date.
+    handler?.(JSON.stringify(sent));
+    expect(received).toHaveLength(1);
+    handler?.(JSON.stringify({ origin: 'peer-replica', event: { ...publishedEvent, slug: 'peer-page', publishedAt: '2026-03-03T00:00:00.000Z' } }));
+    expect(received).toHaveLength(2);
+    expect(received[1].slug).toBe('peer-page');
+    expect(received[1].publishedAt).toBeInstanceOf(Date);
+
+    service.onModuleDestroy();
+    subscription.unsubscribe();
+  });
 });

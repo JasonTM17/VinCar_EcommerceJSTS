@@ -14,8 +14,15 @@ export default function Login() {
   const [mode, setMode] = useState<"login" | "register" | "forgot" | "reset">("login");
 
   useEffect(() => {
-    const tab = new URLSearchParams(window.location.search).get("tab");
-    if (tab === "register") setMode("register");
+    const params = new URLSearchParams(window.location.search);
+    const tab = params.get("tab");
+    const tokenFromLink = params.get("resetToken");
+    if (tokenFromLink) {
+      setResetToken(tokenFromLink);
+      setMode("reset");
+    } else if (tab === "register") {
+      setMode("register");
+    }
   }, []);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -38,16 +45,22 @@ export default function Login() {
           method: "POST",
           body: JSON.stringify({ email: email.trim() }),
         });
-        if (res.resetToken) {
-          setResetToken(res.resetToken);
-        }
         setMsg(res.message);
         setPassword("");
-        setMode("reset");
+        if (res.resetToken) {
+          // Development/test only: email delivery is a no-op there, so the
+          // API echoes the token to keep local reset testing possible.
+          setResetToken(res.resetToken);
+          setMode("reset");
+        }
         return;
       }
 
       if (mode === "reset") {
+        if (!resetToken.trim()) {
+          setError("Liên kết đặt lại mật khẩu không hợp lệ hoặc đã hết hạn. Vui lòng yêu cầu lại.");
+          return;
+        }
         await apiFetch<{ message: string }>("/auth/reset-password", {
           method: "POST",
           body: JSON.stringify({ token: resetToken.trim(), newPassword: password }),
@@ -56,6 +69,9 @@ export default function Login() {
         setPassword("");
         setResetToken("");
         setMode("login");
+        if (typeof window !== "undefined") {
+          window.history.replaceState(null, "", "/login");
+        }
         return;
       }
 
@@ -84,7 +100,7 @@ export default function Login() {
       // the error object for logs and never reaches the UI (F-41).
       setError(
         apiErrorMessageVi(err, {
-          400: mode === "reset" ? "Mã đặt lại mật khẩu không hợp lệ hoặc đã hết hạn." : "Thông tin không hợp lệ. Vui lòng kiểm tra lại.",
+          400: mode === "reset" ? "Liên kết đặt lại mật khẩu không hợp lệ hoặc đã hết hạn." : "Thông tin không hợp lệ. Vui lòng kiểm tra lại.",
           // On this form a 401 is a failed login and a 409 a duplicate
           // registration email, so both get context-specific copy.
           401: "Email hoặc mật khẩu chưa đúng. Vui lòng kiểm tra lại rồi thử lại.",
@@ -188,20 +204,10 @@ export default function Login() {
             </div>
           )}
 
-          {mode === "reset" && (
-            <div>
-              <label htmlFor="reset-token" className="block text-slate-700 font-semibold mb-1">Mã đặt lại mật khẩu</label>
-              <input
-                type="text"
-                id="reset-token"
-                value={resetToken}
-                onChange={(e) => setResetToken(e.target.value)}
-                required
-                minLength={16}
-                className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-2.5 focus:border-[#0066CC] outline-none font-mono text-[11px]"
-                placeholder="Dán mã đặt lại mật khẩu"
-              />
-            </div>
+          {mode === "reset" && !resetToken && (
+            <p className="text-[11px] text-slate-600 leading-relaxed">
+              Vui lòng mở liên kết đặt lại mật khẩu trong email để tiếp tục.
+            </p>
           )}
 
           {mode !== "forgot" && (

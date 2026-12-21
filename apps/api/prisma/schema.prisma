@@ -13,6 +13,9 @@ model User {
   passwordHash     String
   name             String
   role             String        @default("CUSTOMER")
+  /// Incremented on logout and password reset; embedded as the JWT `tv` claim
+  /// so AuthGuard rejects every token minted before those events.
+  tokenVersion     Int           @default(0)
   dealerId         String?
   dealer           Dealer?       @relation("SellerDealers", fields: [dealerId], references: [id])
   /// Nullable by design: pre-referral users are backfilled lazily on their first

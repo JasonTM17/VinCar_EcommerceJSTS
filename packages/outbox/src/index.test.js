@@ -478,3 +478,37 @@ test('AT_HOME test-drive email does not overpromise staff confirmation and escap
   assert.match(email.html, /12 &lt;script&gt;alert\(1\)&lt;\/script&gt;/);
   assert.equal(email.html.includes('<script>alert(1)</script>'), false);
 });
+
+test('password reset email links to the storefront reset page and escapes the href', () => {
+  const email = renderTransactionalEmail('PASSWORD_RESET', {
+    resetUrl: 'https://shop.example.vn/login?resetToken=abc&x=1',
+  });
+
+  assert.match(email.subject, /Đặt lại mật khẩu/);
+  assert.match(email.text, /15 phút/);
+  assert.match(email.text, /https:\/\/shop\.example\.vn\/login\?resetToken=abc&x=1/);
+  assert.match(email.html, /href="https:\/\/shop\.example\.vn\/login\?resetToken=abc&amp;x=1"/);
+  // Malformed or non-http(s) reset URLs fall back to the safe login page.
+  const unsafe = renderTransactionalEmail('PASSWORD_RESET', { resetUrl: 'javascript:alert(1)' });
+  assert.equal(unsafe.html.includes('javascript:'), false);
+  assert.match(unsafe.html, /href="https:\/\/lacviet-ev\.vercel\.app\/login"/);
+});
+
+test('password reset outbox events are email-only and never write an inbox row with the link', async () => {
+  const prisma = createFakePrisma([
+    {
+      id: 'e-reset',
+      type: 'PASSWORD_RESET',
+      payload: { userId: 'u1', resetUrl: 'https://shop.example.vn/login?resetToken=tok', channels: ['email'] },
+      status: 'PENDING',
+    },
+  ]);
+  const sender = createEmailSender();
+
+  assert.deepEqual(await dispatch(prisma, sender), { pending: 1, processed: 1 });
+  assert.equal(prisma.__events.get('e-reset').status, 'PROCESSED');
+  assert.equal(sender.messages.length, 1);
+  assert.equal(sender.messages[0].to, 'khach@example.vn');
+  assert.match(sender.messages[0].html, /resetToken=tok/);
+  assert.equal(prisma.__notifications.length, 0);
+});

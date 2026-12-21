@@ -42,6 +42,13 @@ export function useAuth() {
   }, []);
 
   const logout = useCallback(() => {
+    const currentToken = localStorage.getItem(STORAGE_KEYS.token);
+    if (currentToken) {
+      // Server-side revocation: bumps the user's tokenVersion so every copied
+      // or stale token is rejected. Best-effort — the local session still ends
+      // immediately when the request fails or the token is already invalid.
+      void apiFetch("/auth/logout", { method: "POST", token: currentToken }).catch(() => undefined);
+    }
     localStorage.removeItem(STORAGE_KEYS.token);
     localStorage.removeItem(STORAGE_KEYS.user);
     setToken(null);

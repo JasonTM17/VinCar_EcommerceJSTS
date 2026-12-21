@@ -13,7 +13,10 @@ const REQUEST_TIMEOUT_MS = Number(process.env.E2E_REQUEST_TIMEOUT_MS ?? 15_000);
 
 const child = spawn(process.execPath, ['dist/main.js'], {
   cwd: new URL('../apps/api/', import.meta.url),
-  env: { ...process.env, PORT: String(PORT), AUTH_RATE_LIMIT: '5' },
+  // This instance tests its own AUTH_RATE_LIMIT=5 budget, so keep it off the
+  // shared Redis throttler (the main API on :4000 and this child would otherwise
+  // share login counters under the same IP/route key).
+  env: { ...process.env, PORT: String(PORT), AUTH_RATE_LIMIT: '5', REDIS_URL: '' },
   stdio: 'ignore',
 });
 

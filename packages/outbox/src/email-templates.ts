@@ -24,9 +24,27 @@ type TemplateBody = {
 };
 
 const ACCOUNT_BASE_URL = 'https://lacviet-ev.vercel.app/me';
+const LOGIN_URL = 'https://lacviet-ev.vercel.app/login';
 
 function stringValue(value: unknown): string | null {
   return typeof value === 'string' && value.trim().length > 0 ? value.trim() : null;
+}
+
+/**
+ * Only absolute http(s) URLs may land in an email link. Anything malformed
+ * or with a script/data scheme falls back to the safe login page so a bad
+ * payload can never turn into a phishing or injection link.
+ */
+function safeHttpUrl(value: unknown, fallback: string = LOGIN_URL): string {
+  const raw = stringValue(value);
+  if (!raw) return fallback;
+  try {
+    const parsed = new URL(raw);
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') return raw;
+  } catch {
+    // fall through to the fallback
+  }
+  return fallback;
 }
 
 function moneyValue(value: unknown): string | null {
@@ -116,7 +134,7 @@ function renderHtml(template: TemplateBody): string {
                   ${rows}
                 </table>
                 <p style="margin:24px 0 0;">
-                  <a href="${template.href}" style="display:inline-block;background:#003f87;color:#ffffff;text-decoration:none;font-size:14px;font-weight:700;line-height:1;padding:12px 18px;border-radius:6px;">${escapeHtml(template.cta)}</a>
+                  <a href="${escapeHtml(template.href)}" style="display:inline-block;background:#003f87;color:#ffffff;text-decoration:none;font-size:14px;font-weight:700;line-height:1;padding:12px 18px;border-radius:6px;">${escapeHtml(template.cta)}</a>
                 </p>
               </td>
             </tr>
@@ -262,6 +280,19 @@ function refundRejected(payload: Payload): RenderedTransactionalEmail {
   });
 }
 
+function passwordReset(payload: Payload): RenderedTransactionalEmail {
+  const resetUrl = safeHttpUrl(payload.resetUrl);
+  return finish({
+    subject: 'Đặt lại mật khẩu Lạc Việt ID',
+    title: 'Đặt lại mật khẩu',
+    intro:
+      'Chúng tôi đã nhận được yêu cầu đặt lại mật khẩu cho tài khoản của bạn. Liên kết bên dưới có hiệu lực trong 15 phút và chỉ sử dụng được một lần. Nếu bạn không thực hiện yêu cầu này, hãy bỏ qua email này.',
+    lines: [...line('Thời hạn liên kết', '15 phút')],
+    href: resetUrl,
+    cta: 'Đặt lại mật khẩu',
+  });
+}
+
 const TEMPLATES: Record<string, (payload: Payload) => RenderedTransactionalEmail> = {
   ORDER_CREATED: orderCreated,
   PAYMENT_SUCCEEDED: depositPaid,
@@ -270,6 +301,7 @@ const TEMPLATES: Record<string, (payload: Payload) => RenderedTransactionalEmail
   REFUND_REQUESTED: refundRequested,
   REFUND_PROCESSED: refundProcessed,
   REFUND_REJECTED: refundRejected,
+  PASSWORD_RESET: passwordReset,
 };
 
 export function renderTransactionalEmail(type: string, payload: Payload): RenderedTransactionalEmail | null {

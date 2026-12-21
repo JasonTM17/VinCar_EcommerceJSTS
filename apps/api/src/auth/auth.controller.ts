@@ -1,7 +1,9 @@
-import { Body, Controller, Post } from '@nestjs/common';
+import { Body, Controller, Post, UseGuards } from '@nestjs/common';
 import { IsEmail, IsString, MaxLength, MinLength } from 'class-validator';
 import { Throttle } from '@nestjs/throttler';
+import { AuthGuard } from './auth.guard';
 import { AuthService } from './auth.service';
+import { CurrentUser } from './current-user.decorator';
 
 export class RegisterDto {
   @IsEmail()
@@ -58,4 +60,5 @@ export class AuthController {
   @Post('login') login(@Body() dto: LoginDto) { return this.auth.login(dto.email, dto.password); }
   @Post('forgot-password') forgotPassword(@Body() dto: ForgotPasswordDto) { return this.auth.forgotPassword(dto.email); }
   @Post('reset-password') resetPassword(@Body() dto: ResetPasswordDto) { return this.auth.resetPassword(dto.token, dto.newPassword); }
+  @Post('logout') @UseGuards(AuthGuard) logout(@CurrentUser() user: { sub: string }) { return this.auth.logout(user.sub); }
 }

@@ -9,7 +9,8 @@ import { PrismaService } from '../prisma/prisma.service';
 // an email is registered (F-33). The compare result is never trusted on its
 // own: a missing user row always rejects.
 const DUMMY_HASH = '$2b$12$L3iPu43loXZJCzhLJv9twOq6PWMeN5f9OVTk3.NfmfnhQDOa6KTQy';
-const FORGOT_PASSWORD_MESSAGE = 'Nếu email đã đăng ký, mã đặt lại mật khẩu đã được tạo.';
+const FORGOT_PASSWORD_MESSAGE = 'Nếu email đã đăng ký, liên kết đặt lại mật khẩu đã được gửi tới hộp thư của bạn.';
+const DEFAULT_WEB_ORIGIN = 'https://lacviet-ev.vercel.app';
 
 @Injectable()
 export class AuthService {
@@ -42,6 +43,18 @@ export class AuthService {
       },
       { expiresIn: '15m' },
     );
+    // Email-only outbox event: the worker renders the reset link and sends it
+    // to the address on file. The link is never returned in production.
+    await this.prisma.outboxEvent.create({
+      data: {
+        type: 'PASSWORD_RESET',
+        payload: {
+          userId: user.id,
+          resetUrl: this.resetUrl(resetToken),
+          channels: ['email'],
+        },
+      },
+    });
     return {
       message: FORGOT_PASSWORD_MESSAGE,
       ...(process.env.NODE_ENV !== 'production' ? { resetToken } : {}),
@@ -63,14 +76,39 @@ export class AuthService {
       throw new BadRequestException('Invalid or expired reset token');
     }
     const passwordHash = await bcrypt.hash(newPassword, 12);
+    // Bumping tokenVersion revokes every existing access token for this user
+    // in the same write that rotates the password.
     await this.prisma.user.update({
       where: { id: user.id },
-      data: { passwordHash },
+      data: { passwordHash, tokenVersion: { increment: 1 } },
     });
     return { message: 'Password updated successfully' };
   }
 
-  private sign(user: { id: string; email: string; role: string }) {
-    return this.jwt.sign({ sub: user.id, email: user.email, role: user.role });
+  async logout(userId: string) {
+    await this.prisma.user.update({
+      where: { id: userId },
+      data: { tokenVersion: { increment: 1 } },
+    });
+    return { message: 'Logged out successfully' };
+  }
+
+  /** First configured storefront origin; the reset link must point at the web app. */
+  private resetUrl(token: string): string {
+    const origin =
+      (process.env.WEB_ORIGIN ?? '')
+        .split(',')
+        .map((value) => value.trim())
+        .find(Boolean) ?? DEFAULT_WEB_ORIGIN;
+    return `${origin.replace(/\/+$/, '')}/login?resetToken=${encodeURIComponent(token)}`;
+  }
+
+  private sign(user: { id: string; email: string; role: string; tokenVersion?: number }) {
+    return this.jwt.sign({
+      sub: user.id,
+      email: user.email,
+      role: user.role,
+      tv: user.tokenVersion ?? 0,
+    });
   }
 }

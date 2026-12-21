@@ -109,4 +109,34 @@ describe('FeatureFlagService', () => {
       'RAG_ROLE_CONSULT_ENABLED',
     ]);
   });
+
+  it('publishes a Redis invalidation on toggle and drops cached values when peers broadcast', async () => {
+    const { prisma, featureFlag } = makePrisma({ enabled: true });
+    let subscribedHandler: ((message: string) => void) | undefined;
+    const publish = jest.fn().mockResolvedValue(true);
+    const subscribe = jest.fn((_channel: string, handler: (message: string) => void) => {
+      subscribedHandler = handler;
+      return () => undefined;
+    });
+    const redis = { subscribe, publish } as never;
+    const service = new FeatureFlagService(prisma, audit, redis);
+    service.onModuleInit();
+
+    expect(subscribe).toHaveBeenCalledWith('autonova:feature-flags:invalidate', expect.any(Function));
+    nowSpy.mockReturnValue(1_000);
+    await service.isEnabled(RAG_CHAT_FLAG); // cache read #1
+    featureFlag.findUnique.mockResolvedValue({ key: RAG_CHAT_FLAG });
+    await service.setEnabled(RAG_CHAT_FLAG, false, 'admin-1');
+    expect(publish).toHaveBeenCalledWith('autonova:feature-flags:invalidate', RAG_CHAT_FLAG);
+
+    // Simulate a toggle performed by another replica: the subscriber must
+    // invalidate this replica's cached value immediately.
+    featureFlag.findUnique.mockResolvedValue({ enabled: true });
+    nowSpy.mockReturnValue(1_001);
+    await service.isEnabled(RAG_CHAT_FLAG);
+    subscribedHandler?.(RAG_CHAT_FLAG);
+    featureFlag.findUnique.mockResolvedValue({ enabled: false });
+    nowSpy.mockReturnValue(1_002);
+    await expect(service.isEnabled(RAG_CHAT_FLAG)).resolves.toBe(false);
+  });
 });

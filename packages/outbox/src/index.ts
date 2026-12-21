@@ -48,6 +48,12 @@ const TITLES: Record<string, (payload: Payload) => { title: string; body: string
     title: 'Yêu cầu hoàn tiền bị từ chối',
     body: `Yêu cầu hoàn ${p.amountVnd ?? ''} VND cho đơn ${p.orderId ?? ''} không được duyệt. Vui lòng liên hệ showroom để biết chi tiết.`,
   }),
+  // Emailed via the dedicated HTML template; this inbox copy never carries the
+  // reset link or token fields so the secret only travels in the email body.
+  PASSWORD_RESET: () => ({
+    title: 'Yêu cầu đặt lại mật khẩu',
+    body: 'Chúng tôi đã gửi hướng dẫn đặt lại mật khẩu tới email của bạn.',
+  }),
 };
 
 /**

@@ -14,7 +14,11 @@ describe('AuthService', () => {
   const findUnique = jest.fn();
   const create = jest.fn();
   const update = jest.fn();
-  const prisma = { user: { findUnique, create, update } } as unknown as PrismaService;
+  const outboxCreate = jest.fn();
+  const prisma = {
+    user: { findUnique, create, update },
+    outboxEvent: { create: outboxCreate },
+  } as unknown as PrismaService;
   const sign = jest.fn().mockReturnValue('signed-jwt');
   const verify = jest.fn();
   const service = new AuthService(prisma, { sign, verify } as unknown as JwtService);
@@ -26,6 +30,7 @@ describe('AuthService', () => {
     email: 'ann@example.com',
     name: 'Ann',
     role: 'CUSTOMER',
+    tokenVersion: 0,
     passwordHash: '$2a$12$storedhash',
   };
 
@@ -33,6 +38,8 @@ describe('AuthService', () => {
     findUnique.mockReset();
     create.mockReset();
     update.mockReset();
+    outboxCreate.mockReset();
+    outboxCreate.mockResolvedValue({});
     sign.mockClear();
     verify.mockReset();
     bcryptMock.hash.mockReset();
@@ -47,7 +54,7 @@ describe('AuthService', () => {
 
     expect(findUnique).toHaveBeenCalledWith({ where: { email: 'ann@example.com' } });
     expect(bcryptMock.compare).toHaveBeenCalledWith('correct-password', '$2a$12$storedhash');
-    expect(sign).toHaveBeenCalledWith({ sub: 'user-1', email: 'ann@example.com', role: 'CUSTOMER' });
+    expect(sign).toHaveBeenCalledWith({ sub: 'user-1', email: 'ann@example.com', role: 'CUSTOMER', tv: 0 });
     // Deep equality also proves the password hash never leaks into the response.
     expect(result).toEqual({
       user: { id: 'user-1', email: 'ann@example.com', name: 'Ann', role: 'CUSTOMER' },
@@ -62,54 +69,6 @@ describe('AuthService', () => {
     await expect(service.login('ann@example.com', 'wrong-password')).rejects.toBeInstanceOf(UnauthorizedException);
     await expect(service.login('ann@example.com', 'wrong-password')).rejects.toThrow('Invalid credentials');
     expect(sign).not.toHaveBeenCalled();
-  });
-
-  it('issues a short-lived password-reset token for an existing user without leaking unknown emails', async () => {
-    findUnique.mockResolvedValueOnce(null).mockResolvedValueOnce(storedUser);
-
-    const unknown = await service.forgotPassword('ghost@example.com');
-    expect(unknown).toEqual({ message: expect.any(String) });
-    expect(sign).not.toHaveBeenCalled();
-
-    const known = await service.forgotPassword('ann@example.com');
-    expect(sign).toHaveBeenCalledWith(
-      {
-        sub: 'user-1',
-        email: 'ann@example.com',
-        purpose: 'password-reset',
-        pwdFp: storedUser.passwordHash.slice(-12),
-      },
-      { expiresIn: '15m' },
-    );
-    expect(known.message).toEqual(expect.any(String));
-  });
-
-  it('resets the password when the reset token and fingerprint match, and rejects stale tokens', async () => {
-    verify.mockReturnValueOnce({
-      sub: 'user-1',
-      purpose: 'password-reset',
-      pwdFp: storedUser.passwordHash.slice(-12),
-    });
-    findUnique.mockResolvedValueOnce(storedUser);
-    bcryptMock.hash.mockResolvedValueOnce('$2a$12$updatedhash');
-    update.mockResolvedValueOnce({ ...storedUser, passwordHash: '$2a$12$updatedhash' });
-
-    await expect(service.resetPassword('valid-reset-token', 'new-password-123')).resolves.toEqual({
-      message: 'Password updated successfully',
-    });
-    expect(bcryptMock.hash).toHaveBeenCalledWith('new-password-123', 12);
-    expect(update).toHaveBeenCalledWith({
-      where: { id: 'user-1' },
-      data: { passwordHash: '$2a$12$updatedhash' },
-    });
-
-    verify.mockReturnValueOnce({
-      sub: 'user-1',
-      purpose: 'password-reset',
-      pwdFp: storedUser.passwordHash.slice(-12),
-    });
-    findUnique.mockResolvedValueOnce({ ...storedUser, passwordHash: '$2a$12$updatedhash' });
-    await expect(service.resetPassword('reused-token', 'another-pass-123')).rejects.toBeInstanceOf(BadRequestException);
   });
 
   it('rejects an unknown email with the same UnauthorizedException and still pays the bcrypt cost', async () => {
@@ -127,7 +86,7 @@ describe('AuthService', () => {
   });
 
   it('rejects an unknown email even if the dummy compare were to match, and issues no token', async () => {
-    // Fail-closed: the compare result is irrelevant when there is no user row —
+    // Fail-closed: the compare result is irrelevant when there is no user row -
     // a login for a missing account must never produce a token.
     findUnique.mockResolvedValue(null);
     bcryptMock.compare.mockResolvedValue(true);
@@ -135,54 +94,6 @@ describe('AuthService', () => {
     await expect(service.login('ghost@example.com', 'whatever123')).rejects.toBeInstanceOf(UnauthorizedException);
     await expect(service.login('ghost@example.com', 'whatever123')).rejects.toThrow('Invalid credentials');
     expect(sign).not.toHaveBeenCalled();
-  });
-
-  it('issues a short-lived password-reset token for an existing user without leaking unknown emails', async () => {
-    findUnique.mockResolvedValueOnce(null).mockResolvedValueOnce(storedUser);
-
-    const unknown = await service.forgotPassword('ghost@example.com');
-    expect(unknown).toEqual({ message: expect.any(String) });
-    expect(sign).not.toHaveBeenCalled();
-
-    const known = await service.forgotPassword('ann@example.com');
-    expect(sign).toHaveBeenCalledWith(
-      {
-        sub: 'user-1',
-        email: 'ann@example.com',
-        purpose: 'password-reset',
-        pwdFp: storedUser.passwordHash.slice(-12),
-      },
-      { expiresIn: '15m' },
-    );
-    expect(known.message).toEqual(expect.any(String));
-  });
-
-  it('resets the password when the reset token and fingerprint match, and rejects stale tokens', async () => {
-    verify.mockReturnValueOnce({
-      sub: 'user-1',
-      purpose: 'password-reset',
-      pwdFp: storedUser.passwordHash.slice(-12),
-    });
-    findUnique.mockResolvedValueOnce(storedUser);
-    bcryptMock.hash.mockResolvedValueOnce('$2a$12$updatedhash');
-    update.mockResolvedValueOnce({ ...storedUser, passwordHash: '$2a$12$updatedhash' });
-
-    await expect(service.resetPassword('valid-reset-token', 'new-password-123')).resolves.toEqual({
-      message: 'Password updated successfully',
-    });
-    expect(bcryptMock.hash).toHaveBeenCalledWith('new-password-123', 12);
-    expect(update).toHaveBeenCalledWith({
-      where: { id: 'user-1' },
-      data: { passwordHash: '$2a$12$updatedhash' },
-    });
-
-    verify.mockReturnValueOnce({
-      sub: 'user-1',
-      purpose: 'password-reset',
-      pwdFp: storedUser.passwordHash.slice(-12),
-    });
-    findUnique.mockResolvedValueOnce({ ...storedUser, passwordHash: '$2a$12$updatedhash' });
-    await expect(service.resetPassword('reused-token', 'another-pass-123')).rejects.toBeInstanceOf(BadRequestException);
   });
 
   it('registers a new user with a bcrypt hash of 12 rounds and never stores plaintext', async () => {
@@ -197,7 +108,7 @@ describe('AuthService', () => {
       data: { email: 'ann@example.com', passwordHash: '$2a$12$newhash', name: 'Ann' },
     });
     expect(JSON.stringify(create.mock.calls[0][0])).not.toContain('plaintext-password');
-    expect(sign).toHaveBeenCalledWith({ sub: 'user-1', email: 'ann@example.com', role: 'CUSTOMER' });
+    expect(sign).toHaveBeenCalledWith({ sub: 'user-1', email: 'ann@example.com', role: 'CUSTOMER', tv: 0 });
     expect(result).toEqual({
       user: { id: 'user-1', email: 'ann@example.com', name: 'Ann', role: 'CUSTOMER' },
       token: 'signed-jwt',
@@ -214,27 +125,64 @@ describe('AuthService', () => {
     expect(sign).not.toHaveBeenCalled();
   });
 
-  it('issues a short-lived password-reset token for an existing user without leaking unknown emails', async () => {
-    findUnique.mockResolvedValueOnce(null).mockResolvedValueOnce(storedUser);
+  it('issues a short-lived password-reset token and queues an email-only outbox event for existing users', async () => {
+    const originalOrigin = process.env.WEB_ORIGIN;
+    process.env.WEB_ORIGIN = 'https://shop.example.vn, https://backup.example.vn';
+    try {
+      findUnique.mockResolvedValueOnce(null).mockResolvedValueOnce(storedUser);
 
-    const unknown = await service.forgotPassword('ghost@example.com');
-    expect(unknown).toEqual({ message: expect.any(String) });
-    expect(sign).not.toHaveBeenCalled();
+      const unknown = await service.forgotPassword('ghost@example.com');
+      expect(unknown).toEqual({ message: expect.any(String) });
+      expect(sign).not.toHaveBeenCalled();
+      expect(outboxCreate).not.toHaveBeenCalled();
 
-    const known = await service.forgotPassword('ann@example.com');
-    expect(sign).toHaveBeenCalledWith(
-      {
-        sub: 'user-1',
-        email: 'ann@example.com',
-        purpose: 'password-reset',
-        pwdFp: storedUser.passwordHash.slice(-12),
-      },
-      { expiresIn: '15m' },
-    );
-    expect(known.message).toEqual(expect.any(String));
+      const known = await service.forgotPassword('ann@example.com');
+      expect(sign).toHaveBeenCalledWith(
+        {
+          sub: 'user-1',
+          email: 'ann@example.com',
+          purpose: 'password-reset',
+          pwdFp: storedUser.passwordHash.slice(-12),
+        },
+        { expiresIn: '15m' },
+      );
+      expect(known.message).toEqual(expect.any(String));
+      expect(outboxCreate).toHaveBeenCalledWith({
+        data: {
+          type: 'PASSWORD_RESET',
+          payload: {
+            userId: 'user-1',
+            resetUrl: 'https://shop.example.vn/login?resetToken=signed-jwt',
+            channels: ['email'],
+          },
+        },
+      });
+    } finally {
+      if (originalOrigin === undefined) delete process.env.WEB_ORIGIN;
+      else process.env.WEB_ORIGIN = originalOrigin;
+    }
   });
 
-  it('resets the password when the reset token and fingerprint match, and rejects stale tokens', async () => {
+  it('never returns the reset token in production responses while still queueing the email', async () => {
+    const originalNodeEnv = process.env.NODE_ENV;
+    process.env.NODE_ENV = 'production';
+    try {
+      findUnique.mockResolvedValue(storedUser);
+
+      const result = await service.forgotPassword('ann@example.com');
+
+      expect(result).toEqual({ message: expect.any(String) });
+      expect((result as { resetToken?: string }).resetToken).toBeUndefined();
+      expect(outboxCreate).toHaveBeenCalledWith(
+        expect.objectContaining({ data: expect.objectContaining({ type: 'PASSWORD_RESET' }) }),
+      );
+    } finally {
+      if (originalNodeEnv === undefined) delete process.env.NODE_ENV;
+      else process.env.NODE_ENV = originalNodeEnv;
+    }
+  });
+
+  it('resets the password, revokes existing tokens, and rejects stale reset tokens', async () => {
     verify.mockReturnValueOnce({
       sub: 'user-1',
       purpose: 'password-reset',
@@ -250,7 +198,7 @@ describe('AuthService', () => {
     expect(bcryptMock.hash).toHaveBeenCalledWith('new-password-123', 12);
     expect(update).toHaveBeenCalledWith({
       where: { id: 'user-1' },
-      data: { passwordHash: '$2a$12$updatedhash' },
+      data: { passwordHash: '$2a$12$updatedhash', tokenVersion: { increment: 1 } },
     });
 
     verify.mockReturnValueOnce({
@@ -262,10 +210,24 @@ describe('AuthService', () => {
     await expect(service.resetPassword('reused-token', 'another-pass-123')).rejects.toBeInstanceOf(BadRequestException);
   });
 
-  // SKIPPED CASES FROM THE BRIEF — refresh-token rotation does not exist:
-  // AuthService issues a single long-lived JWT (7d per auth.module.ts
-  // signOptions) on login/register and stores no refresh token server-side
-  // (no prisma model is touched beyond `user`). There is no refresh endpoint,
-  // no rotation, and no revocation to test. Cases like "refresh with a valid
-  // stored token rotates it" intentionally omitted rather than invented.
+  it('rejects a reset token with a wrong purpose or expired/invalid signature', async () => {
+    verify.mockReturnValueOnce({ sub: 'user-1', purpose: 'other', pwdFp: 'x' });
+    await expect(service.resetPassword('bad-purpose-token', 'new-password-123')).rejects.toBeInstanceOf(BadRequestException);
+
+    verify.mockImplementationOnce(() => {
+      throw new Error('jwt expired');
+    });
+    await expect(service.resetPassword('expired-token', 'new-password-123')).rejects.toBeInstanceOf(BadRequestException);
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it('logout increments tokenVersion so every previously issued token is rejected', async () => {
+    update.mockResolvedValueOnce({ ...storedUser, tokenVersion: 1 });
+
+    await expect(service.logout('user-1')).resolves.toEqual({ message: 'Logged out successfully' });
+    expect(update).toHaveBeenCalledWith({
+      where: { id: 'user-1' },
+      data: { tokenVersion: { increment: 1 } },
+    });
+  });
 });
