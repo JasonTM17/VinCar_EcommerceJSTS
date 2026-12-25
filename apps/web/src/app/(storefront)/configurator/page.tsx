@@ -60,6 +60,11 @@ type QuoteCreateResult = {
   totalVnd: string;
   breakdown?: {
     batteryRental?: BatteryRentalBreakdown;
+    vehicleBeforeDiscountVnd?: string;
+    discountVnd?: string;
+    registrationFeeVnd?: string;
+    plateFeeVnd?: string;
+    otherFeesVnd?: string;
   };
 };
 
@@ -343,6 +348,15 @@ export default function Configurator({
           slug: selectedVehicle?.slug,
           trimId: selectedTrimId,
           colorHex: currentColor?.hex,
+          ...(quoteRes.breakdown
+            ? {
+                vehicleBeforeDiscountVnd: quoteRes.breakdown.vehicleBeforeDiscountVnd,
+                promotionDiscountVnd: quoteRes.breakdown.discountVnd,
+                registrationFeeVnd: quoteRes.breakdown.registrationFeeVnd,
+                plateFeeVnd: quoteRes.breakdown.plateFeeVnd,
+                otherFeesVnd: quoteRes.breakdown.otherFeesVnd,
+              }
+            : {}),
           ...(serverRental
             ? {
                 batteryMode: "RENTAL",

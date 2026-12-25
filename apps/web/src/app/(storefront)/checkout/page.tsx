@@ -46,6 +46,11 @@ interface StoredConfiguredCar {
   totalVnd?: string;
   depositVnd?: string;
   slug?: string;
+  vehicleBeforeDiscountVnd?: string;
+  promotionDiscountVnd?: string;
+  registrationFeeVnd?: string;
+  plateFeeVnd?: string;
+  otherFeesVnd?: string;
   batteryMode?: string;
   batteryRentalPlanId?: string;
   batteryRentalPlanName?: string;
@@ -503,6 +508,12 @@ export default function Checkout() {
     rentalDeductedVnd !== null;
   const grossBeforeBatteryDeduction =
     rentalActive && grossTotal !== null && rentalDeductedVnd !== null ? grossTotal + rentalDeductedVnd : null;
+  const storedRegistrationFee = toBigIntOrNull(configuredCar?.registrationFeeVnd);
+  const storedPlateFee = toBigIntOrNull(configuredCar?.plateFeeVnd);
+  const storedOtherFees = toBigIntOrNull(configuredCar?.otherFeesVnd);
+  const storedPromotionDiscount = toBigIntOrNull(configuredCar?.promotionDiscountVnd);
+  const hasStoredFeeBreakdown =
+    storedRegistrationFee !== null && storedPlateFee !== null && storedOtherFees !== null;
   const rentalFeeNote = rentalActive ? (
     <div className="rounded-2xl border border-blue-200 bg-blue-50/80 p-3.5 text-xs leading-relaxed text-slate-700">
       <strong className="font-semibold text-slate-950">
@@ -982,10 +993,39 @@ export default function Checkout() {
                   </>
                 )}
 
-                <div className="flex justify-between">
-                  <span>Lệ phí trước bạ xe điện:</span>
-                  <strong className="text-emerald-600">0 ₫ (Miễn phí)</strong>
-                </div>
+                {hasStoredFeeBreakdown ? (
+                  <>
+                    {storedPromotionDiscount !== null && storedPromotionDiscount > 0n && (
+                      <div className="flex justify-between text-emerald-700">
+                        <span>Ưu đãi giá xe đã áp dụng:</span>
+                        <strong>-{formatVND(storedPromotionDiscount)}</strong>
+                      </div>
+                    )}
+                    <div className="flex justify-between">
+                      <span>Lệ phí trước bạ:</span>
+                      <strong className={storedRegistrationFee === 0n ? "text-emerald-600" : "text-slate-800"}>
+                        {formatVND(storedRegistrationFee)}
+                        {storedRegistrationFee === 0n ? " (Miễn theo quy định)" : ""}
+                      </strong>
+                    </div>
+                    <div className="flex justify-between">
+                      <span>Lệ phí cấp biển số:</span>
+                      <strong className="text-slate-800">{formatVND(storedPlateFee)}</strong>
+                    </div>
+                    <div className="flex justify-between">
+                      <span>Phí bảo trì đường bộ, đăng kiểm &amp; TNDS:</span>
+                      <strong className="text-slate-800">{formatVND(storedOtherFees)}</strong>
+                    </div>
+                    <span className="block text-[10px] text-slate-400">
+                      Các khoản trên đã bao gồm trong tổng giá trị báo giá dự kiến và được khóa theo snapshot báo giá.
+                    </span>
+                  </>
+                ) : (
+                  <div className="flex justify-between">
+                    <span>Lệ phí trước bạ, biển số &amp; phí bắt buộc:</span>
+                    <strong className="text-slate-700">Đã bao gồm trong báo giá</strong>
+                  </div>
+                )}
 
                 <div className="flex justify-between">
                   <span>Bảo hành chính hãng:</span>

@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException } from '@nestjs/common';
+import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { convertBigInts } from '../common/bigint.interceptor';
 import {
@@ -290,5 +290,154 @@ describe('ReferralService.mine ownership and stats', () => {
     expect(result.referrals[0]).not.toHaveProperty('refereeUserId');
     expect(result.referrals[0]).not.toHaveProperty('orderId');
     expect(JSON.stringify(convertBigInts(result))).not.toContain('Trần Văn Bé');
+  });
+});
+
+describe('ReferralService admin operations', () => {
+  function adminRow(overrides: Record<string, unknown> = {}) {
+    return {
+      id: 'ref-1',
+      code: 'LV-ABC123',
+      status: 'QUALIFIED',
+      rewardType: 'CREDIT',
+      rewardVnd: 5_000_000n,
+      orderId: 'ord-1',
+      referrerUserId: 'u1',
+      refereeUserId: 'u2',
+      createdAt: new Date('2026-12-01T00:00:00.000Z'),
+      qualifiedAt: new Date('2026-12-02T00:00:00.000Z'),
+      rewardedAt: null,
+      cancelledAt: null,
+      referrer: { id: 'u1', name: 'Nguyễn Văn An', email: 'an@example.test' },
+      referee: { id: 'u2', name: 'Trần Thị Bình', email: 'binh@example.test' },
+      order: { id: 'ord-1', status: 'DEPOSIT_PAID', amountVnd: 100_000_000n, dealerId: 'd1', createdAt: new Date('2026-12-01T00:00:00.000Z') },
+      ...overrides,
+    };
+  }
+
+  it('lists referrals with bounded pagination, status validation and a zero-filled summary', async () => {
+    const findMany = jest.fn().mockResolvedValue([adminRow()]);
+    const count = jest.fn().mockResolvedValue(1);
+    const groupBy = jest.fn().mockResolvedValue([
+      { status: 'QUALIFIED', _count: { _all: 1 }, _sum: { rewardVnd: 5_000_000n } },
+    ]);
+    const { service } = makeService({ referral: { findMany, count, groupBy } });
+
+    const result = await service.adminList({ status: 'qualified', page: '2', limit: '500' });
+
+    expect(findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { status: 'QUALIFIED' },
+        skip: 100,
+        take: 100,
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      }),
+    );
+    expect(result.data[0]).toMatchObject({
+      id: 'ref-1',
+      rewardVnd: '5000000',
+      rewardTotalVnd: '10000000',
+      referrer: { email: 'an@example.test' },
+      referee: { email: 'binh@example.test' },
+      order: { id: 'ord-1', amountVnd: '100000000' },
+    });
+    expect(result.summary).toEqual({
+      total: 1,
+      statuses: {
+        PENDING: { count: 0, rewardVnd: '0' },
+        QUALIFIED: { count: 1, rewardVnd: '5000000' },
+        REWARDED: { count: 0, rewardVnd: '0' },
+        CANCELLED: { count: 0, rewardVnd: '0' },
+      },
+    });
+    expect(result.meta).toEqual({ page: 2, limit: 100, total: 1, pages: 1 });
+
+    await expect(service.adminList({ status: 'NOPE' })).rejects.toThrow(BadRequestException);
+    const defaults = await service.adminList({});
+    expect(findMany).toHaveBeenLastCalledWith(expect.objectContaining({ where: {}, skip: 0, take: 20 }));
+    expect(defaults.meta).toEqual({ page: 1, limit: 20, total: 1, pages: 1 });
+  });
+
+  it('marks a QUALIFIED referral REWARDED atomically with audit and both notifications', async () => {
+    const tx = {
+      referral: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: 'ref-1',
+          code: 'LV-ABC123',
+          status: 'QUALIFIED',
+          rewardVnd: 5_000_000n,
+          referrerUserId: 'u1',
+          refereeUserId: 'u2',
+          orderId: 'ord-1',
+        }),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+        findUniqueOrThrow: jest.fn().mockResolvedValue({
+          id: 'ref-1',
+          code: 'LV-ABC123',
+          status: 'REWARDED',
+          rewardVnd: 5_000_000n,
+          rewardedAt: new Date('2026-12-10T00:00:00.000Z'),
+        }),
+      },
+    };
+    const prisma = { $transaction: jest.fn(async (cb: (t: unknown) => unknown) => cb(tx)) };
+    const { service, audit, notifications } = makeService(prisma);
+
+    const result = await service.markRewarded('admin-1', 'ref-1');
+
+    expect(result).toEqual({
+      id: 'ref-1',
+      code: 'LV-ABC123',
+      status: 'REWARDED',
+      rewardVnd: '5000000',
+      rewardedAt: new Date('2026-12-10T00:00:00.000Z'),
+    });
+    expect(tx.referral.updateMany).toHaveBeenCalledWith({
+      where: { id: 'ref-1', status: 'QUALIFIED' },
+      data: expect.objectContaining({ status: 'REWARDED', rewardVnd: 5_000_000n, rewardType: 'CREDIT' }),
+    });
+    expect(audit.record).toHaveBeenCalledWith(
+      tx,
+      expect.objectContaining({
+        actorId: 'admin-1',
+        action: 'REFERRAL_REWARDED',
+        resource: 'Referral',
+        resourceId: 'ref-1',
+        meta: expect.objectContaining({ rewardVnd: '5000000', totalRewardVnd: '10000000' }),
+      }),
+    );
+    expect(notifications.notify).toHaveBeenCalledTimes(2);
+    expect(notifications.notify).toHaveBeenCalledWith('u1', 'REFERRAL_REWARDED', expect.any(String), expect.stringContaining('LV-ABC123'), '/me?tab=referral', tx);
+    expect(notifications.notify).toHaveBeenCalledWith('u2', 'REFERRAL_REWARDED', expect.any(String), expect.stringContaining('LV-ABC123'), '/me?tab=referral', tx);
+  });
+
+  it('rejects missing, non-qualified and racing reward transitions without writing audit rows', async () => {
+    const baseTx = () => ({
+      referral: {
+        findUnique: jest.fn(),
+        updateMany: jest.fn(),
+        findUniqueOrThrow: jest.fn(),
+      },
+    });
+    const makeTxService = (existing: unknown, claimed = 1) => {
+      const tx = baseTx();
+      tx.referral.findUnique.mockResolvedValue(existing);
+      tx.referral.updateMany.mockResolvedValue({ count: claimed });
+      const { service, audit } = makeService({ $transaction: jest.fn(async (cb: (t: unknown) => unknown) => cb(tx)) });
+      return { service, audit, tx };
+    };
+
+    const missing = makeTxService(null);
+    await expect(missing.service.markRewarded('admin-1', 'nope')).rejects.toThrow(NotFoundException);
+
+    const rewarded = makeTxService({ id: 'ref-1', status: 'REWARDED', rewardVnd: 5_000_000n });
+    await expect(rewarded.service.markRewarded('admin-1', 'ref-1')).rejects.toThrow(BadRequestException);
+
+    const racing = makeTxService({ id: 'ref-1', status: 'QUALIFIED', rewardVnd: 5_000_000n }, 0);
+    await expect(racing.service.markRewarded('admin-1', 'ref-1')).rejects.toThrow(BadRequestException);
+
+    expect(missing.audit.record).not.toHaveBeenCalled();
+    expect(rewarded.audit.record).not.toHaveBeenCalled();
+    expect(racing.audit.record).not.toHaveBeenCalled();
   });
 });

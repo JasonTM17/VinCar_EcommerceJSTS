@@ -5,9 +5,9 @@ import { AuditService } from '../audit/audit.service';
 import { formatVndVi } from '../notifications/notification-copy';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
-import { REFERRAL_CODE_PATTERN, REFERRAL_ERRORS, REFERRAL_REWARD_VND } from './referral.constants';
+import { REFERRAL_CODE_PATTERN, REFERRAL_ERRORS, REFERRAL_REWARD_VND, REFERRAL_STATUSES } from './referral.constants';
 
-export { REFERRAL_CODE_PATTERN, REFERRAL_ERRORS, REFERRAL_REWARD_VND } from './referral.constants';
+export { REFERRAL_CODE_PATTERN, REFERRAL_ERRORS, REFERRAL_REWARD_VND, REFERRAL_STATUSES } from './referral.constants';
 
 const REFERRAL_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no 0/O or 1/I ambiguity
 const REFERRAL_CODE_SUFFIX_LENGTH = 6;
@@ -126,6 +126,167 @@ export class ReferralService {
         cancelledAt: referral.cancelledAt,
       })),
     };
+  }
+
+  /**
+   * Admin operations list: bounded, status-filtered, newest-first referral
+   * rows with both parties (masked names are not needed for staff fulfilment)
+   * and zero-filled per-status counts/sums. Amounts stay per-side in `rewardVnd`
+   * and two-sided in `rewardTotalVnd` (rewardVnd × 2).
+   */
+  async adminList(query: { status?: string; page?: string; limit?: string }) {
+    const status = query.status?.trim().toUpperCase() || undefined;
+    if (status && !(REFERRAL_STATUSES as readonly string[]).includes(status)) {
+      throw new BadRequestException(REFERRAL_ERRORS.statusInvalid);
+    }
+    const requestedPage = Number(query.page);
+    const requestedLimit = Number(query.limit);
+    const page = Number.isSafeInteger(requestedPage) && requestedPage >= 1 ? requestedPage : 1;
+    const limit = Number.isSafeInteger(requestedLimit) ? Math.min(100, Math.max(1, requestedLimit)) : 20;
+    const where = status ? { status } : {};
+    const [rows, total, groups] = await Promise.all([
+      this.prisma.referral.findMany({
+        where,
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        skip: (page - 1) * limit,
+        take: limit,
+        select: {
+          id: true,
+          code: true,
+          status: true,
+          rewardType: true,
+          rewardVnd: true,
+          orderId: true,
+          referrerUserId: true,
+          refereeUserId: true,
+          createdAt: true,
+          qualifiedAt: true,
+          rewardedAt: true,
+          cancelledAt: true,
+          referrer: { select: { id: true, name: true, email: true } },
+          referee: { select: { id: true, name: true, email: true } },
+          order: { select: { id: true, status: true, amountVnd: true, dealerId: true, createdAt: true } },
+        },
+      }),
+      this.prisma.referral.count({ where }),
+      this.prisma.referral.groupBy({
+        by: ['status'],
+        _count: { _all: true },
+        _sum: { rewardVnd: true },
+      }),
+    ]);
+
+    const statuses: Record<string, { count: number; rewardVnd: string }> = Object.fromEntries(
+      REFERRAL_STATUSES.map((key) => [key, { count: 0, rewardVnd: '0' }]),
+    );
+    let totalAll = 0;
+    for (const group of groups) {
+      totalAll += group._count._all;
+      if (statuses[group.status]) {
+        statuses[group.status] = {
+          count: group._count._all,
+          rewardVnd: (group._sum.rewardVnd ?? 0n).toString(),
+        };
+      }
+    }
+
+    return {
+      data: rows.map((row) => ({
+        id: row.id,
+        code: row.code,
+        status: row.status,
+        rewardType: row.rewardType,
+        rewardVnd: row.rewardVnd.toString(),
+        rewardTotalVnd: (row.rewardVnd * 2n).toString(),
+        orderId: row.orderId,
+        referrerUserId: row.referrerUserId,
+        refereeUserId: row.refereeUserId,
+        createdAt: row.createdAt,
+        qualifiedAt: row.qualifiedAt,
+        rewardedAt: row.rewardedAt,
+        cancelledAt: row.cancelledAt,
+        referrer: row.referrer,
+        referee: row.referee,
+        order: row.order
+          ? { ...row.order, amountVnd: row.order.amountVnd.toString() }
+          : null,
+      })),
+      summary: { total: totalAll, statuses },
+      meta: { page, limit, total, pages: Math.ceil(total / limit) },
+    };
+  }
+
+  /**
+   * QUALIFIED -> REWARDED manual fulfilment edge. The conditional update is
+   * single-shot (a replayed/racing request gets a 400, never a second reward),
+   * the audit row and both notifications commit in the same transaction.
+   */
+  async markRewarded(actorId: string, id: string) {
+    return this.prisma.$transaction(async (tx) => {
+      const existing = await tx.referral.findUnique({
+        where: { id },
+        select: {
+          id: true,
+          code: true,
+          status: true,
+          rewardVnd: true,
+          referrerUserId: true,
+          refereeUserId: true,
+          orderId: true,
+        },
+      });
+      if (!existing) throw new NotFoundException(REFERRAL_ERRORS.notFound);
+      if (existing.status !== 'QUALIFIED') throw new BadRequestException(REFERRAL_ERRORS.notQualified);
+      const rewardedAt = new Date();
+      const rewardVnd = existing.rewardVnd > 0n ? existing.rewardVnd : REFERRAL_REWARD_VND;
+      const claimed = await tx.referral.updateMany({
+        where: { id, status: 'QUALIFIED' },
+        data: { status: 'REWARDED', rewardedAt, rewardVnd, rewardType: 'CREDIT' },
+      });
+      if (claimed.count === 0) throw new BadRequestException(REFERRAL_ERRORS.notQualified);
+      await this.audit.record(tx, {
+        actorId,
+        action: 'REFERRAL_REWARDED',
+        resource: 'Referral',
+        resourceId: id,
+        meta: {
+          code: existing.code,
+          orderId: existing.orderId,
+          rewardVnd: rewardVnd.toString(),
+          rewardPerSide: true,
+          totalRewardVnd: (rewardVnd * 2n).toString(),
+          rewardedAt: rewardedAt.toISOString(),
+        },
+      });
+      const reward = formatVndVi(rewardVnd);
+      await this.notifications.notify(
+        existing.referrerUserId,
+        'REFERRAL_REWARDED',
+        'Phần thưởng giới thiệu đã được ghi nhận',
+        `Phần thưởng ${reward} cho mã ${existing.code} đã được xác nhận xử lý.`,
+        '/me?tab=referral',
+        tx,
+      );
+      await this.notifications.notify(
+        existing.refereeUserId,
+        'REFERRAL_REWARDED',
+        'Phần thưởng giới thiệu đã được ghi nhận',
+        `Phần thưởng ${reward} từ mã ${existing.code} đã được xác nhận xử lý.`,
+        '/me?tab=referral',
+        tx,
+      );
+      const updated = await tx.referral.findUniqueOrThrow({
+        where: { id },
+        select: { id: true, code: true, status: true, rewardVnd: true, rewardedAt: true },
+      });
+      return {
+        id: updated.id,
+        code: updated.code,
+        status: updated.status,
+        rewardVnd: updated.rewardVnd.toString(),
+        rewardedAt: updated.rewardedAt,
+      };
+    });
   }
 
   /**

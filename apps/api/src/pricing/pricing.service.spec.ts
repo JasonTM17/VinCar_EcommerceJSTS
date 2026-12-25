@@ -23,9 +23,9 @@ const TRIM = {
 };
 
 const FEE_RULES = [
-  { feeType: 'REGISTRATION', amountVnd: 0n },
-  { feeType: 'PLATE', amountVnd: 20_000_000n },
-  { feeType: 'OTHER', amountVnd: 3_000_000n },
+  { feeType: 'REGISTRATION', category: 'ALL', amountVnd: 0n },
+  { feeType: 'PLATE', category: 'ALL', amountVnd: 20_000_000n },
+  { feeType: 'OTHER', category: 'ALL', amountVnd: 3_000_000n },
 ];
 
 const BREAKDOWN = {
@@ -95,12 +95,18 @@ describe('PricingService.onRoad disclaimer', () => {
       optionIds: ['opt-1'],
     });
 
-    expect(Object.keys(result.fees).sort()).toEqual(['otherFeesVnd', 'plateFeeVnd', 'registrationFeeVnd', 'ruleCount']);
+    expect(Object.keys(result.fees).sort()).toEqual(['lines', 'otherFeesVnd', 'plateFeeVnd', 'registrationFeeVnd', 'ruleCount', 'totalFeeVnd']);
     expect(result.fees).toEqual({
       registrationFeeVnd: '0',
       plateFeeVnd: '20000000',
       otherFeesVnd: '3000000',
+      totalFeeVnd: '23000000',
       ruleCount: 3,
+      lines: [
+        { feeType: 'OTHER', category: 'ALL', amountVnd: '3000000' },
+        { feeType: 'PLATE', category: 'ALL', amountVnd: '20000000' },
+        { feeType: 'REGISTRATION', category: 'ALL', amountVnd: '0' },
+      ],
     });
 
     expect(Object.keys(result.breakdown).sort()).toEqual([

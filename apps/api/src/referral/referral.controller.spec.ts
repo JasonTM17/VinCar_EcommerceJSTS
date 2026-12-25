@@ -1,3 +1,5 @@
+import { ForbiddenException } from '@nestjs/common';
+import { AdminReferralController } from './admin-referral.controller';
 import { ReferralController } from './referral.controller';
 
 describe('ReferralController', () => {
@@ -22,5 +24,34 @@ describe('ReferralController', () => {
 
     expect(controller.validate({ code: 'LV-ABC123' })).toEqual({ valid: true, referrerDisplayName: 'Nguyễn V. A***' });
     expect(referrals.validate).toHaveBeenCalledWith('LV-ABC123');
+  });
+});
+
+describe('AdminReferralController', () => {
+  const admin = { sub: 'admin-1', email: 'admin@example.test', role: 'ADMIN' };
+  const customer = { sub: 'c1', email: 'c@example.test', role: 'CUSTOMER' };
+  const manager = { sub: 'm1', email: 'm@example.test', role: 'DEALER_MANAGER' };
+
+  it('rejects non-ADMIN roles before touching the service', () => {
+    const referrals = { adminList: jest.fn(), markRewarded: jest.fn() };
+    const controller = new AdminReferralController(referrals as never);
+    for (const user of [customer, manager]) {
+      expect(() => controller.list(user, 'QUALIFIED', '1', '10')).toThrow(ForbiddenException);
+      expect(() => controller.reward(user, 'ref-1')).toThrow(ForbiddenException);
+    }
+    expect(referrals.adminList).not.toHaveBeenCalled();
+    expect(referrals.markRewarded).not.toHaveBeenCalled();
+  });
+
+  it('forwards list filters and reward actor for ADMIN', async () => {
+    const referrals = {
+      adminList: jest.fn().mockResolvedValue({ data: [], meta: {} }),
+      markRewarded: jest.fn().mockResolvedValue({ id: 'ref-1', status: 'REWARDED' }),
+    };
+    const controller = new AdminReferralController(referrals as never);
+    await controller.list(admin, 'QUALIFIED', '2', '10');
+    expect(referrals.adminList).toHaveBeenCalledWith({ status: 'QUALIFIED', page: '2', limit: '10' });
+    await controller.reward(admin, 'ref-1');
+    expect(referrals.markRewarded).toHaveBeenCalledWith('admin-1', 'ref-1');
   });
 });

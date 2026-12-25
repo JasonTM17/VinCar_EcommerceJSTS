@@ -1,5 +1,16 @@
 import { Body, Controller, Post } from '@nestjs/common';
-import { IsIn, IsInt, IsString, Max, Min, registerDecorator, type ValidationOptions } from 'class-validator';
+import {
+  IsIn,
+  IsInt,
+  IsOptional,
+  IsString,
+  Matches,
+  Max,
+  MaxLength,
+  Min,
+  registerDecorator,
+  type ValidationOptions,
+} from 'class-validator';
 import { FinanceService } from './finance.service';
 
 export type FinanceMethod = 'EQUAL_PAYMENT' | 'EQUAL_PRINCIPAL';
@@ -52,6 +63,34 @@ export class SimulateFinanceDto {
 
   @IsIn(['EQUAL_PAYMENT', 'EQUAL_PRINCIPAL'])
   method!: FinanceMethod;
+
+  /** Optional extra principal paid every month (non-negative integer VND string). */
+  @IsOptional()
+  @IsString()
+  @MaxLength(15)
+  @Matches(/^\d+$/, { message: 'extraMonthlyVnd must be a non-negative integer string' })
+  extraMonthlyVnd?: string;
+
+  /** Optional one-time lump-sum principal payment (non-negative integer VND string). */
+  @IsOptional()
+  @IsString()
+  @MaxLength(15)
+  @Matches(/^\d+$/, { message: 'lumpSumVnd must be a non-negative integer string' })
+  lumpSumVnd?: string;
+
+  /** 1-based month of the lump-sum payment; required when lumpSumVnd > 0. */
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(120)
+  lumpSumMonth?: number;
+
+  /** Early-repayment fee on the actual lump-sum principal in basis points (0-10000). */
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(10_000)
+  earlyRepaymentFeeBps?: number;
 }
 
 @Controller('finance')

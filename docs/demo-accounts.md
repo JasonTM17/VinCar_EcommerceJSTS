@@ -29,6 +29,8 @@ vài phút.
 - `/admin` — cockpit tổng quan
 - `/admin/finance` — thống kê tài chính chi tiết (doanh thu, hoa hồng, payout, refund, coupon/campaign, theo model xe/hình thức pin) + export CSV
 - `/admin/finance/owner` — cockpit tài chính chủ doanh nghiệp: báo cáo lãi lỗ (P&L), dòng tiền & công nợ, ngân sách chiến dịch, tập trung doanh thu, cảnh báo điều hành, kịch bản lợi nhuận/hoà vốn + xuất CSV board-pack
+- `/admin/referrals` — hàng đợi giới thiệu: lọc theo trạng thái, phân trang, tổng hợp số lượng/phần thưởng, xác nhận chi thưởng cho lượt đủ điều kiện
+- `/admin/fees` — quản trị quy tắc thuế & phí lăn bánh theo tỉnh (hiệu lực theo thời gian, chặn trùng khoảng, audit)
 - `/admin/analytics` — doanh thu/đơn theo thời gian; `/admin/reviews` — kiểm duyệt đánh giá đã mua
 - `/admin/trade-in` — hàng đợi định giá xe cũ: nhận việc, chuyển bước thẩm định, gửi offer credit, từ chối
 - `/admin/dealers` — danh sách showroom + sửa `vrUrl` (`/vr/<id>` của chính showroom hoặc URL https 360° bên ngoài)
@@ -48,6 +50,8 @@ vài phút.
 - `/me` — tổng quan tài chính cá nhân, đơn hàng, thanh toán (thành công/thất bại/hết hạn), tư vấn AI cho người mua
 - `/vehicles` → chọn xe → `/configurator` → checkout đặt cọc bằng mock payment
 - `/recommend` — mô tả nhu cầu bằng chữ, hoặc bấm micro để **nói** (Chrome/Edge; trình duyệt không hỗ trợ thì nút tự ẩn) → AI điền và tìm xe ngay, kết quả kèm lý do khớp
+- `/finance` — công cụ trả góp: trả thêm gốc, trả trước hạn một lần + phí, so sánh phương thức trả nợ, kiểm tra DTI/khả năng chi trả, xuất CSV lịch trả nợ
+- `/on-road` — dự toán lăn bánh theo bảng phí hiện hành của từng tỉnh (trước bạ, biển số, phí bắt buộc)
 - Header → **Phim giới thiệu** — xem phim ngắn của hãng; Chatbot góc phải — hỏi kiến thức xe/pin/thuê pin/bảo hành (RAG)
 
 ### Nhân viên bán hàng (SELLER)

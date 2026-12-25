@@ -1,7 +1,12 @@
 import { BadRequestException, ValidationPipe } from '@nestjs/common';
 
 // The workspace package ships ESM; existing specs never load it under jest CJS.
-jest.mock('@autonova/pricing', () => ({ calculateQuote: jest.fn(), calculateFinance: jest.fn() }));
+jest.mock('@autonova/pricing', () => ({
+  calculateQuote: jest.fn(),
+  calculateFinance: jest.fn(),
+  calculateFinanceWithPrepayment: jest.fn(),
+  ESTIMATION_DISCLAIMER_VI: 'Kết quả ước tính chỉ mang tính tham khảo, không cấu thành cam kết tín dụng.',
+}));
 
 import { FinanceService } from './finance.service';
 import { FinanceController, SimulateFinanceDto } from './finance.controller';
@@ -63,6 +68,25 @@ describe('SimulateFinanceDto validation pipe', () => {
   it('rejects a fractional rate or term with 400', async () => {
     await expect400({ ...validBody, annualRateBps: 750.5 });
     await expect400({ ...validBody, termMonths: 36.5 });
+  });
+
+  it('accepts optional prepayment fields and rejects malformed money/fee/month values', async () => {
+    await expect(
+      transform({
+        ...validBody,
+        extraMonthlyVnd: '2000000',
+        lumpSumVnd: '50000000',
+        lumpSumMonth: 12,
+        earlyRepaymentFeeBps: 150,
+      }),
+    ).resolves.toMatchObject({ extraMonthlyVnd: '2000000', lumpSumMonth: 12, earlyRepaymentFeeBps: 150 });
+    await expect400({ ...validBody, extraMonthlyVnd: '-1' });
+    await expect400({ ...validBody, extraMonthlyVnd: '1.5' });
+    await expect400({ ...validBody, lumpSumVnd: 'abc' });
+    await expect400({ ...validBody, lumpSumMonth: 0 });
+    await expect400({ ...validBody, lumpSumMonth: 121 });
+    await expect400({ ...validBody, earlyRepaymentFeeBps: -1 });
+    await expect400({ ...validBody, earlyRepaymentFeeBps: 10001 });
   });
 });
 

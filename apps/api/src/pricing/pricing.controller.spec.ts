@@ -8,13 +8,18 @@ import { PricingService } from './pricing.service';
 import { ConfigurationDto, OnRoadDto, PricingController } from './pricing.controller';
 
 describe('PricingController on-road DTO', () => {
-  const pricing = { resolve: jest.fn(), onRoad: jest.fn() } as unknown as PricingService;
+  const pricing = { resolve: jest.fn(), onRoad: jest.fn(), listProvinces: jest.fn() } as unknown as PricingService;
   const controller = new PricingController(pricing);
 
   it('forwards the on-road simulation to the service', () => {
     const dto = { trimId: 't1', province: 'Ha Noi', promotionCode: 'BONUS' };
     controller.onRoad(dto);
     expect(pricing.onRoad).toHaveBeenCalledWith(dto);
+  });
+
+  it('forwards the public province fee catalog to the service', () => {
+    controller.provinces();
+    expect(pricing.listProvinces).toHaveBeenCalledTimes(1);
   });
 
   it('requires a bounded province string (the old intersection type was not validated at all)', async () => {

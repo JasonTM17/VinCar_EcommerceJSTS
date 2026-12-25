@@ -178,3 +178,85 @@ test("down-payment split rounds half up while preserving price exactly", () => {
   assert.throws(() => splitPriceByDownPayment(10_000_000n, 20.5), { name: "FinancingInputError", field: "downPaymentPercent" });
   assert.throws(() => splitPriceByDownPayment("10000000.5", 20), { name: "FinancingInputError", field: "priceVnd" });
 });
+
+test("assessAffordability computes exact DTI status, surplus and healthy payment budget", () => {
+  const safe = financing.assessAffordability({
+    monthlyNetIncomeVnd: 30_000_000n,
+    otherMonthlyDebtVnd: 3_000_000n,
+    monthlyPaymentVnd: 7_000_000n,
+  });
+  // (7m + 3m) / 30m = 33.33% -> 3333 bps, under the 35% healthy cap.
+  assert.equal(safe.totalMonthlyDebtVnd, 10_000_000n);
+  assert.equal(safe.dtiBps, 3333);
+  assert.equal(safe.surplusVnd, 20_000_000n);
+  assert.equal(safe.availableMonthlyPaymentVnd, 7_500_000n); // 35% of 30m = 10.5m - 3m
+  assert.equal(safe.status, "SAFE");
+
+  const caution = financing.assessAffordability({
+    monthlyNetIncomeVnd: "30000000",
+    otherMonthlyDebtVnd: "3000000",
+    monthlyPaymentVnd: "11000000",
+  });
+  // 14m / 30m = 46.67% -> CAUTION.
+  assert.equal(caution.dtiBps, 4667);
+  assert.equal(caution.status, "CAUTION");
+
+  const risky = financing.assessAffordability({
+    monthlyNetIncomeVnd: 20_000_000n,
+    monthlyPaymentVnd: 11_000_000n,
+  });
+  assert.equal(risky.dtiBps, 5500);
+  assert.equal(risky.status, "RISKY");
+  assert.equal(risky.surplusVnd, 9_000_000n);
+  assert.equal(risky.availableMonthlyPaymentVnd, 7_000_000n);
+
+  const noRoom = financing.assessAffordability({
+    monthlyNetIncomeVnd: 20_000_000n,
+    otherMonthlyDebtVnd: 8_000_000n,
+    monthlyPaymentVnd: 1_000_000n,
+  });
+  assert.equal(noRoom.availableMonthlyPaymentVnd, 0n);
+
+  assert.throws(() => financing.assessAffordability({ monthlyNetIncomeVnd: 0n, monthlyPaymentVnd: 1n }), {
+    name: "FinancingInputError",
+    field: "monthlyNetIncomeVnd",
+  });
+  assert.throws(
+    () => financing.assessAffordability({ monthlyNetIncomeVnd: 10n, monthlyPaymentVnd: 1n, healthyDtiBps: 6000, cautionDtiBps: 5000 }),
+    /healthyDtiBps/,
+  );
+});
+
+test("maxAffordablePrincipalVnd inverts the exact annuity payment", () => {
+  assert.equal(financing.maxAffordablePrincipalVnd({ maxMonthlyPaymentVnd: 0n, annualRatePercent: 8, termMonths: 60 }), 0n);
+  // 0% interest with half-up payment rounding: 120,000,005 / 12 = 10,000,000.416... -> 10,000,000.
+  assert.equal(
+    financing.maxAffordablePrincipalVnd({ maxMonthlyPaymentVnd: 10_000_000n, annualRatePercent: 0, termMonths: 12 }),
+    120_000_005n,
+  );
+
+  const principal = financing.maxAffordablePrincipalVnd({
+    maxMonthlyPaymentVnd: 9_200_000n,
+    annualRatePercent: "8.5",
+    termMonths: 60,
+  });
+  assert.ok(principal > 400_000_000n && principal < 460_000_000n, String(principal));
+  const atLimit = financing.calculateAmortizingLoan({ principalVnd: principal, annualRatePercent: "8.5", termMonths: 60 });
+  assert.ok(atLimit.monthlyPaymentVnd <= 9_200_000n);
+  assert.ok(principal === financing.FINANCING_MAX_PRINCIPAL_VND || financing.calculateAmortizingLoan({
+    principalVnd: principal + 1n,
+    annualRatePercent: "8.5",
+    termMonths: 60,
+  }).monthlyPaymentVnd > 9_200_000n);
+});
+
+test("amortizationScheduleCsv emits deterministic integer columns", () => {
+  const csv = financing.amortizationScheduleCsv([
+    { month: 1, paymentVnd: 1_500n, principalVnd: 1_000n, interestVnd: 500n, balanceAfterVnd: 9_000n },
+    { month: 2, paymentVnd: 1_540n, principalVnd: 1_700n, interestVnd: 0n, balanceAfterVnd: 7_300n, feeVnd: 160n },
+  ]);
+  const lines = csv.split("\r\n");
+  assert.equal(lines[0], "month,payment_vnd,principal_vnd,interest_vnd,fee_vnd,balance_after_vnd");
+  assert.equal(lines[1], "1,1500,1000,500,0,9000");
+  assert.equal(lines[2], "2,1540,1700,0,160,7300");
+});

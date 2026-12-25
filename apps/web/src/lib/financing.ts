@@ -31,7 +31,16 @@ const MONTHLY_BPS_DENOMINATOR = 120_000n;
 
 export type VndInput = string | number | bigint;
 
-export type FinancingField = "principalVnd" | "annualRatePercent" | "termMonths" | "downPaymentPercent" | "priceVnd";
+export type FinancingField =
+  | "principalVnd"
+  | "annualRatePercent"
+  | "termMonths"
+  | "downPaymentPercent"
+  | "priceVnd"
+  | "monthlyNetIncomeVnd"
+  | "otherMonthlyDebtVnd"
+  | "monthlyPaymentVnd"
+  | "maxMonthlyPaymentVnd";
 
 export class FinancingInputError extends Error {
   readonly field: FinancingField;
@@ -263,4 +272,138 @@ export function splitPriceByDownPayment(priceInput: VndInput, percentInput: numb
     downPaymentVnd,
     principalVnd: priceVnd - downPaymentVnd,
   };
+}
+
+function parseNonNegativeVnd(value: VndInput, field: FinancingField): bigint {
+  let parsed: bigint;
+  if (typeof value === "bigint") {
+    parsed = value;
+  } else if (typeof value === "number") {
+    if (!Number.isSafeInteger(value)) {
+      throw new FinancingInputError(field, `${field} must be a safe integer VND amount`);
+    }
+    parsed = BigInt(value);
+  } else if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (!/^\d+$/.test(trimmed)) {
+      throw new FinancingInputError(field, `${field} must be an integer VND amount`);
+    }
+    parsed = BigInt(trimmed);
+  } else {
+    throw new FinancingInputError(field, `${field} must be an integer VND amount`);
+  }
+  if (parsed < 0n) throw new FinancingInputError(field, `${field} must be non-negative`);
+  return parsed;
+}
+
+export type AffordabilityStatus = "SAFE" | "CAUTION" | "RISKY";
+
+export type AffordabilityInput = {
+  monthlyNetIncomeVnd: VndInput;
+  otherMonthlyDebtVnd?: VndInput;
+  monthlyPaymentVnd: VndInput;
+  /** DTI threshold (basis points) up to which the plan is healthy; default 35%. */
+  healthyDtiBps?: number;
+  /** DTI threshold up to which the plan is a caution; default 50%. */
+  cautionDtiBps?: number;
+};
+
+export type AffordabilityResult = {
+  monthlyNetIncomeVnd: bigint;
+  otherMonthlyDebtVnd: bigint;
+  monthlyPaymentVnd: bigint;
+  totalMonthlyDebtVnd: bigint;
+  dtiBps: number;
+  surplusVnd: bigint;
+  /** Maximum monthly payment available for the new loan under the healthy DTI cap. */
+  availableMonthlyPaymentVnd: bigint;
+  status: AffordabilityStatus;
+};
+
+/**
+ * Debt-to-income check for a proposed monthly payment. All money stays bigint;
+ * DTI is rounded half up to basis points. The healthy budget reserves
+ * `healthyDtiBps` of net income for all debt payments and picks the largest
+ * monthly payment that still fits once existing debt is subtracted.
+ */
+export function assessAffordability(input: AffordabilityInput): AffordabilityResult {
+  const monthlyNetIncomeVnd = parsePositiveVnd(input.monthlyNetIncomeVnd, "monthlyNetIncomeVnd");
+  const otherMonthlyDebtVnd = parseNonNegativeVnd(input.otherMonthlyDebtVnd ?? 0n, "otherMonthlyDebtVnd");
+  const monthlyPaymentVnd = parseNonNegativeVnd(input.monthlyPaymentVnd, "monthlyPaymentVnd");
+  const healthyDtiBps = input.healthyDtiBps ?? 3500;
+  const cautionDtiBps = input.cautionDtiBps ?? 5000;
+  for (const [name, value] of [["healthyDtiBps", healthyDtiBps], ["cautionDtiBps", cautionDtiBps]] as const) {
+    if (!Number.isInteger(value) || value < 0 || value > 10_000) {
+      throw new Error(`${name} must be an integer between 0 and 10000`);
+    }
+  }
+  if (healthyDtiBps > cautionDtiBps) throw new Error("healthyDtiBps must not exceed cautionDtiBps");
+  const totalMonthlyDebtVnd = monthlyPaymentVnd + otherMonthlyDebtVnd;
+  const dtiBps = Number(roundHalfUpDiv(totalMonthlyDebtVnd * 10_000n, monthlyNetIncomeVnd));
+  const healthyBudgetVnd = (monthlyNetIncomeVnd * BigInt(healthyDtiBps)) / 10_000n;
+  const availableMonthlyPaymentVnd =
+    healthyBudgetVnd > otherMonthlyDebtVnd ? healthyBudgetVnd - otherMonthlyDebtVnd : 0n;
+  const status: AffordabilityStatus = dtiBps <= healthyDtiBps ? "SAFE" : dtiBps <= cautionDtiBps ? "CAUTION" : "RISKY";
+  return {
+    monthlyNetIncomeVnd,
+    otherMonthlyDebtVnd,
+    monthlyPaymentVnd,
+    totalMonthlyDebtVnd,
+    dtiBps,
+    surplusVnd: monthlyNetIncomeVnd - totalMonthlyDebtVnd,
+    availableMonthlyPaymentVnd,
+    status,
+  };
+}
+
+/**
+ * Largest loan principal whose first annuity payment at the given rate/term
+ * does not exceed `maxMonthlyPaymentVnd`. Binary search over the exact integer
+ * annuity function (no float inversion), capped at FINANCING_MAX_PRINCIPAL_VND.
+ */
+export function maxAffordablePrincipalVnd(input: {
+  maxMonthlyPaymentVnd: VndInput;
+  annualRatePercent: string | number;
+  termMonths: number;
+}): bigint {
+  const maxPayment = parseNonNegativeVnd(input.maxMonthlyPaymentVnd, "maxMonthlyPaymentVnd");
+  const annualRateBps = annualRatePercentToBps(input.annualRatePercent);
+  const termMonths = parseTermMonths(input.termMonths);
+  if (maxPayment === 0n) return 0n;
+  const bps = BigInt(annualRateBps);
+  const monthlyAt = (principal: bigint) => annuityPaymentVnd(principal, bps, termMonths);
+  if (monthlyAt(FINANCING_MAX_PRINCIPAL_VND) <= maxPayment) return FINANCING_MAX_PRINCIPAL_VND;
+  let low = 0n;
+  let high = FINANCING_MAX_PRINCIPAL_VND;
+  while (low < high) {
+    const mid = (low + high + 1n) / 2n;
+    if (monthlyAt(mid) <= maxPayment) low = mid;
+    else high = mid - 1n;
+  }
+  return low;
+}
+
+export type AmortizationCsvRow = {
+  month: number;
+  paymentVnd: bigint;
+  principalVnd: bigint;
+  interestVnd: bigint;
+  balanceAfterVnd: bigint;
+  feeVnd?: bigint;
+};
+
+/** CSV export for a schedule (numeric columns only, stable column order). */
+export function amortizationScheduleCsv(rows: AmortizationCsvRow[]): string {
+  const header = "month,payment_vnd,principal_vnd,interest_vnd,fee_vnd,balance_after_vnd";
+  const lines = rows.map((row) =>
+    [
+      String(row.month),
+      row.paymentVnd.toString(),
+      row.principalVnd.toString(),
+      row.interestVnd.toString(),
+      (row.feeVnd ?? 0n).toString(),
+      row.balanceAfterVnd.toString(),
+    ].join(","),
+  );
+  return [header, ...lines].join("\r\n");
 }

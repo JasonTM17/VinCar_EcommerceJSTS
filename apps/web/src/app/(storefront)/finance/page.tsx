@@ -7,15 +7,41 @@ import { apiFetch } from "@/lib/api";
 import { apiErrorMessageVi } from "@/lib/api-error-vi";
 import { loanPrincipalVnd } from "@/lib/commerce";
 import { formatVND } from "@/lib/formatters";
+import { amortizationScheduleCsv } from "@/lib/financing";
 import { TcoComparison } from "@/components/finance/TcoComparison";
 import { BatteryBreakEven } from "@/components/finance/BatteryBreakEven";
+import { AffordabilityCheck } from "@/components/finance/AffordabilityCheck";
+
+type FinanceSummary = {
+  monthlyPaymentVnd: string;
+  finalPaymentVnd: string;
+  totalInterestVnd: string;
+  totalPaymentVnd: string;
+};
+
+type FinancePrepayment = {
+  scheduledMonths: number;
+  actualMonths: number;
+  monthsSaved: number;
+  scheduledFirstPaymentVnd: string;
+  extraMonthlyVnd: string;
+  lumpSumVnd: string;
+  lumpSumMonth: number | null;
+  earlyRepaymentFeeBps: number;
+  earlyRepaymentFeeVnd: string;
+  interestSavedVnd: string;
+  totalPaymentSavedVnd: string;
+};
 
 type FinanceResult = {
   monthlyPaymentVnd: string;
+  scheduledMonthlyPaymentVnd?: string;
   totalInterestVnd: string;
   totalPaymentVnd: string;
   principalVnd: string;
-  schedule: { month: number; paymentVnd: string; interestVnd: string; principalVnd: string; balanceAfterVnd: string }[];
+  schedule: { month: number; paymentVnd: string; interestVnd: string; principalVnd: string; feeVnd?: string; balanceAfterVnd: string }[];
+  prepayment?: FinancePrepayment;
+  comparison?: { EQUAL_PAYMENT: FinanceSummary; EQUAL_PRINCIPAL: FinanceSummary };
   disclaimer?: string;
 };
 
@@ -35,6 +61,10 @@ export default function Finance({
   const [rate, setRate] = useState(5.0); // Lạc Việt EV promotional 5.0% interest rate
   const [months, setMonths] = useState(96); // 8 years (96 months)
   const [method, setMethod] = useState<"EQUAL_PAYMENT" | "EQUAL_PRINCIPAL">("EQUAL_PAYMENT");
+  const [extraMonthly, setExtraMonthly] = useState("");
+  const [lumpSum, setLumpSum] = useState("");
+  const [lumpSumMonth, setLumpSumMonth] = useState("12");
+  const [earlyFeePercent, setEarlyFeePercent] = useState("0");
   const [result, setResult] = useState<FinanceResult | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -56,6 +86,28 @@ export default function Finance({
   async function simulate() {
     setLoading(true);
     setError("");
+    const extraValue = Number(extraMonthly.trim() || "0");
+    const lumpValue = Number(lumpSum.trim() || "0");
+    const feeValue = Number(earlyFeePercent.trim().replace(",", ".") || "0");
+    const lumpMonthValue = Number(lumpSumMonth.trim());
+    if (!Number.isFinite(extraValue) || extraValue < 0 || !Number.isFinite(lumpValue) || lumpValue < 0) {
+      setError("Khoản trả thêm phải là số tiền không âm.");
+      setResult(null);
+      setLoading(false);
+      return;
+    }
+    if (!Number.isFinite(feeValue) || feeValue < 0 || feeValue > 100) {
+      setError("Phí trả nợ trước hạn phải từ 0 đến 100%.");
+      setResult(null);
+      setLoading(false);
+      return;
+    }
+    if (lumpValue > 0 && (!Number.isInteger(lumpMonthValue) || lumpMonthValue < 1 || lumpMonthValue > months)) {
+      setError(`Tháng trả trước hạn phải nằm trong kỳ hạn vay (1-${months}).`);
+      setResult(null);
+      setLoading(false);
+      return;
+    }
     try {
       const data = await apiFetch<FinanceResult>("/finance/simulate", {
         method: "POST",
@@ -64,6 +116,10 @@ export default function Finance({
           annualRateBps: Math.round(rate * 100),
           termMonths: months,
           method,
+          extraMonthlyVnd: String(Math.round(extraValue)),
+          lumpSumVnd: String(Math.round(lumpValue)),
+          ...(lumpValue > 0 ? { lumpSumMonth: lumpMonthValue } : {}),
+          earlyRepaymentFeeBps: Math.round(feeValue * 100),
         }),
       });
       setResult(data);
@@ -86,12 +142,41 @@ export default function Finance({
       simulate();
     }, 200);
     return () => clearTimeout(timer);
-  }, [price, downPercent, rate, months, method]);
+  }, [price, downPercent, rate, months, method, extraMonthly, lumpSum, lumpSumMonth, earlyFeePercent]);
 
   const preview = useMemo(() => {
     if (!result) return null;
     return showFullSchedule ? result.schedule : result.schedule.slice(0, 12);
   }, [result, showFullSchedule]);
+
+  const prepaymentActive = Boolean(
+    result?.prepayment && (result.prepayment.extraMonthlyVnd !== "0" || result.prepayment.lumpSumVnd !== "0"),
+  );
+  const hasFeeColumn = Boolean(result?.schedule.some((row) => (row.feeVnd ?? "0") !== "0"));
+  const contractMonthlyPayment = result?.scheduledMonthlyPaymentVnd ?? result?.monthlyPaymentVnd ?? "0";
+
+  function downloadScheduleCsv() {
+    if (!result) return;
+    const csv = amortizationScheduleCsv(
+      result.schedule.map((row) => ({
+        month: row.month,
+        paymentVnd: BigInt(row.paymentVnd),
+        principalVnd: BigInt(row.principalVnd),
+        interestVnd: BigInt(row.interestVnd),
+        balanceAfterVnd: BigInt(row.balanceAfterVnd),
+        feeVnd: BigInt(row.feeVnd ?? "0"),
+      })),
+    );
+    const blob = new Blob([`\uFEFF${csv}`], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `lich-tra-no-${months}-thang.csv`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    window.setTimeout(() => URL.revokeObjectURL(url), 5000);
+  }
 
   return (
     <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
@@ -158,8 +243,8 @@ export default function Finance({
               <label className="block text-xs font-bold text-[#003F87] uppercase tracking-wider mb-2">
                 3. Kỳ hạn vay: {months} tháng ({Math.round(months / 12)} năm)
               </label>
-              <div className="grid grid-cols-4 gap-2">
-                {[36, 60, 84, 96].map((m) => (
+              <div className="grid grid-cols-5 gap-2">
+                {[36, 60, 84, 96, 120].map((m) => (
                   <button
                     key={m}
                     type="button"
@@ -219,6 +304,95 @@ export default function Finance({
               </select>
             </div>
 
+            {/* Prepayment / early payoff options */}
+            <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-bold text-[#003F87] uppercase tracking-wider">
+                  6. Trả nợ trước hạn (tùy chọn)
+                </span>
+                {(extraMonthly || lumpSum) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setExtraMonthly("");
+                      setLumpSum("");
+                      setLumpSumMonth("12");
+                      setEarlyFeePercent("0");
+                    }}
+                    className="text-[11px] font-semibold text-[#003F87] hover:underline"
+                  >
+                    Đặt lại
+                  </button>
+                )}
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label htmlFor="finance-extra-monthly" className="block text-[11px] font-semibold text-slate-600 mb-1">
+                    Trả thêm gốc mỗi tháng (₫)
+                  </label>
+                  <input
+                    id="finance-extra-monthly"
+                    type="number"
+                    min={0}
+                    step={500000}
+                    value={extraMonthly}
+                    onChange={(e) => setExtraMonthly(e.target.value)}
+                    placeholder="0"
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-900 outline-none focus:border-[#003F87]"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="finance-early-fee" className="block text-[11px] font-semibold text-slate-600 mb-1">
+                    Phí trả trước hạn (% khoản trả trước hạn)
+                  </label>
+                  <input
+                    id="finance-early-fee"
+                    type="number"
+                    min={0}
+                    max={100}
+                    step={0.01}
+                    value={earlyFeePercent}
+                    onChange={(e) => setEarlyFeePercent(e.target.value)}
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-900 outline-none focus:border-[#003F87]"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="finance-lump-sum" className="block text-[11px] font-semibold text-slate-600 mb-1">
+                    Trả trước hạn một lần (₫)
+                  </label>
+                  <input
+                    id="finance-lump-sum"
+                    type="number"
+                    min={0}
+                    step={1000000}
+                    value={lumpSum}
+                    onChange={(e) => setLumpSum(e.target.value)}
+                    placeholder="0"
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-900 outline-none focus:border-[#003F87]"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="finance-lump-sum-month" className="block text-[11px] font-semibold text-slate-600 mb-1">
+                    Trả một lần vào tháng
+                  </label>
+                  <input
+                    id="finance-lump-sum-month"
+                    type="number"
+                    min={1}
+                    max={months}
+                    step={1}
+                    value={lumpSumMonth}
+                    onChange={(e) => setLumpSumMonth(e.target.value)}
+                    disabled={!lumpSum || Number(lumpSum) <= 0}
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-900 outline-none focus:border-[#003F87] disabled:opacity-50"
+                  />
+                </div>
+              </div>
+              <p className="text-[11px] text-slate-500">
+                Phí trả nợ trước hạn chỉ tính trên khoản trả một lần thực tế; trả thêm gốc hàng tháng giúp giảm lãi ngay.
+              </p>
+            </div>
+
             {/* Loan Principal Highlight */}
             <div className="p-3 bg-blue-50/70 rounded-xl border border-blue-200 text-xs flex justify-between items-center">
               <span className="text-slate-600">Số tiền cần vay ngân hàng:</span>
@@ -241,14 +415,22 @@ export default function Finance({
                 {/* Highlight Monthly Payment */}
                 <div className="p-6 rounded-2xl bg-gradient-to-tr from-[#003F87] to-[#002D62] text-white">
                   <span className="text-[10px] text-[#00B4D8] font-bold uppercase tracking-wider block">
-                    SỐ TIỀN THANH TOÁN MỖI THÁNG (KỲ ĐẦU TIÊN):
+                    SỐ TIỀN THANH TOÁN HỢP ĐỒNG MỖI THÁNG (KỲ ĐẦU TIÊN):
                   </span>
                   <div className="text-3xl sm:text-4xl font-extrabold mt-1 text-white">
-                    {formatVND(result.monthlyPaymentVnd)}
+                    {formatVND(contractMonthlyPayment)}
                   </div>
                   <span className="text-xs text-slate-300 mt-1 block">
-                    Đã bao gồm gốc và lãi theo kỳ hạn {months} tháng
+                    {method === "EQUAL_PAYMENT" ? "Trả đều gốc + lãi" : "Gốc đều, lãi giảm dần"} theo kỳ hạn {months} tháng
+                    {(result.prepayment?.actualMonths ?? result.schedule.length) < months
+                      ? ` · tất toán dự kiến tháng ${result.prepayment?.actualMonths ?? result.schedule.length}`
+                      : ""}
                   </span>
+                  {prepaymentActive && (
+                    <span className="text-xs text-slate-300 mt-1 block">
+                      Kỳ thanh toán đầu tiên gồm khoản trả thêm: {formatVND(result.monthlyPaymentVnd)}
+                    </span>
+                  )}
                 </div>
 
                 {/* Overall Summary Stats */}
@@ -264,41 +446,79 @@ export default function Finance({
                   </div>
 
                   <div className="p-3 bg-slate-50 rounded-xl border border-slate-100 col-span-2 sm:col-span-1">
-                    <span className="text-slate-400 block text-[11px]">Tổng số tiền gốc + lãi:</span>
+                    <span className="text-slate-400 block text-[11px]">Tổng số tiền gốc + lãi + phí:</span>
                     <strong className="text-[#003F87] text-sm">{formatVND(result.totalPaymentVnd)}</strong>
                   </div>
                 </div>
 
+                {prepaymentActive && result.prepayment && (
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+                    <div className="p-3 bg-emerald-50/70 rounded-xl border border-emerald-200">
+                      <span className="text-emerald-700 block text-[11px]">Thời gian trả hết:</span>
+                      <strong className="text-emerald-800 text-sm">{result.prepayment.actualMonths} tháng</strong>
+                      <span className="block text-[10px] text-emerald-700">Tiết kiệm {result.prepayment.monthsSaved} tháng</span>
+                    </div>
+                    <div className="p-3 bg-emerald-50/70 rounded-xl border border-emerald-200">
+                      <span className="text-emerald-700 block text-[11px]">Lãi tiết kiệm:</span>
+                      <strong className="text-emerald-800 text-sm">{formatVND(result.prepayment.interestSavedVnd)}</strong>
+                    </div>
+                    <div className="p-3 bg-slate-50 rounded-xl border border-slate-200">
+                      <span className="text-slate-500 block text-[11px]">Phí trả nợ trước hạn:</span>
+                      <strong className="text-slate-800 text-sm">{formatVND(result.prepayment.earlyRepaymentFeeVnd)}</strong>
+                    </div>
+                    <div className="p-3 bg-slate-50 rounded-xl border border-slate-200">
+                      <span className="text-slate-500 block text-[11px]">Tổng tiết kiệm (gồm phí):</span>
+                      <strong
+                        className={`text-sm ${
+                          result.prepayment.totalPaymentSavedVnd.startsWith("-") ? "text-red-600" : "text-[#003F87]"
+                        }`}
+                      >
+                        {formatVND(result.prepayment.totalPaymentSavedVnd)}
+                      </strong>
+                    </div>
+                  </div>
+                )}
+
                 {/* Schedule Table Preview */}
                 <div>
-                  <div className="flex items-center justify-between mb-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
                     <h4 className="text-xs font-bold text-[#003F87] uppercase tracking-wider">
                       {showFullSchedule
-                        ? `Toàn bộ lịch trả góp ${months} tháng:`
+                        ? `Toàn bộ lịch trả góp ${result.schedule.length} tháng:`
                         : "Lịch trả góp 12 tháng đầu tiên:"}
                     </h4>
-                    {result.schedule.length > 12 && (
+                    <div className="flex flex-wrap items-center gap-3">
+                      {result.schedule.length > 12 && (
+                        <button
+                          type="button"
+                          onClick={() => setShowFullSchedule((v) => !v)}
+                          className="flex items-center gap-1 text-[11px] font-semibold text-[#003F87] hover:underline"
+                        >
+                          {showFullSchedule ? (
+                            <>Thu gọn <ChevronUp className="h-3 w-3" /></>
+                          ) : (
+                            <>Xem đủ {result.schedule.length} tháng <ChevronDown className="h-3 w-3" /></>
+                          )}
+                        </button>
+                      )}
                       <button
                         type="button"
-                        onClick={() => setShowFullSchedule((v) => !v)}
-                        className="flex items-center gap-1 text-[11px] font-semibold text-[#003F87] hover:underline"
+                        onClick={downloadScheduleCsv}
+                        className="text-[11px] font-semibold text-[#003F87] hover:underline"
                       >
-                        {showFullSchedule ? (
-                          <>Thu gọn <ChevronUp className="h-3 w-3" /></>
-                        ) : (
-                          <>Xem đủ {months} tháng <ChevronDown className="h-3 w-3" /></>
-                        )}
+                        Tải CSV lịch trả nợ
                       </button>
-                    )}
+                    </div>
                   </div>
                   <div className={`overflow-x-auto custom-scrollbar border border-slate-200 rounded-xl ${showFullSchedule ? "max-h-[480px] overflow-y-auto" : ""}`}>
-                    <table className="w-full min-w-[540px] text-left text-xs">
+                    <table className="w-full min-w-[620px] text-left text-xs">
                       <thead className="bg-slate-50 text-slate-500 border-b border-slate-200 sticky top-0">
                         <tr>
                           <th className="py-2.5 px-3">Kỳ</th>
                           <th className="py-2.5 px-3">Tiền trả hàng tháng</th>
                           <th className="py-2.5 px-3">Tiền gốc</th>
                           <th className="py-2.5 px-3">Tiền lãi</th>
+                          {hasFeeColumn && <th className="py-2.5 px-3">Phí trả trước hạn</th>}
                           <th className="py-2.5 px-3">Dư nợ còn lại</th>
                         </tr>
                       </thead>
@@ -309,6 +529,9 @@ export default function Finance({
                             <td className="py-2 px-3 font-bold text-[#003F87]">{formatVND(row.paymentVnd)}</td>
                             <td className="py-2 px-3 text-slate-700">{formatVND(row.principalVnd)}</td>
                             <td className="py-2 px-3 text-slate-500">{formatVND(row.interestVnd)}</td>
+                            {hasFeeColumn && (
+                              <td className="py-2 px-3 text-slate-500">{formatVND(row.feeVnd ?? "0")}</td>
+                            )}
                             <td className="py-2 px-3 font-medium text-slate-600">{formatVND(row.balanceAfterVnd)}</td>
                           </tr>
                         ))}
@@ -319,6 +542,51 @@ export default function Finance({
                     {result.disclaimer || DISCLAIMER_FALLBACK_VI}
                   </span>
                 </div>
+
+                {result.comparison && (
+                  <div>
+                    <h4 className="text-xs font-bold text-[#003F87] uppercase tracking-wider mb-3">
+                      So sánh phương thức trả nợ (cùng số tiền vay, lãi suất, kỳ hạn; chưa gồm trả trước hạn)
+                    </h4>
+                    <div className="overflow-x-auto rounded-xl border border-slate-200">
+                      <table className="w-full min-w-[520px] text-left text-xs">
+                        <thead className="bg-slate-50 border-b border-slate-200">
+                          <tr>
+                            <th className="py-2.5 px-3 text-slate-500 font-semibold">Hạng mục</th>
+                            <th className={`py-2.5 px-3 font-bold ${method === "EQUAL_PAYMENT" ? "text-[#003F87]" : "text-slate-700"}`}>
+                              Trả đều hàng tháng
+                            </th>
+                            <th className={`py-2.5 px-3 font-bold ${method === "EQUAL_PRINCIPAL" ? "text-[#003F87]" : "text-slate-700"}`}>
+                              Gốc đều hàng tháng
+                            </th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          <tr>
+                            <td className="py-2.5 px-3 text-slate-600">Kỳ thanh toán đầu tiên</td>
+                            <td className="py-2.5 px-3 font-semibold tabular-nums text-slate-800">{formatVND(result.comparison.EQUAL_PAYMENT.monthlyPaymentVnd)}</td>
+                            <td className="py-2.5 px-3 font-semibold tabular-nums text-slate-800">{formatVND(result.comparison.EQUAL_PRINCIPAL.monthlyPaymentVnd)}</td>
+                          </tr>
+                          <tr>
+                            <td className="py-2.5 px-3 text-slate-600">Kỳ thanh toán cuối</td>
+                            <td className="py-2.5 px-3 tabular-nums text-slate-700">{formatVND(result.comparison.EQUAL_PAYMENT.finalPaymentVnd)}</td>
+                            <td className="py-2.5 px-3 tabular-nums text-slate-700">{formatVND(result.comparison.EQUAL_PRINCIPAL.finalPaymentVnd)}</td>
+                          </tr>
+                          <tr>
+                            <td className="py-2.5 px-3 text-slate-600">Tổng tiền lãi</td>
+                            <td className="py-2.5 px-3 font-semibold tabular-nums text-slate-800">{formatVND(result.comparison.EQUAL_PAYMENT.totalInterestVnd)}</td>
+                            <td className="py-2.5 px-3 font-semibold tabular-nums text-slate-800">{formatVND(result.comparison.EQUAL_PRINCIPAL.totalInterestVnd)}</td>
+                          </tr>
+                          <tr>
+                            <td className="py-2.5 px-3 text-slate-600">Tổng gốc + lãi</td>
+                            <td className="py-2.5 px-3 font-bold tabular-nums text-slate-900">{formatVND(result.comparison.EQUAL_PAYMENT.totalPaymentVnd)}</td>
+                            <td className="py-2.5 px-3 font-bold tabular-nums text-slate-900">{formatVND(result.comparison.EQUAL_PRINCIPAL.totalPaymentVnd)}</td>
+                          </tr>
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                )}
 
                 {/* Action button */}
                 <div className="pt-2">
@@ -344,6 +612,15 @@ export default function Finance({
           </div>
         </div>
       </div>
+
+      {/* Affordability / DTI check */}
+      <section className="mt-8">
+        <AffordabilityCheck
+          monthlyPaymentVnd={result ? BigInt(contractMonthlyPayment || "0") : null}
+          annualRatePercent={rate}
+          termMonths={months}
+        />
+      </section>
 
       {/* TCO Comparison — EV vs Gasoline */}
       <section className="mt-12">

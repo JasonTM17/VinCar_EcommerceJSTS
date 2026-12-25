@@ -1,4 +1,4 @@
-import { Body, Controller, Post } from '@nestjs/common';
+import { Body, Controller, Get, Post } from '@nestjs/common';
 import { ArrayMaxSize, IsArray, IsIn, IsOptional, IsString, MaxLength } from 'class-validator';
 import { PricingService } from './pricing.service';
 
@@ -59,6 +59,11 @@ export class PricingController {
           }
         : null,
     };
+  }
+
+  @Get('on-road/provinces')
+  provinces() {
+    return this.pricing.listProvinces();
   }
 
   @Post('on-road/simulate')

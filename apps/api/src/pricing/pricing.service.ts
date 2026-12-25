@@ -164,6 +164,14 @@ export class PricingService {
       acc[rule.feeType] = (acc[rule.feeType] ?? 0n) + rule.amountVnd;
       return acc;
     }, {});
+    const feeLines = rules
+      .map((rule) => ({
+        feeType: rule.feeType,
+        category: rule.category ?? 'ALL',
+        amountVnd: rule.amountVnd.toString(),
+      }))
+      .sort((left, right) => left.feeType.localeCompare(right.feeType) || left.category.localeCompare(right.category));
+    const totalFeeVnd = (fees.REGISTRATION ?? 0n) + (fees.PLATE ?? 0n) + (fees.OTHER ?? 0n);
 
     const optionsTotal = config.options.reduce((sum, option) => sum + option.priceVnd, 0n);
     const optionLines: OptionBreakdownLine[] = config.options.map((option) => ({
@@ -219,7 +227,9 @@ export class PricingService {
         registrationFeeVnd: (fees.REGISTRATION ?? 0n).toString(),
         plateFeeVnd: (fees.PLATE ?? 0n).toString(),
         otherFeesVnd: (fees.OTHER ?? 0n).toString(),
+        totalFeeVnd: totalFeeVnd.toString(),
         ruleCount: rules.length,
+        lines: feeLines,
       },
       // Every selected option is an explicit invoice-style line in the breakdown,
       // with the exact BigInt sum exposed next to it. Quotes persist this object
@@ -235,6 +245,41 @@ export class PricingService {
       estimated: true,
       disclaimer: ESTIMATION_DISCLAIMER_VI,
     };
+  }
+
+  /**
+   * Public active fee schedule per configured province (effective-dated
+   * OnRoadFeeRule rows). Powers the storefront province picker and tax/fee
+   * transparency preview without exposing internal rule ids.
+   */
+  async listProvinces() {
+    const now = new Date();
+    const rules = await this.prisma.onRoadFeeRule.findMany({
+      where: {
+        effectiveFrom: { lte: now },
+        OR: [{ effectiveTo: null }, { effectiveTo: { gt: now } }],
+      },
+      orderBy: [{ province: 'asc' }, { feeType: 'asc' }],
+    });
+    const totals = new Map<string, { registration: bigint; plate: bigint; other: bigint; ruleCount: number }>();
+    for (const rule of rules) {
+      const entry = totals.get(rule.province) ?? { registration: 0n, plate: 0n, other: 0n, ruleCount: 0 };
+      entry.ruleCount += 1;
+      if (rule.feeType === 'REGISTRATION') entry.registration += rule.amountVnd;
+      else if (rule.feeType === 'PLATE') entry.plate += rule.amountVnd;
+      else if (rule.feeType === 'OTHER') entry.other += rule.amountVnd;
+      totals.set(rule.province, entry);
+    }
+    return [...totals.entries()]
+      .sort(([left], [right]) => left.localeCompare(right))
+      .map(([province, entry]) => ({
+        province,
+        registrationFeeVnd: entry.registration.toString(),
+        plateFeeVnd: entry.plate.toString(),
+        otherFeesVnd: entry.other.toString(),
+        totalFeeVnd: (entry.registration + entry.plate + entry.other).toString(),
+        ruleCount: entry.ruleCount,
+      }));
   }
 
   serialize(breakdown: QuoteBreakdown) {

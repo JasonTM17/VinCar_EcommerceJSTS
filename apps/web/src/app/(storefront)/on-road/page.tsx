@@ -15,9 +15,18 @@ import {
 import { ColorSwatch } from "@/components/vehicles/ColorSwatch";
 import { FinancingCalculator } from "@/components/vehicles/FinancingCalculator";
 
+type OnRoadFeeLine = { feeType: string; category: string; amountVnd: string };
+
 type OnRoadResult = {
   configuration: { trimName: string; modelName: string; colorName: string | null; optionIds: string[] };
-  fees: { registrationFeeVnd: string; plateFeeVnd: string; otherFeesVnd: string; ruleCount: number };
+  fees: {
+    registrationFeeVnd: string;
+    plateFeeVnd: string;
+    otherFeesVnd: string;
+    totalFeeVnd?: string;
+    ruleCount: number;
+    lines?: OnRoadFeeLine[];
+  };
   breakdown: {
     vehicleBeforeDiscountVnd: string;
     discountVnd: string;
@@ -29,6 +38,21 @@ type OnRoadResult = {
     batteryRental?: BatteryRentalBreakdown;
   };
   disclaimer: string;
+};
+
+type ProvinceFee = {
+  province: string;
+  registrationFeeVnd: string;
+  plateFeeVnd: string;
+  otherFeesVnd: string;
+  totalFeeVnd: string;
+  ruleCount: number;
+};
+
+const FEE_TYPE_LABELS: Record<string, string> = {
+  REGISTRATION: "Lệ phí trước bạ",
+  PLATE: "Lệ phí cấp biển số",
+  OTHER: "Phí bảo trì đường bộ, đăng kiểm & TNDS",
 };
 
 const PROVINCE_LABELS: Record<string, string> = {
@@ -63,10 +87,24 @@ export default function OnRoad({
   const [colorId, setColorId] = useState("");
   const [optionIds, setOptionIds] = useState<string[]>([]);
   const [province, setProvince] = useState("Ho Chi Minh");
+  const [provinces, setProvinces] = useState<ProvinceFee[]>([]);
   const [batterySelection, setBatterySelection] = useState<BatteryRentalSelection>({ mode: "PURCHASE", planId: "" });
   const [result, setResult] = useState<OnRoadResult | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    apiFetch<ProvinceFee[]>("/on-road/provinces")
+      .then((list) => {
+        if (!Array.isArray(list)) return;
+        setProvinces(list);
+        setProvince((current) => {
+          if (list.some((entry) => entry.province === current)) return current;
+          return list.some((entry) => entry.province === "Ho Chi Minh") ? "Ho Chi Minh" : (list[0]?.province ?? current);
+        });
+      })
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     apiFetch<{ data: Vehicle[] }>("/vehicles?limit=50")
@@ -196,6 +234,9 @@ export default function OnRoad({
   const rentalDeductedVnd = toBigIntOrNull(rentalBreakdown?.deductedVnd);
   const vehicleBeforeBatteryDeductionVnd =
     reducedVehicleVnd !== null && rentalDeductedVnd !== null ? reducedVehicleVnd + rentalDeductedVnd : null;
+  const selectedProvinceFee = provinces.find((entry) => entry.province === province) ?? null;
+  const resultFeeLines = Array.isArray(result?.fees.lines) ? result.fees.lines : [];
+  const registrationFeeIsZero = result !== null && toBigIntOrNull(result.breakdown.registrationFeeVnd) === 0n;
 
   return (
     <main className="max-w-[1440px] mx-auto px-6 lg:px-16 py-10">
@@ -207,7 +248,8 @@ export default function OnRoad({
           Ước Tính Chi Phí Lăn Bánh Lạc Việt EV
         </h1>
         <p className="mt-1 text-sm text-slate-500">
-          Chính sách miễn 100% lệ phí trước bạ dành cho ô tô thuần điện giúp tiết kiệm tới hàng trăm triệu đồng.
+          Chi phí lăn bánh được tính từ bảng phí đang hiệu lực của từng địa phương — gồm lệ phí trước bạ, lệ phí cấp biển số
+          và các khoản phí bắt buộc, kèm ưu đãi hiện hành.
         </p>
         {priceParam !== null && (
           <p className="mt-1 text-xs font-semibold text-[#0066CC]">
@@ -342,11 +384,27 @@ export default function OnRoad({
                 onChange={(e) => setProvince(e.target.value)}
                 className="w-full rounded-xl border border-slate-300 bg-slate-50 px-4 py-2.5 text-xs text-slate-800 font-semibold focus:border-[#0066CC] outline-none"
               >
-                <option value="Ho Chi Minh">TP. Hồ Chí Minh</option>
-                <option value="Ha Noi">Hà Nội</option>
-                <option value="Hai Phong">Hải Phòng</option>
-                <option value="Can Tho">Cần Thơ</option>
+                {(provinces.length > 0 ? provinces.map((entry) => entry.province) : ["Ho Chi Minh", "Ha Noi", "Hai Phong", "Can Tho"]).map(
+                  (value) => (
+                    <option key={value} value={value}>
+                      {PROVINCE_LABELS[value] ?? value}
+                    </option>
+                  ),
+                )}
               </select>
+              {selectedProvinceFee && (
+                <div className="mt-3 rounded-xl border border-slate-200 bg-slate-50 p-3 text-[11px] text-slate-600 space-y-1">
+                  <div className="flex items-center justify-between font-semibold text-slate-800">
+                    <span>Bảng phí hiện hành ({selectedProvinceFee.ruleCount} khoản)</span>
+                    <span>{formatVND(selectedProvinceFee.totalFeeVnd)}</span>
+                  </div>
+                  <div>
+                    Trước bạ {formatVND(selectedProvinceFee.registrationFeeVnd)} · Biển số{" "}
+                    {formatVND(selectedProvinceFee.plateFeeVnd)} · Phí khác {formatVND(selectedProvinceFee.otherFeesVnd)}
+                  </div>
+                  <div className="text-slate-400">Số liệu tham khảo theo quy tắc phí đang hiệu lực tại địa phương.</div>
+                </div>
+              )}
             </div>
 
             <button
@@ -456,10 +514,13 @@ export default function OnRoad({
 
                   <div className="flex justify-between py-2.5">
                     <span className="text-slate-600 flex items-center gap-1.5">
-                      <span>Lệ phí trước bạ (0% EV):</span>
-                      <BadgeCheck className="w-4 h-4 text-emerald-600" />
+                      <span>Lệ phí trước bạ:</span>
+                      {registrationFeeIsZero && <BadgeCheck className="w-4 h-4 text-emerald-600" />}
                     </span>
-                    <strong className="text-emerald-600">0 ₫ (Miễn 100%)</strong>
+                    <strong className={registrationFeeIsZero ? "text-emerald-600" : "text-slate-800"}>
+                      {formatVND(result.breakdown.registrationFeeVnd)}
+                      {registrationFeeIsZero ? " (Miễn theo quy định)" : ""}
+                    </strong>
                   </div>
 
                   <div className="flex justify-between py-2.5">
@@ -471,7 +532,23 @@ export default function OnRoad({
                     <span className="text-slate-600">Phí bảo trì đường bộ, đăng kiểm &amp; TNDS:</span>
                     <strong className="text-slate-800">{formatVND(result.breakdown.otherFeesVnd)}</strong>
                   </div>
+                  {resultFeeLines.length > 0 && (
+                    <div className="py-2.5 text-[11px] text-slate-500">
+                      <div className="flex justify-between font-medium text-slate-600">
+                        <span>Tổng phí theo {result.fees.ruleCount} quy tắc hiệu lực:</span>
+                        <span>{formatVND(result.fees.totalFeeVnd ?? result.breakdown.registrationFeeVnd)}</span>
+                      </div>
+                      <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1">
+                        {resultFeeLines.map((line, index) => (
+                          <span key={`${line.feeType}-${line.category}-${index}`}>
+                            {FEE_TYPE_LABELS[line.feeType] ?? line.feeType}: {formatVND(line.amountVnd)}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                 </div>
+                <p className="text-[11px] text-slate-400 italic">{result.disclaimer}</p>
 
                 {rentalBreakdown && (
                   <div className="rounded-2xl border border-blue-200 bg-blue-50/80 p-4 text-xs leading-relaxed text-slate-700">
