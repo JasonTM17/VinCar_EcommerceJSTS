@@ -14,7 +14,7 @@
     "test": "pnpm build:packages && pnpm prisma:generate && pnpm -r test",
     "typecheck": "pnpm build:packages && pnpm prisma:generate && pnpm -r typecheck",
     "lint": "eslint . --max-warnings=0",
-    "test:e2e": "node scripts/e2e-checkout.mjs && node scripts/e2e-presales.mjs && node scripts/e2e-rate-limit.mjs && node scripts/e2e-chat.mjs && node scripts/e2e-chat-cms.mjs && node scripts/e2e-rag.mjs && node scripts/e2e-marketing.mjs && node scripts/e2e-owner-finance.mjs && node scripts/e2e-seo.mjs && node scripts/e2e-vehicle-color.mjs && node scripts/e2e-paint-polish.mjs && node scripts/e2e-paint-polish2.mjs && node scripts/e2e-ops-deep.mjs",
+    "test:e2e": "node scripts/e2e-checkout.mjs && node scripts/e2e-presales.mjs && node scripts/e2e-rate-limit.mjs && node scripts/e2e-chat.mjs && node scripts/e2e-chat-cms.mjs && node scripts/e2e-rag.mjs && node scripts/e2e-marketing.mjs && node scripts/e2e-owner-finance.mjs && node scripts/e2e-seo.mjs && node scripts/e2e-vehicle-color.mjs && node scripts/e2e-paint-polish.mjs && node scripts/e2e-paint-polish2.mjs && node scripts/e2e-ops-deep.mjs && node scripts/e2e-growth-retention.mjs",
     "db:push": "pnpm --filter @autonova/api exec prisma db push",
     "db:seed": "pnpm --filter @autonova/api exec ts-node prisma/seed.ts"
   },
