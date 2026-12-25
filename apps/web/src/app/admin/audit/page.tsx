@@ -30,6 +30,7 @@ const ACTION_LABELS: Record<string, string> = {
   ASSISTANT_CONSULT: "Tư vấn bằng trợ lý AI",
   BANNER_CREATED: "Tạo biểu ngữ",
   BANNER_STATUS: "Đổi trạng thái biểu ngữ",
+  BANNER_UPDATED: "Cập nhật biểu ngữ",
   CAMPAIGN_CREATED: "Tạo chiến dịch",
   CAMPAIGN_SPEND_RECORDED: "Ghi nhận chi phí chiến dịch",
   CAMPAIGN_STATUS: "Đổi trạng thái chiến dịch",

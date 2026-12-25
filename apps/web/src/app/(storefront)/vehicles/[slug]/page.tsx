@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { cache } from "react";
 import { ApiError, apiFetch, type Vehicle } from "@/lib/api";
 import { VehicleDetailClient } from "@/components/vehicles/VehicleDetailClient";
+import { MarketingBannerStrip } from "@/components/home/MarketingBannerStrip";
 import { VehiclePromotions, type VehiclePromotion } from "@/components/vehicles/VehiclePromotions";
 import { JsonLd } from "@/components/seo/JsonLd";
 import { getCarImage, getDisplayVehicleName, getHeroImage, getRealGalleryViews } from "@/lib/car-assets";
@@ -130,6 +131,7 @@ export default async function Detail({ params }: { params: Promise<{ slug: strin
       <JsonLd data={productJsonLd} />
       <JsonLd data={breadcrumbJsonLd} />
       <VehiclePromotions promotions={promotions} />
+      <MarketingBannerStrip placement="VEHICLE_DETAIL" heading="Ưu đãi dành cho dòng xe này" showSkeleton={false} />
       <VehicleDetailClient vehicle={vehicle} />
     </main>
   );

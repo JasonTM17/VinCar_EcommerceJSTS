@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import { apiFetch } from "@/lib/api";
+import { campaignCodeFromUrl, storeCampaignCode } from "@/lib/campaign-attribution";
 
 type Banner = {
   id: string;
@@ -13,23 +14,23 @@ type Banner = {
   linkUrl?: string | null;
 };
 
-/** Extracts the campaign code a banner link carries (utm_campaign/campaign). */
-function campaignCodeFromUrl(linkUrl: string): string | null {
-  try {
-    const params = new URL(linkUrl, window.location.origin).searchParams;
-    return params.get("utm_campaign") || params.get("campaign");
-  } catch {
-    return null;
-  }
-}
+export type MarketingBannerStripProps = {
+  placement?: "HOME_HERO" | "HOME_STRIP" | "VEHICLE_DETAIL" | "CHECKOUT";
+  heading?: string;
+  /** "inline" drops the full-width outer chrome for embedding inside an existing page section. */
+  variant?: "section" | "inline";
+  /** False keeps inline placements invisible until banners actually exist (no skeleton flash). */
+  showSkeleton?: boolean;
+};
 
 /** Fire-and-forget CLICKED funnel event; a 400 for a non-running campaign is ignored. */
-function trackBannerClick(linkUrl: string) {
-  const campaignCode = campaignCodeFromUrl(linkUrl)?.trim();
-  if (!campaignCode) return;
+function trackBannerClick(campaignCode: string) {
+  storeCampaignCode(campaignCode);
   apiFetch<unknown>("/marketing/track", {
     method: "POST",
     body: JSON.stringify({ campaignCode, type: "CLICKED" }),
+    // keepalive lets the request finish while the browser navigates away.
+    keepalive: true,
   }).catch(() => {});
 }
 
@@ -41,6 +42,11 @@ function trackBannerClick(linkUrl: string) {
 function isSafeLinkUrl(linkUrl: string): boolean {
   if (linkUrl.startsWith("//")) return false;
   if (linkUrl.startsWith("/")) return true;
+  const lower = linkUrl.toLowerCase();
+  return lower.startsWith("http://") || lower.startsWith("https://");
+}
+
+function isExternalUrl(linkUrl: string): boolean {
   const lower = linkUrl.toLowerCase();
   return lower.startsWith("http://") || lower.startsWith("https://");
 }
@@ -95,13 +101,19 @@ function BannerStripSkeleton() {
   );
 }
 
-export function MarketingBannerStrip() {
+export function MarketingBannerStrip({
+  placement = "HOME_STRIP",
+  heading = "Ưu đãi & Chiến dịch nổi bật",
+  variant = "section",
+  showSkeleton = true,
+}: MarketingBannerStripProps) {
   const [banners, setBanners] = useState<Banner[]>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     let cancelled = false;
-    apiFetch<Banner[]>("/marketing/banners?placement=HOME_STRIP")
+    setLoading(true);
+    apiFetch<Banner[]>(`/marketing/banners?placement=${encodeURIComponent(placement)}`)
       .then((list) => {
         if (!cancelled && Array.isArray(list)) setBanners(list);
       })
@@ -112,16 +124,22 @@ export function MarketingBannerStrip() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [placement]);
 
+  if (loading && !showSkeleton) return null;
   if (!loading && banners.length === 0) return null;
 
+  const wrapperClass =
+    variant === "inline"
+      ? "mb-8"
+      : "max-w-[1440px] mx-auto px-6 lg:px-16 py-10 lg:py-12 border-b border-slate-100 bg-white";
+
   return (
-    <section className="max-w-[1440px] mx-auto px-6 lg:px-16 py-10 lg:py-12 border-b border-slate-100 bg-white">
+    <section className={wrapperClass}>
       <div className="flex items-center gap-2 mb-6">
         <span className="w-2 h-2 rounded-full bg-[#0066CC]" />
         <span className="text-xs font-semibold uppercase tracking-[0.2em] text-[#0066CC]">
-          Ưu đãi &amp; Chiến dịch nổi bật
+          {heading}
         </span>
       </div>
       {loading ? (
@@ -130,17 +148,17 @@ export function MarketingBannerStrip() {
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
           {banners.map((banner) => {
             const linkUrl = banner.linkUrl && isSafeLinkUrl(banner.linkUrl) ? banner.linkUrl : null;
-            return linkUrl ? (
-              <Link
-                key={banner.id}
-                href={linkUrl}
-                className="block h-full"
-                onClick={() => trackBannerClick(linkUrl)}
-              >
+            const campaignCode = linkUrl ? campaignCodeFromUrl(linkUrl) : null;
+            const handleClick = campaignCode ? () => trackBannerClick(campaignCode) : undefined;
+            if (!linkUrl) return <BannerCard key={banner.id} banner={banner} linkUrl={null} />;
+            return isExternalUrl(linkUrl) ? (
+              <a key={banner.id} href={linkUrl} rel="noopener noreferrer" className="block h-full" onClick={handleClick}>
+                <BannerCard banner={banner} linkUrl={linkUrl} />
+              </a>
+            ) : (
+              <Link key={banner.id} href={linkUrl} className="block h-full" onClick={handleClick}>
                 <BannerCard banner={banner} linkUrl={linkUrl} />
               </Link>
-            ) : (
-              <BannerCard key={banner.id} banner={banner} linkUrl={null} />
             );
           })}
         </div>

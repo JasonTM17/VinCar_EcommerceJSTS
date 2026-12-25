@@ -91,7 +91,8 @@ export function Footer() {
         <div className="flex flex-wrap items-center gap-6">
           <Link href="/services" className="hover:text-white transition-colors">Chính sách hậu mãi</Link>
           <Link href="/dealers" className="hover:text-white transition-colors">Mạng lưới đại lý</Link>
-          <Link href="/sitemap.xml" className="hover:text-white transition-colors">Sơ đồ trang web</Link>
+          <Link href="/unsubscribe" className="hover:text-white transition-colors">Hủy nhận bản tin</Link>
+          <a href="/sitemap.xml" className="hover:text-white transition-colors">Sơ đồ trang web</a>
         </div>
       </div>
     </footer>

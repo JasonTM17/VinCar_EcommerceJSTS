@@ -2,7 +2,6 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
 import { Calendar, LogOut, Menu, Moon, ReceiptText, Search, ShieldCheck, Store, Sun, User as UserIcon, X } from "lucide-react";
 import { useStorefront } from "@/components/storefront/storefront-context";
 import { NotificationBell } from "@/components/notifications/NotificationBell";
@@ -16,22 +15,13 @@ import {
   showcaseCards,
   type NavId,
 } from "@/lib/storefront-ui";
-import { STORAGE_KEYS } from "@/lib/storage-keys";
-
 export function Header() {
-  const pathname = usePathname() ?? "/";
   const { user, token, isLoggedIn, logout } = useAuth();
   const { overlay, theme, vehicles, openMenu, toggleNarrow, openTool, dismiss, toggleTheme } = useStorefront();
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
   const dark = theme === "dark";
   const cards = showcaseCards(vehicles);
-
-  useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const utm = params.get("utm_campaign") || params.get("campaign");
-    if (utm?.trim()) localStorage.setItem(STORAGE_KEYS.utmCampaign, utm.trim());
-  }, [pathname]);
 
   useEffect(() => {
     const onPointerDown = (event: MouseEvent) => {

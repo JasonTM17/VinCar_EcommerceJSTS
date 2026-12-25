@@ -103,9 +103,9 @@ export class MarketingAdminController {
   }
 
   @Patch('admin/banners/:id')
-  updateBanner(@CurrentUser() user: { role: string }, @Param('id') id: string, @Body() dto: UpdateBannerDto) {
+  updateBanner(@CurrentUser() user: { sub: string; role: string }, @Param('id') id: string, @Body() dto: UpdateBannerDto) {
     this.requireAdmin(user);
-    return this.marketing.updateBanner(id, dto);
+    return this.marketing.updateBanner(id, dto, user.sub);
   }
 
   @Patch('admin/banners/:id/status')

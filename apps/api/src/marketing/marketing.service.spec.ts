@@ -1,5 +1,5 @@
-import { BadRequestException, NotFoundException } from '@nestjs/common';
-import type { Prisma } from '@prisma/client';
+import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 
 import { PrismaService } from '../prisma/prisma.service';
 
@@ -177,6 +177,15 @@ describe('MarketingService.recordConversion', () => {
     const tx = conversionTx(campaign({ endsAt: new Date(Date.now() - 60_000) }));
     await service.recordConversion(tx, 'LAUNCH', 'ord-1', 2_500_000n);
     expect(tx.marketingEvent.create).not.toHaveBeenCalled();
+  });
+
+  it('normalises a lowercase UTM campaign code to the stored uppercase code', async () => {
+    const tx = conversionTx(campaign());
+    await service.recordConversion(tx, ' launch ', 'ord-1', 2_500_000n);
+    expect(tx.marketingCampaign.findUnique).toHaveBeenCalledWith({ where: { code: 'LAUNCH' } });
+    expect(tx.marketingEvent.create).toHaveBeenCalledWith({
+      data: { campaignId: 'camp-1', type: 'CONVERTED', orderId: 'ord-1', valueVnd: 2_500_000n },
+    });
   });
 
   it('does not even query when the order carries no campaign code', async () => {
@@ -387,16 +396,12 @@ describe('MarketingService banner writes', () => {
     return tx;
   }
 
-  it('creates a banner and updates its content, placement, priority, and window', async () => {
+  it('creates a banner and updates its content, placement, priority, and window through an audited transaction', async () => {
     const tx = bannerTx();
     const prisma = {
       $transaction: jest.fn(async (cb: (t: unknown) => unknown) => cb(tx)),
-      banner: {
-        findUnique: jest.fn().mockResolvedValue(stored),
-        update: jest.fn().mockResolvedValue({ id: 'banner-1' }),
-      },
     };
-    const { service } = makeService(prisma);
+    const { service, audit } = makeService(prisma);
     await service.createBanner(
       {
         title: ' Ra mắt ',
@@ -419,14 +424,26 @@ describe('MarketingService banner writes', () => {
       }),
     });
 
-    await service.updateBanner('banner-1', {
+    tx.banner.update.mockResolvedValue({
+      ...stored,
       title: 'Mới',
       placement: 'CHECKOUT',
       priority: 8,
-      startsAt: '2026-12-02T00:00:00.000Z',
-      endsAt: '2026-12-20T00:00:00.000Z',
+      startsAt: new Date('2026-12-02T00:00:00.000Z'),
+      endsAt: new Date('2026-12-20T00:00:00.000Z'),
     });
-    expect(prisma.banner.update).toHaveBeenCalledWith({
+    await service.updateBanner(
+      'banner-1',
+      {
+        title: 'Mới',
+        placement: 'CHECKOUT',
+        priority: 8,
+        startsAt: '2026-12-02T00:00:00.000Z',
+        endsAt: '2026-12-20T00:00:00.000Z',
+      },
+      'admin-1',
+    );
+    expect(tx.banner.update).toHaveBeenCalledWith({
       where: { id: 'banner-1' },
       data: expect.objectContaining({
         title: 'Mới',
@@ -436,6 +453,26 @@ describe('MarketingService banner writes', () => {
         endsAt: new Date('2026-12-20T00:00:00.000Z'),
       }),
     });
+    expect(audit.record).toHaveBeenCalledWith(
+      tx,
+      expect.objectContaining({
+        actorId: 'admin-1',
+        action: 'BANNER_UPDATED',
+        resource: 'Banner',
+        resourceId: 'banner-1',
+        meta: expect.objectContaining({ placement: 'CHECKOUT', priority: 8 }),
+      }),
+    );
+  });
+
+  it('rejects a blank banner title or imageUrl before any write', async () => {
+    const tx = bannerTx();
+    const prisma = { $transaction: jest.fn(async (cb: (t: unknown) => unknown) => cb(tx)) };
+    const { service } = makeService(prisma);
+    await expect(service.createBanner({ title: '   ', imageUrl: '/hero.jpg' })).rejects.toThrow(BadRequestException);
+    await expect(service.updateBanner('banner-1', { imageUrl: '  ' })).rejects.toThrow(BadRequestException);
+    expect(tx.banner.create).not.toHaveBeenCalled();
+    expect(tx.banner.update).not.toHaveBeenCalled();
   });
 
   it('hides a banner by setting status HIDDEN', async () => {
@@ -532,39 +569,92 @@ describe('MarketingService.previewCoupon', () => {
 describe('MarketingService.trackEvent', () => {
   it('records an anonymous OPENED/CLICKED event for a running campaign', async () => {
     const create = jest.fn().mockResolvedValue({});
+    const findUnique = jest.fn().mockResolvedValue(campaign());
     const { service } = makeService({
-      marketingCampaign: { findUnique: jest.fn().mockResolvedValue(campaign()) },
+      marketingCampaign: { findUnique },
       marketingEvent: { create },
     });
-    const result = await service.trackEvent({ campaignCode: 'LAUNCH', type: 'OPENED' });
+    const result = await service.trackEvent({ campaignCode: ' launch ', type: 'OPENED' });
     expect(result).toEqual({ ok: true });
+    expect(findUnique).toHaveBeenCalledWith({ where: { code: 'LAUNCH' } });
     expect(create).toHaveBeenCalledWith({ data: { campaignId: 'camp-1', type: 'OPENED' } });
   });
 
-  it('rejects unknown or non-running campaigns', async () => {
+  it('rejects unknown, non-running or out-of-window campaigns', async () => {
     const { service: unknown } = makeService({ marketingCampaign: { findUnique: jest.fn().mockResolvedValue(null) }, marketingEvent: { create: jest.fn() } });
     const { service: draft } = makeService({
       marketingCampaign: { findUnique: jest.fn().mockResolvedValue(campaign({ status: 'DRAFT' })) },
       marketingEvent: { create: jest.fn() },
     });
+    const { service: ended } = makeService({
+      marketingCampaign: { findUnique: jest.fn().mockResolvedValue(campaign({ endsAt: new Date(Date.now() - 60_000) })) },
+      marketingEvent: { create: jest.fn() },
+    });
     await expect(unknown.trackEvent({ campaignCode: 'NOPE', type: 'CLICKED' })).rejects.toThrow(BadRequestException);
     await expect(draft.trackEvent({ campaignCode: 'LAUNCH', type: 'CLICKED' })).rejects.toThrow(BadRequestException);
+    await expect(ended.trackEvent({ campaignCode: 'LAUNCH', type: 'CLICKED' })).rejects.toThrow(BadRequestException);
   });
 });
 
 describe('MarketingService.subscribeNewsletter', () => {
-  it('normalizes the email, attributes the campaign and re-subscribes', async () => {
+  function subscriptionPrisma(existing: { status: string } | null, campaignRow: unknown = campaign({ id: 'camp-9' })) {
     const upsert = jest.fn().mockResolvedValue({ email: 'a@b.com', status: 'SUBSCRIBED' });
-    const { service } = makeService({
-      marketingCampaign: { findUnique: jest.fn().mockResolvedValue(campaign({ id: 'camp-9' })) },
-      newsletterSubscriber: { upsert },
-    });
-    const result = await service.subscribeNewsletter({ email: '  A@B.com ', campaignCode: 'LAUNCH' });
+    const eventCreate = jest.fn().mockResolvedValue({});
+    const tx = {
+      newsletterSubscriber: {
+        findUnique: jest.fn().mockResolvedValue(existing),
+        upsert,
+      },
+      marketingEvent: { create: eventCreate },
+    };
+    const findCampaign = jest.fn().mockResolvedValue(campaignRow);
+    const prisma = {
+      marketingCampaign: { findUnique: findCampaign },
+      $transaction: jest.fn(async (cb: (t: unknown) => unknown) => cb(tx)),
+    };
+    return { prisma, upsert, eventCreate, findCampaign };
+  }
+
+  it('normalizes the email, attributes the campaign, re-subscribes and records a SUBSCRIBED event', async () => {
+    const { prisma, upsert, eventCreate, findCampaign } = subscriptionPrisma(null);
+    const { service } = makeService(prisma);
+    const result = await service.subscribeNewsletter({ email: '  A@B.com ', campaignCode: ' launch ' });
     expect(result).toEqual({ email: 'a@b.com', status: 'SUBSCRIBED' });
+    expect(findCampaign).toHaveBeenCalledWith({ where: { code: 'LAUNCH' } });
     expect(upsert).toHaveBeenCalledWith({
       where: { email: 'a@b.com' },
       create: { email: 'a@b.com', status: 'SUBSCRIBED', source: 'storefront', campaignId: 'camp-9' },
       update: { status: 'SUBSCRIBED', campaignId: 'camp-9' },
+    });
+    expect(eventCreate).toHaveBeenCalledWith({ data: { campaignId: 'camp-9', type: 'SUBSCRIBED' } });
+  });
+
+  it('does not double-count an idempotent repeat submit or an unattributed signup', async () => {
+    const subscribed = subscriptionPrisma({ status: 'SUBSCRIBED' });
+    const { service: repeat } = makeService(subscribed.prisma);
+    await repeat.subscribeNewsletter({ email: 'a@b.com', campaignCode: 'LAUNCH' });
+    expect(subscribed.eventCreate).not.toHaveBeenCalled();
+
+    const unattributed = subscriptionPrisma(null, null);
+    const { service: plain } = makeService(unattributed.prisma);
+    await plain.subscribeNewsletter({ email: 'a@b.com' });
+    expect(unattributed.eventCreate).not.toHaveBeenCalled();
+  });
+
+  it('counts a resubscribe after opt-out as a new SUBSCRIBED event', async () => {
+    const { prisma, eventCreate } = subscriptionPrisma({ status: 'UNSUBSCRIBED' });
+    const { service } = makeService(prisma);
+    await service.subscribeNewsletter({ email: 'a@b.com', campaignCode: 'LAUNCH' });
+    expect(eventCreate).toHaveBeenCalledWith({ data: { campaignId: 'camp-9', type: 'SUBSCRIBED' } });
+  });
+
+  it('unsubscribes idempotently for a normalized address', async () => {
+    const updateMany = jest.fn().mockResolvedValue({ count: 1 });
+    const { service } = makeService({ newsletterSubscriber: { updateMany } });
+    expect(await service.unsubscribeNewsletter({ email: '  A@B.com ' })).toEqual({ ok: true });
+    expect(updateMany).toHaveBeenCalledWith({
+      where: { email: 'a@b.com', status: 'SUBSCRIBED' },
+      data: { status: 'UNSUBSCRIBED' },
     });
   });
 });
@@ -645,6 +735,8 @@ describe('MarketingService.campaignStats', () => {
     for (const call of prisma.marketingEvent.findMany.mock.calls) {
       expect(call[0].where.createdAt).toBeDefined();
       expect(call[0].take).toBe(10_000);
+      // Newest-first guarantees a truncated scan still keeps recent days.
+      expect(call[0].orderBy).toEqual({ createdAt: 'desc' });
     }
     // Batch extras multiply beyond the row count: 2 SENT rows + 99 extra = 101.
     expect(stats.funnel.sent).toBe(101);
@@ -763,16 +855,26 @@ describe('MarketingService.listCampaigns aggregation', () => {
           { campaignId: 'camp-2', type: 'SENT', _count: { _all: 3 }, _sum: { valueVnd: 0n } },
         ]),
       },
-      $queryRaw: jest.fn().mockResolvedValue([
-        { campaignId: 'camp-1', type: 'SENT', extraEvents: 9_999 },
-        { campaignId: 'camp-1', type: 'CLICKED', extraEvents: 49 },
-      ]),
+      $queryRaw: jest.fn(async (strings: TemplateStringsArray) => {
+        if (strings.join('').includes('CouponRedemption')) {
+          return [{ campaignCode: 'LAUNCH', redemptions: 2, discountVnd: 300_000n }];
+        }
+        return [
+          { campaignId: 'camp-1', type: 'SENT', extraEvents: 9_999 },
+          { campaignId: 'camp-1', type: 'CLICKED', extraEvents: 49 },
+        ];
+      }),
     };
     const { service } = makeService(prisma);
 
     const campaigns = await service.listCampaigns();
 
     expect(campaigns).toHaveLength(2);
+    // Coupon attribution joins the order's campaignCode in one grouped query.
+    expect(campaigns[0].couponRedemptions).toBe(2);
+    expect(campaigns[0].couponDiscountVnd).toBe('300000');
+    expect(campaigns[1].couponRedemptions).toBe(0);
+    expect(campaigns[1].couponDiscountVnd).toBe('0');
     const first = campaigns[0].stats;
     // 12_000 rows + 9_999 batch extras — exact beyond the old 10_000-row cap.
     expect(first.sent).toBe(21_999);
@@ -799,6 +901,57 @@ describe('MarketingService.listCampaigns aggregation', () => {
     const { service } = makeService(prisma);
     expect(await service.listCampaigns()).toEqual([]);
     expect(prisma.marketingEvent.groupBy).not.toHaveBeenCalled();
+  });
+});
+
+describe('MarketingService duplicate-code conflicts and coupon bounds', () => {
+  const duplicate = () =>
+    new Prisma.PrismaClientKnownRequestError('Unique constraint failed', { code: 'P2002', clientVersion: '6.19.0' });
+
+  it('turns a duplicate coupon code into a 409 conflict instead of a 500', async () => {
+    const prisma = { $transaction: jest.fn().mockRejectedValue(duplicate()) };
+    const { service } = makeService(prisma);
+    await expect(
+      service.createCoupon({
+        code: 'DUP2026',
+        name: 'Dup',
+        discountType: 'FIXED',
+        discountValue: '1000',
+        startsAt: new Date().toISOString(),
+        endsAt: new Date(Date.now() + 86_400_000).toISOString(),
+      }),
+    ).rejects.toThrow(ConflictException);
+  });
+
+  it('turns a duplicate campaign code into a 409 conflict instead of a 500', async () => {
+    const prisma = { $transaction: jest.fn().mockRejectedValue(duplicate()) };
+    const { service } = makeService(prisma);
+    await expect(
+      service.createCampaign({
+        code: 'DUP2026',
+        name: 'Dup',
+        channel: 'EMAIL',
+        budgetVnd: '0',
+        startsAt: new Date().toISOString(),
+        endsAt: new Date(Date.now() + 86_400_000).toISOString(),
+      }),
+    ).rejects.toThrow(ConflictException);
+  });
+
+  it('rejects percentage and fixed coupons whose discount value is zero', async () => {
+    const { service } = makeService({ $transaction: jest.fn() });
+    for (const discountType of ['PERCENTAGE', 'FIXED'] as const) {
+      await expect(
+        service.createCoupon({
+          code: 'ZERO2026',
+          name: 'Zero',
+          discountType,
+          discountValue: '0',
+          startsAt: new Date().toISOString(),
+          endsAt: new Date(Date.now() + 86_400_000).toISOString(),
+        }),
+      ).rejects.toThrow(BadRequestException);
+    }
   });
 });
 

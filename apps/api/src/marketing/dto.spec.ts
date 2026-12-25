@@ -1,7 +1,7 @@
 import { BadRequestException, ValidationPipe } from '@nestjs/common';
 import { validate } from 'class-validator';
 
-import { CreateBannerDto, SubscribeNewsletterDto, TrackCampaignEventDto, UpdateBannerDto, ValidateCouponDto } from './dto';
+import { CreateBannerDto, SubscribeNewsletterDto, TrackCampaignEventDto, UnsubscribeNewsletterDto, UpdateBannerDto, ValidateCouponDto } from './dto';
 
 /** The exact pipe main.ts installs globally: DTO failures surface as a 400 Bad Request. */
 const pipe = new ValidationPipe({ whitelist: true, transform: true, forbidNonWhitelisted: true });
@@ -88,6 +88,12 @@ describe('public marketing DTO input bounds', () => {
     expect(JSON.stringify(campaign.getResponse())).toContain('campaignCode');
 
     await expect(transform({ email: 'ann@example.com', campaignCode: 'LAUNCH2026' }, SubscribeNewsletterDto)).resolves.toBeInstanceOf(SubscribeNewsletterDto);
+  });
+
+  it('validates the newsletter unsubscribe email with the same bounds', async () => {
+    const bad = await expectBadRequest({ email: 'not-an-email' }, UnsubscribeNewsletterDto);
+    expect(JSON.stringify(bad.getResponse())).toContain('email');
+    await expect(transform({ email: 'ann@example.com' }, UnsubscribeNewsletterDto)).resolves.toBeInstanceOf(UnsubscribeNewsletterDto);
   });
 
   it('bounds public campaign tracking and coupon-validation identifiers', async () => {

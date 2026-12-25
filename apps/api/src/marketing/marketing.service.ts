@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import type { Coupon } from '@prisma/client';
 import { Prisma } from '@prisma/client';
 import { AuditService } from '../audit/audit.service';
@@ -14,6 +14,26 @@ const SERIES_EVENT_CAP = 10_000;
 /** UTC calendar day key ('YYYY-MM-DD') so daily buckets never drift with the server timezone. */
 function dayKey(date: Date): string {
   return date.toISOString().slice(0, 10);
+}
+
+/**
+ * Campaign codes are stored upper-cased at creation, and URLs commonly carry
+ * lowercase utm_campaign values. Normalising before every lookup keeps
+ * attribution (order conversion, newsletter signup, public tracking) working
+ * regardless of the casing a marketer typed into the URL.
+ */
+function normalizeCampaignCode(code: string): string {
+  return code.trim().toUpperCase();
+}
+
+function trimmedRequired(value: string, field: string): string {
+  const trimmed = value.trim();
+  if (!trimmed) throw new BadRequestException(`${field} must not be blank`);
+  return trimmed;
+}
+
+function isUniqueViolation(error: unknown): boolean {
+  return error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002';
 }
 
 export interface CampaignStats {
@@ -58,21 +78,49 @@ export class MarketingService {
   async subscribeNewsletter(input: { email: string; campaignCode?: string }) {
     // Emails are stored lower-cased so the unique constraint dedupes case variants.
     const email = input.email.trim().toLowerCase();
-    const campaign = input.campaignCode
-      ? await this.prisma.marketingCampaign.findUnique({ where: { code: input.campaignCode } })
+    const campaignCode = input.campaignCode ? normalizeCampaignCode(input.campaignCode) : '';
+    const campaign = campaignCode
+      ? await this.prisma.marketingCampaign.findUnique({ where: { code: campaignCode } })
       : null;
-    const subscriber = await this.prisma.newsletterSubscriber.upsert({
-      where: { email },
-      create: { email, status: 'SUBSCRIBED', source: 'storefront', campaignId: campaign?.id ?? null },
-      // Re-subscribing after UNSUBSCRIBED flips the status back to SUBSCRIBED.
-      update: { status: 'SUBSCRIBED', campaignId: campaign?.id ?? null },
+    return this.prisma.$transaction(async (tx) => {
+      const existing = await tx.newsletterSubscriber.findUnique({ where: { email }, select: { status: true } });
+      const subscriber = await tx.newsletterSubscriber.upsert({
+        where: { email },
+        create: { email, status: 'SUBSCRIBED', source: 'storefront', campaignId: campaign?.id ?? null },
+        // Re-subscribing after UNSUBSCRIBED flips the status back to SUBSCRIBED.
+        update: { status: 'SUBSCRIBED', campaignId: campaign?.id ?? null },
+      });
+      // A first signup (or resubscribe after opt-out) is a real funnel event for
+      // the campaign that earned it; an idempotent repeat submit is not.
+      if (campaign && existing?.status !== 'SUBSCRIBED') {
+        await tx.marketingEvent.create({ data: { campaignId: campaign.id, type: 'SUBSCRIBED' } });
+      }
+      return { email: subscriber.email, status: subscriber.status };
     });
-    return { email: subscriber.email, status: subscriber.status };
+  }
+
+  /**
+   * Public opt-out. Idempotent and enumeration-safe: an unknown or already
+   * unsubscribed address returns the same success shape as a real change.
+   */
+  async unsubscribeNewsletter(input: { email: string }) {
+    const email = input.email.trim().toLowerCase();
+    await this.prisma.newsletterSubscriber.updateMany({
+      where: { email, status: 'SUBSCRIBED' },
+      data: { status: 'UNSUBSCRIBED' },
+    });
+    return { ok: true as const };
   }
 
   async trackEvent(input: { campaignCode: string; type: 'OPENED' | 'CLICKED' }) {
-    const campaign = await this.prisma.marketingCampaign.findUnique({ where: { code: input.campaignCode } });
+    const code = normalizeCampaignCode(input.campaignCode);
+    const campaign = await this.prisma.marketingCampaign.findUnique({ where: { code } });
     if (!campaign || campaign.status !== 'RUNNING') throw new BadRequestException(`Campaign "${input.campaignCode}" is not running`);
+    const now = new Date();
+    // Public tracking must obey the same validity window as order attribution.
+    if (campaign.startsAt > now || campaign.endsAt < now) {
+      throw new BadRequestException(`Campaign "${input.campaignCode}" is not within its validity window`);
+    }
     await this.prisma.marketingEvent.create({ data: { campaignId: campaign.id, type: input.type } });
     return { ok: true };
   }
@@ -174,7 +222,9 @@ export class MarketingService {
    */
   async recordConversion(tx: Prisma.TransactionClient, campaignCode: string | null | undefined, orderId: string, valueVnd: bigint) {
     if (!campaignCode) return;
-    const campaign = await tx.marketingCampaign.findUnique({ where: { code: campaignCode } });
+    const code = normalizeCampaignCode(campaignCode);
+    if (!code) return;
+    const campaign = await tx.marketingCampaign.findUnique({ where: { code } });
     if (!campaign || campaign.status !== 'RUNNING') return;
     const now = new Date();
     if (campaign.startsAt > now || campaign.endsAt < now) return;
@@ -337,47 +387,54 @@ export class MarketingService {
     const startsAt = new Date(dto.startsAt);
     const endsAt = new Date(dto.endsAt);
     if (endsAt <= startsAt) throw new BadRequestException('endsAt must be after startsAt');
+    const name = trimmedRequired(dto.name, 'name');
+    const code = trimmedRequired(dto.code, 'code');
     const discountValue = BigInt(dto.discountValue);
+    if (discountValue <= 0n) {
+      throw new BadRequestException('Discount value must be greater than 0');
+    }
     if (dto.discountType === 'PERCENTAGE' && discountValue > 5_000n) {
       throw new BadRequestException('Percentage discounts are capped at 5000 basis points (50%)');
     }
-    if (dto.discountType === 'FIXED' && discountValue <= 0n) {
-      throw new BadRequestException('Fixed discounts must be greater than 0');
+    try {
+      return await this.prisma.$transaction(async (tx) => {
+        const coupon = await tx.coupon.create({
+          data: {
+            code,
+            name,
+            description: dto.description?.trim() || null,
+            discountType: dto.discountType,
+            discountValue,
+            maxDiscountVnd: dto.maxDiscountVnd === undefined ? null : BigInt(dto.maxDiscountVnd),
+            minOrderVnd: dto.minOrderVnd === undefined ? 0n : BigInt(dto.minOrderVnd),
+            startsAt,
+            endsAt,
+            usageLimit: dto.usageLimit ?? null,
+            perUserLimit: dto.perUserLimit ?? 1,
+            createdById: createdById ?? null,
+          },
+        });
+        await this.audit.record(tx, {
+          actorId: createdById ?? null,
+          action: 'COUPON_CREATED',
+          resource: 'Coupon',
+          resourceId: coupon.id,
+          meta: {
+            code: coupon.code,
+            discountType: coupon.discountType,
+            discountValue: coupon.discountValue.toString(),
+            maxDiscountVnd: coupon.maxDiscountVnd?.toString() ?? null,
+            minOrderVnd: coupon.minOrderVnd.toString(),
+            startsAt: coupon.startsAt.toISOString(),
+            endsAt: coupon.endsAt.toISOString(),
+          },
+        });
+        return coupon;
+      });
+    } catch (error) {
+      if (isUniqueViolation(error)) throw new ConflictException(`Coupon code "${code}" already exists`);
+      throw error;
     }
-    return this.prisma.$transaction(async (tx) => {
-      const coupon = await tx.coupon.create({
-        data: {
-          code: dto.code,
-          name: dto.name,
-          description: dto.description,
-          discountType: dto.discountType,
-          discountValue,
-          maxDiscountVnd: dto.maxDiscountVnd === undefined ? null : BigInt(dto.maxDiscountVnd),
-          minOrderVnd: dto.minOrderVnd === undefined ? 0n : BigInt(dto.minOrderVnd),
-          startsAt,
-          endsAt,
-          usageLimit: dto.usageLimit ?? null,
-          perUserLimit: dto.perUserLimit ?? 1,
-          createdById: createdById ?? null,
-        },
-      });
-      await this.audit.record(tx, {
-        actorId: createdById ?? null,
-        action: 'COUPON_CREATED',
-        resource: 'Coupon',
-        resourceId: coupon.id,
-        meta: {
-          code: coupon.code,
-          discountType: coupon.discountType,
-          discountValue: coupon.discountValue.toString(),
-          maxDiscountVnd: coupon.maxDiscountVnd?.toString() ?? null,
-          minOrderVnd: coupon.minOrderVnd.toString(),
-          startsAt: coupon.startsAt.toISOString(),
-          endsAt: coupon.endsAt.toISOString(),
-        },
-      });
-      return coupon;
-    });
   }
 
   async setCouponStatus(id: string, status: 'ACTIVE' | 'DISABLED', actorId?: string) {
@@ -403,7 +460,47 @@ export class MarketingService {
       orderBy: { createdAt: 'desc' },
       take: 200,
     });
-    return this.attachCampaignStats(campaigns);
+    if (campaigns.length === 0) return [];
+    const [withStats, couponAttribution] = await Promise.all([
+      this.attachCampaignStats(campaigns),
+      this.couponAttributionByCode(campaigns.map((campaign) => campaign.code)),
+    ]);
+    return withStats.map((campaign) => {
+      const coupon = couponAttribution.get(campaign.code);
+      return {
+        ...campaign,
+        couponRedemptions: coupon?.redemptions ?? 0,
+        couponDiscountVnd: (coupon?.discountVnd ?? 0n).toString(),
+      };
+    });
+  }
+
+  /**
+   * Coupon redemptions attributed to each campaign in one grouped query
+   * (redemptions join the order's campaignCode; there is no coupon FK). Keeps
+   * the campaign list free of per-campaign N+1 statistic requests.
+   */
+  private async couponAttributionByCode(codes: string[]) {
+    const attribution = new Map<string, { redemptions: number; discountVnd: bigint }>();
+    if (codes.length === 0) return attribution;
+    const rows = await this.prisma.$queryRaw<Array<{ campaignCode: string; redemptions: number; discountVnd: bigint | null }>>`
+      SELECT
+        o."campaignCode" AS "campaignCode",
+        COUNT(*)::int AS "redemptions",
+        COALESCE(SUM(cr."discountVnd"), 0)::bigint AS "discountVnd"
+      FROM "CouponRedemption" cr
+      JOIN "Order" o ON o."id" = cr."orderId"
+      WHERE o."campaignCode" IN (${Prisma.join(codes)})
+      GROUP BY o."campaignCode"
+    `;
+    for (const row of rows) {
+      if (!row.campaignCode) continue;
+      attribution.set(row.campaignCode, {
+        redemptions: Number(row.redemptions ?? 0),
+        discountVnd: row.discountVnd ?? 0n,
+      });
+    }
+    return attribution;
   }
 
   /**
@@ -424,35 +521,42 @@ export class MarketingService {
     const startsAt = new Date(dto.startsAt);
     const endsAt = new Date(dto.endsAt);
     if (endsAt <= startsAt) throw new BadRequestException('endsAt must be after startsAt');
-    return this.prisma.$transaction(async (tx) => {
-      const campaign = await tx.marketingCampaign.create({
-        data: {
-          code: dto.code,
-          name: dto.name,
-          channel: dto.channel,
-          objective: dto.objective ?? 'SALES',
-          budgetVnd: BigInt(dto.budgetVnd),
-          startsAt,
-          endsAt,
-        },
+    const code = trimmedRequired(dto.code, 'code');
+    const name = trimmedRequired(dto.name, 'name');
+    try {
+      return await this.prisma.$transaction(async (tx) => {
+        const campaign = await tx.marketingCampaign.create({
+          data: {
+            code,
+            name,
+            channel: dto.channel,
+            objective: dto.objective ?? 'SALES',
+            budgetVnd: BigInt(dto.budgetVnd),
+            startsAt,
+            endsAt,
+          },
+        });
+        await this.audit.record(tx, {
+          actorId: actorId ?? null,
+          action: 'CAMPAIGN_CREATED',
+          resource: 'MarketingCampaign',
+          resourceId: campaign.id,
+          meta: {
+            code: campaign.code,
+            name: campaign.name,
+            channel: campaign.channel,
+            objective: campaign.objective,
+            budgetVnd: campaign.budgetVnd.toString(),
+            startsAt: campaign.startsAt.toISOString(),
+            endsAt: campaign.endsAt.toISOString(),
+          },
+        });
+        return campaign;
       });
-      await this.audit.record(tx, {
-        actorId: actorId ?? null,
-        action: 'CAMPAIGN_CREATED',
-        resource: 'MarketingCampaign',
-        resourceId: campaign.id,
-        meta: {
-          code: campaign.code,
-          name: campaign.name,
-          channel: campaign.channel,
-          objective: campaign.objective,
-          budgetVnd: campaign.budgetVnd.toString(),
-          startsAt: campaign.startsAt.toISOString(),
-          endsAt: campaign.endsAt.toISOString(),
-        },
-      });
-      return campaign;
-    });
+    } catch (error) {
+      if (isUniqueViolation(error)) throw new ConflictException(`Campaign code "${code}" already exists`);
+      throw error;
+    }
   }
 
   async setCampaignStatus(id: string, status: 'DRAFT' | 'RUNNING' | 'PAUSED' | 'COMPLETED', actorId?: string) {
@@ -534,14 +638,17 @@ export class MarketingService {
   async campaignStats(id: string) {
     const campaign = await this.ensureCampaign(id);
     const now = new Date();
-    const thirtyDaysAgo = new Date(now.getTime() - 30 * MS_PER_DAY);
-    const seriesWindow = { campaignId: campaign.id, createdAt: { gte: thirtyDaysAgo, lte: now } };
+    // Buckets start at UTC midnight 29 days ago; using the same instant as the
+    // query floor avoids counting rows that could never land in a bucket.
+    const seriesStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()) - 29 * MS_PER_DAY);
+    const seriesWindow = { campaignId: campaign.id, createdAt: { gte: seriesStart, lte: now } };
     const [totals, dailyEvents, seriesEventCount, redemptions] = await Promise.all([
       this.aggregateCampaignEvents([campaign.id]),
       this.prisma.marketingEvent.findMany({
         where: seriesWindow,
         select: { type: true, valueVnd: true, metadata: true, createdAt: true },
-        orderBy: { createdAt: 'asc' },
+        // Newest first so a truncated scan still keeps the most recent days.
+        orderBy: { createdAt: 'desc' },
         take: SERIES_EVENT_CAP,
       }),
       this.prisma.marketingEvent.count({ where: seriesWindow }),
@@ -558,11 +665,7 @@ export class MarketingService {
       string,
       { date: string; sent: number; opened: number; clicked: number; subscribed: number; converted: number; spendVnd: bigint; attributedValueVnd: bigint }
     >();
-    for (
-      let cursor = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()) - 29 * MS_PER_DAY);
-      dayKey(cursor) <= dayKey(now);
-      cursor = new Date(cursor.getTime() + MS_PER_DAY)
-    ) {
+    for (let cursor = seriesStart; dayKey(cursor) <= dayKey(now); cursor = new Date(cursor.getTime() + MS_PER_DAY)) {
       const key = dayKey(cursor);
       buckets.set(key, { date: key, sent: 0, opened: 0, clicked: 0, subscribed: 0, converted: 0, spendVnd: 0n, attributedValueVnd: 0n });
     }
@@ -635,12 +738,14 @@ export class MarketingService {
     const startsAt = dto.startsAt ? new Date(dto.startsAt) : null;
     const endsAt = dto.endsAt ? new Date(dto.endsAt) : null;
     this.assertBannerWindow(startsAt, endsAt);
+    const title = trimmedRequired(dto.title, 'title');
+    const imageUrl = trimmedRequired(dto.imageUrl, 'imageUrl');
     return this.prisma.$transaction(async (tx) => {
       const banner = await tx.banner.create({
         data: {
-          title: dto.title.trim(),
+          title,
           subtitle: dto.subtitle?.trim() || null,
-          imageUrl: dto.imageUrl.trim(),
+          imageUrl,
           linkUrl: dto.linkUrl?.trim() || null,
           placement: dto.placement ?? 'HOME_HERO',
           priority: dto.priority ?? 0,
@@ -665,19 +770,36 @@ export class MarketingService {
     });
   }
 
-  async updateBanner(id: string, dto: UpdateBannerDto) {
-    const banner = await this.ensureBanner(id);
-    const startsAt = dto.startsAt === undefined ? banner.startsAt : dto.startsAt ? new Date(dto.startsAt) : null;
-    const endsAt = dto.endsAt === undefined ? banner.endsAt : dto.endsAt ? new Date(dto.endsAt) : null;
-    this.assertBannerWindow(startsAt, endsAt);
-    const data: Prisma.BannerUpdateInput = { startsAt, endsAt };
-    if (dto.title !== undefined) data.title = dto.title.trim();
-    if (dto.subtitle !== undefined) data.subtitle = dto.subtitle?.trim() || null;
-    if (dto.imageUrl !== undefined) data.imageUrl = dto.imageUrl.trim();
-    if (dto.linkUrl !== undefined) data.linkUrl = dto.linkUrl?.trim() || null;
-    if (dto.placement !== undefined) data.placement = dto.placement;
-    if (dto.priority !== undefined) data.priority = dto.priority;
-    return this.prisma.banner.update({ where: { id }, data });
+  async updateBanner(id: string, dto: UpdateBannerDto, actorId?: string) {
+    return this.prisma.$transaction(async (tx) => {
+      const banner = await tx.banner.findUnique({ where: { id } });
+      if (!banner) throw new NotFoundException('Banner not found');
+      const startsAt = dto.startsAt === undefined ? banner.startsAt : dto.startsAt ? new Date(dto.startsAt) : null;
+      const endsAt = dto.endsAt === undefined ? banner.endsAt : dto.endsAt ? new Date(dto.endsAt) : null;
+      this.assertBannerWindow(startsAt, endsAt);
+      const data: Prisma.BannerUpdateInput = { startsAt, endsAt };
+      if (dto.title !== undefined) data.title = trimmedRequired(dto.title, 'title');
+      if (dto.subtitle !== undefined) data.subtitle = dto.subtitle?.trim() || null;
+      if (dto.imageUrl !== undefined) data.imageUrl = trimmedRequired(dto.imageUrl, 'imageUrl');
+      if (dto.linkUrl !== undefined) data.linkUrl = dto.linkUrl?.trim() || null;
+      if (dto.placement !== undefined) data.placement = dto.placement;
+      if (dto.priority !== undefined) data.priority = dto.priority;
+      const updated = await tx.banner.update({ where: { id }, data });
+      await this.audit.record(tx, {
+        actorId: actorId ?? null,
+        action: 'BANNER_UPDATED',
+        resource: 'Banner',
+        resourceId: updated.id,
+        meta: {
+          title: updated.title,
+          placement: updated.placement,
+          priority: updated.priority,
+          startsAt: updated.startsAt?.toISOString() ?? null,
+          endsAt: updated.endsAt?.toISOString() ?? null,
+        },
+      });
+      return updated;
+    });
   }
 
   async setBannerStatus(id: string, status: 'ACTIVE' | 'HIDDEN', actorId?: string) {
@@ -698,12 +820,6 @@ export class MarketingService {
 
   private assertBannerWindow(startsAt: Date | null, endsAt: Date | null) {
     if (startsAt && endsAt && endsAt <= startsAt) throw new BadRequestException('endsAt must be after startsAt');
-  }
-
-  private async ensureBanner(id: string) {
-    const banner = await this.prisma.banner.findUnique({ where: { id } });
-    if (!banner) throw new NotFoundException('Banner not found');
-    return banner;
   }
 
   /**

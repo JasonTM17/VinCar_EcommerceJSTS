@@ -34,6 +34,7 @@ export default function Home() {
   return (
     <main className="flex min-h-screen flex-col bg-transparent">
       <JsonLd data={introFilmJsonLd} />
+      <MarketingBannerStrip placement="HOME_HERO" heading="Thông báo nổi bật" showSkeleton={false} />
       <CampaignHero />
       <PurchasePath />
       <CatalogShowcase />

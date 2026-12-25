@@ -42,6 +42,8 @@ type Campaign = {
   status: string;
   budgetVnd?: string | number;
   stats?: CampaignStats;
+  couponRedemptions?: number;
+  couponDiscountVnd?: string | number;
   startsAt?: string;
   endsAt?: string;
 };
@@ -59,6 +61,8 @@ type Coupon = {
   _count?: { redemptions?: number };
   perUserLimit?: number;
   status: string;
+  startsAt?: string;
+  endsAt?: string;
 };
 
 type CampaignSeriesDay = {
@@ -87,9 +91,10 @@ type CampaignDetail = {
   couponRedemptions: number;
   couponDiscountVnd: string | number;
   series30d: CampaignSeriesDay[];
+  truncated?: boolean;
 };
 
-type Subscriber = { id: string; email: string; status: string; createdAt: string };
+type Subscriber = { id: string; email: string; status: string; source?: string | null; campaignId?: string | null; createdAt: string };
 
 type BannerRow = {
   id: string;
@@ -198,6 +203,14 @@ function CampaignSeriesDetail({ detail, loading }: { detail?: CampaignDetail; lo
   const funnel = detail.funnel;
   return (
     <div className="space-y-4 border-t border-white/5 bg-[#010f1f]/45 p-4">
+      {detail.truncated && (
+        <Alert
+          type="warning"
+          showIcon
+          message="Chuỗi 30 ngày chỉ hiển thị một phần"
+          description="Chiến dịch có hơn 10.000 sự kiện trong 30 ngày qua; biểu đồ giữ các ngày gần nhất còn tổng phễu và doanh thu vẫn chính xác."
+        />
+      )}
       <div className="flex flex-wrap gap-2">
         {(
           [
@@ -240,6 +253,15 @@ function couponValueText(coupon: Coupon) {
   return vnd(coupon.discountValue);
 }
 
+/** Coupon status shown to operators: enabled-but-expired/not-started is surfaced honestly. */
+function couponEffectiveState(coupon: Coupon): { status: string; label: string } {
+  if (coupon.status !== "ACTIVE") return { status: "DISABLED", label: "Tắt" };
+  const now = Date.now();
+  if (coupon.endsAt && new Date(coupon.endsAt).getTime() < now) return { status: "EXPIRED", label: "Hết hạn" };
+  if (coupon.startsAt && new Date(coupon.startsAt).getTime() > now) return { status: "PENDING", label: "Sắp diễn ra" };
+  return { status: "RUNNING", label: "Đang chạy" };
+}
+
 export default function AdminMarketing() {
   const { message } = App.useApp();
   const [overview, setOverview] = useState<MarketingOverview | null>(null);
@@ -248,9 +270,10 @@ export default function AdminMarketing() {
   const [subscribers, setSubscribers] = useState<Subscriber[]>([]);
   const [banners, setBanners] = useState<BannerRow[]>([]);
   const [campaignDetails, setCampaignDetails] = useState<Record<string, CampaignDetail>>({});
-  const [statsBusy, setStatsBusy] = useState(false);
-  const [statsError, setStatsError] = useState("");
+  const [statsLoadingId, setStatsLoadingId] = useState<string | null>(null);
+  const [statsErrors, setStatsErrors] = useState<Record<string, string>>({});
   const [expandedCampaignId, setExpandedCampaignId] = useState<string | null>(null);
+  const [subscriberFilter, setSubscriberFilter] = useState<"ALL" | "SUBSCRIBED" | "UNSUBSCRIBED">("ALL");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
@@ -292,20 +315,25 @@ export default function AdminMarketing() {
   const [bStartsAt, setBStartsAt] = useState("");
   const [bEndsAt, setBEndsAt] = useState("");
 
-  /** Per-campaign deep stats from GET /admin/campaigns/:id/stats (bounded to the first 50 campaigns). */
-  const loadCampaignStats = useCallback(async (list: Campaign[]) => {
-    setStatsBusy(true);
-    setStatsError("");
+  /**
+   * Deep stats (30-day series + exact funnel) are fetched lazily when a row is
+   * expanded. The campaign list already carries funnel/money/coupon numbers, so
+   * loading the page no longer fires up to 50 parallel stats requests.
+   */
+  const loadCampaignDetail = useCallback(async (id: string) => {
+    setStatsLoadingId(id);
+    setStatsErrors((prev) => {
+      const next = { ...prev };
+      delete next[id];
+      return next;
+    });
     try {
-      const auth = { token: token() };
-      const entries = await Promise.all(
-        list.slice(0, 50).map(async (c) => [c.id, await apiFetch<CampaignDetail>(`/admin/campaigns/${c.id}/stats`, auth)] as const),
-      );
-      setCampaignDetails(Object.fromEntries(entries));
+      const detail = await apiFetch<CampaignDetail>(`/admin/campaigns/${id}/stats`, { token: token() });
+      setCampaignDetails((prev) => ({ ...prev, [id]: detail }));
     } catch (e) {
-      setStatsError(apiErrorMessageVi(e));
+      setStatsErrors((prev) => ({ ...prev, [id]: apiErrorMessageVi(e) }));
     } finally {
-      setStatsBusy(false);
+      setStatsLoadingId((prev) => (prev === id ? null : prev));
     }
   }, []);
 
@@ -321,18 +349,19 @@ export default function AdminMarketing() {
         apiFetch<BannerRow[]>("/admin/banners", auth),
       ]);
       setOverview(o);
-      const campaignList = Array.isArray(c) ? c : [];
-      setCampaigns(campaignList);
+      setCampaigns(Array.isArray(c) ? c : []);
       setCoupons(Array.isArray(p) ? p : []);
       setSubscribers(Array.isArray(s) ? s : []);
       setBanners(Array.isArray(b) ? b : []);
-      void loadCampaignStats(campaignList);
+      setCampaignDetails({});
+      setStatsErrors({});
+      setExpandedCampaignId(null);
     } catch (e) {
       setError(apiErrorMessageVi(e));
     } finally {
       setLoaded(true);
     }
-  }, [loadCampaignStats]);
+  }, []);
 
   useEffect(() => {
     void load();
@@ -549,12 +578,18 @@ export default function AdminMarketing() {
       return;
     }
     const value = Number(pValue);
-    if (!Number.isFinite(value) || value < 0) {
-      setError("Giá trị giảm giá không hợp lệ.");
+    if (!Number.isFinite(value) || value <= 0) {
+      setError("Giá trị giảm giá phải lớn hơn 0.");
       return;
     }
-    if (pType === "PERCENTAGE" && value > 5000) {
-      setError("Giá trị theo phần trăm tính bằng điểm cơ sở, tối đa 5000 (500 = 5%).");
+    // Operators type percentages (10 = 10%); the API stores basis points.
+    const discountValue = pType === "PERCENTAGE" ? Math.round(value * 100) : Math.round(value);
+    if (pType === "PERCENTAGE" && value > 50) {
+      setError("Mức giảm theo phần trăm tối đa 50%.");
+      return;
+    }
+    if (discountValue <= 0) {
+      setError("Giá trị giảm giá quá nhỏ.");
       return;
     }
     const perUser = pPerUserLimit.trim() ? Number(pPerUserLimit) : 1;
@@ -566,16 +601,26 @@ export default function AdminMarketing() {
       setError("Giới hạn lượt dùng không hợp lệ.");
       return;
     }
+    const maxDiscount = pMaxDiscount.trim() ? Number(pMaxDiscount) : null;
+    if (maxDiscount !== null && (!Number.isFinite(maxDiscount) || maxDiscount < 0)) {
+      setError("Mức giảm tối đa không hợp lệ.");
+      return;
+    }
+    const minOrder = pMinOrder.trim() ? Number(pMinOrder) : null;
+    if (minOrder !== null && (!Number.isFinite(minOrder) || minOrder < 0)) {
+      setError("Đơn hàng tối thiểu không hợp lệ.");
+      return;
+    }
     const body: CreateCouponBody = {
       code,
       name: pName.trim(),
       discountType: pType,
-      discountValue: String(Math.round(value)),
+      discountValue: String(discountValue),
       startsAt: pStartsAt.toISOString(),
       endsAt: pEndsAt.toISOString(),
       perUserLimit: Math.round(perUser),
-      ...(pMaxDiscount.trim() ? { maxDiscountVnd: String(Math.round(Number(pMaxDiscount))) } : {}),
-      ...(pMinOrder.trim() ? { minOrderVnd: String(Math.round(Number(pMinOrder))) } : {}),
+      ...(maxDiscount !== null ? { maxDiscountVnd: String(Math.round(maxDiscount)) } : {}),
+      ...(minOrder !== null ? { minOrderVnd: String(Math.round(minOrder)) } : {}),
       ...(pUsageLimit.trim() ? { usageLimit: Math.round(Number(pUsageLimit)) } : {}),
     };
     setBusy(true);
@@ -674,6 +719,18 @@ export default function AdminMarketing() {
                 Chạy
               </Button>
             )}
+            {(c.status === "RUNNING" || c.status === "PAUSED") && (
+              <Popconfirm
+                title={`Đánh dấu hoàn thành chiến dịch ${c.code}?`}
+                okText="Hoàn thành"
+                cancelText="Hủy"
+                onConfirm={() => setCampaignStatus(c.id, "COMPLETED")}
+              >
+                <Button size="small" disabled={busyId === c.id}>
+                  Hoàn thành
+                </Button>
+              </Popconfirm>
+            )}
             <Input
               type="number"
               min={0}
@@ -743,8 +800,14 @@ export default function AdminMarketing() {
         return roas == null ? "—" : metric(roas, "x");
       },
     },
-    { title: "Lượt dùng mã giảm giá", render: (_, c) => num(campaignDetails[c.id]?.couponRedemptions).toLocaleString("vi-VN") },
-    { title: "Giảm giá từ mã ưu đãi", render: (_, c) => vnd(campaignDetails[c.id]?.couponDiscountVnd ?? 0) },
+    {
+      title: "Lượt dùng mã giảm giá",
+      render: (_, c) => num(campaignDetails[c.id]?.couponRedemptions ?? c.couponRedemptions).toLocaleString("vi-VN"),
+    },
+    {
+      title: "Giảm giá từ mã ưu đãi",
+      render: (_, c) => vnd(campaignDetails[c.id]?.couponDiscountVnd ?? c.couponDiscountVnd ?? 0),
+    },
   ];
 
   const couponColumns: TableProps<Coupon>["columns"] = [
@@ -762,6 +825,18 @@ export default function AdminMarketing() {
     { title: "Giá trị", render: (_, c) => couponValueText(c) },
     { title: "Đơn tối thiểu", render: (_, c) => vnd(c.minOrderVnd ?? 0) },
     {
+      title: "Hiệu lực",
+      render: (_, c) =>
+        c.startsAt || c.endsAt ? (
+          <span className="text-xs">
+            {c.startsAt ? new Date(c.startsAt).toLocaleString("vi-VN") : "—"} →{" "}
+            {c.endsAt ? new Date(c.endsAt).toLocaleString("vi-VN") : "—"}
+          </span>
+        ) : (
+          "—"
+        ),
+    },
+    {
       title: "Lượt dùng",
       render: (_, c) => (
         <span>
@@ -769,7 +844,14 @@ export default function AdminMarketing() {
         </span>
       ),
     },
-    { title: "Trạng thái", dataIndex: "status", render: (value: string) => <StatusDotChip status={value} /> },
+    {
+      title: "Trạng thái",
+      dataIndex: "status",
+      render: (_: string, c) => {
+        const state = couponEffectiveState(c);
+        return <StatusDotChip status={state.status} label={state.label} />;
+      },
+    },
     {
       title: "Thao tác",
       render: (_, c) =>
@@ -793,9 +875,21 @@ export default function AdminMarketing() {
     },
   ];
 
+  const campaignCodeById = new Map(campaigns.map((campaign) => [campaign.id, campaign.code]));
+  const filteredSubscribers = subscribers.filter(
+    (subscriber) => subscriberFilter === "ALL" || subscriber.status === subscriberFilter,
+  );
+
   const subscriberColumns: TableProps<Subscriber>["columns"] = [
     { title: "Thư điện tử", dataIndex: "email" },
     { title: "Trạng thái", dataIndex: "status", render: (value: string) => <StatusDotChip status={value} /> },
+    { title: "Nguồn", dataIndex: "source", render: (value: string | null | undefined) => value || "—" },
+    {
+      title: "Chiến dịch",
+      dataIndex: "campaignId",
+      render: (value: string | null | undefined) =>
+        value ? <span className="font-mono text-xs">{campaignCodeById.get(value) ?? value}</span> : "—",
+    },
     {
       title: "Ngày đăng ký",
       dataIndex: "createdAt",
@@ -912,24 +1006,10 @@ export default function AdminMarketing() {
         title="Thống kê hiệu quả chiến dịch"
         extra={
           <Typography.Text type="secondary">
-            {statsBusy ? "Đang tải chi tiết…" : `${Object.keys(campaignDetails).length}/${campaigns.length} chiến dịch có số liệu chi tiết`}
+            {loaded ? `${campaigns.length} chiến dịch · mở rộng một dòng để xem chuỗi 30 ngày` : "Đang tải dữ liệu…"}
           </Typography.Text>
         }
       >
-        {statsError && (
-          <Alert
-            type="error"
-            showIcon
-            message="Không tải được thống kê chi tiết chiến dịch."
-            description={statsError}
-            action={
-              <Button size="small" onClick={() => void loadCampaignStats(campaigns)}>
-                Thử lại
-              </Button>
-            }
-            style={{ marginBottom: 12 }}
-          />
-        )}
         <Table<Campaign>
           size="middle"
           rowKey="id"
@@ -938,8 +1018,34 @@ export default function AdminMarketing() {
           scroll={{ x: 1280 }}
           expandable={{
             expandedRowKeys: expandedCampaignId ? [expandedCampaignId] : [],
-            onExpand: (expanded, row) => setExpandedCampaignId(expanded ? row.id : null),
-            expandedRowRender: (row) => <CampaignSeriesDetail detail={campaignDetails[row.id]} loading={statsBusy && !campaignDetails[row.id]} />,
+            onExpand: (expanded, row) => {
+              setExpandedCampaignId(expanded ? row.id : null);
+              if (expanded && !campaignDetails[row.id]) void loadCampaignDetail(row.id);
+            },
+            expandedRowRender: (row) => {
+              const rowError = statsErrors[row.id];
+              if (rowError) {
+                return (
+                  <Alert
+                    type="error"
+                    showIcon
+                    message="Không tải được thống kê chi tiết chiến dịch."
+                    description={rowError}
+                    action={
+                      <Button size="small" onClick={() => void loadCampaignDetail(row.id)}>
+                        Thử lại
+                      </Button>
+                    }
+                  />
+                );
+              }
+              return (
+                <CampaignSeriesDetail
+                  detail={campaignDetails[row.id]}
+                  loading={statsLoadingId === row.id || !campaignDetails[row.id]}
+                />
+              );
+            },
             rowExpandable: () => true,
           }}
           locale={{
@@ -1014,10 +1120,22 @@ export default function AdminMarketing() {
               />
             </Form.Item>
             <Form.Item
-              label="Giá trị"
-              extra="Theo phần trăm: điểm cơ sở, tối đa 5000 (500 = 5%). Số tiền cố định: giá trị bằng đồng."
+              label={pType === "PERCENTAGE" ? "Giá trị (%)" : "Giá trị (₫)"}
+              extra={
+                pType === "PERCENTAGE"
+                  ? "Nhập theo phần trăm, ví dụ 10 = giảm 10% (tối đa 50%)."
+                  : "Số tiền giảm cố định bằng đồng (₫)."
+              }
             >
-              <Input aria-label="Giá trị mã giảm giá" type="number" min={0} value={pValue} onChange={(e) => setPValue(e.target.value)} placeholder="500" />
+              <Input
+                aria-label="Giá trị mã giảm giá"
+                type="number"
+                min={0}
+                step={pType === "PERCENTAGE" ? "0.01" : "1"}
+                value={pValue}
+                onChange={(e) => setPValue(e.target.value)}
+                placeholder={pType === "PERCENTAGE" ? "10" : "1000000"}
+              />
             </Form.Item>
             <Form.Item label="Giảm tối đa (₫)">
               <Input
@@ -1069,11 +1187,24 @@ export default function AdminMarketing() {
       <Card
         title="Bản tin"
         extra={
-          <Typography.Text type="secondary">
-            {loaded
-              ? `${overview?.newsletter?.subscribers ?? 0} người đăng ký · ${subscribers.length} bản ghi`
-              : "Đang tải dữ liệu…"}
-          </Typography.Text>
+          <Space wrap>
+            <Typography.Text type="secondary">
+              {loaded
+                ? `${overview?.newsletter?.subscribers ?? 0} người đăng ký · ${filteredSubscribers.length}/${subscribers.length} bản ghi`
+                : "Đang tải dữ liệu…"}
+            </Typography.Text>
+            <Select
+              aria-label="Lọc trạng thái người đăng ký bản tin"
+              value={subscriberFilter}
+              onChange={(value: "ALL" | "SUBSCRIBED" | "UNSUBSCRIBED") => setSubscriberFilter(value)}
+              style={{ width: 170 }}
+              options={[
+                { value: "ALL", label: "Tất cả trạng thái" },
+                { value: "SUBSCRIBED", label: "Đang đăng ký" },
+                { value: "UNSUBSCRIBED", label: "Đã hủy" },
+              ]}
+            />
+          </Space>
         }
       >
         <Table<Subscriber>
@@ -1081,17 +1212,21 @@ export default function AdminMarketing() {
           rowKey="id"
           loading={!loaded}
           pagination={{ pageSize: 10, hideOnSinglePage: true }}
-          scroll={{ x: 560 }}
+          scroll={{ x: 820 }}
           locale={{
             emptyText: (
               <TableEmpty
-                title="Chưa có người đăng ký"
-                hint="Thư điện tử khách đăng ký nhận bản tin từ trang chủ sẽ xuất hiện tại đây."
+                title={subscriberFilter === "ALL" ? "Chưa có người đăng ký" : "Không có bản ghi phù hợp"}
+                hint={
+                  subscriberFilter === "ALL"
+                    ? "Thư điện tử khách đăng ký nhận bản tin từ trang chủ sẽ xuất hiện tại đây."
+                    : "Đổi bộ lọc trạng thái để xem các bản ghi khác."
+                }
               />
             ),
           }}
           columns={subscriberColumns}
-          dataSource={subscribers.slice(0, 20)}
+          dataSource={filteredSubscribers}
         />
       </Card>
 

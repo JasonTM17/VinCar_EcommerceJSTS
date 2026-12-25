@@ -78,4 +78,9 @@ describe('MarketingAdminController', () => {
     await controller.createCoupon(asAdmin, dto as CreateCouponDto);
     expect(marketingApi.createCoupon).toHaveBeenCalledWith(dto, 'admin-1');
   });
+
+  it('attributes banner updates to the calling admin', async () => {
+    await controller.updateBanner(asAdmin, 'b1', dto as UpdateBannerDto);
+    expect(marketingApi.updateBanner).toHaveBeenCalledWith('b1', dto, 'admin-1');
+  });
 });

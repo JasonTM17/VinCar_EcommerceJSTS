@@ -60,6 +60,10 @@ export class OrdersService {
       // Referral codes are canonicalized before persistence; existence,
       // self-referral and one-per-referee checks run atomically below.
       const referralCode = input.referralCode ? normalizeReferralCode(input.referralCode) : null;
+      // Campaign codes are stored upper-cased; canonicalising here keeps the
+      // order row, the CONVERTED event and coupon-attribution joins in sync
+      // even when a marketer types a lowercase utm_campaign in the URL.
+      const campaignCode = input.campaignCode?.trim().toUpperCase() || null;
 
       // Coupon discount is resolved server-side from the coupon table; the
       // client can only name a code, never an amount.
@@ -98,7 +102,7 @@ export class OrdersService {
           discountVnd,
           tradeInCreditVnd: tradeInCredit ? tradeInCreditVnd : null,
           tradeInRequestId: tradeInCredit?.id ?? null,
-          campaignCode: input.campaignCode || null,
+          campaignCode,
           referralCode,
           depositVnd,
           status: 'PENDING_DEPOSIT',
@@ -121,9 +125,9 @@ export class OrdersService {
       if (coupon) {
         await this.marketing.recordRedemption(tx, { couponId: coupon.id, orderId: order.id, userId, discountVnd });
       }
-      if (input.campaignCode) {
+      if (campaignCode) {
         // Attribution is best-effort: an unknown or inactive campaign is ignored.
-        await this.marketing.recordConversion(tx, input.campaignCode, order.id, netAmountVnd);
+        await this.marketing.recordConversion(tx, campaignCode, order.id, netAmountVnd);
       }
       await this.notifications.publish(tx, 'ORDER_CREATED', {
         userId,

@@ -52,6 +52,7 @@ type SeriesResponse = {
     bookedToOrder: number;
     conversionRate: number;
   };
+  truncated?: boolean;
 };
 
 type FunnelRow = { key: string; label: string; value: number; color: string };
@@ -125,10 +126,12 @@ export default function AdminAnalytics() {
   const [days, setDays] = useState("30");
   const [vehicleTab, setVehicleTab] = useState<"byOrders" | "byRevenue">("byOrders");
   const [error, setError] = useState("");
+  const [seriesError, setSeriesError] = useState("");
   const [loaded, setLoaded] = useState(false);
   const [seriesLoaded, setSeriesLoaded] = useState(false);
 
   const loadDashboard = useCallback(async () => {
+    setError("");
     try {
       setDashboard(await apiFetch<Dashboard>("/admin/analytics", { token: token() }));
     } catch (e) {
@@ -139,11 +142,12 @@ export default function AdminAnalytics() {
   }, []);
 
   const loadSeries = useCallback(async (windowDays: string) => {
+    setSeriesError("");
     setSeriesLoaded(false);
     try {
       setSeries(await apiFetch<SeriesResponse>(`/admin/analytics/series?days=${windowDays}`, { token: token() }));
     } catch (e) {
-      setError(apiErrorMessageVi(e));
+      setSeriesError(apiErrorMessageVi(e));
     } finally {
       setSeriesLoaded(true);
     }
@@ -160,6 +164,10 @@ export default function AdminAnalytics() {
   useEffect(() => {
     if (error) void message.error(error);
   }, [error, message]);
+
+  useEffect(() => {
+    if (seriesError) void message.error(seriesError);
+  }, [seriesError, message]);
 
   const seriesDays = useMemo(() => (Array.isArray(series?.series) ? series!.series! : []), [series]);
 
@@ -216,6 +224,15 @@ export default function AdminAnalytics() {
   return (
     <div className="space-y-6">
       {error && <Alert type="error" showIcon message={error} />}
+      {seriesError && <Alert type="error" showIcon message={seriesError} />}
+      {seriesLoaded && series?.truncated && (
+        <Alert
+          type="warning"
+          showIcon
+          message="Số liệu sự kiện tiếp thị trong khoảng này chỉ hiển thị một phần"
+          description="Khoảng thời gian có hơn 100.000 sự kiện tiếp thị; các số liệu đơn hàng, thanh toán và lái thử vẫn đầy đủ."
+        />
+      )}
       <Typography.Title level={3} style={{ marginTop: 0, marginBottom: 0 }}>
         Thống kê dữ liệu
       </Typography.Title>

@@ -78,6 +78,7 @@ export function CampaignHero() {
             key={campaign.id}
             type="button"
             onClick={() => setActive(index)}
+            aria-current={index === active ? "true" : undefined}
             className={`shrink-0 rounded-full px-3 py-1.5 text-xs font-semibold ${index === active ? "bg-white text-slate-950" : "bg-black/40 text-white"}`}
           >
             {campaign.tabLabel}

@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { AlertTriangle, CheckCircle2, Loader2, Lock, Mail, QrCode } from "lucide-react";
 import { apiFetch, type Vehicle } from "@/lib/api";
 import { apiErrorMessageVi } from "@/lib/api-error-vi";
+import { MarketingBannerStrip } from "@/components/home/MarketingBannerStrip";
 import { idempotencyKeyForAttempt } from "@/lib/idempotency";
 
 import { formatVND } from "@/lib/formatters";
@@ -524,6 +525,8 @@ export default function Checkout() {
           Xác nhận thông tin hợp đồng điện tử và giữ chỗ ưu tiên bàn giao xe tại Showroom chính hãng.
         </p>
       </div>
+
+      <MarketingBannerStrip placement="CHECKOUT" heading="Ưu đãi tại bước thanh toán" variant="inline" showSkeleton={false} />
 
       {checkoutState === "loading" ? (
         <div className="max-w-3xl mx-auto rounded-3xl border border-slate-200 bg-white p-10 text-center shadow-sm">

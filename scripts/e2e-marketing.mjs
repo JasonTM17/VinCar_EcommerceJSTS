@@ -69,9 +69,15 @@ const subscribe = await call("/marketing/newsletter/subscribe", { method: "POST"
 check("newsletter subscribe", subscribe.status === 201 || subscribe.status === 200, JSON.stringify(subscribe.json).slice(0, 200));
 const subscribeAgain = await call("/marketing/newsletter/subscribe", { method: "POST", body: { email: newsEmail } });
 check("newsletter subscribe is idempotent", subscribeAgain.status === 200 || subscribeAgain.status === 201, String(subscribeAgain.status));
+const unsubscribe = await call("/marketing/newsletter/unsubscribe", { method: "POST", body: { email: newsEmail } });
+check("newsletter unsubscribe succeeds", unsubscribe.status === 200 || unsubscribe.status === 201, JSON.stringify(unsubscribe.json).slice(0, 200));
+const resubscribe = await call("/marketing/newsletter/subscribe", { method: "POST", body: { email: newsEmail, campaignCode: "tet-2026" } });
+check("newsletter resubscribe accepts a lowercase campaign code", resubscribe.status === 200 || resubscribe.status === 201 && resubscribe.json.status === "SUBSCRIBED", JSON.stringify(resubscribe.json).slice(0, 200));
 
 const track = await call("/marketing/track", { method: "POST", body: { campaignCode: "TET-2026", type: "OPENED" } });
 check("campaign track records an open", track.status === 201 || track.status === 200, JSON.stringify(track.json).slice(0, 200));
+const trackLower = await call("/marketing/track", { method: "POST", body: { campaignCode: "tet-2026", type: "CLICKED" } });
+check("campaign track accepts a lowercase campaign code", trackLower.status === 201 || trackLower.status === 200, JSON.stringify(trackLower.json).slice(0, 200));
 const trackUnknown = await call("/marketing/track", { method: "POST", body: { campaignCode: "NOPE", type: "OPENED" } });
 check("tracking an unknown campaign is rejected", trackUnknown.status === 400, String(trackUnknown.status));
 

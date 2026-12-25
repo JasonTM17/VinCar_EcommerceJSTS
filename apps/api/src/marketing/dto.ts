@@ -25,10 +25,13 @@ export class CreateCouponDto {
   code!: string;
 
   @IsString()
+  @MinLength(1)
+  @MaxLength(160)
   name!: string;
 
   @IsOptional()
   @IsString()
+  @MaxLength(500)
   description?: string;
 
   @IsIn(['PERCENTAGE', 'FIXED'])
@@ -83,6 +86,8 @@ export class CreateCampaignDto {
   code!: string;
 
   @IsString()
+  @MinLength(1)
+  @MaxLength(160)
   name!: string;
 
   @IsIn(['EMAIL', 'SMS', 'PUSH', 'BANNER', 'SOCIAL', 'AFFILIATE'])
@@ -139,6 +144,12 @@ export class SubscribeNewsletterDto {
   @IsString()
   @MaxLength(64)
   campaignCode?: string;
+}
+
+export class UnsubscribeNewsletterDto {
+  @IsEmail()
+  @MaxLength(320)
+  email!: string;
 }
 
 export class TrackCampaignEventDto {

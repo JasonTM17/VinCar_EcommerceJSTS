@@ -1,5 +1,6 @@
-import type { ReactNode } from "react";
+import { Suspense, type ReactNode } from "react";
 import type { Metadata } from "next";
+import { CampaignCapture } from "@/components/common/CampaignCapture";
 import { Footer } from "@/components/common/Footer";
 import { ChatWidgetGate } from "@/components/chat/ChatWidgetGate";
 import { JsonLd } from "@/components/seo/JsonLd";
@@ -54,6 +55,9 @@ export default function StorefrontLayout({ children }: { children: ReactNode }) 
       />
       <JsonLd data={organizationJsonLd} />
       <JsonLd data={websiteJsonLd} />
+      <Suspense fallback={null}>
+        <CampaignCapture />
+      </Suspense>
       <StorefrontShell>{children}</StorefrontShell>
       <Footer />
       <ChatWidgetGate />
