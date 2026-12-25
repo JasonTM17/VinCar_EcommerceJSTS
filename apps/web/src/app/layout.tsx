@@ -44,6 +44,11 @@ export const metadata: Metadata = {
     "electric vehicle",
   ],
   category: "automotive",
+  applicationName: "Lạc Việt EV",
+  authors: [{ name: "Lạc Việt EV", url: SITE_URL }],
+  creator: "Lạc Việt EV",
+  publisher: "Lạc Việt EV",
+  formatDetection: { email: false, address: false, telephone: false },
   openGraph: {
     type: "website",
     locale: "vi_VN",

@@ -5,7 +5,7 @@ import { Footer } from "@/components/common/Footer";
 import { ChatWidgetGate } from "@/components/chat/ChatWidgetGate";
 import { JsonLd } from "@/components/seo/JsonLd";
 import { StorefrontShell } from "@/components/storefront/StorefrontShell";
-import { LACVIET_INFO } from "@/lib/constants";
+import { organizationJsonLd, websiteJsonLd } from "@/lib/seo";
 
 const SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000").replace(/\/+$/, "");
 
@@ -17,33 +17,8 @@ export const metadata: Metadata = {
   },
 };
 
-const organizationJsonLd = {
-  "@context": "https://schema.org",
-  "@type": "AutoDealer",
-  name: "Lạc Việt EV",
-  url: SITE_URL,
-  email: LACVIET_INFO.email,
-  telephone: LACVIET_INFO.hotline.replace(/\s+/g, ""),
-  contactPoint: {
-    "@type": "ContactPoint",
-    telephone: LACVIET_INFO.hotline.replace(/\s+/g, ""),
-    contactType: "customer support",
-    availableLanguage: "Vietnamese",
-    areaServed: "VN",
-  },
-};
-
-const websiteJsonLd = {
-  "@context": "https://schema.org",
-  "@type": "WebSite",
-  name: "Lạc Việt EV",
-  url: SITE_URL,
-  potentialAction: {
-    "@type": "SearchAction",
-    target: `${SITE_URL}/vehicles?q={search_term_string}`,
-    "query-input": "required name=search_term_string",
-  },
-};
+const organization = organizationJsonLd(SITE_URL);
+const website = websiteJsonLd(SITE_URL);
 
 export default function StorefrontLayout({ children }: { children: ReactNode }) {
   return (
@@ -53,8 +28,8 @@ export default function StorefrontLayout({ children }: { children: ReactNode }) 
           __html: `try{if(localStorage.getItem("lv-theme-mode")==="dark")document.documentElement.setAttribute("data-theme","dark")}catch(e){}`,
         }}
       />
-      <JsonLd data={organizationJsonLd} />
-      <JsonLd data={websiteJsonLd} />
+      <JsonLd data={organization} />
+      <JsonLd data={website} />
       <Suspense fallback={null}>
         <CampaignCapture />
       </Suspense>

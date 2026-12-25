@@ -20,6 +20,8 @@ export function CampaignHero() {
             key={campaign.id}
             id={`hero-${campaign.id}`}
             data-campaign={campaign.id}
+            role="tabpanel"
+            aria-hidden={!visible}
             hidden={!visible}
             className={visible ? "absolute inset-0 min-h-[72vh]" : "absolute inset-0 hidden"}
           >
@@ -38,7 +40,11 @@ export function CampaignHero() {
             <div className={campaign.tone === "light" ? "absolute inset-0 bg-gradient-to-r from-white/80 via-white/35 to-transparent" : "absolute inset-0 bg-gradient-to-r from-black/70 via-black/25 to-transparent"} />
             <div className={`relative z-10 flex min-h-[72vh] max-w-3xl flex-col justify-end px-6 pb-28 pt-16 lg:px-16 ${campaign.tone === "light" ? "text-slate-950" : "text-white"}`}>
               <p className="text-[11px] font-semibold uppercase tracking-[0.22em]">{campaign.eyebrow}</p>
-              <h1 className="font-display mt-3 text-4xl font-medium leading-tight sm:text-6xl">{campaign.headline}</h1>
+              {visible ? (
+                <h1 className="font-display mt-3 text-4xl font-medium leading-tight sm:text-6xl">{campaign.headline}</h1>
+              ) : (
+                <h2 className="font-display mt-3 text-4xl font-medium leading-tight sm:text-6xl">{campaign.headline}</h2>
+              )}
               <p className="mt-4 max-w-xl text-sm leading-7 sm:text-base">{campaign.subtitle}</p>
               {price && <p className="mt-4 text-lg font-semibold">{price}</p>}
               <div className="mt-6 flex flex-wrap gap-3">
@@ -72,11 +78,14 @@ export function CampaignHero() {
           </article>
         );
       })}
-      <div className="absolute inset-x-0 bottom-0 z-20 flex gap-2 overflow-x-auto px-6 py-4 lg:px-16">
+      <div role="tablist" aria-label="Chiến dịch nổi bật" className="absolute inset-x-0 bottom-0 z-20 flex gap-2 overflow-x-auto px-6 py-4 lg:px-16">
         {HERO_CAMPAIGNS.map((campaign, index) => (
           <button
             key={campaign.id}
             type="button"
+            role="tab"
+            aria-selected={index === active}
+            aria-controls={`hero-${campaign.id}`}
             onClick={() => setActive(index)}
             aria-current={index === active ? "true" : undefined}
             className={`shrink-0 rounded-full px-3 py-1.5 text-xs font-semibold ${index === active ? "bg-white text-slate-950" : "bg-black/40 text-white"}`}

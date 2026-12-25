@@ -6,6 +6,11 @@ import type { CmsPage } from "@/lib/cms";
 import { CmsBlocksRenderer } from "@/components/cms/CmsBlocksRenderer";
 import { CmsLiveRefresher } from "@/components/cms/CmsLiveRefresher";
 import { JsonLd } from "@/components/seo/JsonLd";
+import {
+  absoluteUrl,
+  breadcrumbJsonLd as buildBreadcrumbJsonLd,
+  cmsArticleJsonLd,
+} from "@/lib/seo";
 
 export const dynamic = "force-dynamic";
 
@@ -78,6 +83,7 @@ export async function generateMetadata({ params }: PageParams): Promise<Metadata
   const SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000").replace(/\/+$/, "");
   const imageBlock = page.blocks.find((b) => b.type === "image") as { url?: string; alt?: string } | undefined;
   const ogImageSrc = heroBlock?.image ?? imageBlock?.url ?? null;
+  const ogImageUrl = absoluteUrl(ogImageSrc, SITE_URL);
   const ogImageAlt = imageBlock?.alt ?? title;
   // Self-canonical per article: the parent /cms layout has no index page, so
   // inheriting its "./" would canonicalize every article onto a 404 URL.
@@ -90,9 +96,15 @@ export async function generateMetadata({ params }: PageParams): Promise<Metadata
       description,
       type: "article",
       url: `/cms/${slug}`,
-      ...(ogImageSrc ? { images: [{ url: `${SITE_URL}${ogImageSrc}`, alt: ogImageAlt }] } : {}),
+      ...(ogImageUrl ? { images: [{ url: ogImageUrl, alt: ogImageAlt }] } : {}),
       ...(page.publishedAt ? { publishedTime: page.publishedAt } : {}),
       ...(pageModifiedAt(page) ? { modifiedTime: pageModifiedAt(page) } : {}),
+    },
+    twitter: {
+      card: "summary_large_image",
+      title,
+      description,
+      ...(ogImageUrl ? { images: [ogImageUrl] } : {}),
     },
   };
 }
@@ -112,16 +124,23 @@ export default async function CmsPublicPage({ params }: PageParams) {
   }
 
   const modifiedAt = pageModifiedAt(page);
-  const articleJsonLd = {
-    "@context": "https://schema.org",
-    "@type": "Article",
-    headline: page.seoTitle || page.title,
-    ...(page.seoDescription ? { description: page.seoDescription } : {}),
-    ...(page.publishedAt ? { datePublished: page.publishedAt } : {}),
-    ...(modifiedAt ? { dateModified: modifiedAt } : {}),
-    mainEntityOfPage: `${SITE_URL}/cms/${page.slug}`,
-    publisher: { "@type": "Organization", name: "Lạc Việt EV", url: SITE_URL },
-  };
+  const heroBlock = page.blocks.find((b) => b.type === "hero") as { image?: string } | undefined;
+  const imageBlock = page.blocks.find((b) => b.type === "image") as { url?: string } | undefined;
+  const articleJsonLd = cmsArticleJsonLd(
+    {
+      slug: page.slug,
+      headline: page.seoTitle || page.title,
+      description: page.seoDescription,
+      publishedAt: page.publishedAt,
+      modifiedAt,
+      imageUrls: [heroBlock?.image, imageBlock?.url],
+    },
+    SITE_URL,
+  );
+  const breadcrumbLd = buildBreadcrumbJsonLd([
+    { name: "Trang chủ", url: `${SITE_URL}/` },
+    { name: page.seoTitle || page.title, url: `${SITE_URL}/cms/${page.slug}` },
+  ]);
 
   // FAQPage structured data only when the published page actually carries FAQ blocks.
   const faqItems = extractFaqItems(page.blocks);
@@ -141,6 +160,7 @@ export default async function CmsPublicPage({ params }: PageParams) {
   return (
     <main className="min-h-screen bg-white">
       <JsonLd data={articleJsonLd} />
+      <JsonLd data={breadcrumbLd} />
       {faqJsonLd ? <JsonLd data={faqJsonLd} /> : null}
       <CmsBlocksRenderer blocks={page.blocks} vehicles={vehicles} />
       <CmsLiveRefresher slug={page.slug} />

@@ -8,6 +8,11 @@ import { VehiclePromotions, type VehiclePromotion } from "@/components/vehicles/
 import { JsonLd } from "@/components/seo/JsonLd";
 import { getCarImage, getDisplayVehicleName, getHeroImage, getRealGalleryViews } from "@/lib/car-assets";
 import { schemaPrice } from "@/lib/commerce";
+import {
+  absoluteUrl,
+  breadcrumbJsonLd as buildBreadcrumbJsonLd,
+  vehicleProductJsonLd,
+} from "@/lib/seo";
 
 export const dynamic = "force-dynamic";
 
@@ -37,24 +42,44 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
     const apiImage = apiGallery?.src ?? vehicle.cardImage ?? vehicle.heroImage ?? null;
     const fallbackCardImage = getCarImage(vehicle.slug);
     const ogImage = realPhoto
-      ? { url: `${SITE_URL}${realPhoto.src}`, width: realPhoto.width, height: realPhoto.height, alt: realPhoto.label || displayName }
+      ? {
+          url: absoluteUrl(realPhoto.src, SITE_URL) ?? SITE_URL,
+          width: realPhoto.width,
+          height: realPhoto.height,
+          alt: realPhoto.label || displayName,
+        }
       : heroImage
-        ? { url: `${SITE_URL}${heroImage}`, alt: displayName }
+        ? { url: absoluteUrl(heroImage, SITE_URL) ?? SITE_URL, alt: displayName }
         : apiImage
-          ? { url: `${SITE_URL}${apiImage}`, alt: apiGallery?.label || displayName }
-          : { url: `${SITE_URL}${fallbackCardImage}`, alt: displayName };
+          ? { url: absoluteUrl(apiImage, SITE_URL) ?? SITE_URL, alt: apiGallery?.label || displayName }
+          : { url: absoluteUrl(fallbackCardImage, SITE_URL) ?? SITE_URL, alt: displayName };
+    const socialTitle = `${displayName} — Giá bán, thông số & đặt cọc | Lạc Việt EV`;
     return {
       title: `${displayName} — Giá bán, thông số & đặt cọc`,
       description,
+      keywords: [
+        displayName,
+        `${vehicle.category} điện`,
+        `${vehicle.seats} chỗ`,
+        "xe điện Lạc Việt EV",
+        "giá xe điện",
+        "đặt cọc xe điện",
+      ],
       // Self-canonical overrides the /vehicles listing canonical inherited from
       // the parent layout — without this every detail page would collapse into /vehicles.
       alternates: { canonical },
       openGraph: {
-        title: `${displayName} — Giá bán, thông số & đặt cọc | Lạc Việt EV`,
+        title: socialTitle,
         description,
         url: canonical,
         type: "website",
         images: [ogImage],
+      },
+      twitter: {
+        card: "summary_large_image",
+        title: socialTitle,
+        description,
+        images: [ogImage.url],
       },
     };
   } catch {
@@ -95,41 +120,30 @@ export default async function Detail({ params }: { params: Promise<{ slug: strin
   const heroImage = vehicle.heroImage || vehicle.cardImage || getHeroImage(vehicle.slug)?.src;
   const baseTrim = vehicle.trims[0];
   const offerPrice = schemaPrice(baseTrim?.basePriceVnd);
-  const productJsonLd = {
-    "@context": "https://schema.org",
-    "@type": "Product",
-    name: displayName,
-    ...(heroImage ? { image: `${SITE_URL}${heroImage}` } : {}),
-    description: `${displayName} là mẫu xe điện ${vehicle.category} ${vehicle.seats} chỗ của Lạc Việt EV, tầm di chuyển đến ${baseTrim?.rangeKm ?? 400} km mỗi lần sạc.`,
-    url: `${SITE_URL}/vehicles/${vehicle.slug}`,
-    brand: { "@type": "Brand", name: "Lạc Việt EV" },
-    ...(offerPrice
-      ? {
-          offers: {
-            "@type": "Offer",
-            price: offerPrice,
-            priceCurrency: "VND",
-            // No availability: the public catalog API does not expose per-dealer
-            // stock, so we must not claim InStock for every published model.
-          },
-        }
-      : {}),
-  };
-
-  const breadcrumbJsonLd = {
-    "@context": "https://schema.org",
-    "@type": "BreadcrumbList",
-    itemListElement: [
-      { "@type": "ListItem", position: 1, name: "Trang chủ", item: `${SITE_URL}/` },
-      { "@type": "ListItem", position: 2, name: "Danh sách xe", item: `${SITE_URL}/vehicles` },
-      { "@type": "ListItem", position: 3, name: displayName, item: `${SITE_URL}/vehicles/${vehicle.slug}` },
-    ],
-  };
+  const galleryImages = (vehicle.gallery ?? []).map((image) => image.src);
+  const realGalleryImages = (getRealGalleryViews(vehicle.slug) ?? []).map((image) => image.src);
+  const productDescription = `${displayName} là mẫu xe điện ${vehicle.category} ${vehicle.seats} chỗ của Lạc Việt EV, tầm di chuyển đến ${baseTrim?.rangeKm ?? 400} km mỗi lần sạc.`;
+  const productJsonLd = vehicleProductJsonLd(
+    {
+      name: displayName,
+      slug: vehicle.slug,
+      description: productDescription,
+      category: `${vehicle.category} ${vehicle.seats} chỗ`,
+      imageUrls: [...realGalleryImages, heroImage, vehicle.heroImage, vehicle.cardImage, ...galleryImages],
+      priceVnd: offerPrice,
+    },
+    SITE_URL,
+  );
+  const breadcrumbLd = buildBreadcrumbJsonLd([
+    { name: "Trang chủ", url: `${SITE_URL}/` },
+    { name: "Danh sách xe", url: `${SITE_URL}/vehicles` },
+    { name: displayName, url: `${SITE_URL}/vehicles/${vehicle.slug}` },
+  ]);
 
   return (
     <main>
       <JsonLd data={productJsonLd} />
-      <JsonLd data={breadcrumbJsonLd} />
+      <JsonLd data={breadcrumbLd} />
       <VehiclePromotions promotions={promotions} />
       <MarketingBannerStrip placement="VEHICLE_DETAIL" heading="Ưu đãi dành cho dòng xe này" showSkeleton={false} />
       <VehicleDetailClient vehicle={vehicle} />

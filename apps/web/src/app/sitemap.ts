@@ -29,6 +29,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     { url: `${SITE_URL}/configurator`, changeFrequency: "weekly", priority: 0.6 },
     { url: `${SITE_URL}/recommend`, changeFrequency: "monthly", priority: 0.6 },
     { url: `${SITE_URL}/trade-in`, changeFrequency: "weekly", priority: 0.7 },
+    { url: `${SITE_URL}/cms`, changeFrequency: "weekly", priority: 0.7 },
   ];
 
   const [vehicleEntries, cmsEntries] = await Promise.all([
@@ -49,13 +50,16 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     fetch(`${API_BASE}/cms/pages`, { next: { revalidate: 3600 } })
       .then(async (res) => {
         if (!res.ok) return [] as MetadataRoute.Sitemap;
-        const pages = (await res.json()) as Array<{ slug: string; publishedAt?: string | null }>;
-        return pages.map((p) => ({
-          url: `${SITE_URL}/cms/${p.slug}`,
-          lastModified: p.publishedAt ? new Date(p.publishedAt) : undefined,
-          changeFrequency: "weekly" as const,
-          priority: 0.7,
-        }));
+        const pages = (await res.json()) as Array<{ slug: string; publishedAt?: string | null; updatedAt?: string | null }>;
+        return pages.map((p) => {
+          const modified = p.updatedAt ?? p.publishedAt ?? null;
+          return {
+            url: `${SITE_URL}/cms/${p.slug}`,
+            lastModified: modified ? new Date(modified) : undefined,
+            changeFrequency: "weekly" as const,
+            priority: 0.7,
+          };
+        });
       })
       .catch(() => [] as MetadataRoute.Sitemap),
   ]);

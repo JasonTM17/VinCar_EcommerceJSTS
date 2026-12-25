@@ -47,7 +47,7 @@ export class CmsService {
       where: { status: 'PUBLISHED', publishedVersion: { not: null } },
       orderBy: { publishedAt: 'desc' },
       take: 200,
-      select: { slug: true, title: true, publishedAt: true },
+      select: { slug: true, title: true, publishedAt: true, updatedAt: true },
     });
   }
 
@@ -328,5 +328,6 @@ export function serializePublishedPage(page: CmsPage, revision: { title: string;
     blocks: revision.blocks as unknown as CmsBlock[],
     publishedVersion: page.publishedVersion,
     publishedAt: page.publishedAt,
+    updatedAt: page.updatedAt,
   };
 }

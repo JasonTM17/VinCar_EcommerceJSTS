@@ -36,6 +36,7 @@ export type CmsPage = {
   blocks: CmsBlock[];
   publishedVersion: number | null;
   publishedAt: string | null;
+  updatedAt?: string | null;
 };
 
 export type AdminCmsPageSummary = {

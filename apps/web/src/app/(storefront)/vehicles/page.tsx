@@ -2,9 +2,13 @@ import Link from "next/link";
 import { Car, Search } from "lucide-react";
 import { apiFetch, type Vehicle } from "@/lib/api";
 import { VehicleCard } from "@/components/vehicles/VehicleCard";
-import { isShowroomVehicle } from "@/lib/car-assets";
+import { JsonLd } from "@/components/seo/JsonLd";
+import { getDisplayVehicleName, isShowroomVehicle } from "@/lib/car-assets";
+import { breadcrumbJsonLd as buildBreadcrumbJsonLd, vehicleCollectionJsonLd } from "@/lib/seo";
 
 export const dynamic = "force-dynamic";
+
+const SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000").replace(/\/+$/, "");
 
 export default async function Vehicles({
   searchParams,
@@ -31,8 +35,27 @@ export default async function Vehicles({
   const retryParams = new URLSearchParams({ ...(sp.q ? { q: sp.q } : {}), ...(sp.category ? { category: sp.category } : {}) });
   const retryHref = `/vehicles${retryParams.toString() ? `?${retryParams.toString()}` : ""}`;
 
+  const collectionLd = vehicleCollectionJsonLd(
+    {
+      name: "Danh sách xe điện Lạc Việt EV",
+      description:
+        "Danh sách xe điện Lạc Việt EV với giá niêm yết, thông số kỹ thuật theo từng phiên bản và công cụ so sánh.",
+      items: vehicles.map((vehicle) => ({
+        name: getDisplayVehicleName(vehicle.slug, vehicle.name),
+        url: `${SITE_URL}/vehicles/${vehicle.slug}`,
+      })),
+    },
+    SITE_URL,
+  );
+  const breadcrumbLd = buildBreadcrumbJsonLd([
+    { name: "Trang chủ", url: `${SITE_URL}/` },
+    { name: "Danh sách xe", url: `${SITE_URL}/vehicles` },
+  ]);
+
   return (
     <main className="max-w-[1440px] mx-auto px-6 lg:px-16 py-12">
+      <JsonLd data={breadcrumbLd} />
+      <JsonLd data={collectionLd} />
       <div className="border-b border-slate-200 pb-8">
         <span className="text-xs font-semibold text-[#0066CC] uppercase tracking-[0.22em] block mb-2">
           BỘ SƯU TẬP Ô TÔ ĐIỆN LẠC VIỆT EV
