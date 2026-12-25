@@ -19,9 +19,13 @@ Nền tảng thương mại điện tử O2O cho xe điện: nghiên cứu → c
 
 **Commerce** — configurator (trim/màu/pin/phụ kiện/bảo hiểm), báo giá snapshot, đặt cọc 10% số net, coupon (basis points + cap), trade-in credit (atomic consumption), referral attribution, mock payments demo + webhook HMAC-SHA256 dùng chung (`POST /webhooks/payments/mock`, header `x-signature`); nhãn provider vnpay/vietqr trong dữ liệu demo chỉ là lịch sử mô phỏng, chưa tích hợp SDK/ký riêng của VNPAY/VietQR, refunds có approve/reject, inventory reservation có expiry release.
 
-**Dịch vụ hậu mãi** — đặt lịch bảo dưỡng theo slot, đăng ký lái thử, cứu hộ/showroom locator với lọc tỉnh thành.
+**Dịch vụ hậu mãi** — đặt lịch bảo dưỡng theo slot, đăng ký lái thử (vòng đời CONFIRMED → COMPLETED/NO_SHOW/CANCELLED, admin thao tác hoàn tất/vắng mặt có audit + thông báo), cứu hộ/showroom locator với lọc tỉnh thành. Console vận hành hậu mãi đa đại lý (`/admin/service`) và lái thử (`/admin/test-drives`) theo dõi quá hạn, công suất slot, phễu chuyển đổi và CSV.
 
-**Marketing** — campaigns UTM-attributed (conversion ghi trong order transaction), coupons, banners có tracking, newsletter, funnel events batch-collapsed.
+**Marketing** — campaigns UTM-attributed (conversion ghi trong order transaction), coupons, banners có tracking, newsletter, funnel events batch-collapsed; hiệu quả khuyến mãi/phễu báo giá từ snapshot quote (`/admin/promotion-analytics`) và nhịp ngân sách/dự báo cuối kỳ/đề xuất tái phân bổ (`/admin/marketing-pacing`).
+
+**Tài chính, thuế & trả góp** — mô phỏng trả góp chuyên sâu (trả thêm gốc, trả trước hạn + phí, so sánh phương thức, DTI/khả năng chi trả, xuất CSV lịch trả nợ), minh bạch thuế/phí lăn bánh theo tỉnh (`/on-road`, `/on-road/provinces`, quản trị quy tắc phí hiệu lực theo thời gian tại `/admin/fees`), cockpit tài chính chủ doanh nghiệp và finance insights đa chiều.
+
+**Vận hành & tăng trưởng** — sức khỏe kho xe (tuổi tồn, cảnh báo, breakdown đại lý/dòng xe), audit explorer server-side (lọc/tìm kiếm/phân trang/CSV), referral operations console (duyệt chi thưởng atomic + audit + thông báo), customer intelligence (RFM, cohort retention, danh sách khách hàng che PII), dealer scorecard (điểm 100 minh bạch theo bán hàng/lái thử/hậu mãi/tồn kho). Tất cả dùng schema hiện có, không cần migration mới.
 
 **Settlement** — commission rules phân tầng (dealer+category → global ALL), accrual khi cọc thành công, reversal idempotent khi hủy, payout PENDING→APPROVED→PAID re-validate balance từng bước.
 

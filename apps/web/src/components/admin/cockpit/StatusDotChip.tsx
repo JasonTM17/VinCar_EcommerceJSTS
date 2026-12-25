@@ -48,6 +48,7 @@ const STATUS_TONES: Record<string, StatusTone> = {
   REFUNDED: "indigo",
   // red — âm / lỗi
   CANCELLED: "red",
+  NO_SHOW: "red",
   REJECTED: "red",
   FAILED: "red",
   EXPIRED: "red",

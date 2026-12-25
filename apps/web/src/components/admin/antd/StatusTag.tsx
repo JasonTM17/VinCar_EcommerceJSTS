@@ -56,6 +56,7 @@ const STATUS_TONES: Record<string, string> = {
   INACTIVE: "default",
   // red — negative / failed
   CANCELLED: "red",
+  NO_SHOW: "red",
   REJECTED: "red",
   FAILED: "red",
   EXPIRED: "red",
@@ -91,6 +92,7 @@ export const STATUS_LABELS_VI: Record<string, string> = {
   INACTIVE: "Ngừng hoạt động",
   IN_STOCK: "Sẵn kho",
   IN_TRANSIT: "Đang vận chuyển",
+  NO_SHOW: "Khách vắng mặt",
   PAID: "Đã thanh toán",
   PAUSED: "Tạm dừng",
   PENDING: "Chờ xử lý",

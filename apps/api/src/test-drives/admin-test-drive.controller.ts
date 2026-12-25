@@ -4,6 +4,8 @@ import {
   ForbiddenException,
   Get,
   Header,
+  Param,
+  Patch,
   Query,
   UseGuards,
 } from '@nestjs/common';
@@ -138,6 +140,20 @@ export class AdminTestDriveController {
       page: parseAdminTestDrivePage(page),
       limit: parseAdminTestDriveLimit(limit),
     });
+  }
+
+  /** Staff marks a CONFIRMED booking as COMPLETED (atomic + audited + notified). */
+  @Patch('admin/test-drives/bookings/:id/complete')
+  complete(@CurrentUser() user: { sub: string; role: string }, @Param('id') id: string) {
+    this.requireAdmin(user);
+    return this.adminTestDrives.complete(user.sub, id);
+  }
+
+  /** Staff marks a CONFIRMED booking as NO_SHOW (atomic + audited + notified). */
+  @Patch('admin/test-drives/bookings/:id/no-show')
+  noShow(@CurrentUser() user: { sub: string; role: string }, @Param('id') id: string) {
+    this.requireAdmin(user);
+    return this.adminTestDrives.markNoShow(user.sub, id);
   }
 
   /** Authorized sectioned CSV export using the same validation as the JSON overview. */

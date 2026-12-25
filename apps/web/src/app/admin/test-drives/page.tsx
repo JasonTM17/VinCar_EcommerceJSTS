@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Alert, Button, Card, Select, Space, Table, Typography } from "antd";
+import { Alert, App, Button, Card, Popconfirm, Select, Space, Table, Typography } from "antd";
 import { ReloadOutlined } from "@ant-design/icons";
 import { apiFetch } from "@/lib/api";
 import { apiErrorMessageVi } from "@/lib/api-error-vi";
@@ -34,6 +34,8 @@ type Summary = {
   byDeliveryMode: Record<string, number>;
   completionRateBps: number;
   cancellationRateBps: number;
+  noShowCount: number;
+  noShowRateBps: number;
   upcoming7dCount: number;
   todayCount: number;
   futureConfirmedCount: number;
@@ -54,6 +56,7 @@ type DealerRow = {
   confirmed: number;
   completed: number;
   cancelled: number;
+  noShow: number;
   upcoming7d: number;
   completedBookings: number;
   convertedBookings: number;
@@ -68,6 +71,7 @@ type ModelRow = {
   confirmed: number;
   completed: number;
   cancelled: number;
+  noShow: number;
   completedBookings: number;
   convertedBookings: number;
   conversionRateBps: number;
@@ -116,6 +120,7 @@ type BookingRow = {
   deliveryCity: string | null;
   slot: { date: string; startTime: string };
   createdAt: string;
+  allowedActions?: Array<"complete" | "noShow">;
 };
 
 type BookingsResponse = {
@@ -132,6 +137,7 @@ const STATUS_OPTIONS = [
   { value: "CONFIRMED", label: "Đã xác nhận" },
   { value: "COMPLETED", label: "Hoàn thành" },
   { value: "CANCELLED", label: "Đã hủy" },
+  { value: "NO_SHOW", label: "Khách vắng mặt" },
 ];
 
 const DAY_OPTIONS = [
@@ -150,9 +156,10 @@ const STATUS_LABELS: Record<string, string> = {
   CONFIRMED: "Đã xác nhận",
   COMPLETED: "Hoàn thành",
   CANCELLED: "Đã hủy",
+  NO_SHOW: "Khách vắng mặt",
 };
 
-const STATUS_ORDER = ["CONFIRMED", "COMPLETED", "CANCELLED"];
+const STATUS_ORDER = ["CONFIRMED", "COMPLETED", "CANCELLED", "NO_SHOW"];
 
 const DELIVERY_LABELS: Record<string, string> = {
   AT_DEALER: "Tại đại lý",
@@ -246,6 +253,7 @@ function ConversionCell({ rateBps, converted, completed }: { rateBps: number; co
 }
 
 export default function AdminTestDriveOpsPage() {
+  const { message } = App.useApp();
   const [dealers, setDealers] = useState<Dealer[]>([]);
   const [overview, setOverview] = useState<Overview | null>(null);
   const [bookings, setBookings] = useState<BookingsResponse | null>(null);
@@ -253,6 +261,7 @@ export default function AdminTestDriveOpsPage() {
   const [bookingsLoading, setBookingsLoading] = useState(true);
   const [overviewError, setOverviewError] = useState("");
   const [bookingsError, setBookingsError] = useState("");
+  const [busyAction, setBusyAction] = useState("");
   const [refreshKey, setRefreshKey] = useState(0);
 
   const [days, setDays] = useState("30");
@@ -317,6 +326,28 @@ export default function AdminTestDriveOpsPage() {
 
   function reload() {
     setRefreshKey((key) => key + 1);
+  }
+
+  async function transitionBooking(row: BookingRow, action: "complete" | "noShow") {
+    const key = `${row.id}:${action}`;
+    setBusyAction(key);
+    setBookingsError("");
+    try {
+      await apiFetch(`/admin/test-drives/bookings/${row.id}/${action === "complete" ? "complete" : "no-show"}`, {
+        method: "PATCH",
+        token: token(),
+      });
+      void message.success(
+        action === "complete" ? "Đã ghi nhận lịch lái thử hoàn tất." : "Đã ghi nhận khách vắng mặt.",
+      );
+      reload();
+    } catch (e) {
+      const msg = apiErrorMessageVi(e);
+      setBookingsError(msg);
+      void message.error(msg);
+    } finally {
+      setBusyAction("");
+    }
   }
 
   const csvParams = new URLSearchParams();
@@ -422,7 +453,7 @@ export default function AdminTestDriveOpsPage() {
             <KpiCard
               title="Hoàn tất"
               value={formatCount(summary.byStatus.COMPLETED ?? 0)}
-              meta={`${formatCount(summary.byStatus.CONFIRMED ?? 0)} xác nhận · ${formatCount(summary.byStatus.CANCELLED ?? 0)} hủy`}
+              meta={`${formatCount(summary.byStatus.CONFIRMED ?? 0)} xác nhận · ${formatCount(summary.byStatus.CANCELLED ?? 0)} hủy · ${formatCount(summary.noShowCount ?? 0)} vắng mặt`}
               sparkline="none"
             />
             <KpiCard
@@ -596,6 +627,15 @@ export default function AdminTestDriveOpsPage() {
                   ),
                 },
                 {
+                  title: "Vắng",
+                  dataIndex: "noShow",
+                  align: "right",
+                  width: 65,
+                  render: (value: number) => (
+                    <span className={value > 0 ? "font-semibold text-amber-600" : ""}>{formatCount(value ?? 0)}</span>
+                  ),
+                },
+                {
                   title: "Sắp tới 7d",
                   dataIndex: "upcoming7d",
                   align: "right",
@@ -678,6 +718,13 @@ export default function AdminTestDriveOpsPage() {
                     align: "right",
                     width: 65,
                     render: (value: number) => formatCount(value),
+                  },
+                  {
+                    title: "Vắng",
+                    dataIndex: "noShow",
+                    align: "right",
+                    width: 65,
+                    render: (value: number) => formatCount(value ?? 0),
                   },
                   {
                     title: "Chuyển đổi",
@@ -785,7 +832,7 @@ export default function AdminTestDriveOpsPage() {
           rowKey="id"
           loading={bookingsLoading}
           dataSource={bookings?.data ?? []}
-          scroll={{ x: 1020 }}
+          scroll={{ x: 1240 }}
           locale={{
             emptyText: (
               <TableEmpty
@@ -847,6 +894,50 @@ export default function AdminTestDriveOpsPage() {
               dataIndex: "status",
               width: 130,
               render: (value: string) => <TestDriveStatusChip status={value} />,
+            },
+            {
+              title: "Thao tác",
+              key: "actions",
+              width: 200,
+              render: (_value, row) => {
+                const actions =
+                  row.allowedActions ?? (row.status === "CONFIRMED" ? (["complete", "noShow"] as const) : []);
+                if (actions.length === 0) return <Typography.Text type="secondary">—</Typography.Text>;
+                return (
+                  <Space size="small" wrap>
+                    <Popconfirm
+                      title="Đánh dấu lịch này đã hoàn tất?"
+                      okText="Hoàn tất"
+                      cancelText="Hủy"
+                      onConfirm={() => void transitionBooking(row, "complete")}
+                    >
+                      <Button
+                        size="small"
+                        type="primary"
+                        loading={busyAction === `${row.id}:complete`}
+                        disabled={Boolean(busyAction) && busyAction !== `${row.id}:complete`}
+                      >
+                        Hoàn tất
+                      </Button>
+                    </Popconfirm>
+                    <Popconfirm
+                      title="Đánh dấu khách vắng mặt?"
+                      okText="Vắng mặt"
+                      cancelText="Hủy"
+                      onConfirm={() => void transitionBooking(row, "noShow")}
+                    >
+                      <Button
+                        size="small"
+                        danger
+                        loading={busyAction === `${row.id}:noShow`}
+                        disabled={Boolean(busyAction) && busyAction !== `${row.id}:noShow`}
+                      >
+                        Vắng mặt
+                      </Button>
+                    </Popconfirm>
+                  </Space>
+                );
+              },
             },
           ]}
         />

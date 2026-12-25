@@ -182,6 +182,116 @@ const testDriveBookingsBadStatus = await call("/admin/test-drives/bookings?statu
 check("test drive bookings rejects invalid status", testDriveBookingsBadStatus.status === 400, String(testDriveBookingsBadStatus.status));
 const testDriveBookingsBadPage = await call("/admin/test-drives/bookings?page=0", { token: admin });
 check("test drive bookings rejects invalid page", testDriveBookingsBadPage.status === 400, String(testDriveBookingsBadPage.status));
+
+// --- Admin test-drive lifecycle: CONFIRMED -> COMPLETED / NO_SHOW ---
+const uniqueSuffix = `${Date.now()}-${Math.floor(Math.random() * 100000)}`;
+const lifecycleSlot = await call("/admin/test-drive-slots", {
+  method: "POST",
+  token: admin,
+  body: {
+    dealerId: "dealer-hcm",
+    date: new Date(Date.now() + (500 + Math.floor(Math.random() * 5000)) * 86_400_000).toISOString(),
+    startTime: "10:00",
+    capacity: 2,
+  },
+});
+check("admin created lifecycle test slot", [200, 201].includes(lifecycleSlot.status) && !!lifecycleSlot.json?.id, JSON.stringify(lifecycleSlot.json));
+
+async function registerLifecycleCustomer(label) {
+  const res = await call("/auth/register", {
+    method: "POST",
+    body: { email: `e2e-td-${label}-${uniqueSuffix}@example.com`, password: "Password123!", name: `TD ${label}` },
+  });
+  return res.json?.token;
+}
+const tdUserA = await registerLifecycleCustomer("a");
+const tdUserB = await registerLifecycleCustomer("b");
+check("registered two lifecycle test-drive customers", Boolean(tdUserA) && Boolean(tdUserB));
+
+const tdBookA = await call("/test-drives", {
+  method: "POST",
+  token: tdUserA,
+  body: { dealerId: "dealer-hcm", slotId: lifecycleSlot.json.id, modelSlug: "lv-sedan-s8" },
+});
+const tdBookB = await call("/test-drives", {
+  method: "POST",
+  token: tdUserB,
+  body: { dealerId: "dealer-hcm", slotId: lifecycleSlot.json.id, modelSlug: "lv-sedan-s8" },
+});
+check(
+  "two CONFIRMED bookings created on lifecycle slot",
+  [200, 201].includes(tdBookA.status) &&
+    [200, 201].includes(tdBookB.status) &&
+    tdBookA.json?.status === "CONFIRMED" &&
+    tdBookB.json?.status === "CONFIRMED",
+  JSON.stringify([tdBookA.json, tdBookB.json]).slice(0, 260),
+);
+
+const completeForbidden = await call(`/admin/test-drives/bookings/${tdBookA.json.id}/complete`, {
+  method: "PATCH",
+  token: customer,
+});
+const noShowForbidden = await call(`/admin/test-drives/bookings/${tdBookB.json.id}/no-show`, {
+  method: "PATCH",
+  token: customer,
+});
+check("test-drive lifecycle mutations are admin-only", completeForbidden.status === 403 && noShowForbidden.status === 403, `${completeForbidden.status}/${noShowForbidden.status}`);
+const completeMissing = await call("/admin/test-drives/bookings/missing-td-id/complete", { method: "PATCH", token: admin });
+check("test-drive complete returns 404 for missing booking", completeMissing.status === 404, String(completeMissing.status));
+
+const completed = await call(`/admin/test-drives/bookings/${tdBookA.json.id}/complete`, { method: "PATCH", token: admin });
+check("admin marks booking COMPLETED", [200, 201].includes(completed.status) && completed.json?.status === "COMPLETED", JSON.stringify(completed.json));
+const completedReplay = await call(`/admin/test-drives/bookings/${tdBookA.json.id}/complete`, { method: "PATCH", token: admin });
+check("completed booking transition is single-shot (409)", completedReplay.status === 409, String(completedReplay.status));
+const noShow = await call(`/admin/test-drives/bookings/${tdBookB.json.id}/no-show`, { method: "PATCH", token: admin });
+check("admin marks booking NO_SHOW", [200, 201].includes(noShow.status) && noShow.json?.status === "NO_SHOW", JSON.stringify(noShow.json));
+
+const tdMineA = await call("/me/test-drives", { token: tdUserA });
+const tdMineB = await call("/me/test-drives", { token: tdUserB });
+check(
+  "customers see COMPLETED and NO_SHOW booking statuses",
+  tdMineA.json?.some((row) => row.id === tdBookA.json.id && row.status === "COMPLETED") &&
+    tdMineB.json?.some((row) => row.id === tdBookB.json.id && row.status === "NO_SHOW"),
+  JSON.stringify([tdMineA.json, tdMineB.json]).slice(0, 260),
+);
+const tdNotifyA = await call("/me/notifications?limit=50", { token: tdUserA });
+const tdNotifyB = await call("/me/notifications?limit=50", { token: tdUserB });
+const tdNotifyRowsA = Array.isArray(tdNotifyA.json) ? tdNotifyA.json : tdNotifyA.json?.data ?? [];
+const tdNotifyRowsB = Array.isArray(tdNotifyB.json) ? tdNotifyB.json : tdNotifyB.json?.data ?? [];
+check(
+  "test-drive lifecycle writes customer inbox notifications",
+  tdNotifyRowsA.some((row) => row.type === "TEST_DRIVE_COMPLETED") &&
+    tdNotifyRowsB.some((row) => row.type === "TEST_DRIVE_NO_SHOW"),
+  JSON.stringify([tdNotifyRowsA, tdNotifyRowsB]).slice(0, 260),
+);
+const auditCompleted = await call(`/admin/audit-logs?action=TEST_DRIVE_COMPLETED&q=${encodeURIComponent(tdBookA.json.id)}`, { token: admin });
+const auditNoShow = await call(`/admin/audit-logs?action=TEST_DRIVE_NO_SHOW&q=${encodeURIComponent(tdBookB.json.id)}`, { token: admin });
+check(
+  "test-drive lifecycle transitions are audited with actor",
+  auditCompleted.status === 200 &&
+    auditCompleted.json?.data?.some((row) => row.resource === "TestDrive" && row.resourceId === tdBookA.json.id && row.actorId) &&
+    auditNoShow.status === 200 &&
+    auditNoShow.json?.data?.some((row) => row.resource === "TestDrive" && row.resourceId === tdBookB.json.id && row.actorId),
+  JSON.stringify([auditCompleted.json, auditNoShow.json]).slice(0, 260),
+);
+const overviewAfterLifecycle = await call("/admin/test-drives/overview?days=7&conversionWindowDays=30", { token: admin });
+check(
+  "overview reflects COMPLETED and NO_SHOW statuses and rate",
+  overviewAfterLifecycle.status === 200 &&
+    typeof overviewAfterLifecycle.json?.summary?.noShowRateBps === "number" &&
+    (overviewAfterLifecycle.json?.summary?.byStatus?.COMPLETED ?? 0) >= 1 &&
+    (overviewAfterLifecycle.json?.summary?.byStatus?.NO_SHOW ?? 0) >= 1,
+  JSON.stringify(overviewAfterLifecycle.json?.summary).slice(0, 260),
+);
+const bookingsAfterLifecycle = await call("/admin/test-drives/bookings?limit=100", { token: admin });
+const completedRow = bookingsAfterLifecycle.json?.data?.find((row) => row.id === tdBookA.json.id);
+const noShowRow = bookingsAfterLifecycle.json?.data?.find((row) => row.id === tdBookB.json.id);
+check(
+  "bookings list clears allowedActions after transition",
+  completedRow?.allowedActions?.length === 0 && noShowRow?.allowedActions?.length === 0,
+  JSON.stringify([completedRow, noShowRow]).slice(0, 260),
+);
+
 const testDriveCsv = await callText("/admin/reports/test-drive-performance.csv?days=30", admin);
 check(
   "test drive CSV returns sectioned header",

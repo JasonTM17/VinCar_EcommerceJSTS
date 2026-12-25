@@ -1,5 +1,7 @@
-import { Injectable } from '@nestjs/common';
+import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { AuditService } from '../audit/audit.service';
+import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 
 export const ADMIN_TEST_DRIVE_DEFAULT_DAYS = 30;
@@ -18,9 +20,16 @@ export const ADMIN_TEST_DRIVE_MAX_PAGE = 1_000_000;
 export const ADMIN_TEST_DRIVE_LOW_UTILIZATION_BPS = 3000;
 export const ADMIN_TEST_DRIVE_LOW_UTILIZATION_WARNING_BPS = 1500;
 
-export const TEST_DRIVE_STATUSES = ['CONFIRMED', 'COMPLETED', 'CANCELLED'] as const;
+export const TEST_DRIVE_STATUSES = ['CONFIRMED', 'COMPLETED', 'CANCELLED', 'NO_SHOW'] as const;
 export type TestDriveStatus = (typeof TEST_DRIVE_STATUSES)[number];
+export const TEST_DRIVE_ADMIN_ACTIONS = ['complete', 'noShow'] as const;
+export type TestDriveAdminAction = (typeof TEST_DRIVE_ADMIN_ACTIONS)[number];
 export const TEST_DRIVE_ADMIN_DELIVERY_MODES = ['AT_DEALER', 'AT_HOME'] as const;
+export const TEST_DRIVE_ERRORS = {
+  notFound: 'TEST_DRIVE_NOT_FOUND: Không tìm thấy lịch lái thử.',
+  transitionIllegal:
+    'TEST_DRIVE_TRANSITION_ILLEGAL: Chỉ lịch đã xác nhận (CONFIRMED) mới có thể chuyển sang hoàn tất hoặc vắng mặt.',
+} as const;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** Vietnam has no daylight-saving transitions; service days are fixed UTC+7. */
@@ -29,7 +38,7 @@ const VIETNAM_OFFSET_MS = 7 * 60 * 60 * 1000;
 export type AdminTestDriveAlertSeverity = 'INFO' | 'WARNING' | 'CRITICAL';
 
 export type AdminTestDriveAlert = {
-  code: 'HIGH_CANCELLATION' | 'LOW_CONVERSION' | 'LOW_SLOT_UTILIZATION';
+  code: 'HIGH_CANCELLATION' | 'HIGH_NO_SHOW' | 'LOW_CONVERSION' | 'LOW_SLOT_UTILIZATION';
   severity: AdminTestDriveAlertSeverity;
   count: number;
   valueBps: number;
@@ -128,7 +137,7 @@ const ADMIN_TEST_DRIVE_DEFINITIONS = {
   futureConfirmed:
     'CONFIRMED bookings with slot.date >= today Vietnam service day.',
   rates:
-    'Basis points (1% = 100 bps, rounded to nearest integer): completionRateBps = completed / totalBookings; cancellationRateBps = cancelled / totalBookings; 0 when totalBookings = 0.',
+    'Basis points (1% = 100 bps, rounded to nearest integer): completionRateBps = completed / totalBookings; cancellationRateBps = cancelled / totalBookings; noShowRateBps = noShow / totalBookings; 0 when totalBookings = 0. Statuses are CONFIRMED, COMPLETED, CANCELLED and NO_SHOW (staff-marked no-show via the ADMIN-only transition endpoints).',
   conversion:
     'A COMPLETED booking in the window converts when the same userId has a non-CANCELLED Order at the same dealerId with Order.createdAt in the half-open interval [startOfServiceDay(slot.date), startOfServiceDay(slot.date) + conversionWindowDays * 24h). completedBookings = analyzed completed rows (cap 5000, ordered by createdAt asc, id asc); conversionRateBps = convertedBookings / completedBookings (0 when denominator is 0).',
   attribution:
@@ -136,7 +145,7 @@ const ADMIN_TEST_DRIVE_DEFINITIONS = {
   slotCapacity:
     'capacity/booked are sums of TestDriveSlot.capacity/booked over the capacity window; openCapacity = max(0, capacity - booked); utilizationBps = booked * 10000 / capacity (raw, never capped) or 0 when capacity = 0.',
   alerts:
-    'HIGH_CANCELLATION: totalBookings >= 5 and cancellationRateBps >= 3000 (WARNING). LOW_CONVERSION: completedBookings >= 5 and conversionRateBps < 1000 (WARNING). LOW_SLOT_UTILIZATION: capacity > 0 and utilizationBps < 3000 (WARNING below 1500, otherwise INFO).',
+    'HIGH_CANCELLATION: totalBookings >= 5 and cancellationRateBps >= 3000 (WARNING). HIGH_NO_SHOW: totalBookings >= 5 and noShowRateBps >= 2000 (WARNING). LOW_CONVERSION: completedBookings >= 5 and conversionRateBps < 1000 (WARNING). LOW_SLOT_UTILIZATION: capacity > 0 and utilizationBps < 3000 (WARNING below 1500, otherwise INFO).',
 } as const;
 
 function zeroFill(keys: readonly string[]): Record<string, number> {
@@ -233,6 +242,7 @@ export function buildAdminTestDriveOverview(input: BuildAdminTestDriveOverviewIn
   const confirmed = byStatus.CONFIRMED ?? 0;
   const completed = byStatus.COMPLETED ?? 0;
   const cancelled = byStatus.CANCELLED ?? 0;
+  const noShow = byStatus.NO_SHOW ?? 0;
 
   const byDeliveryMode = zeroFill(TEST_DRIVE_ADMIN_DELIVERY_MODES);
   for (const row of input.deliveryModeCounts) {
@@ -364,6 +374,7 @@ export function buildAdminTestDriveOverview(input: BuildAdminTestDriveOverviewIn
         confirmed: entry.byStatus.CONFIRMED ?? 0,
         completed: entry.byStatus.COMPLETED ?? 0,
         cancelled: entry.byStatus.CANCELLED ?? 0,
+        noShow: entry.byStatus.NO_SHOW ?? 0,
         upcoming7d: upcomingDealerMap.get(dealerId) ?? 0,
         completedBookings: dealerCompleted,
         convertedBookings: dealerConverted,
@@ -405,6 +416,7 @@ export function buildAdminTestDriveOverview(input: BuildAdminTestDriveOverviewIn
         confirmed: entry.byStatus.CONFIRMED ?? 0,
         completed: entry.byStatus.COMPLETED ?? 0,
         cancelled: entry.byStatus.CANCELLED ?? 0,
+        noShow: entry.byStatus.NO_SHOW ?? 0,
         completedBookings: modelCompleted,
         convertedBookings: modelConverted,
         conversionRateBps: rateBps(modelConverted, modelCompleted),
@@ -426,6 +438,7 @@ export function buildAdminTestDriveOverview(input: BuildAdminTestDriveOverviewIn
   // --- Rates & alerts ----------------------------------------------------------
   const completionRateBps = rateBps(completed, totalBookings);
   const cancellationRateBps = rateBps(cancelled, totalBookings);
+  const noShowRateBps = rateBps(noShow, totalBookings);
   const conversionRateBps = rateBps(convertedBookings, completedBookings);
 
   const alerts: AdminTestDriveAlert[] = [];
@@ -436,6 +449,15 @@ export function buildAdminTestDriveOverview(input: BuildAdminTestDriveOverviewIn
       count: cancelled,
       valueBps: cancellationRateBps,
       message: `Tỷ lệ hủy lịch lái thử trong ${days} ngày qua ở mức ${formatPercentBps(cancellationRateBps)} (${cancelled}/${totalBookings} lịch).`,
+    });
+  }
+  if (totalBookings >= 5 && noShowRateBps >= 2000) {
+    alerts.push({
+      code: 'HIGH_NO_SHOW',
+      severity: 'WARNING',
+      count: noShow,
+      valueBps: noShowRateBps,
+      message: `Tỷ lệ khách vắng mặt trong ${days} ngày qua ở mức ${formatPercentBps(noShowRateBps)} (${noShow}/${totalBookings} lịch).`,
     });
   }
   if (completedBookings >= 5 && conversionRateBps < 1000) {
@@ -491,6 +513,8 @@ export function buildAdminTestDriveOverview(input: BuildAdminTestDriveOverviewIn
       byDeliveryMode,
       completionRateBps,
       cancellationRateBps,
+      noShowCount: noShow,
+      noShowRateBps,
       upcoming7dCount: input.upcoming7dCount,
       todayCount: input.todayCount,
       futureConfirmedCount: input.futureConfirmedCount,
@@ -569,7 +593,7 @@ export function buildTestDrivePerformanceCsv(report: AdminTestDriveOverview): st
       summary.byStatus.CANCELLED ?? 0,
       summary.completionRateBps,
       '',
-      `cancellation_rate_bps=${summary.cancellationRateBps};upcoming_7d=${summary.upcoming7dCount};today=${summary.todayCount};future_confirmed=${summary.futureConfirmedCount}`,
+      `cancellation_rate_bps=${summary.cancellationRateBps};no_show=${summary.byStatus.NO_SHOW ?? 0};no_show_rate_bps=${summary.noShowRateBps};upcoming_7d=${summary.upcoming7dCount};today=${summary.todayCount};future_confirmed=${summary.futureConfirmedCount}`,
     ]),
   );
 
@@ -619,7 +643,7 @@ export function buildTestDrivePerformanceCsv(report: AdminTestDriveOverview): st
         dealer.cancelled,
         dealer.conversionRateBps,
         dealer.attributedGmvVnd,
-        `province=${dealer.province};upcoming_7d=${dealer.upcoming7d};completed_bookings=${dealer.completedBookings};converted_bookings=${dealer.convertedBookings};capacity=${dealer.slotCapacity.capacity};booked=${dealer.slotCapacity.booked};open_capacity=${dealer.slotCapacity.openCapacity};utilization_bps=${dealer.slotCapacity.utilizationBps}`,
+        `province=${dealer.province};no_show=${dealer.noShow};upcoming_7d=${dealer.upcoming7d};completed_bookings=${dealer.completedBookings};converted_bookings=${dealer.convertedBookings};capacity=${dealer.slotCapacity.capacity};booked=${dealer.slotCapacity.booked};open_capacity=${dealer.slotCapacity.openCapacity};utilization_bps=${dealer.slotCapacity.utilizationBps}`,
       ]),
     );
   }
@@ -636,7 +660,7 @@ export function buildTestDrivePerformanceCsv(report: AdminTestDriveOverview): st
         model.cancelled,
         model.conversionRateBps,
         model.attributedGmvVnd,
-        `completed_bookings=${model.completedBookings};converted_bookings=${model.convertedBookings}`,
+        `no_show=${model.noShow};completed_bookings=${model.completedBookings};converted_bookings=${model.convertedBookings}`,
       ]),
     );
   }
@@ -690,12 +714,17 @@ function mapBookingRow(row: AdminTestDriveBookingRow) {
     deliveryCity: row.homeCity ?? null,
     slot: { date: row.slot.date.toISOString(), startTime: row.slot.startTime },
     createdAt: row.createdAt.toISOString(),
+    allowedActions: (row.status === 'CONFIRMED' ? [...TEST_DRIVE_ADMIN_ACTIONS] : []) as TestDriveAdminAction[],
   };
 }
 
 @Injectable()
 export class AdminTestDriveService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly audit: AuditService,
+    private readonly notifications: NotificationsService,
+  ) {}
 
   /**
    * Cross-dealer test-drive operations & lead conversion control tower. Every
@@ -900,6 +929,81 @@ export class AdminTestDriveService {
       completedTruncated,
       orders,
       ordersTruncated,
+    });
+  }
+
+  /** Marks a CONFIRMED booking as COMPLETED (staff check-in/out action). */
+  complete(actorId: string, id: string) {
+    return this.transition(actorId, id, 'COMPLETED', 'TEST_DRIVE_COMPLETED');
+  }
+
+  /** Marks a CONFIRMED booking as NO_SHOW (customer did not attend). */
+  markNoShow(actorId: string, id: string) {
+    return this.transition(actorId, id, 'NO_SHOW', 'TEST_DRIVE_NO_SHOW');
+  }
+
+  /**
+   * Single legal admin edge: CONFIRMED -> COMPLETED | NO_SHOW. The conditional
+   * updateMany keeps concurrent actions linearizable; audit + customer inbox
+   * notification share the same transaction as the status claim.
+   */
+  private async transition(actorId: string, id: string, to: 'COMPLETED' | 'NO_SHOW', action: string) {
+    return this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+      const booking = await tx.testDrive.findUnique({
+        where: { id },
+        select: {
+          id: true,
+          userId: true,
+          dealerId: true,
+          modelSlug: true,
+          status: true,
+          dealer: { select: { name: true } },
+          slot: { select: { date: true, startTime: true } },
+        },
+      });
+      if (!booking) throw new NotFoundException(TEST_DRIVE_ERRORS.notFound);
+      if (booking.status !== 'CONFIRMED') {
+        throw new ConflictException(`${TEST_DRIVE_ERRORS.transitionIllegal} (current: ${booking.status})`);
+      }
+      const claimed = await tx.testDrive.updateMany({
+        where: { id, status: 'CONFIRMED' },
+        data: { status: to },
+      });
+      if (claimed.count === 0) {
+        throw new ConflictException(`${TEST_DRIVE_ERRORS.transitionIllegal} (state changed)`);
+      }
+      await this.audit.record(tx, {
+        actorId,
+        action,
+        resource: 'TestDrive',
+        resourceId: id,
+        meta: {
+          dealerId: booking.dealerId,
+          modelSlug: booking.modelSlug,
+          from: 'CONFIRMED',
+          to,
+          slotDate: booking.slot.date.toISOString(),
+          startTime: booking.slot.startTime,
+        },
+      });
+      const completed = to === 'COMPLETED';
+      await this.notifications.notify(
+        booking.userId,
+        completed ? 'TEST_DRIVE_COMPLETED' : 'TEST_DRIVE_NO_SHOW',
+        completed ? 'Lịch lái thử đã hoàn tất' : 'Lịch lái thử chưa đến',
+        completed
+          ? `Lịch lái thử ${booking.modelSlug} tại ${booking.dealer.name} đã được ghi nhận hoàn tất.`
+          : `Lịch lái thử ${booking.modelSlug} tại ${booking.dealer.name} đã được ghi nhận vắng mặt.`,
+        '/me?tab=testdrives',
+        tx,
+      );
+      return {
+        id: booking.id,
+        status: to,
+        dealerId: booking.dealerId,
+        modelSlug: booking.modelSlug,
+        slot: { date: booking.slot.date.toISOString(), startTime: booking.slot.startTime },
+      };
     });
   }
 

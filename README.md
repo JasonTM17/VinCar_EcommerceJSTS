@@ -32,9 +32,11 @@ Mọi bước đều chạy được trên production với dữ liệu demo đ�
 - Đơn hàng dealer-scoped, tồn kho, payout/hoa hồng, lịch lái thử, thống kê; trợ lý AI phân tích trong phạm vi đại lý mình
 
 **Quản trị viên (`/admin`)**
-- Finance insights đa chiều: provider × trạng thái thanh toán, model-trim, hình thức pin, trade-in, coupon/campaign/referral — export CSV long-format
-- Marketing (banner/coupon/campaign), catalog, CMS + knowledge base RAG, feature flags, audit log, dealers/sellers, định giá xe cũ (`/admin/trade-in`), operations
-- Trợ lý AI admin phân tích số liệu kinh doanh 30 ngày thật kèm trích dẫn
+- Finance insights đa chiều + cockpit chủ doanh nghiệp (`/admin/finance`, `/admin/finance/owner`), công cụ trả góp/thuế (`/finance`, `/on-road`), quản trị quy tắc phí lăn bánh (`/admin/fees`)
+- Marketing: chiến dịch/banner/coupon, hiệu quả khuyến mãi & phễu báo giá (`/admin/promotion-analytics`), nhịp ngân sách & đề xuất tái phân bổ (`/admin/marketing-pacing`)
+- Vận hành: sức khỏe kho xe (`/admin/inventory`), hậu mãi đa đại lý (`/admin/service`), vận hành lái thử & chuyển đổi (`/admin/test-drives`, có thao tác hoàn tất/vắng mặt), điểm đại lý (`/admin/dealer-scorecard`), vận hành chung (`/admin/operations`)
+- Khách hàng & tăng trưởng: RFM/cohort retention (`/admin/customers`), giới thiệu (`/admin/referrals`), đánh giá, newsletter/banner, SEO & CMS + knowledge base RAG (`/admin/seo`, `/admin/cms`)
+- Quản trị hệ thống: catalog, feature flags, dealers/sellers, định giá xe cũ (`/admin/trade-in`), audit explorer có lọc/tải CSV (`/admin/audit`), trợ lý AI admin phân tích số liệu kinh doanh 30 ngày thật kèm trích dẫn
 
 ## AI/RAG — cấu hình chuyên sâu ba vai trò
 
@@ -80,7 +82,7 @@ docker compose -f docker-compose.prod.yml up -d --build
 
 ## Chất lượng & vận hành
 
-- **CI:** gitleaks quét secret theo commit range, typecheck strict (kể cả seed.ts), ~1.400 unit tests, build — concurrency cancel-in-progress, timeout 20 phút
+- **CI:** gitleaks quét secret theo commit range, typecheck strict (kể cả seed.ts), 1.600+ unit tests, build + 14 live e2e journeys — concurrency cancel-in-progress, timeout 20 phút
 - **Docker:** multi-stage pruned images (api 685 MB / web 479 MB / worker 631 MB), layer caching (rebuild sau đổi source ~95 s), context 82 MB nhờ exclude `**/node_modules`, non-root runtime, healthcheck cho api/web (worker cố ý không probe — xem `apps/worker/Dockerfile`)
 - **Deploy:** push `main` → Render (API, Docker) + Vercel (storefront) tự động; release → workflow publish images lên ghcr.io
 - **Dữ liệu demo production:** 420 đơn · 709 thanh toán · 1.387 payment events · 55 hoàn tiền · 194 users · 209 reviews · 244 lái thử · 8 trang knowledge · 42 chunks RAG

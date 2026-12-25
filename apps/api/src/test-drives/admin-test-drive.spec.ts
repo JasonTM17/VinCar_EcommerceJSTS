@@ -1,4 +1,4 @@
-import { BadRequestException, ForbiddenException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { GUARDS_METADATA } from '@nestjs/common/constants';
 
 import { AuthGuard } from '../auth/auth.guard';
@@ -102,10 +102,12 @@ describe('buildAdminTestDriveOverview pure aggregation', () => {
 
     expect(overview.summary).toEqual({
       totalBookings: 0,
-      byStatus: { CONFIRMED: 0, COMPLETED: 0, CANCELLED: 0 },
+      byStatus: { CONFIRMED: 0, COMPLETED: 0, CANCELLED: 0, NO_SHOW: 0 },
       byDeliveryMode: { AT_DEALER: 0, AT_HOME: 0 },
       completionRateBps: 0,
       cancellationRateBps: 0,
+      noShowCount: 0,
+      noShowRateBps: 0,
       upcoming7dCount: 0,
       todayCount: 0,
       futureConfirmedCount: 0,
@@ -196,10 +198,12 @@ describe('buildAdminTestDriveOverview pure aggregation', () => {
 
     expect(overview.dealerId).toBe('dealerA');
     expect(overview.summary.totalBookings).toBe(10);
-    expect(overview.summary.byStatus).toEqual({ CONFIRMED: 2, COMPLETED: 6, CANCELLED: 2 });
+    expect(overview.summary.byStatus).toEqual({ CONFIRMED: 2, COMPLETED: 6, CANCELLED: 2, NO_SHOW: 0 });
     expect(overview.summary.byDeliveryMode).toEqual({ AT_DEALER: 8, AT_HOME: 2 });
     expect(overview.summary.completionRateBps).toBe(6000);
     expect(overview.summary.cancellationRateBps).toBe(2000);
+    expect(overview.summary.noShowCount).toBe(0);
+    expect(overview.summary.noShowRateBps).toBe(0);
     expect(overview.summary.upcoming7dCount).toBe(4);
     expect(overview.summary.todayCount).toBe(2);
     expect(overview.summary.futureConfirmedCount).toBe(5);
@@ -221,6 +225,7 @@ describe('buildAdminTestDriveOverview pure aggregation', () => {
         confirmed: 2,
         completed: 6,
         cancelled: 2,
+        noShow: 0,
         upcoming7d: 3,
         completedBookings: 0,
         convertedBookings: 0,
@@ -236,6 +241,7 @@ describe('buildAdminTestDriveOverview pure aggregation', () => {
         confirmed: 0,
         completed: 0,
         cancelled: 0,
+        noShow: 0,
         upcoming7d: 0,
         completedBookings: 0,
         convertedBookings: 0,
@@ -251,6 +257,7 @@ describe('buildAdminTestDriveOverview pure aggregation', () => {
         confirmed: 0,
         completed: 0,
         cancelled: 0,
+        noShow: 0,
         upcoming7d: 0,
         completedBookings: 0,
         convertedBookings: 0,
@@ -267,6 +274,7 @@ describe('buildAdminTestDriveOverview pure aggregation', () => {
         confirmed: 0,
         completed: 4,
         cancelled: 1,
+        noShow: 0,
         completedBookings: 0,
         convertedBookings: 0,
         conversionRateBps: 0,
@@ -278,6 +286,7 @@ describe('buildAdminTestDriveOverview pure aggregation', () => {
         confirmed: 2,
         completed: 1,
         cancelled: 0,
+        noShow: 0,
         completedBookings: 0,
         convertedBookings: 0,
         conversionRateBps: 0,
@@ -654,6 +663,9 @@ describe('test-drive performance CSV', () => {
 
 describe('AdminTestDriveService queries', () => {
   function makeService() {
+    const tx = {
+      testDrive: { findUnique: jest.fn(), updateMany: jest.fn() },
+    };
     const prisma = {
       testDrive: {
         groupBy: jest.fn(),
@@ -663,9 +675,16 @@ describe('AdminTestDriveService queries', () => {
       testDriveSlot: { groupBy: jest.fn() },
       order: { findMany: jest.fn() },
       dealer: { findMany: jest.fn() },
+      $transaction: jest.fn(async (callback: (client: typeof tx) => unknown) => callback(tx)),
     };
-    const service = new AdminTestDriveService(prisma as unknown as PrismaService);
-    return { service, prisma };
+    const audit = { record: jest.fn().mockResolvedValue(undefined) };
+    const notifications = { notify: jest.fn().mockResolvedValue(undefined) };
+    const service = new AdminTestDriveService(
+      prisma as unknown as PrismaService,
+      audit as never,
+      notifications as never,
+    );
+    return { service, prisma, tx, audit, notifications };
   }
 
   beforeEach(() => {
@@ -849,10 +868,12 @@ describe('AdminTestDriveService queries', () => {
 
     expect(overview.summary).toEqual({
       totalBookings: 1,
-      byStatus: { CONFIRMED: 0, COMPLETED: 1, CANCELLED: 0 },
+      byStatus: { CONFIRMED: 0, COMPLETED: 1, CANCELLED: 0, NO_SHOW: 0 },
       byDeliveryMode: { AT_DEALER: 1, AT_HOME: 0 },
       completionRateBps: 10000,
       cancellationRateBps: 0,
+      noShowCount: 0,
+      noShowRateBps: 0,
       upcoming7dCount: 5,
       todayCount: 3,
       futureConfirmedCount: 7,
@@ -985,9 +1006,151 @@ describe('AdminTestDriveService queries', () => {
       deliveryCity: 'Hà Nội',
       slot: { date: '2026-06-16T00:00:00.000Z', startTime: '09:00' },
       createdAt: '2026-06-10T01:00:00.000Z',
+      allowedActions: ['complete', 'noShow'],
     });
     expect(result.data[0]).not.toHaveProperty('customerEmail');
     expect(result.data[0]).not.toHaveProperty('homeAddress');
+  });
+
+  it('completes a CONFIRMED booking atomically with audit + notification in the same transaction', async () => {
+    const { service, tx, audit, notifications } = makeService();
+    tx.testDrive.findUnique.mockResolvedValue({
+      id: 'bk-1',
+      userId: 'u-1',
+      dealerId: 'dealer-1',
+      modelSlug: 'm-1',
+      status: 'CONFIRMED',
+      dealer: { name: 'Showroom 1' },
+      slot: { date: new Date('2026-06-16T00:00:00.000Z'), startTime: '09:00' },
+    });
+    tx.testDrive.updateMany.mockResolvedValue({ count: 1 });
+
+    const result = await service.complete('admin-1', 'bk-1');
+
+    expect(tx.testDrive.updateMany).toHaveBeenCalledWith({
+      where: { id: 'bk-1', status: 'CONFIRMED' },
+      data: { status: 'COMPLETED' },
+    });
+    expect(audit.record).toHaveBeenCalledWith(
+      tx,
+      expect.objectContaining({
+        actorId: 'admin-1',
+        action: 'TEST_DRIVE_COMPLETED',
+        resource: 'TestDrive',
+        resourceId: 'bk-1',
+        meta: expect.objectContaining({ from: 'CONFIRMED', to: 'COMPLETED', dealerId: 'dealer-1' }),
+      }),
+    );
+    expect(notifications.notify).toHaveBeenCalledWith(
+      'u-1',
+      'TEST_DRIVE_COMPLETED',
+      expect.any(String),
+      expect.stringContaining('hoàn tất'),
+      '/me?tab=testdrives',
+      tx,
+    );
+    expect(result).toEqual({
+      id: 'bk-1',
+      status: 'COMPLETED',
+      dealerId: 'dealer-1',
+      modelSlug: 'm-1',
+      slot: { date: '2026-06-16T00:00:00.000Z', startTime: '09:00' },
+    });
+  });
+
+  it('marks NO_SHOW atomically with distinct audit action and notification', async () => {
+    const { service, tx, audit, notifications } = makeService();
+    tx.testDrive.findUnique.mockResolvedValue({
+      id: 'bk-2',
+      userId: 'u-2',
+      dealerId: 'dealer-1',
+      modelSlug: 'm-1',
+      status: 'CONFIRMED',
+      dealer: { name: 'Showroom 1' },
+      slot: { date: new Date('2026-06-16T00:00:00.000Z'), startTime: '10:00' },
+    });
+    tx.testDrive.updateMany.mockResolvedValue({ count: 1 });
+
+    const result = await service.markNoShow('admin-1', 'bk-2');
+
+    expect(tx.testDrive.updateMany).toHaveBeenCalledWith({
+      where: { id: 'bk-2', status: 'CONFIRMED' },
+      data: { status: 'NO_SHOW' },
+    });
+    expect(audit.record).toHaveBeenCalledWith(
+      tx,
+      expect.objectContaining({
+        action: 'TEST_DRIVE_NO_SHOW',
+        resourceId: 'bk-2',
+        meta: expect.objectContaining({ to: 'NO_SHOW' }),
+      }),
+    );
+    expect(notifications.notify).toHaveBeenCalledWith(
+      'u-2',
+      'TEST_DRIVE_NO_SHOW',
+      expect.any(String),
+      expect.stringContaining('vắng mặt'),
+      '/me?tab=testdrives',
+      tx,
+    );
+    expect(result.status).toBe('NO_SHOW');
+  });
+
+  it('rejects missing bookings with 404 and illegal or raced transitions with 409 before side effects', async () => {
+    const { service, tx, audit, notifications } = makeService();
+    tx.testDrive.findUnique.mockResolvedValueOnce(null);
+    await expect(service.complete('admin-1', 'missing')).rejects.toThrow(NotFoundException);
+
+    tx.testDrive.findUnique.mockResolvedValueOnce({
+      id: 'bk-3',
+      userId: 'u-3',
+      dealerId: 'dealer-1',
+      modelSlug: 'm-1',
+      status: 'CANCELLED',
+      dealer: { name: 'Showroom 1' },
+      slot: { date: new Date('2026-06-16T00:00:00.000Z'), startTime: '11:00' },
+    });
+    await expect(service.complete('admin-1', 'bk-3')).rejects.toThrow(ConflictException);
+
+    tx.testDrive.findUnique.mockResolvedValueOnce({
+      id: 'bk-4',
+      userId: 'u-4',
+      dealerId: 'dealer-1',
+      modelSlug: 'm-1',
+      status: 'CONFIRMED',
+      dealer: { name: 'Showroom 1' },
+      slot: { date: new Date('2026-06-16T00:00:00.000Z'), startTime: '12:00' },
+    });
+    tx.testDrive.updateMany.mockResolvedValueOnce({ count: 0 });
+    await expect(service.markNoShow('admin-1', 'bk-4')).rejects.toThrow(ConflictException);
+    expect(audit.record).not.toHaveBeenCalled();
+    expect(notifications.notify).not.toHaveBeenCalled();
+  });
+
+  it('raises HIGH_NO_SHOW only with at least 5 bookings and >= 20% no-show', () => {
+    const statusCounts = [
+      { status: 'COMPLETED', count: 3 },
+      { status: 'NO_SHOW', count: 2 },
+    ];
+    const withAlert = buildAdminTestDriveOverview(baseInput({ statusCounts }));
+    expect(withAlert.summary.byStatus).toMatchObject({ COMPLETED: 3, NO_SHOW: 2 });
+    expect(withAlert.summary.noShowCount).toBe(2);
+    expect(withAlert.summary.noShowRateBps).toBe(4000);
+    expect(withAlert.alerts).toEqual([
+      {
+        code: 'HIGH_NO_SHOW',
+        severity: 'WARNING',
+        count: 2,
+        valueBps: 4000,
+        message: expect.stringContaining('vắng mặt'),
+      },
+    ]);
+
+    const underThreshold = buildAdminTestDriveOverview(
+      baseInput({ statusCounts: [{ status: 'COMPLETED', count: 5 }, { status: 'NO_SHOW', count: 1 }] }),
+    );
+    expect(underThreshold.summary.noShowRateBps).toBe(1667);
+    expect(underThreshold.alerts).toEqual([]);
   });
 
   it('returns empty page meta without hasNext when there are no bookings', async () => {
@@ -1013,6 +1176,8 @@ describe('AdminTestDriveController auth, validation and forwarding', () => {
     const service = {
       overview: jest.fn().mockResolvedValue(report),
       listBookings: jest.fn().mockResolvedValue({ data: [], meta: {} }),
+      complete: jest.fn().mockResolvedValue({ id: 'bk-1', status: 'COMPLETED' }),
+      markNoShow: jest.fn().mockResolvedValue({ id: 'bk-2', status: 'NO_SHOW' }),
     };
     const controller = new AdminTestDriveController(service as unknown as AdminTestDriveService);
     return { controller, service, report };
@@ -1033,12 +1198,16 @@ describe('AdminTestDriveController auth, validation and forwarding', () => {
       expect(() => controller.overview(user, 'not-a-day', 'x'.repeat(100), '999')).toThrow(ForbiddenException);
       expect(() => controller.bookings(user)).toThrow(ForbiddenException);
       expect(() => controller.bookings(user, 'BAD', 'x'.repeat(100), '-1', '999')).toThrow(ForbiddenException);
+      expect(() => controller.complete(user, 'bk-1')).toThrow(ForbiddenException);
+      expect(() => controller.noShow(user, 'bk-2')).toThrow(ForbiddenException);
       await expect(
         controller.performanceCsv(user, 'not-a-day', 'x'.repeat(100), '999'),
       ).rejects.toThrow(ForbiddenException);
 
       expect(service.overview).not.toHaveBeenCalled();
       expect(service.listBookings).not.toHaveBeenCalled();
+      expect(service.complete).not.toHaveBeenCalled();
+      expect(service.markNoShow).not.toHaveBeenCalled();
     },
   );
 
@@ -1048,8 +1217,18 @@ describe('AdminTestDriveController auth, validation and forwarding', () => {
     expect(() => controller.bookings(null as never)).toThrow(ForbiddenException);
     await expect(controller.performanceCsv({ role: undefined } as never)).rejects.toThrow(ForbiddenException);
     expect(() => controller.overview({ role: 'admin' } as never)).toThrow(ForbiddenException);
+    expect(() => controller.complete(null as never, 'bk-1')).toThrow(ForbiddenException);
+    expect(() => controller.noShow({ role: 'admin' } as never, 'bk-2')).toThrow(ForbiddenException);
     expect(service.overview).not.toHaveBeenCalled();
     expect(service.listBookings).not.toHaveBeenCalled();
+  });
+
+  it('forwards complete/no-show transitions with the authenticated admin actor', async () => {
+    const { controller, service } = makeController();
+    await controller.complete(ADMIN_AUTH, 'bk-1');
+    await controller.noShow(ADMIN_AUTH, 'bk-2');
+    expect(service.complete).toHaveBeenCalledWith('admin-1', 'bk-1');
+    expect(service.markNoShow).toHaveBeenCalledWith('admin-1', 'bk-2');
   });
 
   it('forwards parsed overview query for ADMIN, trimming dealerId', async () => {
@@ -1163,7 +1342,7 @@ describe('AdminTestDriveController auth, validation and forwarding', () => {
     expect(parseAdminTestDriveStatus(undefined)).toBeUndefined();
     expect(parseAdminTestDriveStatus('')).toBeUndefined();
     expect(parseAdminTestDriveStatus(' COMPLETED ')).toBe('COMPLETED');
-    for (const status of ['CONFIRMED', 'COMPLETED', 'CANCELLED']) {
+    for (const status of ['CONFIRMED', 'COMPLETED', 'CANCELLED', 'NO_SHOW']) {
       expect(parseAdminTestDriveStatus(status)).toBe(status);
     }
 

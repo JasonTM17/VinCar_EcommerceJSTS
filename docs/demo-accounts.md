@@ -37,7 +37,7 @@ vài phút.
 - `/admin/service` — vận hành hậu mãi toàn hệ thống: lịch quá hạn/sắp tới, công suất slot, hiệu suất theo đại lý/dòng xe, xác nhận/bắt đầu/hoàn tất lịch bảo dưỡng
 - `/admin/dealer-scorecard` — bảng điểm xếp hạng đại lý (bán hàng, sức khỏe đơn, lái thử, hậu mãi, tồn kho), công thức điểm minh bạch, cảnh báo và CSV
 - `/admin/customers` — phân tích khách hàng: RFM & phân khúc, cohort retention, top khách hàng (email che), danh sách khách hàng lọc/sắp xếp/phân trang, cảnh báo và CSV tổng hợp
-- `/admin/test-drives` — vận hành lái thử: phễu booking → hoàn tất → đơn hàng, tỷ lệ chuyển đổi theo đại lý/dòng xe, công suất slot, lịch sắp tới, danh sách booking và CSV
+- `/admin/test-drives` — vận hành lái thử: phễu booking → hoàn tất/vắng mặt → đơn hàng, tỷ lệ chuyển đổi theo đại lý/dòng xe, công suất slot, lịch sắp tới, danh sách booking có thao tác xác nhận hoàn tất/vắng mặt (audit + thông báo khách) và CSV
 - `/admin/marketing-pacing` — nhịp ngân sách chiến dịch: tiến độ chi vs thời gian, dự báo chi cuối kỳ/vượt ngân sách, ROAS, cảnh báo, đề xuất tái phân bổ ngân sách, chuỗi 14 ngày và CSV
 - `/admin/analytics` — doanh thu/đơn theo thời gian; `/admin/reviews` — kiểm duyệt đánh giá đã mua
 - `/admin/trade-in` — hàng đợi định giá xe cũ: nhận việc, chuyển bước thẩm định, gửi offer credit, từ chối

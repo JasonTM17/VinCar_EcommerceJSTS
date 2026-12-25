@@ -105,6 +105,8 @@ const ACTION_LABELS: Record<string, string> = {
   SERVICE_BOOKING_STARTED: "Bắt đầu bảo dưỡng",
   SLOT_CREATED: "Tạo khung giờ lái thử",
   TEST_DRIVE_BOOKED: "Đặt lịch lái thử",
+  TEST_DRIVE_COMPLETED: "Hoàn tất lịch lái thử",
+  TEST_DRIVE_NO_SHOW: "Ghi nhận khách vắng lịch lái thử",
   UNIT_CREATED: "Nhập xe vào kho",
 };
 
