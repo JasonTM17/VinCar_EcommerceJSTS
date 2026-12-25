@@ -1,6 +1,6 @@
 import { Body, Controller, ForbiddenException, Get, Param, Post, Query, UseGuards } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { IsIn, IsOptional, IsString } from 'class-validator';
+import { IsIn, IsOptional, IsString, MaxLength } from 'class-validator';
 import { AuditService } from '../audit/audit.service';
 import { AuthGuard } from '../auth/auth.guard';
 import { CurrentUser } from '../auth/current-user.decorator';
@@ -10,6 +10,18 @@ import { InventoryService } from './inventory.service';
 export class AllocateOrderDto {
   @IsString()
   vehicleUnitId!: string;
+}
+
+export class InventoryHealthQueryDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  dealerId?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(10)
+  staleDays?: string;
 }
 
 class CreateVehicleUnitDto {
@@ -55,6 +67,12 @@ export class AdminInventoryController {
   reservations(@CurrentUser() user: { role: string }) {
     this.requireAdmin(user);
     return this.inventory.listReservations();
+  }
+
+  @Get('inventory/health')
+  health(@CurrentUser() user: { role: string }, @Query() query: InventoryHealthQueryDto) {
+    this.requireAdmin(user);
+    return this.inventory.inventoryHealth(query);
   }
 
   @Post('inventory/release-expired')

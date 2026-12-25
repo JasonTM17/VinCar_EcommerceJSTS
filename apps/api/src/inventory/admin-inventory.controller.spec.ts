@@ -4,7 +4,7 @@ import { validate } from 'class-validator';
 
 import { PrismaService } from '../prisma/prisma.service';
 
-import { AdminInventoryController, AllocateOrderDto } from './admin-inventory.controller';
+import { AdminInventoryController, AllocateOrderDto, InventoryHealthQueryDto } from './admin-inventory.controller';
 
 import { InventoryService } from './inventory.service';
 
@@ -13,7 +13,8 @@ describe('AdminInventoryController', () => {
   const listUnits = jest.fn();
   const listReservations = jest.fn();
   const releaseExpired = jest.fn();
-  const inventory = { allocate, listUnits, listReservations, releaseExpired } as unknown as InventoryService;
+  const inventoryHealth = jest.fn().mockResolvedValue({ summary: {} });
+  const inventory = { allocate, listUnits, listReservations, releaseExpired, inventoryHealth } as unknown as InventoryService;
   const vehicleUnitCreate = jest.fn();
   // The transaction client the controller's mutations must run against: the audit
   // row is only atomic when it is recorded through this same client object.
@@ -66,6 +67,18 @@ describe('AdminInventoryController', () => {
         meta: expect.objectContaining({ dealerId: 'dealer-1', modelId: 'model-1', trimId: 'trim-1' }),
       }),
     );
+  });
+
+  it('exposes inventory health for ADMIN only and forwards the validated query', async () => {
+    for (const role of ['CUSTOMER', 'SELLER', 'DEALER_MANAGER']) {
+      expect(() => controller.health({ role }, {})).toThrow(ForbiddenException);
+    }
+    expect(inventoryHealth).not.toHaveBeenCalled();
+    const query = { dealerId: 'dealer-hcm', staleDays: '120' };
+    await expect(controller.health({ role: 'ADMIN' }, query)).resolves.toEqual({ summary: {} });
+    expect(inventoryHealth).toHaveBeenCalledWith(query);
+    expect(await validate(Object.assign(new InventoryHealthQueryDto(), { staleDays: 120 }))).not.toHaveLength(0);
+    expect(await validate(Object.assign(new InventoryHealthQueryDto(), { dealerId: 'dealer-hcm', staleDays: '120' }))).toHaveLength(0);
   });
 
   it('denies non-ADMIN roles on createUnit and never audits', () => {

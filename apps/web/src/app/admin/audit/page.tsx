@@ -1,10 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
-import { Alert, Button, Card, Table, Typography } from "antd";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Alert, Button, Card, Input, Select, Space, Table, Typography } from "antd";
+import { ReloadOutlined, SearchOutlined } from "@ant-design/icons";
 import { apiFetch } from "@/lib/api";
 import { apiErrorMessageVi } from "@/lib/api-error-vi";
 import { STORAGE_KEYS } from "@/lib/storage-keys";
+import { CsvDownloadButton } from "@/components/finance/CsvDownloadButton";
 import { StatusDotChip } from "@/components/admin/cockpit/StatusDotChip";
 import { TableEmpty } from "@/components/admin/antd/TableEmpty";
 
@@ -18,6 +20,24 @@ type AuditLogRow = {
   createdAt: string;
 };
 
+type AuditFacet = { value: string; count: number };
+
+type AuditListResponse = {
+  data: AuditLogRow[];
+  meta: { page: number; limit: number; total: number; pages: number; hasNext: boolean };
+  facets: { actions: AuditFacet[]; resources: AuditFacet[] };
+};
+
+type AuditFilters = {
+  q: string;
+  action: string;
+  resource: string;
+  from: string;
+  to: string;
+};
+
+const PAGE_SIZE = 25;
+const EMPTY_FILTERS: AuditFilters = { q: "", action: "", resource: "", from: "", to: "" };
 const token = () => localStorage.getItem(STORAGE_KEYS.token);
 
 const ACTION_STATUS_HINTS: Array<[string, string]> = [
@@ -122,73 +142,264 @@ function actionStatusTone(action: string): string {
 const actionLabel = (action: string) => ACTION_LABELS[action] ?? action;
 const resourceLabel = (resource: string) => RESOURCE_LABELS[resource] ?? resource;
 
+function filterParams(filters: AuditFilters): URLSearchParams {
+  const params = new URLSearchParams();
+  if (filters.q.trim()) params.set("q", filters.q.trim());
+  if (filters.action) params.set("action", filters.action);
+  if (filters.resource) params.set("resource", filters.resource);
+  if (filters.from) params.set("from", filters.from);
+  if (filters.to) params.set("to", filters.to);
+  return params;
+}
+
 export default function AdminAuditPage() {
   const [rows, setRows] = useState<AuditLogRow[]>([]);
+  const [meta, setMeta] = useState<AuditListResponse["meta"]>({ page: 1, limit: PAGE_SIZE, total: 0, pages: 0, hasNext: false });
+  const [facets, setFacets] = useState<AuditListResponse["facets"]>({ actions: [], resources: [] });
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
+  const [page, setPage] = useState(1);
+  const [draft, setDraft] = useState<AuditFilters>(EMPTY_FILTERS);
+  const [filters, setFilters] = useState<AuditFilters>(EMPTY_FILTERS);
 
   const load = useCallback(async () => {
     setError("");
+    setLoading(true);
     try {
-      const data = await apiFetch<AuditLogRow[]>("/admin/audit-logs", { token: token() });
-      setRows(Array.isArray(data) ? data : []);
+      const params = filterParams(filters);
+      params.set("page", String(page));
+      params.set("limit", String(PAGE_SIZE));
+      const data = await apiFetch<AuditListResponse>(`/admin/audit-logs?${params.toString()}`, { token: token() });
+      setRows(Array.isArray(data.data) ? data.data : []);
+      setMeta(data.meta);
+      setFacets({
+        actions: Array.isArray(data.facets?.actions) ? data.facets.actions : [],
+        resources: Array.isArray(data.facets?.resources) ? data.facets.resources : [],
+      });
     } catch (e) {
       setError(apiErrorMessageVi(e));
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [filters, page]);
 
   useEffect(() => {
     void load();
   }, [load]);
 
+  function applyFilters() {
+    if (draft.from && draft.to && draft.from > draft.to) {
+      setError("Ngày bắt đầu phải trước hoặc bằng ngày kết thúc.");
+      return;
+    }
+    setError("");
+    setPage(1);
+    setFilters({
+      q: draft.q.trim(),
+      action: draft.action,
+      resource: draft.resource,
+      from: draft.from,
+      to: draft.to,
+    });
+  }
+
+  function resetFilters() {
+    setDraft(EMPTY_FILTERS);
+    setFilters(EMPTY_FILTERS);
+    setPage(1);
+  }
+
+  const actionOptions = useMemo(() => {
+    const options = facets.actions.map((item) => ({
+      value: item.value,
+      label: `${actionLabel(item.value)} (${item.count})`,
+    }));
+    if (draft.action && !options.some((option) => option.value === draft.action)) {
+      options.unshift({ value: draft.action, label: actionLabel(draft.action) });
+    }
+    return options;
+  }, [facets.actions, draft.action]);
+
+  const resourceOptions = useMemo(() => {
+    const options = facets.resources.map((item) => ({
+      value: item.value,
+      label: `${resourceLabel(item.value)} (${item.count})`,
+    }));
+    if (draft.resource && !options.some((option) => option.value === draft.resource)) {
+      options.unshift({ value: draft.resource, label: resourceLabel(draft.resource) });
+    }
+    return options;
+  }, [facets.resources, draft.resource]);
+
+  const csvPath = useMemo(() => {
+    const params = filterParams(filters).toString();
+    return params ? `/admin/audit-logs/export.csv?${params}` : "/admin/audit-logs/export.csv";
+  }, [filters]);
+
   return (
-    <Card title="Nhật ký quản trị" styles={{ body: { paddingTop: 12 } }}>
-      {error ? (
-        <Alert
-          type="error"
-          message={error}
-          showIcon
-          style={{ marginBottom: 16 }}
-          action={<Button size="small" onClick={() => void load()}>Thử lại</Button>}
+    <div className="space-y-4">
+      <Card
+        title="Nhật ký quản trị"
+        extra={<CsvDownloadButton path={csvPath} label="Tải CSV" />}
+        styles={{ body: { paddingTop: 14 } }}
+      >
+        <Space wrap size="small" style={{ marginBottom: 12 }}>
+          <Input
+            aria-label="Tìm theo hành động, đối tượng hoặc mã"
+            placeholder="Tìm hành động, đối tượng, mã, actor..."
+            allowClear
+            prefix={<SearchOutlined />}
+            value={draft.q}
+            onChange={(e) => setDraft((prev) => ({ ...prev, q: e.target.value }))}
+            onPressEnter={applyFilters}
+            style={{ width: 280 }}
+          />
+          <Select
+            aria-label="Lọc theo hành động"
+            allowClear
+            showSearch
+            optionFilterProp="label"
+            placeholder="Hành động"
+            value={draft.action || undefined}
+            onChange={(value) => setDraft((prev) => ({ ...prev, action: value ?? "" }))}
+            options={actionOptions}
+            style={{ width: 250 }}
+          />
+          <Select
+            aria-label="Lọc theo đối tượng"
+            allowClear
+            placeholder="Đối tượng"
+            value={draft.resource || undefined}
+            onChange={(value) => setDraft((prev) => ({ ...prev, resource: value ?? "" }))}
+            options={resourceOptions}
+            style={{ width: 190 }}
+          />
+          <Input
+            aria-label="Từ ngày"
+            type="date"
+            value={draft.from}
+            onChange={(e) => setDraft((prev) => ({ ...prev, from: e.target.value }))}
+            style={{ width: 150 }}
+          />
+          <Input
+            aria-label="Đến ngày"
+            type="date"
+            value={draft.to}
+            onChange={(e) => setDraft((prev) => ({ ...prev, to: e.target.value }))}
+            style={{ width: 150 }}
+          />
+          <Button type="primary" icon={<SearchOutlined />} onClick={applyFilters} loading={loading}>
+            Lọc
+          </Button>
+          <Button icon={<ReloadOutlined />} onClick={resetFilters}>
+            Đặt lại
+          </Button>
+        </Space>
+
+        <Typography.Paragraph type="secondary" style={{ marginTop: 0, marginBottom: 12, fontSize: 12 }}>
+          {meta.total.toLocaleString("vi-VN")} sự kiện phù hợp · {facets.actions.length} hành động · {facets.resources.length} đối tượng.
+          Tìm kiếm theo hành động, đối tượng, mã tài nguyên và actor; ngày lọc theo UTC.
+        </Typography.Paragraph>
+
+        {error ? (
+          <Alert
+            type="error"
+            message={error}
+            showIcon
+            style={{ marginBottom: 16 }}
+            action={
+              <Button size="small" onClick={() => void load()}>
+                Thử lại
+              </Button>
+            }
+          />
+        ) : null}
+
+        <Table<AuditLogRow>
+          rowKey="id"
+          loading={loading}
+          dataSource={rows}
+          pagination={{
+            current: meta.page,
+            pageSize: meta.limit,
+            total: meta.total,
+            showSizeChanger: false,
+            showTotal: (total) => `${total.toLocaleString("vi-VN")} sự kiện`,
+            onChange: (nextPage) => setPage(nextPage),
+          }}
+          scroll={{ x: 1080 }}
+          locale={{
+            emptyText: (
+              <TableEmpty
+                title="Không có sự kiện nào"
+                hint="Thử nới lỏng bộ lọc hoặc đặt lại để xem toàn bộ nhật ký quản trị."
+              />
+            ),
+          }}
+          columns={[
+            {
+              title: "Thời gian",
+              dataIndex: "createdAt",
+              width: 170,
+              render: (value: string) => new Date(value).toLocaleString("vi-VN"),
+            },
+            {
+              title: "Hành động",
+              dataIndex: "action",
+              width: 240,
+              render: (value: string) => (
+                <span title={value}>
+                  <StatusDotChip status={actionStatusTone(value)} label={actionLabel(value)} />
+                </span>
+              ),
+            },
+            {
+              title: "Đối tượng",
+              dataIndex: "resource",
+              width: 160,
+              render: (value: string) => resourceLabel(value),
+            },
+            {
+              title: "Mã",
+              dataIndex: "resourceId",
+              width: 190,
+              render: (value: string | null) =>
+                value ? (
+                  <Typography.Text code copyable={{ text: value }}>
+                    {value.slice(0, 12)}.
+                  </Typography.Text>
+                ) : (
+                  "-"
+                ),
+            },
+            {
+              title: "Người thực hiện",
+              dataIndex: "actorId",
+              width: 160,
+              render: (value: string | null) =>
+                value ? (
+                  <Typography.Text code copyable={{ text: value }}>
+                    {value.slice(0, 12)}.
+                  </Typography.Text>
+                ) : (
+                  "Hệ thống"
+                ),
+            },
+            {
+              title: "Chi tiết",
+              dataIndex: "meta",
+              render: (value: Record<string, unknown> | null) =>
+                value ? (
+                  <Typography.Text type="secondary" style={{ wordBreak: "break-word" }}>
+                    {JSON.stringify(value)}
+                  </Typography.Text>
+                ) : (
+                  "-"
+                ),
+            },
+          ]}
         />
-      ) : null}
-      <Table<AuditLogRow>
-        rowKey="id"
-        loading={loading}
-        dataSource={rows}
-        pagination={{ pageSize: 25, showSizeChanger: false }}
-        scroll={{ x: 920 }}
-        locale={{ emptyText: <TableEmpty title="Chưa có sự kiện nào" hint="Các thao tác quản trị sẽ xuất hiện tại đây." /> }}
-        columns={[
-          {
-            title: "Thời gian",
-            dataIndex: "createdAt",
-            width: 180,
-            render: (value: string) => new Date(value).toLocaleString("vi-VN"),
-          },
-          {
-            title: "Hành động",
-            dataIndex: "action",
-            width: 220,
-            render: (value: string) => <span title={value}><StatusDotChip status={actionStatusTone(value)} label={actionLabel(value)} /></span>,
-          },
-          { title: "Đối tượng", dataIndex: "resource", width: 150, render: (value: string) => resourceLabel(value) },
-          {
-            title: "Mã",
-            dataIndex: "resourceId",
-            width: 200,
-            render: (value: string | null) => (value ? <Typography.Text code copyable={{ text: value }}>{value.slice(0, 12)}…</Typography.Text> : "—"),
-          },
-          {
-            title: "Chi tiết",
-            dataIndex: "meta",
-            render: (value: Record<string, unknown> | null) =>
-              value ? <Typography.Text type="secondary">{JSON.stringify(value)}</Typography.Text> : "—",
-          },
-        ]}
-      />
-    </Card>
+      </Card>
+    </div>
   );
 }

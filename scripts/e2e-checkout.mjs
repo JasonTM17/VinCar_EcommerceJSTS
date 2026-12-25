@@ -232,11 +232,121 @@ check("release-expired is safe to run (seeded demo holds may drain)", [200, 201]
 const releaseAgain = await call("/admin/inventory/release-expired", { method: "POST", token: adminLogin.json.token });
 check("release-expired is idempotent when nothing is left expired", [200, 201].includes(releaseAgain.status) && releaseAgain.json.released === 0, JSON.stringify(releaseAgain.json));
 
+// 22b. inventory health / aging control tower
+const inventoryHealth = await call("/admin/inventory/health", { token: adminLogin.json.token });
+check(
+  "inventory health returns aging buckets, breakdowns and alerts",
+  inventoryHealth.status === 200 &&
+    typeof inventoryHealth.json?.summary?.inStock === "number" &&
+    typeof inventoryHealth.json?.summary?.inStockValueVnd === "string" &&
+    inventoryHealth.json?.summary?.aging?.buckets?.length === 4 &&
+    Array.isArray(inventoryHealth.json?.byDealer) &&
+    Array.isArray(inventoryHealth.json?.byModel) &&
+    Array.isArray(inventoryHealth.json?.agingUnits) &&
+    Array.isArray(inventoryHealth.json?.alerts) &&
+    Array.isArray(inventoryHealth.json?.heldReservations),
+  JSON.stringify(inventoryHealth.json).slice(0, 300),
+);
+const inventoryHealthScoped = await call("/admin/inventory/health?dealerId=dealer-hcm&staleDays=60", {
+  token: adminLogin.json.token,
+});
+check(
+  "inventory health honors dealer and staleDays filters",
+  inventoryHealthScoped.status === 200 &&
+    inventoryHealthScoped.json?.staleDays === 60 &&
+    inventoryHealthScoped.json?.byDealer?.every((row) => row.dealerId === "dealer-hcm"),
+  JSON.stringify(inventoryHealthScoped.json).slice(0, 300),
+);
+const inventoryHealthBad = await call("/admin/inventory/health?staleDays=5", { token: adminLogin.json.token });
+check("inventory health rejects invalid staleDays", inventoryHealthBad.status === 400, String(inventoryHealthBad.status));
+const inventoryHealthForbidden = await call("/admin/inventory/health", { token });
+check("inventory health is admin-only", inventoryHealthForbidden.status === 403, String(inventoryHealthForbidden.status));
+
 // 23. audit trail for the changes made above
-const audit = await call("/admin/audit-logs", { token: adminLogin.json.token });
-check("audit log records order creation", audit.status === 200 && audit.json.some((a) => a.action === "ORDER_CREATED" && a.resource === "Order"), JSON.stringify(audit.json).slice(0, 300));
-check("audit log records payment success", audit.json?.some((a) => a.action === "PAYMENT_SUCCEEDED" && a.resource === "Payment"));
-check("audit log records cancellation", audit.json?.some((a) => a.action === "ORDER_CANCELLED"));
+const audit = await call("/admin/audit-logs?page=1&limit=100", { token: adminLogin.json.token });
+check(
+  "audit log returns recent rows with pagination metadata and facets",
+  audit.status === 200 &&
+    Array.isArray(audit.json?.data) &&
+    audit.json.data.length > 0 &&
+    audit.json?.meta?.page === 1 &&
+    audit.json?.meta?.limit === 100 &&
+    audit.json?.meta?.total >= audit.json.data.length &&
+    Array.isArray(audit.json?.facets?.actions),
+  JSON.stringify(audit.json).slice(0, 300),
+);
+const auditCreated = await call(`/admin/audit-logs?action=ORDER_CREATED&q=${encodeURIComponent(order1.json.id)}`, {
+  token: adminLogin.json.token,
+});
+check(
+  "audit log records order creation and searches by resource id",
+  auditCreated.status === 200 &&
+    auditCreated.json?.data?.some((a) => a.action === "ORDER_CREATED" && a.resource === "Order" && a.resourceId === order1.json.id),
+  JSON.stringify(auditCreated.json).slice(0, 300),
+);
+const auditPayment = await call("/admin/audit-logs?action=PAYMENT_SUCCEEDED&limit=10", { token: adminLogin.json.token });
+check(
+  "audit log records payment success",
+  auditPayment.status === 200 && auditPayment.json?.data?.some((a) => a.action === "PAYMENT_SUCCEEDED" && a.resource === "Payment"),
+);
+const auditCancel = await call("/admin/audit-logs?action=ORDER_CANCELLED&limit=10", { token: adminLogin.json.token });
+check(
+  "audit log records cancellation",
+  auditCancel.status === 200 && auditCancel.json?.data?.some((a) => a.action === "ORDER_CANCELLED"),
+);
+check(
+  "audit log returns pagination metadata and facets",
+  audit.json?.meta?.page === 1 &&
+    audit.json?.meta?.limit === 100 &&
+    audit.json?.meta?.total >= audit.json?.data?.length &&
+    Array.isArray(audit.json?.facets?.actions) &&
+    audit.json.facets.actions.some((facet) => facet.value === "ORDER_CANCELLED"),
+  JSON.stringify(audit.json?.meta),
+);
+const auditFiltered = await call("/admin/audit-logs?action=ORDER_CANCELLED&limit=10", { token: adminLogin.json.token });
+check(
+  "audit log filters by action server-side",
+  auditFiltered.status === 200 &&
+    auditFiltered.json?.data?.length > 0 &&
+    auditFiltered.json.data.every((row) => row.action === "ORDER_CANCELLED") &&
+    auditFiltered.json?.meta?.limit === 10,
+  JSON.stringify(auditFiltered.json).slice(0, 200),
+);
+const auditKeyword = await call("/admin/audit-logs?q=payment_succeeded&limit=5", { token: adminLogin.json.token });
+check(
+  "audit log keyword search matches action case-insensitively",
+  auditKeyword.status === 200 &&
+    auditKeyword.json?.data?.some((row) => row.action === "PAYMENT_SUCCEEDED") &&
+    auditKeyword.json.data.every(
+      (row) =>
+        row.action.toLowerCase().includes("payment_succeeded") ||
+        row.resource.toLowerCase().includes("payment_succeeded") ||
+        (row.resourceId ?? "").toLowerCase().includes("payment_succeeded") ||
+        (row.actorId ?? "").toLowerCase().includes("payment_succeeded"),
+    ),
+  JSON.stringify(auditKeyword.json).slice(0, 200),
+);
+const auditBadFilter = await call("/admin/audit-logs?page=0", { token: adminLogin.json.token });
+check("audit log rejects invalid page filter", auditBadFilter.status === 400, String(auditBadFilter.status));
+const auditForbidden = await call("/admin/audit-logs?limit=5", { token });
+check("audit log requires admin", auditForbidden.status === 403, String(auditForbidden.status));
+const auditCsv = await fetch(`${API}/admin/audit-logs/export.csv?action=ORDER_CANCELLED`, {
+  headers: { Authorization: `Bearer ${adminLogin.json.token}` },
+  signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+});
+const auditCsvText = await auditCsv.text();
+check(
+  "audit CSV export returns header and filtered rows",
+  auditCsv.status === 200 &&
+    auditCsvText.startsWith("created_at,actor_id,action,resource,resource_id,meta\n") &&
+    auditCsvText.includes("ORDER_CANCELLED"),
+  auditCsvText.slice(0, 160),
+);
+const auditCsvForbidden = await fetch(`${API}/admin/audit-logs/export.csv`, {
+  headers: { Authorization: `Bearer ${token}` },
+  signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+});
+check("audit CSV export is admin-only", auditCsvForbidden.status === 403, String(auditCsvForbidden.status));
 // 24. analytics and authorized export
 const analytics = await call("/admin/analytics", { token: adminLogin.json.token });
 const kpiOk = analytics.status === 200

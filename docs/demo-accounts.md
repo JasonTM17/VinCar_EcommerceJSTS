@@ -31,6 +31,8 @@ vài phút.
 - `/admin/finance/owner` — cockpit tài chính chủ doanh nghiệp: báo cáo lãi lỗ (P&L), dòng tiền & công nợ, ngân sách chiến dịch, tập trung doanh thu, cảnh báo điều hành, kịch bản lợi nhuận/hoà vốn + xuất CSV board-pack
 - `/admin/referrals` — hàng đợi giới thiệu: lọc theo trạng thái, phân trang, tổng hợp số lượng/phần thưởng, xác nhận chi thưởng cho lượt đủ điều kiện
 - `/admin/fees` — quản trị quy tắc thuế & phí lăn bánh theo tỉnh (hiệu lực theo thời gian, chặn trùng khoảng, audit)
+- `/admin/inventory` — sức khỏe kho xe: tuổi tồn theo khoảng, giá trị tồn, cảnh báo tồn lâu/giữ chỗ hết hạn, breakdown theo đại lý & dòng xe, giải phóng giữ chỗ hết hạn
+- `/admin/audit` — nhật ký quản trị có bộ lọc server-side (từ khóa, hành động, đối tượng, khoảng ngày), phân trang và tải CSV
 - `/admin/analytics` — doanh thu/đơn theo thời gian; `/admin/reviews` — kiểm duyệt đánh giá đã mua
 - `/admin/trade-in` — hàng đợi định giá xe cũ: nhận việc, chuyển bước thẩm định, gửi offer credit, từ chối
 - `/admin/dealers` — danh sách showroom + sửa `vrUrl` (`/vr/<id>` của chính showroom hoặc URL https 360° bên ngoài)

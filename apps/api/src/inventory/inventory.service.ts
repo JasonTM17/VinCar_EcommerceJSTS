@@ -5,6 +5,16 @@ import { NotificationsService } from '../notifications/notifications.service';
 import { ReferralService } from '../referral/referral.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { releaseTradeInCreditForOrder } from '../trade-in/trade-in-credit';
+import {
+  buildInventoryHealth,
+  EXPIRING_SOON_WINDOW_MS,
+  INVENTORY_DEFAULT_STALE_DAYS,
+  INVENTORY_HEALTH_MAX_UNITS,
+  INVENTORY_MAX_STALE_DAYS,
+  INVENTORY_MIN_STALE_DAYS,
+  type HealthReservationRow,
+  type HealthUnitRow,
+} from './inventory-health';
 
 const RESERVATION_TTL_MS = 30 * 60 * 1000; // a deposit hold lasts 30 minutes
 
@@ -202,6 +212,93 @@ export class InventoryService {
       );
 
       return tx.order.findUniqueOrThrow({ where: { id: orderId }, include: { reservation: { include: { vehicleUnit: true } } } });
+    });
+  }
+
+  /**
+   * Inventory control tower: bounded active-unit analysis (oldest first so
+   * truncation keeps the riskiest rows), exact status/reservation counts and
+   * server-derived aging buckets/alerts. Money is serialized as strings by the
+   * pure builder; no client-side totals are trusted.
+   */
+  async inventoryHealth(query: { dealerId?: string; staleDays?: string } = {}) {
+    const dealerId = query.dealerId?.trim() || undefined;
+    if (dealerId && dealerId.length > 64) throw new BadRequestException('dealerId must be at most 64 characters');
+    const staleRaw = query.staleDays?.trim();
+    let staleDays = INVENTORY_DEFAULT_STALE_DAYS;
+    if (staleRaw) {
+      if (!/^\d+$/.test(staleRaw)) {
+        throw new BadRequestException(
+          `staleDays must be an integer between ${INVENTORY_MIN_STALE_DAYS} and ${INVENTORY_MAX_STALE_DAYS}`,
+        );
+      }
+      staleDays = Number(staleRaw);
+      if (!Number.isSafeInteger(staleDays) || staleDays < INVENTORY_MIN_STALE_DAYS || staleDays > INVENTORY_MAX_STALE_DAYS) {
+        throw new BadRequestException(
+          `staleDays must be an integer between ${INVENTORY_MIN_STALE_DAYS} and ${INVENTORY_MAX_STALE_DAYS}`,
+        );
+      }
+    }
+
+    const now = new Date();
+    const soon = new Date(now.getTime() + EXPIRING_SOON_WINDOW_MS);
+    const unitWhere: Prisma.VehicleUnitWhereInput = dealerId ? { dealerId } : {};
+    const activeUnitWhere: Prisma.VehicleUnitWhereInput = { ...unitWhere, status: { not: 'SOLD' } };
+    const reservationBase: Prisma.InventoryReservationWhereInput = {
+      status: 'HELD',
+      ...(dealerId ? { order: { dealerId } } : {}),
+    };
+    const [statusGroups, activeUnits, held, expired, expiringSoon, heldRows] = await Promise.all([
+      this.prisma.vehicleUnit.groupBy({ by: ['status'], where: unitWhere, _count: { _all: true } }),
+      this.prisma.vehicleUnit.findMany({
+        where: activeUnitWhere,
+        orderBy: { createdAt: 'asc' },
+        take: INVENTORY_HEALTH_MAX_UNITS + 1,
+        select: {
+          id: true,
+          dealerId: true,
+          modelId: true,
+          trimId: true,
+          vin: true,
+          status: true,
+          createdAt: true,
+          dealer: { select: { id: true, name: true, province: true } },
+          model: { select: { id: true, name: true, slug: true } },
+          trim: { select: { id: true, name: true, basePriceVnd: true } },
+        },
+      }),
+      this.prisma.inventoryReservation.count({ where: reservationBase }),
+      this.prisma.inventoryReservation.count({ where: { ...reservationBase, expiresAt: { lte: now } } }),
+      this.prisma.inventoryReservation.count({
+        where: { ...reservationBase, expiresAt: { gt: now, lte: soon } },
+      }),
+      this.prisma.inventoryReservation.findMany({
+        where: reservationBase,
+        orderBy: { expiresAt: 'asc' },
+        take: 50,
+        select: {
+          id: true,
+          orderId: true,
+          expiresAt: true,
+          createdAt: true,
+          order: { select: { id: true, status: true, dealerId: true } },
+          vehicleUnit: {
+            select: { id: true, vin: true, modelId: true, model: { select: { name: true } } },
+          },
+        },
+      }),
+    ]);
+
+    const truncated = activeUnits.length > INVENTORY_HEALTH_MAX_UNITS;
+    const boundedUnits = truncated ? activeUnits.slice(0, INVENTORY_HEALTH_MAX_UNITS) : activeUnits;
+    return buildInventoryHealth({
+      now,
+      staleDays,
+      units: boundedUnits as unknown as HealthUnitRow[],
+      statusCounts: statusGroups.map((group) => ({ status: group.status, count: group._count._all })),
+      reservationCounts: { held, expired, expiringSoon },
+      heldReservations: heldRows as unknown as HealthReservationRow[],
+      truncated,
     });
   }
 

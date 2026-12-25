@@ -1,16 +1,35 @@
-import { Controller, ForbiddenException, Get, UseGuards } from '@nestjs/common';
+import { Controller, ForbiddenException, Get, Header, Query, UseGuards } from '@nestjs/common';
 import { AuthGuard } from '../auth/auth.guard';
 import { CurrentUser } from '../auth/current-user.decorator';
+import { AuditLogQueryDto } from './audit.dto';
 import { AuditService } from './audit.service';
+
+interface AdminUser {
+  sub: string;
+  email: string;
+  role: string;
+}
 
 @Controller('admin/audit-logs')
 @UseGuards(AuthGuard)
 export class AuditController {
   constructor(private readonly audit: AuditService) {}
 
-  @Get()
-  list(@CurrentUser() user: { role: string }) {
+  private requireAdmin(user: { role: string }) {
     if (user.role !== 'ADMIN') throw new ForbiddenException('Admin only');
-    return this.audit.list();
+  }
+
+  @Get()
+  list(@CurrentUser() user: AdminUser, @Query() query: AuditLogQueryDto) {
+    this.requireAdmin(user);
+    return this.audit.search(query);
+  }
+
+  @Get('export.csv')
+  @Header('Content-Type', 'text/csv; charset=utf-8')
+  @Header('Content-Disposition', 'attachment; filename="audit-logs.csv"')
+  exportCsv(@CurrentUser() user: AdminUser, @Query() query: AuditLogQueryDto) {
+    this.requireAdmin(user);
+    return this.audit.exportCsv(query);
   }
 }
