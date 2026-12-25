@@ -59,6 +59,16 @@ test("the /vr/:path* embed stage is frameable same-origin only", async () => {
   assert.ok(csp.includes("worker-src 'self' blob:"), "VR stage keeps blob workers");
 });
 
+test("self-hosted media under /assets is cacheable with a bounded freshness window", async () => {
+  const rules = await nextConfig.headers();
+  const assets = rules.find((rule) => rule.source === "/assets/:path*");
+  assert.ok(assets, "/assets/:path* cache rule must exist");
+  const cacheControl = new Map(assets.headers.map((h) => [h.key, h.value])).get("Cache-Control");
+  assert.ok(cacheControl?.includes("public"));
+  assert.match(cacheControl ?? "", /max-age=\d+/);
+  assert.ok(cacheControl?.includes("stale-while-revalidate"));
+});
+
 test("CSP connect-src whitelists the configured API origin without its path", async () => {
   const rules = await nextConfig.headers();
   const csp = rules[0].headers.find((h) => h.key === "Content-Security-Policy").value;

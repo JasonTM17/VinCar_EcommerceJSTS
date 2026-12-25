@@ -32,6 +32,7 @@ import { TradeInModule } from './trade-in/trade-in.module';
 import { MyFinanceModule } from './my-finance/my-finance.module';
 import { ReferralModule } from './referral/referral.module';
 import { ReviewsModule } from './reviews/reviews.module';
+import { SeoModule } from './seo/seo.module';
 import { MaintenanceService } from './maintenance.service';
 import { RedisModule } from './common/redis.module';
 import { RedisService } from './common/redis.service';
@@ -79,6 +80,7 @@ import { RedisThrottlerStorage } from './common/redis-throttler.storage';
     MyFinanceModule,
     ReferralModule,
     ReviewsModule,
+    SeoModule,
     AdminModule,
   ],
   controllers: [HealthController],

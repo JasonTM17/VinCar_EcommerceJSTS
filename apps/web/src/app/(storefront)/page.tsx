@@ -10,6 +10,7 @@ import { HomePillars } from "@/components/home/HomePillars";
 import { HomeCostCalculator } from "@/components/home/HomeCostCalculator";
 import { JsonLd } from "@/components/seo/JsonLd";
 import { CAMPAIGN_ASSETS } from "@/lib/car-assets";
+import { HERO_CAMPAIGNS } from "@/lib/storefront-ui";
 
 const SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000").replace(/\/+$/, "");
 
@@ -31,8 +32,19 @@ const introFilmJsonLd = {
 // No server-side fetch here: every section is a client component that loads
 // its data in the browser, so the page can be prerendered statically.
 export default function Home() {
+  const hero = HERO_CAMPAIGNS[0];
   return (
     <main className="flex min-h-screen flex-col bg-transparent">
+      {hero ? (
+        <link
+          rel="preload"
+          as="image"
+          href={hero.image}
+          imageSrcSet={hero.srcSet}
+          imageSizes="100vw"
+          fetchPriority="high"
+        />
+      ) : null}
       <JsonLd data={introFilmJsonLd} />
       <MarketingBannerStrip placement="HOME_HERO" heading="Thông báo nổi bật" showSkeleton={false} />
       <CampaignHero />

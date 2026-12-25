@@ -32,6 +32,7 @@ vài phút.
 - `/admin/analytics` — doanh thu/đơn theo thời gian; `/admin/reviews` — kiểm duyệt đánh giá đã mua
 - `/admin/trade-in` — hàng đợi định giá xe cũ: nhận việc, chuyển bước thẩm định, gửi offer credit, từ chối
 - `/admin/dealers` — danh sách showroom + sửa `vrUrl` (`/vr/<id>` của chính showroom hoặc URL https 360° bên ngoài)
+- `/admin/seo` — audit SEO nội dung CMS & danh mục xe: điểm tổng, cảnh báo metadata/trùng lặp/ảnh chia sẻ/nội dung mỏng, link sửa nhanh
 - `/admin/assistant` — trợ lý AI cho quản trị (hỏi về số liệu 30 ngày, chính sách)
 - `/admin/feature-flags` — bật/tắt RAG, xem trạng thái index tri thức, nút reindex
 - `/admin/catalog`, `/admin/marketing`, `/admin/cms`, `/admin/sellers`, `/admin/audit`, `/admin/operations` — CRUD/duyệt tương ứng; `/seller` — KPI đại lý

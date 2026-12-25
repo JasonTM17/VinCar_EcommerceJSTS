@@ -1799,11 +1799,31 @@ async function main() {
     },
   ];
   for (const page of knowledgePages) {
+    // Derive search metadata from the page hero so a fresh seed is SEO-complete
+    // (titles <= 60 chars, descriptions 50-160 chars) and the admin SEO audit
+    // starts from clean content instead of warning on every seeded page.
+    const heroBlock = page.blocks.find((block) => block.type === 'hero') as
+      | { description?: string; subtitle?: string }
+      | undefined;
+    const cleanSeoText = (value: string) => value.replace(/\s+/g, ' ').trim();
+    let seoDescription = cleanSeoText(heroBlock?.description || heroBlock?.subtitle || '');
+    if (seoDescription.length < 50) {
+      seoDescription = cleanSeoText(`${seoDescription} Thông tin chi tiết và hướng dẫn từ Lạc Việt EV.`);
+    }
+    if (seoDescription.length < 50) {
+      seoDescription = cleanSeoText(`${seoDescription} ${page.title} — cập nhật mới nhất từ Lạc Việt EV.`);
+    }
+    if (seoDescription.length > 160) {
+      seoDescription = `${seoDescription.slice(0, 159).trimEnd()}…`;
+    }
+    const seoTitle = page.title.length <= 60 ? page.title : `${page.title.slice(0, 59).trimEnd()}…`;
     const saved = await prisma.cmsPage.upsert({
       where: { slug: page.slug },
       update: {
         title: page.title,
         blocks: page.blocks as unknown as Prisma.InputJsonValue,
+        seoTitle,
+        seoDescription,
         status: 'PUBLISHED',
         publishedVersion: 1,
         publishedAt: new Date(),
@@ -1811,8 +1831,10 @@ async function main() {
       create: {
         slug: page.slug,
         title: page.title,
-        status: 'PUBLISHED',
         blocks: page.blocks as unknown as Prisma.InputJsonValue,
+        seoTitle,
+        seoDescription,
+        status: 'PUBLISHED',
         publishedVersion: 1,
         publishedAt: new Date(),
         createdById: admin.id,
@@ -1821,12 +1843,14 @@ async function main() {
     });
     await prisma.cmsRevision.upsert({
       where: { pageId_version: { pageId: saved.id, version: 1 } },
-      update: { title: page.title, blocks: page.blocks as unknown as Prisma.InputJsonValue },
+      update: { title: page.title, blocks: page.blocks as unknown as Prisma.InputJsonValue, seoTitle, seoDescription },
       create: {
         pageId: saved.id,
         version: 1,
         title: page.title,
         blocks: page.blocks as unknown as Prisma.InputJsonValue,
+        seoTitle,
+        seoDescription,
         note: 'Seeded knowledge page',
         createdById: admin.id,
       },

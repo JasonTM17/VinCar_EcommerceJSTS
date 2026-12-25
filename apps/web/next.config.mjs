@@ -91,6 +91,14 @@ const nextConfig = {
           { key: "Permissions-Policy", value: "camera=(), microphone=(self), geolocation=()" },
         ],
       },
+      {
+        // Self-hosted brand/car media under /public: cache at the edge/browser
+        // for repeat visits while still allowing a weekly refresh after updates.
+        source: "/assets/:path*",
+        headers: [
+          { key: "Cache-Control", value: "public, max-age=604800, stale-while-revalidate=86400" },
+        ],
+      },
     ];
   },
   // Standalone output exists for the self-hosted Docker image. On Vercel it

@@ -230,6 +230,20 @@ test("SEO builders are wired into the rendered pages", () => {
   assert.match(hero, /visible \? \(/);
   assert.match(hero, /role="tablist"/);
   assert.match(hero, /h2 className/);
+
+  const home = readSource("../app/(storefront)/page.tsx");
+  assert.match(home, /rel="preload"/);
+  assert.match(home, /href=\{hero\.image\}/);
+  assert.match(home, /imageSrcSet=\{hero\.srcSet\}/);
+  assert.match(home, /fetchPriority="high"/);
+
+  const cmsEditor = readSource("../app/admin/cms/[id]/page.tsx");
+  assert.match(cmsEditor, /serpPreview\(/);
+  assert.match(cmsEditor, /Xem trước trên Google/);
+});
+
+test("storefront route group has no loading.tsx that would turn notFound() into soft 404s", () => {
+  assert.equal(existsSync(new URL("../app/(storefront)/loading.tsx", import.meta.url)), false);
 });
 
 test("sitemap and robots expose the public storefront surface and hide private routes", () => {
