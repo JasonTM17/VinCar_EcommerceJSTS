@@ -38,16 +38,22 @@ Node 24, pnpm 11, TypeScript 5.9. API: NestJS 11 + Prisma 6 + PostgreSQL 16
 - `pnpm --filter @autonova/api test` — jest; `pnpm --filter @autonova/web test`
   — Node test runner. Single suite: `pnpm --filter @autonova/api exec jest
   src/rag/rag-index.service.spec.ts`.
-- `pnpm test:e2e` — live chain of 12 `scripts/e2e-*.mjs` journeys against a running
+- `pnpm test:e2e` - live chain of 13 `scripts/e2e-*.mjs` journeys against a running
   seeded API (checkout, presales, rate-limit, chat, chat-cms, rag, marketing,
-  owner-finance, seo, vehicle-color, paint-polish, paint-polish2). One at a time: `node scripts/e2e-rag.mjs`.
+  owner-finance, ops-deep, seo, vehicle-color, paint-polish, paint-polish2). One at a time: `node scripts/e2e-rag.mjs`.
   `e2e-rate-limit.mjs` is the exception — it spawns its own API on :4100 from
   `apps/api/dist/main.js`, so build first and keep :4100 free;
   `e2e-vehicle-color`/`e2e-paint-polish*` also need `WEB_URL` (a dev web, e.g. :3100).
   The chain does not exercise the Web-Speech mic on `/recommend`, the intro-film
   dialog/poster, `/vr/<id>`, or `/admin/trade-in` — those are covered by
   `apps/web/src/lib/speech.test.mjs` + `security-headers.test.mjs`.
-- `node apps/web/scripts/make-intro-poster.mjs [--seek 5]` — regenerates the intro
+- `PrismaService` caps each module-scoped client at `connection_limit=2` by
+  default (override with `PRISMA_CONNECTION_LIMIT` or an explicit
+  `connection_limit` in `DATABASE_URL`). Every feature module provides its own
+  `PrismaService` instance, so without a cap the default per-client pool
+  multiplies across modules and can exhaust Postgres `max_connections` during
+  concurrent reports / long E2E chains.
+- `node apps/web/scripts/make-intro-poster.mjs [--seek 5]` - regenerates the intro
   film poster (requires ffmpeg on PATH).
 - `prettier` is a devDependency but the repo is not prettier-formatted yet, so a
   repo-wide `format:check` gate is a deliberate follow-up — CI enforces `pnpm lint`

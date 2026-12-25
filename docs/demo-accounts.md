@@ -33,6 +33,9 @@ vài phút.
 - `/admin/fees` — quản trị quy tắc thuế & phí lăn bánh theo tỉnh (hiệu lực theo thời gian, chặn trùng khoảng, audit)
 - `/admin/inventory` — sức khỏe kho xe: tuổi tồn theo khoảng, giá trị tồn, cảnh báo tồn lâu/giữ chỗ hết hạn, breakdown theo đại lý & dòng xe, giải phóng giữ chỗ hết hạn
 - `/admin/audit` — nhật ký quản trị có bộ lọc server-side (từ khóa, hành động, đối tượng, khoảng ngày), phân trang và tải CSV
+- `/admin/promotion-analytics` — hiệu quả khuyến mãi & phễu báo giá: tỷ lệ chuyển đổi quote→đơn, chiết khấu/GMV theo chương trình khuyến mãi, hiệu quả mã giảm giá, cảnh báo và CSV
+- `/admin/service` — vận hành hậu mãi toàn hệ thống: lịch quá hạn/sắp tới, công suất slot, hiệu suất theo đại lý/dòng xe, xác nhận/bắt đầu/hoàn tất lịch bảo dưỡng
+- `/admin/dealer-scorecard` — bảng điểm xếp hạng đại lý (bán hàng, sức khỏe đơn, lái thử, hậu mãi, tồn kho), công thức điểm minh bạch, cảnh báo và CSV
 - `/admin/analytics` — doanh thu/đơn theo thời gian; `/admin/reviews` — kiểm duyệt đánh giá đã mua
 - `/admin/trade-in` — hàng đợi định giá xe cũ: nhận việc, chuyển bước thẩm định, gửi offer credit, từ chối
 - `/admin/dealers` — danh sách showroom + sửa `vrUrl` (`/vr/<id>` của chính showroom hoặc URL https 360° bên ngoài)

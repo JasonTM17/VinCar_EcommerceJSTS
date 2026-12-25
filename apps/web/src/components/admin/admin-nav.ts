@@ -1,5 +1,6 @@
 import {
   ArrowLeftRight,
+  Award,
   BadgeCheck,
   BarChart3,
   Bot,
@@ -13,12 +14,14 @@ import {
   History,
   LayoutDashboard,
   Megaphone,
+  Percent,
   ReceiptText,
   Search,
   Settings,
   Star,
   Store,
   Wallet,
+  Wrench,
   type LucideIcon,
 } from "lucide-react";
 
@@ -37,6 +40,7 @@ export const ADMIN_NAV_ITEMS: AdminNavItem[] = [
   { href: "/seller", label: "KPI Đại lý", icon: BarChart3, roles: ["ADMIN", "DEALER_MANAGER"] },
   { href: "/admin/catalog", label: "Danh mục xe", icon: Car, roles: ["ADMIN"] },
   { href: "/admin/marketing", label: "Tiếp thị", icon: Megaphone, roles: ["ADMIN"] },
+  { href: "/admin/promotion-analytics", label: "Hiệu quả khuyến mãi", icon: Percent, roles: ["ADMIN"] },
   { href: "/admin/seo", label: "SEO & nội dung", icon: Search, roles: ["ADMIN"] },
   { href: "/admin/referrals", label: "Giới thiệu", icon: Gift, roles: ["ADMIN"] },
   { href: "/admin/reviews", label: "Đánh giá", icon: Star, roles: ["ADMIN"] },
@@ -45,6 +49,8 @@ export const ADMIN_NAV_ITEMS: AdminNavItem[] = [
   { href: "/admin/finance/owner", label: "Tài chính chủ DN", icon: Briefcase, roles: ["ADMIN"] },
   { href: "/admin/fees", label: "Thuế & phí", icon: ReceiptText, roles: ["ADMIN"] },
   { href: "/admin/inventory", label: "Kho xe", icon: Boxes, roles: ["ADMIN"] },
+  { href: "/admin/service", label: "Hậu mãi", icon: Wrench, roles: ["ADMIN"] },
+  { href: "/admin/dealer-scorecard", label: "Điểm đại lý", icon: Award, roles: ["ADMIN"] },
   { href: "/admin/sellers", label: "Người bán", icon: BadgeCheck, roles: ["ADMIN", "DEALER_MANAGER"] },
   { href: "/admin/cms", label: "Nội dung CMS", icon: FileText, roles: ["ADMIN"] },
   { href: "/admin/assistant", label: "Trợ lý AI", icon: Bot, roles: ["ADMIN"] },
