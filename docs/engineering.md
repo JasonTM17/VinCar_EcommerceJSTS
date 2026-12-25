@@ -38,9 +38,9 @@ Node 24, pnpm 11, TypeScript 5.9. API: NestJS 11 + Prisma 6 + PostgreSQL 16
 - `pnpm --filter @autonova/api test` — jest; `pnpm --filter @autonova/web test`
   — Node test runner. Single suite: `pnpm --filter @autonova/api exec jest
   src/rag/rag-index.service.spec.ts`.
-- `pnpm test:e2e` — live chain of 10 `scripts/e2e-*.mjs` journeys against a running
+- `pnpm test:e2e` — live chain of 11 `scripts/e2e-*.mjs` journeys against a running
   seeded API (checkout, presales, rate-limit, chat, chat-cms, rag, marketing,
-  vehicle-color, paint-polish, paint-polish2). One at a time: `node scripts/e2e-rag.mjs`.
+  owner-finance, vehicle-color, paint-polish, paint-polish2). One at a time: `node scripts/e2e-rag.mjs`.
   `e2e-rate-limit.mjs` is the exception — it spawns its own API on :4100 from
   `apps/api/dist/main.js`, so build first and keep :4100 free;
   `e2e-vehicle-color`/`e2e-paint-polish*` also need `WEB_URL` (a dev web, e.g. :3100).

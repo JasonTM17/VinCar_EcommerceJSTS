@@ -22,7 +22,17 @@ import { ADMIN_NAV_ITEMS, type AdminNavItem } from "./admin-nav";
 import { AdminVisualStyles } from "./AdminVisualStyles";
 
 function isActive(pathname: string, href: string, exact?: boolean) {
-  return exact ? pathname === href : pathname === href || pathname.startsWith(`${href}/`);
+  if (exact) return pathname === href;
+  if (!(pathname === href || pathname.startsWith(`${href}/`))) return false;
+  // Nested nav routes (e.g. /admin/finance/owner) own the highlight; the
+  // shorter parent (/admin/finance) must not light up at the same time.
+  const hasDeeperMatch = ADMIN_NAV_ITEMS.some(
+    (candidate) =>
+      candidate.href.length > href.length &&
+      candidate.href.startsWith(`${href}/`) &&
+      (pathname === candidate.href || pathname.startsWith(`${candidate.href}/`)),
+  );
+  return !hasDeeperMatch;
 }
 
 function normalizeSearchText(value: string) {

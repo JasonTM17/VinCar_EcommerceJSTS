@@ -28,6 +28,7 @@ vài phút.
 Đường dẫn demo gợi ý sau khi đăng nhập admin:
 - `/admin` — cockpit tổng quan
 - `/admin/finance` — thống kê tài chính chi tiết (doanh thu, hoa hồng, payout, refund, coupon/campaign, theo model xe/hình thức pin) + export CSV
+- `/admin/finance/owner` — cockpit tài chính chủ doanh nghiệp: báo cáo lãi lỗ (P&L), dòng tiền & công nợ, ngân sách chiến dịch, tập trung doanh thu, cảnh báo điều hành, kịch bản lợi nhuận/hoà vốn + xuất CSV board-pack
 - `/admin/analytics` — doanh thu/đơn theo thời gian; `/admin/reviews` — kiểm duyệt đánh giá đã mua
 - `/admin/trade-in` — hàng đợi định giá xe cũ: nhận việc, chuyển bước thẩm định, gửi offer credit, từ chối
 - `/admin/dealers` — danh sách showroom + sửa `vrUrl` (`/vr/<id>` của chính showroom hoặc URL https 360° bên ngoài)
