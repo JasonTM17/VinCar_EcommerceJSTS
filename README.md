@@ -82,7 +82,7 @@ docker compose -f docker-compose.prod.yml up -d --build
 
 ## Chất lượng & vận hành
 
-- **CI:** gitleaks quét secret theo commit range, typecheck strict (kể cả seed.ts), 1.600+ unit tests, build + 14 live e2e journeys — concurrency cancel-in-progress, timeout 20 phút
+- **CI:** gitleaks quét secret theo commit range, typecheck strict (kể cả seed.ts), 1.600+ unit tests, build + 15 live e2e journeys (bao gồm browser E2E bằng Chrome/playwright-core cho admin login, test-drive lifecycle UI, audit filter, các màn admin mới và storefront `/finance` + `/on-road`) — concurrency cancel-in-progress, timeout 20 phút
 - **Docker:** multi-stage pruned images (api 685 MB / web 479 MB / worker 631 MB), layer caching (rebuild sau đổi source ~95 s), context 82 MB nhờ exclude `**/node_modules`, non-root runtime, healthcheck cho api/web (worker cố ý không probe — xem `apps/worker/Dockerfile`)
 - **Deploy:** push `main` → Render (API, Docker) + Vercel (storefront) tự động; release → workflow publish images lên ghcr.io
 - **Dữ liệu demo production:** 420 đơn · 709 thanh toán · 1.387 payment events · 55 hoàn tiền · 194 users · 209 reviews · 244 lái thử · 8 trang knowledge · 42 chunks RAG
