@@ -8,7 +8,6 @@ import {
   Button,
   Card,
   Col,
-  List,
   Progress,
   Row,
   Segmented,
@@ -337,7 +336,7 @@ function SellerOverviewContent() {
       />
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <Typography.Title level={3} style={{ marginTop: 0, marginBottom: 4 }}>
+          <Typography.Title level={2} style={{ marginTop: 0, marginBottom: 4 }}>
             Trung tâm Chỉ số Bán hàng Showroom
           </Typography.Title>
           <Typography.Text type="secondary">
@@ -397,20 +396,23 @@ function SellerOverviewContent() {
 
       {overview && (
         <>
-          <Row gutter={[16, 16]}>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-5">
             {kpiCards.map((card) => (
-              <Col key={card.label} xs={24} sm={12} lg={8} xl={4} style={{ flex: "1 1 190px" }}>
-                <Card size="small" styles={{ body: { padding: 16 } }}>
-                  <Statistic title={card.label} value={card.value} prefix={card.icon} styles={{ content: { fontSize: 18, fontWeight: 700 } }} />
-                  {card.sub && (
-                    <Typography.Text type="secondary" style={{ fontSize: 11, display: "block", marginTop: 4 }}>
-                      {card.sub}
-                    </Typography.Text>
-                  )}
-                </Card>
-              </Col>
+              <Card key={card.label} size="small" styles={{ body: { padding: 16 } }}>
+                <Statistic
+                  title={card.label}
+                  value={card.value}
+                  prefix={card.icon}
+                  styles={{ content: { fontSize: 17, fontWeight: 700 } }}
+                />
+                {card.sub && (
+                  <Typography.Text type="secondary" style={{ fontSize: 11, display: "block", marginTop: 4 }}>
+                    {card.sub}
+                  </Typography.Text>
+                )}
+              </Card>
             ))}
-          </Row>
+          </div>
 
           {/* Sales Conversion Funnel & Inventory Health */}
           <Row gutter={[16, 16]}>
@@ -539,14 +541,13 @@ function SellerOverviewContent() {
                         hint="Mẫu xe bán chạy sẽ xuất hiện khi phát sinh đơn hàng trong kỳ."
                       />
                     ) : (
-                      <List
-                        dataSource={topModels}
-                        renderItem={(model, index) => {
+                      <ul className="divide-y divide-slate-100">
+                        {topModels.map((model, index) => {
                           const modelGmv = Number(model.gmvVnd ?? 0);
                           const sharePct = totalTopGmv > 0 ? Math.round((modelGmv / totalTopGmv) * 100) : 0;
                           const aovModel = model.orders > 0 ? Math.round(modelGmv / model.orders) : 0;
                           return (
-                            <List.Item>
+                            <li key={model.modelId ?? model.modelName ?? index} className="py-3 first:pt-0 last:pb-0">
                               <div className="w-full space-y-1">
                                 <div className="flex flex-wrap items-center justify-between gap-2">
                                   <Space>
@@ -569,10 +570,10 @@ function SellerOverviewContent() {
                                   <span>AOV TB: {vnd(String(aovModel))}</span>
                                 </div>
                               </div>
-                            </List.Item>
+                            </li>
                           );
-                        }}
-                      />
+                        })}
+                      </ul>
                     )}
                   </Col>
                 </Row>
@@ -608,44 +609,42 @@ function SellerOverviewContent() {
                 title="Lái thử sắp tới"
                 extra={<Tag color="cyan">{count(testDrives.length)} lịch hẹn</Tag>}
               >
-                <List
-                  dataSource={testDrives}
-                  locale={{
-                    emptyText: (
-                      <TableEmpty
-                        title="Chưa có lịch lái thử nào sắp tới."
-                        hint="Lịch hẹn lái thử mới của khách hàng sẽ xuất hiện tại đây."
-                      />
-                    ),
-                  }}
-                  renderItem={(drive) => {
-                    const mode = drive.deliveryMode ?? "AT_DEALER";
-                    const homeLine = mode === "AT_HOME" ? testDriveHomeAddressLine(drive) : "";
-                    return (
-                      <List.Item>
-                        <div className="flex w-full flex-wrap items-center justify-between gap-2">
-                          <Space>
-                            <CalendarOutlined style={{ color: "#00B4D8" }} />
-                            <Typography.Text strong>
-                              {formatDate(drive.slot.date)} · {drive.slot.startTime}
+                {testDrives.length === 0 ? (
+                  <TableEmpty
+                    title="Chưa có lịch lái thử nào sắp tới."
+                    hint="Lịch hẹn lái thử mới của khách hàng sẽ xuất hiện tại đây."
+                  />
+                ) : (
+                  <ul className="divide-y divide-slate-100">
+                    {testDrives.map((drive, index) => {
+                      const mode = drive.deliveryMode ?? "AT_DEALER";
+                      const homeLine = mode === "AT_HOME" ? testDriveHomeAddressLine(drive) : "";
+                      return (
+                        <li key={`${drive.slot.date}-${drive.slot.startTime}-${index}`} className="py-3 first:pt-0 last:pb-0">
+                          <div className="flex w-full flex-wrap items-center justify-between gap-2">
+                            <Space>
+                              <CalendarOutlined style={{ color: "#0066CC" }} />
+                              <Typography.Text strong>
+                                {formatDate(drive.slot.date)} · {drive.slot.startTime}
+                              </Typography.Text>
+                              <Tag color={mode === "AT_HOME" ? "geekblue" : "default"}>
+                                {TEST_DRIVE_MODE_LABEL[mode] ?? mode}
+                              </Tag>
+                            </Space>
+                            <Typography.Text type="secondary">{drive.user.name}</Typography.Text>
+                          </div>
+                          {mode === "AT_HOME" && (
+                            <Typography.Text type="secondary" className="mt-1 block text-xs">
+                              {homeLine
+                                ? `Địa chỉ nhận xe: ${homeLine}`
+                                : "Khách đăng ký lái thử tại nhà nhưng chưa có địa chỉ — liên hệ khách để xác nhận."}
                             </Typography.Text>
-                            <Tag color={mode === "AT_HOME" ? "geekblue" : "default"}>
-                              {TEST_DRIVE_MODE_LABEL[mode] ?? mode}
-                            </Tag>
-                          </Space>
-                          <Typography.Text type="secondary">{drive.user.name}</Typography.Text>
-                        </div>
-                        {mode === "AT_HOME" && (
-                          <Typography.Text type="secondary" className="mt-1 block text-xs">
-                            {homeLine
-                              ? `Địa chỉ nhận xe: ${homeLine}`
-                              : "Khách đăng ký lái thử tại nhà nhưng chưa có địa chỉ — liên hệ khách để xác nhận."}
-                          </Typography.Text>
-                        )}
-                      </List.Item>
-                    );
-                  }}
-                />
+                          )}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
               </Card>
             </Col>
           </Row>

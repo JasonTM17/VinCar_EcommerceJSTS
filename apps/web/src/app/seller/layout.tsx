@@ -11,7 +11,7 @@ export const metadata = {
 export default function SellerLayout({ children }: { children: ReactNode }) {
   return (
     <AntdRegistry>
-      <Providers>
+      <Providers variant="seller">
         <SellerShell>{children}</SellerShell>
       </Providers>
     </AntdRegistry>

@@ -325,7 +325,7 @@ export default function AdminOwnerFinance() {
 
   return (
     <div className="space-y-6">
-      <Typography.Title level={3} style={{ marginTop: 0, marginBottom: 0 }}>
+      <Typography.Title level={2} style={{ marginTop: 0, marginBottom: 0 }}>
         Tài chính chủ doanh nghiệp
       </Typography.Title>
 
@@ -483,7 +483,7 @@ export default function AdminOwnerFinance() {
               scroll={{ x: 620 }}
             />
             <div className="mt-5">
-              <Typography.Title level={5} style={{ marginTop: 0, marginBottom: 8 }}>
+              <Typography.Title level={2} style={{ marginTop: 0, marginBottom: 8 }}>
                 Xu hướng hoa hồng, chi phí tiếp thị và lợi nhuận vận hành
               </Typography.Title>
               <TrendChart data={trendData} height={280} />
@@ -577,7 +577,7 @@ export default function AdminOwnerFinance() {
             </div>
             <div className="mt-4 grid gap-4 xl:grid-cols-2">
               <div>
-                <Typography.Title level={5} style={{ marginTop: 0, marginBottom: 8 }}>
+                <Typography.Title level={2} style={{ marginTop: 0, marginBottom: 8 }}>
                   Theo đại lý
                 </Typography.Title>
                 <Table<DealerRow>
@@ -591,7 +591,7 @@ export default function AdminOwnerFinance() {
                 />
               </div>
               <div>
-                <Typography.Title level={5} style={{ marginTop: 0, marginBottom: 8 }}>
+                <Typography.Title level={2} style={{ marginTop: 0, marginBottom: 8 }}>
                   Theo mẫu xe
                 </Typography.Title>
                 <Table<ModelRow>

@@ -211,7 +211,7 @@ export default function AdminFeesPage() {
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <Typography.Title level={3} style={{ margin: 0 }}>
+        <Typography.Title level={2} style={{ margin: 0 }}>
           Thuế &amp; phí lăn bánh
         </Typography.Title>
         <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>

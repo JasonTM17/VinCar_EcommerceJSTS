@@ -137,7 +137,7 @@ export default function AdminCmsPages() {
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <Typography.Title level={3} style={{ marginTop: 0, marginBottom: 4 }}>
+          <Typography.Title level={2} style={{ marginTop: 0, marginBottom: 4 }}>
             Quản lý nội dung CMS
           </Typography.Title>
           <Typography.Text type="secondary">

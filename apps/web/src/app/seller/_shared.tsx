@@ -556,16 +556,43 @@ export function SellerHeader() {
   );
 }
 
+/** Page labels used for the document's single h1 and seller route headings. */
+const SELLER_PAGE_TITLES: Record<string, string> = {
+  "/seller": "Tổng quan",
+  "/seller/orders": "Đơn hàng",
+  "/seller/service": "Bảo dưỡng",
+  "/seller/trade-in": "Thu cũ đổi mới",
+  "/seller/stats": "Hiệu suất",
+  "/seller/inventory": "Tồn kho",
+  "/seller/payouts": "Thanh toán",
+};
+
+function sellerPageTitle(pathname: string): string {
+  if (SELLER_PAGE_TITLES[pathname]) return SELLER_PAGE_TITLES[pathname];
+  const match = Object.keys(SELLER_PAGE_TITLES)
+    .filter((href) => href !== "/seller")
+    .sort((a, b) => b.length - a.length)
+    .find((href) => pathname === href || pathname.startsWith(`${href}/`));
+  return match ? SELLER_PAGE_TITLES[match] : "Cổng người bán";
+}
+
 /**
  * Client-side Ant Design Layout shell for the seller portal so Layout.Content
  * stays behind a "use client" boundary instead of being evaluated in an RSC layout.
  */
 export function SellerShell({ children }: { children: React.ReactNode }) {
+  const pathname = usePathname() ?? "/seller";
   return (
-    <Layout style={{ minHeight: "100vh", background: "#f1f5f9" }}>
+    <Layout className="seller-portal" style={{ minHeight: "100vh", background: "#f1f5f9" }}>
+      <a href="#seller-main" className="skip-link">
+        Bỏ qua tới nội dung chính
+      </a>
       <SellerHeader />
-      <Layout.Content>
-        <div className="mx-auto w-full max-w-7xl px-4 py-8 sm:px-6 lg:px-8">{children}</div>
+      <Layout.Content id="seller-main" tabIndex={-1} style={{ outline: "none" }}>
+        <div className="mx-auto w-full max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
+          <h1 className="sr-only">{sellerPageTitle(pathname)}</h1>
+          {children}
+        </div>
       </Layout.Content>
     </Layout>
   );

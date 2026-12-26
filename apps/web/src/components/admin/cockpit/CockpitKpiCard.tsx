@@ -142,22 +142,26 @@ export function CockpitKpiCard({
         <span className="text-[12px] font-medium leading-4 tracking-[0.02em] text-[#c0c7d4]">{title}</span>
         {deltaPct !== undefined ? <DeltaTrendPill deltaPct={deltaPct} /> : meta ? <span className="shrink-0 text-[11px] font-medium leading-[14px] text-[#c0c7d4]">{meta}</span> : null}
       </div>
-      <div className="mt-3 flex min-h-10 items-end justify-between gap-2">
-        <div className="admin-kpi-value min-w-0 break-words">{value}</div>
-        {spark && sparkColor ? (
-          <svg aria-hidden className="h-10 w-24 shrink-0" fill="none" viewBox="0 0 96 40">
-            <defs>
-              <linearGradient id={gradientId} x1="0" x2="0" y1="0" y2="1">
-                <stop offset="0%" stopColor={sparkColor} stopOpacity="0.35" />
-                <stop offset="100%" stopColor={sparkColor} stopOpacity="0" />
-              </linearGradient>
-            </defs>
-            <path d={spark.area} fill={`url(#${gradientId})`} />
-            <path d={spark.line} stroke={sparkColor} strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" />
-          </svg>
-        ) : null}
+      <div className="mt-3 min-h-10">
+        <div className="admin-kpi-value">{value}</div>
       </div>
-      {deltaHint ? <div className="mt-1 text-[11px] leading-[14px] text-[#8a919e]">{deltaHint}</div> : null}
+      {deltaHint || (spark && sparkColor) ? (
+        <div className="mt-1 flex items-end justify-between gap-2">
+          {deltaHint ? <div className="min-w-0 text-[11px] leading-[14px] text-[#8a919e]">{deltaHint}</div> : <span />}
+          {spark && sparkColor ? (
+            <svg aria-hidden className="h-8 w-20 shrink-0" fill="none" viewBox="0 0 96 40">
+              <defs>
+                <linearGradient id={gradientId} x1="0" x2="0" y1="0" y2="1">
+                  <stop offset="0%" stopColor={sparkColor} stopOpacity="0.35" />
+                  <stop offset="100%" stopColor={sparkColor} stopOpacity="0" />
+                </linearGradient>
+              </defs>
+              <path d={spark.area} fill={`url(#${gradientId})`} />
+              <path d={spark.line} stroke={sparkColor} strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" />
+            </svg>
+          ) : null}
+        </div>
+      ) : null}
     </div>
   );
 }

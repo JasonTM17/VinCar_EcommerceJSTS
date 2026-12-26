@@ -176,8 +176,15 @@ export default function AdminAuditPage() {
       params.set("page", String(page));
       params.set("limit", String(PAGE_SIZE));
       const data = await apiFetch<AuditListResponse>(`/admin/audit-logs?${params.toString()}`, { token: token() });
+      if (!data || !data.meta) throw new Error("Phản hồi nhật ký không hợp lệ.");
       setRows(Array.isArray(data.data) ? data.data : []);
-      setMeta(data.meta);
+      setMeta({
+        page: data.meta.page ?? page,
+        limit: data.meta.limit ?? PAGE_SIZE,
+        total: data.meta.total ?? 0,
+        pages: data.meta.pages ?? 0,
+        hasNext: Boolean(data.meta.hasNext),
+      });
       setFacets({
         actions: Array.isArray(data.facets?.actions) ? data.facets.actions : [],
         resources: Array.isArray(data.facets?.resources) ? data.facets.resources : [],

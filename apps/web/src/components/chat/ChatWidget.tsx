@@ -30,6 +30,8 @@ export function ChatWidget() {
   const [error, setError] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
+  const fabRef = useRef<HTMLButtonElement>(null);
+  const wasOpenRef = useRef(false);
   const bottomRef = useRef<HTMLDivElement>(null);
   const loadedSessionRef = useRef<string | null>(null);
   const historyAbortRef = useRef<AbortController | null>(null);
@@ -75,7 +77,14 @@ export function ChatWidget() {
   }, [open, sessionId]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      if (wasOpenRef.current) {
+        wasOpenRef.current = false;
+        fabRef.current?.focus();
+      }
+      return;
+    }
+    wasOpenRef.current = true;
     inputRef.current?.focus();
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") setOpen(false);
@@ -307,6 +316,7 @@ export function ChatWidget() {
       {!open && <ZaloFab />}
 
       <button
+        ref={fabRef}
         type="button"
         onClick={() => setOpen((value) => !value)}
         aria-expanded={open}

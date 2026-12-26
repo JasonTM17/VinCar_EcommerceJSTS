@@ -224,7 +224,7 @@ export function ReviewsSection({ modelId, vehicleSlug }: ReviewsSectionProps) {
             04
           </span>
           <div className="relative z-10 pl-4 sm:pl-8">
-            <p className="mb-3 text-[11px] font-bold tracking-[0.08em] text-[#FF1B2D]">Đánh giá</p>
+            <p className="mb-3 text-[11px] font-bold tracking-[0.08em] text-[#D01828]">Đánh giá</p>
             <h2 className="text-2xl leading-[1.15] tracking-[-0.015em] text-[#111111] sm:text-3xl lg:text-[36px]">
               <span className="font-extrabold">Từ khách </span>
               <span className="font-light">đã mua xe</span>
@@ -240,7 +240,7 @@ export function ReviewsSection({ modelId, vehicleSlug }: ReviewsSectionProps) {
             <div ref={formCardRef} className="mt-6 rounded-[24px] bg-white p-5 shadow-[0_18px_48px_-22px_rgba(0,0,0,0.08)] sm:p-6">
               {authLoading || (token && !ownResolved) ? (
                 <div className="flex min-h-12 items-center justify-center" aria-live="polite">
-                  <Loader2 className="h-5 w-5 animate-spin text-[#FF1B2D]" aria-hidden="true" />
+                  <Loader2 className="h-5 w-5 animate-spin text-[#D01828]" aria-hidden="true" />
                   <span className="sr-only">Đang kiểm tra đăng nhập</span>
                 </div>
               ) : token ? (
@@ -281,7 +281,7 @@ export function ReviewsSection({ modelId, vehicleSlug }: ReviewsSectionProps) {
                         <button
                           type="button"
                           onClick={startEditOwn}
-                          className="inline-flex items-center gap-1.5 rounded-full border border-black/15 px-4 py-2.5 text-xs font-bold tracking-[0.03em] transition hover:border-[#111111] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF1B2D] focus-visible:ring-offset-2"
+                          className="inline-flex items-center gap-1.5 rounded-full border border-black/15 px-4 py-2.5 text-xs font-bold tracking-[0.03em] transition hover:border-[#111111] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D01828] focus-visible:ring-offset-2"
                         >
                           <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
                           Sửa
@@ -289,7 +289,7 @@ export function ReviewsSection({ modelId, vehicleSlug }: ReviewsSectionProps) {
                         <button
                           type="button"
                           onClick={() => requestDeleteOwn(ownReview)}
-                          className="inline-flex items-center gap-1.5 rounded-full border border-red-200 px-4 py-2.5 text-xs font-bold tracking-[0.03em] text-red-600 transition hover:bg-red-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF1B2D] focus-visible:ring-offset-2"
+                          className="inline-flex items-center gap-1.5 rounded-full border border-red-200 px-4 py-2.5 text-xs font-bold tracking-[0.03em] text-red-600 transition hover:bg-red-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D01828] focus-visible:ring-offset-2"
                         >
                           <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                           Xóa
@@ -311,7 +311,7 @@ export function ReviewsSection({ modelId, vehicleSlug }: ReviewsSectionProps) {
                         setNotice("");
                         setFormOpen(true);
                       }}
-                      className="inline-flex w-full items-center justify-center gap-2 rounded-full bg-[#FF1B2D] px-6 py-3.5 text-xs font-bold tracking-[0.03em] text-white transition hover:bg-[#D91122] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF1B2D] focus-visible:ring-offset-2"
+                      className="inline-flex w-full items-center justify-center gap-2 rounded-full bg-[#D01828] px-6 py-3.5 text-xs font-bold tracking-[0.03em] text-white transition hover:bg-[#D91122] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D01828] focus-visible:ring-offset-2"
                     >
                       <PenLine className="h-4 w-4" aria-hidden="true" />
                       Viết đánh giá
@@ -321,7 +321,7 @@ export function ReviewsSection({ modelId, vehicleSlug }: ReviewsSectionProps) {
               ) : (
                 <Link
                   href={loginHref}
-                  className="inline-flex w-full items-center justify-center gap-2 rounded-full border border-[#111111] px-6 py-3.5 text-xs font-bold tracking-[0.03em] transition hover:bg-[#111111] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF1B2D] focus-visible:ring-offset-2"
+                  className="inline-flex w-full items-center justify-center gap-2 rounded-full border border-[#111111] px-6 py-3.5 text-xs font-bold tracking-[0.03em] transition hover:bg-[#111111] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D01828] focus-visible:ring-offset-2"
                 >
                   <PenLine className="h-4 w-4" aria-hidden="true" />
                   Đăng nhập để đánh giá
@@ -339,7 +339,7 @@ export function ReviewsSection({ modelId, vehicleSlug }: ReviewsSectionProps) {
                 <button
                   type="button"
                   onClick={retry}
-                  className="mt-5 rounded-full border border-[#111111] px-6 py-3 text-xs font-bold tracking-[0.03em] transition hover:bg-[#111111] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF1B2D] focus-visible:ring-offset-2"
+                  className="mt-5 rounded-full border border-[#111111] px-6 py-3 text-xs font-bold tracking-[0.03em] transition hover:bg-[#111111] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D01828] focus-visible:ring-offset-2"
                 >
                   Thử lại
                 </button>
@@ -362,7 +362,7 @@ export function ReviewsSection({ modelId, vehicleSlug }: ReviewsSectionProps) {
               </>
             ) : (
               <div className="flex min-h-[240px] items-center justify-center rounded-[24px] bg-white p-8 shadow-[0_18px_48px_-22px_rgba(0,0,0,0.08)]" aria-live="polite">
-                <Loader2 className="h-6 w-6 animate-spin text-[#FF1B2D]" aria-hidden="true" />
+                <Loader2 className="h-6 w-6 animate-spin text-[#D01828]" aria-hidden="true" />
                 <span className="sr-only">Đang tải đánh giá</span>
               </div>
             )}

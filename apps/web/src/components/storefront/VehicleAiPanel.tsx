@@ -45,7 +45,7 @@ export function VehicleAiPanel({ name, slug }: { name: string; slug: string }) {
     <section className="border-t border-black/[0.06] bg-white px-4 py-16 text-[#111111] sm:px-6 lg:px-8">
       <div className="mx-auto grid max-w-[1280px] gap-8 lg:grid-cols-12">
         <div className="lg:col-span-4">
-          <p className="text-[11px] font-bold uppercase tracking-[0.22em] text-[#FF1B2D]">Tư vấn</p>
+          <p className="text-[11px] font-bold uppercase tracking-[0.22em] text-[#D01828]">Tư vấn</p>
           <h2 className="mt-2 text-3xl font-extrabold uppercase tracking-[-0.02em]">Hỏi về {name}</h2>
         </div>
         <div className="lg:col-span-8">
@@ -56,7 +56,7 @@ export function VehicleAiPanel({ name, slug }: { name: string; slug: string }) {
                 type="button"
                 disabled={pending}
                 onClick={() => void ask(prompt)}
-                className="rounded-full border border-black/10 bg-[#FAFAFA] px-3 py-1.5 text-xs font-semibold hover:border-[#FF1B2D] disabled:opacity-50"
+                className="rounded-full border border-black/10 bg-[#FAFAFA] px-3 py-1.5 text-xs font-semibold hover:border-[#D01828] disabled:opacity-50"
               >
                 {prompt}
               </button>
@@ -73,7 +73,7 @@ export function VehicleAiPanel({ name, slug }: { name: string; slug: string }) {
                     key={`${citation.href}-${index}`}
                     href={citation.href}
                     role="listitem"
-                    className="rounded-full border border-black/10 px-2.5 py-1 text-[11px] font-semibold text-[#666666] hover:border-[#FF1B2D] hover:text-[#FF1B2D]"
+                    className="rounded-full border border-black/10 px-2.5 py-1 text-[11px] font-semibold text-[#666666] hover:border-[#D01828] hover:text-[#D01828]"
                   >
                     [{index + 1}] {citation.title}
                   </Link>

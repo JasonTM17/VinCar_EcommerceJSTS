@@ -151,7 +151,7 @@ export function HomeLineup() {
                   <p className="text-xs text-slate-500 mt-1 leading-relaxed">{car.tagline}</p>
 
                   <div className="mt-4 pt-4 border-t border-slate-100 flex items-baseline justify-between">
-                    <span className="text-[11px] uppercase tracking-wider text-slate-400 font-medium">
+                    <span className="text-[11px] uppercase tracking-wider text-slate-500 font-medium">
                       Giá định mức từ
                     </span>
                     <span className="text-xl font-bold text-[#0066CC]">

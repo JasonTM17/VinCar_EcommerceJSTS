@@ -49,7 +49,7 @@ export default async function OpenGraphImage() {
             width: 600,
             height: 600,
             borderRadius: "50%",
-            background: "radial-gradient(circle, rgba(255,27,45,0.18) 0%, transparent 70%)",
+            background: "radial-gradient(circle, rgba(208,24,40,0.18) 0%, transparent 70%)",
             display: "flex",
           }}
         />
@@ -96,9 +96,9 @@ export default async function OpenGraphImage() {
                 width: 14,
                 height: 14,
                 borderRadius: "50%",
-                background: "#FF1B2D",
+                background: "#D01828",
                 display: "flex",
-                boxShadow: "0 0 20px rgba(255,27,45,0.6)",
+                boxShadow: "0 0 20px rgba(208,24,40,0.6)",
               }}
             />
             <div
@@ -141,7 +141,7 @@ export default async function OpenGraphImage() {
                 style={{
                   width: 120,
                   height: 6,
-                  background: "linear-gradient(90deg, #FF1B2D, #FF6B7A)",
+                  background: "linear-gradient(90deg, #D01828, #FF6B7A)",
                   borderRadius: 3,
                   marginTop: 20,
                   marginBottom: 24,

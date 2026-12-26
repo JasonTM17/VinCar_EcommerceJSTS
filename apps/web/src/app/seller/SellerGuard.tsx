@@ -85,7 +85,7 @@ export function SellerGuard({ children }: { children: ReactNode }) {
     return (
       <Card className="mx-auto max-w-md text-center" styles={{ body: { padding: 32 } }}>
         <LockOutlined style={{ fontSize: 40, color: "#94a3b8" }} aria-hidden="true" />
-        <Typography.Title level={4} style={{ marginTop: 16, marginBottom: 4 }}>
+        <Typography.Title level={2} style={{ marginTop: 16, marginBottom: 4 }}>
           Yêu cầu đăng nhập
         </Typography.Title>
         <Typography.Text type="secondary">
@@ -104,7 +104,7 @@ export function SellerGuard({ children }: { children: ReactNode }) {
     return (
       <Card className="mx-auto max-w-md text-center" styles={{ body: { padding: 32 } }}>
         <StopOutlined style={{ fontSize: 40, color: "#dc2626" }} aria-hidden="true" />
-        <Typography.Title level={4} style={{ marginTop: 16, marginBottom: 4 }}>
+        <Typography.Title level={2} style={{ marginTop: 16, marginBottom: 4 }}>
           Không có quyền truy cập
         </Typography.Title>
         <Typography.Text type="danger">
@@ -126,7 +126,7 @@ export function SellerGuard({ children }: { children: ReactNode }) {
     return (
       <Card className="mx-auto max-w-md text-center" styles={{ body: { padding: 32 } }}>
         <WarningOutlined style={{ fontSize: 40, color: "#d97706" }} aria-hidden="true" />
-        <Typography.Title level={4} style={{ marginTop: 16, marginBottom: 4 }}>
+        <Typography.Title level={2} style={{ marginTop: 16, marginBottom: 4 }}>
           Không thể kiểm tra quyền truy cập
         </Typography.Title>
         <Typography.Text type="secondary">

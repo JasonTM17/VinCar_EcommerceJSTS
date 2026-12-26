@@ -233,7 +233,7 @@ export default function AdminAnalytics() {
           description="Khoảng thời gian có hơn 100.000 sự kiện tiếp thị; các số liệu đơn hàng, thanh toán và lái thử vẫn đầy đủ."
         />
       )}
-      <Typography.Title level={3} style={{ marginTop: 0, marginBottom: 0 }}>
+      <Typography.Title level={2} style={{ marginTop: 0, marginBottom: 0 }}>
         Thống kê dữ liệu
       </Typography.Title>
 
@@ -274,7 +274,7 @@ export default function AdminAnalytics() {
           <div className="space-y-6">
             <div className="grid gap-6 lg:grid-cols-2">
               <div>
-                <Typography.Title level={5} style={{ marginBottom: 8 }}>
+                <Typography.Title level={2} style={{ marginBottom: 8 }}>
                   Đơn hàng theo ngày
                 </Typography.Title>
                 <BarChart
@@ -284,7 +284,7 @@ export default function AdminAnalytics() {
                 />
               </div>
               <div>
-                <Typography.Title level={5} style={{ marginBottom: 8 }}>
+                <Typography.Title level={2} style={{ marginBottom: 8 }}>
                   Tiền cọc đã thu theo ngày
                 </Typography.Title>
                 <BarChart
@@ -296,7 +296,7 @@ export default function AdminAnalytics() {
             </div>
             <div className="grid gap-6 lg:grid-cols-2">
               <div>
-                <Typography.Title level={5} style={{ marginBottom: 8 }}>
+                <Typography.Title level={2} style={{ marginBottom: 8 }}>
                   Lái thử đã đặt theo ngày
                 </Typography.Title>
                 <BarChart
@@ -306,7 +306,7 @@ export default function AdminAnalytics() {
                 />
               </div>
               <div>
-                <Typography.Title level={5} style={{ marginBottom: 8 }}>
+                <Typography.Title level={2} style={{ marginBottom: 8 }}>
                   Đăng ký bản tin theo ngày
                 </Typography.Title>
                 <BarChart
@@ -317,7 +317,7 @@ export default function AdminAnalytics() {
               </div>
             </div>
             <div>
-              <Typography.Title level={5} style={{ marginBottom: 8 }}>
+              <Typography.Title level={2} style={{ marginBottom: 8 }}>
                 Sự kiện tiếp thị trong kỳ (theo loại)
               </Typography.Title>
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">

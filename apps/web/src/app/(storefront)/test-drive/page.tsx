@@ -204,26 +204,26 @@ export default function TestDrive({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-10">
         <div className="lg:col-span-7 space-y-6">
           {message && (
-            <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold flex items-center gap-2">
-              <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
+            <div role="status" className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold flex items-center gap-2">
+              <CheckCircle2 className="w-5 h-5 text-emerald-700 shrink-0" />
               <span>{message}</span>
             </div>
           )}
 
           {error && (
-            <div className="p-4 rounded-2xl bg-red-50 border border-red-200 text-red-700 text-xs font-semibold flex items-center gap-2">
-              <AlertCircle className="w-5 h-5 text-red-600 shrink-0" />
+            <div role="alert" className="p-4 rounded-2xl bg-red-50 border border-red-200 text-red-700 text-xs font-semibold flex items-center gap-2">
+              <AlertCircle className="w-5 h-5 text-red-700 shrink-0" />
               <span>{error}</span>
             </div>
           )}
 
           <div className="bg-white p-6 rounded-3xl border border-slate-200 space-y-3 shadow-sm">
-            <h3 className="text-xs font-bold text-slate-950 uppercase tracking-wider flex items-center gap-2">
+            <h2 className="text-xs font-bold text-slate-950 uppercase tracking-wider flex items-center gap-2">
               <span className="w-5 h-5 rounded-full bg-slate-950 text-white text-[11px] flex items-center justify-center">
                 1
               </span>
               Chọn dòng xe bạn muốn lái thử
-            </h3>
+            </h2>
 
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
               {vehiclesError ? (
@@ -239,7 +239,7 @@ export default function TestDrive({
                 </div>
               ) : null}
               {!vehiclesError && !vehiclesLoading && vehicles.length === 0 ? (
-                <p className="col-span-full text-xs text-slate-400 py-2 text-center">
+                <p className="col-span-full text-xs text-slate-500 py-2 text-center">
                   Hiện chưa có mẫu xe nào khả dụng.
                 </p>
               ) : null}
@@ -266,12 +266,12 @@ export default function TestDrive({
           </div>
 
           <div className="bg-white p-6 rounded-3xl border border-slate-200 space-y-3 shadow-sm">
-            <h3 className="text-xs font-bold text-slate-950 uppercase tracking-wider flex items-center gap-2">
+            <h2 className="text-xs font-bold text-slate-950 uppercase tracking-wider flex items-center gap-2">
               <span className="w-5 h-5 rounded-full bg-slate-950 text-white text-[11px] flex items-center justify-center">
                 2
               </span>
               Chọn hình thức lái thử
-            </h3>
+            </h2>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <button
@@ -375,12 +375,12 @@ export default function TestDrive({
           </div>
 
           <div className="bg-white p-6 rounded-3xl border border-slate-200 space-y-3 shadow-sm">
-            <h3 className="text-xs font-bold text-slate-950 uppercase tracking-wider flex items-center gap-2">
+            <h2 className="text-xs font-bold text-slate-950 uppercase tracking-wider flex items-center gap-2">
               <span className="w-5 h-5 rounded-full bg-slate-950 text-white text-[11px] flex items-center justify-center">
                 3
               </span>
               Chọn Showroom Lạc Việt EV tiếp nhận
-            </h3>
+            </h2>
 
             {dealersError ? (
               <div className="p-4 rounded-2xl border border-red-200 bg-red-50 text-xs text-red-700 space-y-2">
@@ -416,12 +416,12 @@ export default function TestDrive({
           </div>
 
           <div className="bg-white p-6 rounded-3xl border border-slate-200 space-y-3 shadow-sm">
-            <h3 className="text-xs font-bold text-slate-950 uppercase tracking-wider flex items-center gap-2">
+            <h2 className="text-xs font-bold text-slate-950 uppercase tracking-wider flex items-center gap-2">
               <span className="w-5 h-5 rounded-full bg-slate-950 text-white text-[11px] flex items-center justify-center">
                 4
               </span>
               Chọn ngày và khung giờ lái thử
-            </h3>
+            </h2>
 
             <div>
               <label htmlFor="test-drive-date" className="block text-[11px] text-slate-600 mb-1 font-semibold">Ngày hẹn:</label>
@@ -438,7 +438,7 @@ export default function TestDrive({
               <label className="block text-[11px] text-slate-600 mb-2 font-semibold">Khung giờ có sẵn:</label>
               {slotsError ? (
                 <div className="py-3 text-center border border-dashed border-red-200 rounded-xl space-y-2">
-                  <p className="text-xs text-red-600 font-semibold">Không tải được khung giờ, vui lòng thử lại.</p>
+                  <p className="text-xs text-red-700 font-semibold">Không tải được khung giờ, vui lòng thử lại.</p>
                   <button
                     type="button"
                     onClick={loadSlots}
@@ -448,9 +448,9 @@ export default function TestDrive({
                   </button>
                 </div>
               ) : slotsLoading ? (
-                <p className="text-xs text-slate-400 py-3 text-center">Đang tải khung giờ trống...</p>
+                <p className="text-xs text-slate-500 py-3 text-center">Đang tải khung giờ trống...</p>
               ) : slots.length === 0 ? (
-                <p className="text-xs text-slate-400 py-3 text-center border border-dashed rounded-xl">
+                <p className="text-xs text-slate-500 py-3 text-center border border-dashed rounded-xl">
                   Không còn khung giờ trống trong ngày này. Vui lòng chọn ngày khác.
                 </p>
               ) : (
@@ -484,12 +484,12 @@ export default function TestDrive({
           </div>
 
           <div className="bg-white p-6 rounded-3xl border border-slate-200 shadow-sm">
-            <h3 className="text-xs font-bold text-slate-950 uppercase tracking-wider flex items-center gap-2 mb-4">
+            <h2 className="text-xs font-bold text-slate-950 uppercase tracking-wider flex items-center gap-2 mb-4">
               <span className="w-5 h-5 rounded-full bg-slate-950 text-white text-[11px] flex items-center justify-center">
                 5
               </span>
               Xác nhận lịch hẹn
-            </h3>
+            </h2>
 
             <div className="mb-4 p-4 bg-[#FAFAFA] rounded-2xl text-xs space-y-1.5 border border-slate-100">
               <p>
@@ -548,7 +548,7 @@ export default function TestDrive({
                 alt={selectedName}
                 className="max-h-40 mx-auto object-contain mb-3"
               />
-              <h4 className="font-display text-2xl font-medium text-slate-950">{selectedName}</h4>
+              <h2 className="font-display text-2xl font-medium text-slate-950">{selectedName}</h2>
               <p className="text-xs text-slate-500 mt-1">Động cơ điện thông minh • ADAS Cấp độ 2</p>
             </div>
 

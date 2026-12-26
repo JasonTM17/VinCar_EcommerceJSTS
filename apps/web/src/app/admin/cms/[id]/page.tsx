@@ -93,7 +93,7 @@ export default function AdminCmsEditor({ params }: { params: Promise<{ id: strin
           <Link href="/admin/cms">
             <Button icon={<ArrowLeftOutlined />}>Danh sách CMS</Button>
           </Link>
-          <Typography.Title level={4} style={{ margin: 0 }}>
+          <Typography.Title level={2} style={{ margin: 0 }}>
             {page.title}
           </Typography.Title>
           <StatusDotChip status={page.status} />

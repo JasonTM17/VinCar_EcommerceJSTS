@@ -5,7 +5,6 @@ import Link from "next/link";
 import { Bell, BellOff, Loader2 } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { apiErrorMessageVi } from "@/lib/api-error-vi";
-import { useStorefront } from "@/components/storefront/storefront-context";
 import {
   formatNotificationTimeVi,
   formatUnreadBadgeCount,
@@ -37,8 +36,6 @@ function isInternalHref(href: string | null | undefined): href is string {
  * time the dropdown opens; there is no websocket or polling invention.
  */
 export function NotificationBell({ token }: { token: string | null }) {
-  const { theme } = useStorefront();
-  const dark = theme === "dark";
   const [open, setOpen] = useState(false);
   const [data, setData] = useState<BellData | null>(null);
   const [loading, setLoading] = useState(true);
@@ -141,7 +138,7 @@ export function NotificationBell({ token }: { token: string | null }) {
 
   const unreadCount = data?.unreadCount ?? 0;
   const badge = formatUnreadBadgeCount(unreadCount);
-  const muted = dark ? "text-[#F5F3EE]/75 hover:text-white" : "text-slate-600 hover:text-slate-950";
+  const muted = "text-slate-600 hover:text-slate-950";
   const items = data?.items ?? [];
 
   return (
@@ -159,7 +156,7 @@ export function NotificationBell({ token }: { token: string | null }) {
         {badge ? (
           <span
             aria-hidden="true"
-            className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-0.5 text-[9px] font-black leading-none text-white"
+            className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-600 px-0.5 text-[9px] font-black leading-none text-white"
           >
             {badge}
           </span>
@@ -221,7 +218,7 @@ export function NotificationBell({ token }: { token: string | null }) {
                             {timeLabel ? (
                               <time
                                 dateTime={notification.createdAt}
-                                className="shrink-0 whitespace-nowrap text-[10px] tabular-nums text-slate-400"
+                                className="shrink-0 whitespace-nowrap text-[10px] tabular-nums text-slate-500"
                               >
                                 {timeLabel}
                               </time>

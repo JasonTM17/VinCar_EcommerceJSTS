@@ -72,15 +72,15 @@ function VehicleCard({ vehicle }: { vehicle: ChatVehicle }) {
             return subtitle ? <p className="mt-0.5 text-[11px] font-medium text-slate-500">{subtitle}</p> : null;
           })()}
         </div>
-        <ArrowUpRight className="w-4 h-4 text-slate-400" />
+        <ArrowUpRight className="w-4 h-4 text-slate-500" />
       </div>
       <div className="mt-3 grid grid-cols-2 gap-2 text-xs">
         <div className="rounded-xl bg-slate-50 p-2">
-          <span className="block text-[10px] font-bold uppercase text-slate-400">Giá từ</span>
+          <span className="block text-[10px] font-bold uppercase text-slate-500">Giá từ</span>
           <strong className="text-slate-900">{formatVnd(vehicle.priceFromVnd)}</strong>
         </div>
         <div className="rounded-xl bg-slate-50 p-2">
-          <span className="block text-[10px] font-bold uppercase text-slate-400">Tầm xa</span>
+          <span className="block text-[10px] font-bold uppercase text-slate-500">Tầm xa</span>
           <strong className="text-slate-900">
             {vehicle.rangeUpToKm ? `${vehicle.rangeUpToKm} km` : "Đang cập nhật"}
           </strong>
@@ -127,7 +127,7 @@ export function ChatMessageList({ messages }: { messages: ChatMessageView[] }) {
 
               {!isUser && message.citations && message.citations.length > 0 && (
                 <div role="list" aria-label="Nguồn tham chiếu" className="mt-2 flex flex-wrap gap-1.5">
-                  <p className="w-full text-[10px] font-bold uppercase tracking-[0.14em] text-slate-400">Nguồn đã công bố</p>
+                  <p className="w-full text-[10px] font-bold uppercase tracking-[0.14em] text-slate-500">Nguồn đã công bố</p>
                   {message.citations.map((citation, index) => (
                     <CitationChip
                       key={`${message.id}-${citation.sourceType}-${citation.sourceKey}`}

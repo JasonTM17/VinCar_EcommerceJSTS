@@ -41,7 +41,7 @@ export type FinanceInsightsPanelProps = {
 
 function SectionTitle({ children }: { children: string }) {
   return (
-    <Typography.Title level={5} style={{ marginTop: 0, marginBottom: 10 }}>
+    <Typography.Title level={2} style={{ marginTop: 0, marginBottom: 10 }}>
       {children}
     </Typography.Title>
   );

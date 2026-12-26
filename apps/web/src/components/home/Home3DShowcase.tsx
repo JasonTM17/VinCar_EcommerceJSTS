@@ -91,7 +91,7 @@ export function Home3DShowcase() {
         {/* Section header */}
         <div className="mb-10 flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
           <div>
-            <span className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.25em] text-[#FF1B2D]">
+            <span className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.25em] text-[#FF8A8A]">
               <Box className="h-3.5 w-3.5" />
               Showroom 3D tương tác
             </span>
@@ -99,7 +99,7 @@ export function Home3DShowcase() {
               {activeEmbed ? "Xoay 360° · Viewer Sketchfab" : "Xoay 360° · Đổi màu trực tiếp"}
               <span className="mt-1 block font-light text-white/60">Trải nghiệm xe trước khi đến showroom</span>
             </h2>
-            <p className="mt-3 max-w-2xl text-sm leading-relaxed text-white/50">
+            <p className="mt-3 max-w-2xl text-sm leading-relaxed text-white/70">
               {activeEmbed
                 ? "Mở viewer để xoay và thu phóng model của tác giả. Màu chọn cập nhật cấu hình và ảnh catalog khi có file riêng; viewer Sketchfab luôn giữ màu gốc."
                 : "Kéo chuột để xoay mô hình 3D, cuộn để thu phóng. Chọn màu sơn và cảm nhận diện mạo chiếc xe điện của bạn ngay trên trình duyệt — không cần cài đặt."}
@@ -156,10 +156,10 @@ export function Home3DShowcase() {
           {/* Info + color picker + CTAs */}
           <div className="flex flex-col gap-6 lg:col-span-5">
             <div>
-              <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-white/40">{categoryLabel}</p>
+              <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-white/65">{categoryLabel}</p>
               <h3 className="mt-2 font-display text-2xl font-medium sm:text-3xl">{displayName}</h3>
               {editorial && (
-                <p className="mt-2 text-sm leading-relaxed text-white/50">{editorial.posterSummary}</p>
+                <p className="mt-2 text-sm leading-relaxed text-white/70">{editorial.posterSummary}</p>
               )}
             </div>
 
@@ -168,22 +168,22 @@ export function Home3DShowcase() {
               <div className="grid grid-cols-3 gap-3 border-y border-white/10 py-4">
                 <div>
                   <p className="text-xl font-bold tabular-nums">{editorial.rangeKm}</p>
-                  <p className="mt-0.5 text-[10px] uppercase tracking-wider text-white/40">km cự ly</p>
+                  <p className="mt-0.5 text-[10px] uppercase tracking-wider text-white/65">km cự ly</p>
                 </div>
                 <div>
                   <p className="text-xl font-bold tabular-nums">{editorial.powerHp}</p>
-                  <p className="mt-0.5 text-[10px] uppercase tracking-wider text-white/40">HP công suất</p>
+                  <p className="mt-0.5 text-[10px] uppercase tracking-wider text-white/65">HP công suất</p>
                 </div>
                 <div>
                   <p className="text-xl font-bold tabular-nums">{editorial.passengerCapacity}</p>
-                  <p className="mt-0.5 text-[10px] uppercase tracking-wider text-white/40">chỗ ngồi</p>
+                  <p className="mt-0.5 text-[10px] uppercase tracking-wider text-white/65">chỗ ngồi</p>
                 </div>
               </div>
             )}
 
             {/* Color swatches */}
             <div>
-              <p className="mb-3 flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.18em] text-white/50">
+              <p className="mb-3 flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.18em] text-white/70">
                 <Palette className="h-3.5 w-3.5" />
                 {activeEmbed ? "Màu cấu hình" : "Màu ngoại thất"} — {activeColor.name}
               </p>
@@ -206,7 +206,7 @@ export function Home3DShowcase() {
                 ))}
               </div>
               {activeEmbed ? (
-                <p className="mt-3 text-[11px] leading-relaxed text-white/45">
+                <p className="mt-3 text-[11px] leading-relaxed text-white/65">
                   Viewer không đổi màu theo lựa chọn. Ảnh catalog chỉ khớp màu khi có file riêng cho màu đó.
                 </p>
               ) : null}

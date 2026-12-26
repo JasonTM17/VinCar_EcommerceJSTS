@@ -62,7 +62,7 @@ export function VehicleCard({ vehicle }: VehicleCardProps) {
           />
 
           <div className="py-3 flex items-baseline justify-between mb-4">
-            <span className="text-slate-400 text-[11px] uppercase tracking-wider font-medium">
+            <span className="text-slate-500 text-[11px] uppercase tracking-wider font-medium">
               Giá khởi điểm từ
             </span>
             <span className="text-xl font-bold text-[#0066CC]">{minPrice}</span>
@@ -89,7 +89,7 @@ export function VehicleCard({ vehicle }: VehicleCardProps) {
         {isVehicleAssetSlug(vehicle.slug) && (
           <Link
             href={`/compare?models=${vehicle.slug}`}
-            className="mt-3 block text-center text-[11px] font-semibold text-slate-500 transition-colors hover:text-[#0066CC]"
+            className="mt-1 block py-2 text-center text-[11px] font-semibold text-slate-500 transition-colors hover:text-[#0066CC]"
           >
             So sánh xe
           </Link>

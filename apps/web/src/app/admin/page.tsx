@@ -1,4 +1,5 @@
 "use client";
+import { SearchOutlined } from "@ant-design/icons";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
@@ -1195,6 +1196,7 @@ export default function Admin() {
         >
           <div className="mb-4 flex flex-wrap items-center gap-3">
             <Input.Search
+              enterButton={<><span className="sr-only">Tìm kiếm</span><SearchOutlined aria-hidden="true" /></>}
               aria-label="Tìm kiếm đơn hàng"
               allowClear
               placeholder="Tìm theo mã đơn, tên khách, thư điện tử hoặc số VIN..."

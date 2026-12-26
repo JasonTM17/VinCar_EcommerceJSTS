@@ -35,7 +35,7 @@ export function RelatedVehicles({ slug }: { slug: string }) {
             <li key={item.slug} className="rounded-2xl border border-black/10 p-4">
               <p className="font-semibold text-[#111111]">{item.name}</p>
               <p className="mt-1 text-sm tabular-nums text-[#666666]">{formatWholeVnd(item.priceVnd)}</p>
-              <Link href={`/vehicles/${item.slug}`} className="mt-3 inline-block text-xs font-bold uppercase tracking-[0.12em] text-[#FF1B2D]">
+              <Link href={`/vehicles/${item.slug}`} className="mt-1 inline-flex min-h-9 items-center py-1 text-xs font-bold uppercase tracking-[0.12em] text-[#D01828]">
                 Xem xe
               </Link>
             </li>

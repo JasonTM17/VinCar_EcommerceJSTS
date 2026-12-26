@@ -231,7 +231,7 @@ export default function Finance({
                 onChange={(e) => setDownPercent(Number(e.target.value))}
                 className="w-full h-2 bg-slate-200 rounded-lg appearance-none cursor-pointer accent-[#003F87]"
               />
-              <div className="flex justify-between text-[10px] text-slate-400 mt-1">
+              <div className="flex justify-between text-[10px] text-slate-500 mt-1">
                 <span>20% (Tối thiểu)</span>
                 <span>50%</span>
                 <span>80%</span>
@@ -319,7 +319,7 @@ export default function Finance({
                       setLumpSumMonth("12");
                       setEarlyFeePercent("0");
                     }}
-                    className="text-[11px] font-semibold text-[#003F87] hover:underline"
+                    className="inline-flex min-h-9 items-center text-[11px] font-semibold text-[#003F87] hover:underline"
                   >
                     Đặt lại
                   </button>
@@ -399,14 +399,14 @@ export default function Finance({
               <strong className="text-sm font-extrabold text-[#003F87]">{formatVND(principalText)}</strong>
             </div>
 
-            {error && <p className="text-xs text-red-600 bg-red-50 p-3 rounded-lg">{error}</p>}
+            {error && <p role="alert" className="text-xs text-red-700 bg-red-50 p-3 rounded-lg">{error}</p>}
           </div>
         </div>
 
         {/* Results Column (7 cols) */}
         <div className="lg:col-span-7 space-y-6">
           <div className="bg-white rounded-2xl border border-slate-200 p-6 sm:p-8 shadow-sm space-y-6">
-            <span className="text-xs font-bold text-[#00B4D8] uppercase tracking-wider block">
+            <span className="text-xs font-bold text-[#0E7490] uppercase tracking-wider block">
               BẢNG TÍNH LỊCH TRẢ NỢ DỰ KIẾN
             </span>
 
@@ -414,7 +414,7 @@ export default function Finance({
               <div className="space-y-6">
                 {/* Highlight Monthly Payment */}
                 <div className="p-6 rounded-2xl bg-gradient-to-tr from-[#003F87] to-[#002D62] text-white">
-                  <span className="text-[10px] text-[#00B4D8] font-bold uppercase tracking-wider block">
+                  <span className="text-[10px] text-[#7DD3FC] font-bold uppercase tracking-wider block">
                     SỐ TIỀN THANH TOÁN HỢP ĐỒNG MỖI THÁNG (KỲ ĐẦU TIÊN):
                   </span>
                   <div className="text-3xl sm:text-4xl font-extrabold mt-1 text-white">
@@ -436,17 +436,17 @@ export default function Finance({
                 {/* Overall Summary Stats */}
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 text-xs">
                   <div className="p-3 bg-slate-50 rounded-xl border border-slate-100">
-                    <span className="text-slate-400 block text-[11px]">Tiền trả trước ({downPercent}%):</span>
+                    <span className="text-slate-500 block text-[11px]">Tiền trả trước ({downPercent}%):</span>
                     <strong className="text-slate-800 text-sm">{formatVND(downAmount)}</strong>
                   </div>
 
                   <div className="p-3 bg-slate-50 rounded-xl border border-slate-100">
-                    <span className="text-slate-400 block text-[11px]">Tổng tiền lãi ước tính:</span>
+                    <span className="text-slate-500 block text-[11px]">Tổng tiền lãi ước tính:</span>
                     <strong className="text-slate-800 text-sm">{formatVND(result.totalInterestVnd)}</strong>
                   </div>
 
                   <div className="p-3 bg-slate-50 rounded-xl border border-slate-100 col-span-2 sm:col-span-1">
-                    <span className="text-slate-400 block text-[11px]">Tổng số tiền gốc + lãi + phí:</span>
+                    <span className="text-slate-500 block text-[11px]">Tổng số tiền gốc + lãi + phí:</span>
                     <strong className="text-[#003F87] text-sm">{formatVND(result.totalPaymentVnd)}</strong>
                   </div>
                 </div>
@@ -482,17 +482,17 @@ export default function Finance({
                 {/* Schedule Table Preview */}
                 <div>
                   <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-                    <h4 className="text-xs font-bold text-[#003F87] uppercase tracking-wider">
+                    <h2 className="text-xs font-bold text-[#003F87] uppercase tracking-wider">
                       {showFullSchedule
                         ? `Toàn bộ lịch trả góp ${result.schedule.length} tháng:`
                         : "Lịch trả góp 12 tháng đầu tiên:"}
-                    </h4>
+                    </h2>
                     <div className="flex flex-wrap items-center gap-3">
                       {result.schedule.length > 12 && (
                         <button
                           type="button"
                           onClick={() => setShowFullSchedule((v) => !v)}
-                          className="flex items-center gap-1 text-[11px] font-semibold text-[#003F87] hover:underline"
+                          className="inline-flex min-h-9 items-center gap-1 text-[11px] font-semibold text-[#003F87] hover:underline"
                         >
                           {showFullSchedule ? (
                             <>Thu gọn <ChevronUp className="h-3 w-3" /></>
@@ -504,7 +504,7 @@ export default function Finance({
                       <button
                         type="button"
                         onClick={downloadScheduleCsv}
-                        className="text-[11px] font-semibold text-[#003F87] hover:underline"
+                        className="inline-flex min-h-9 items-center text-[11px] font-semibold text-[#003F87] hover:underline"
                       >
                         Tải CSV lịch trả nợ
                       </button>
@@ -538,16 +538,16 @@ export default function Finance({
                       </tbody>
                     </table>
                   </div>
-                  <span className="text-[11px] text-slate-400 mt-2 block italic">
+                  <span className="text-[11px] text-slate-500 mt-2 block italic">
                     {result.disclaimer || DISCLAIMER_FALLBACK_VI}
                   </span>
                 </div>
 
                 {result.comparison && (
                   <div>
-                    <h4 className="text-xs font-bold text-[#003F87] uppercase tracking-wider mb-3">
+                    <h2 className="text-xs font-bold text-[#003F87] uppercase tracking-wider mb-3">
                       So sánh phương thức trả nợ (cùng số tiền vay, lãi suất, kỳ hạn; chưa gồm trả trước hạn)
-                    </h4>
+                    </h2>
                     <div className="overflow-x-auto rounded-xl border border-slate-200">
                       <table className="w-full min-w-[520px] text-left text-xs">
                         <thead className="bg-slate-50 border-b border-slate-200">
@@ -604,7 +604,7 @@ export default function Finance({
                 </div>
               </div>
             ) : (
-              <div className="py-20 text-center text-slate-400">
+              <div className="py-20 text-center text-slate-500">
                 <Loader2 className="w-9 h-9 animate-spin text-[#0066CC] mx-auto" />
                 <p className="mt-2 text-xs">Đang tính toán bảng lịch trả nợ...</p>
               </div>

@@ -181,7 +181,7 @@ export default function ChargingPage() {
               </ul>
             </div>
             <div className="pt-4 border-t border-slate-100 flex items-center justify-between text-xs">
-              <span className="text-slate-400">Vị trí</span>
+              <span className="text-slate-500">Vị trí</span>
               <span className="font-bold text-slate-800">Hầm chung cư, văn phòng</span>
             </div>
           </div>
@@ -202,7 +202,7 @@ export default function ChargingPage() {
               </ul>
             </div>
             <div className="pt-4 border-t border-slate-100 flex items-center justify-between text-xs">
-              <span className="text-slate-400">Vị trí</span>
+              <span className="text-slate-500">Vị trí</span>
               <span className="font-bold text-slate-800">TTTM, bãi đỗ xe đô thị</span>
             </div>
           </div>
@@ -223,7 +223,7 @@ export default function ChargingPage() {
               </ul>
             </div>
             <div className="pt-4 border-t border-slate-100 flex items-center justify-between text-xs">
-              <span className="text-slate-400">Vị trí</span>
+              <span className="text-slate-500">Vị trí</span>
               <span className="font-bold text-slate-800">Trạm dịch vụ, bến xe</span>
             </div>
           </div>
@@ -305,7 +305,7 @@ export default function ChargingPage() {
                   onChange={(e) => setKmPerMonth(Number(e.target.value))}
                   className="w-full accent-[#0066CC] cursor-pointer"
                 />
-                <div className="flex justify-between text-[11px] text-slate-400 mt-1">
+                <div className="flex justify-between text-[11px] text-slate-500 mt-1">
                   <span>500 km</span>
                   <span>2.000 km</span>
                   <span>5.000 km</span>
@@ -339,7 +339,7 @@ export default function ChargingPage() {
                 </div>
                 <div className="flex justify-between items-center">
                   <span className="text-slate-300">Chi phí đổ xăng xe cùng cỡ:</span>
-                  <span className="font-bold line-through text-slate-400 tabular-nums">{gasCost.toLocaleString("vi-VN")} ₫</span>
+                  <span className="font-bold line-through text-slate-500 tabular-nums">{gasCost.toLocaleString("vi-VN")} ₫</span>
                 </div>
               </div>
 

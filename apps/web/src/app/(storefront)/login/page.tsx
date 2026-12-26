@@ -136,26 +136,28 @@ export default function Login() {
         <div className="grid grid-cols-2 rounded-full bg-slate-100 p-1 text-xs font-semibold">
           <button
             type="button"
+            aria-pressed={mode === "login"}
             onClick={() => {
               setMode("login");
               setError("");
               setMsg("");
             }}
             className={`py-2 rounded-full transition-all cursor-pointer ${
-              mode === "login" ? "bg-white text-slate-950 shadow-sm" : "text-slate-500 hover:text-slate-700"
+              mode === "login" ? "bg-white text-slate-950 shadow-sm" : "text-slate-600 hover:text-slate-900"
             }`}
           >
             Đăng nhập
           </button>
           <button
             type="button"
+            aria-pressed={mode === "register"}
             onClick={() => {
               setMode("register");
               setError("");
               setMsg("");
             }}
             className={`py-2 rounded-full transition-all cursor-pointer ${
-              mode === "register" ? "bg-white text-slate-950 shadow-sm" : "text-slate-500 hover:text-slate-700"
+              mode === "register" ? "bg-white text-slate-950 shadow-sm" : "text-slate-600 hover:text-slate-900"
             }`}
           >
             Đăng ký mới
@@ -216,7 +218,7 @@ export default function Login() {
                 <label htmlFor="login-password" className="block text-slate-700 font-semibold">
                   {mode === "reset" ? "Mật khẩu mới" : "Mật khẩu"}{" "}
                   {(mode === "register" || mode === "reset") && (
-                    <span className="font-normal text-slate-400">(tối thiểu 8 ký tự)</span>
+                    <span className="font-normal text-slate-500">(tối thiểu 8 ký tự)</span>
                   )}
                 </label>
                 {mode === "login" && (
@@ -248,7 +250,7 @@ export default function Login() {
                   type="button"
                   onClick={() => setShowPassword((prev) => !prev)}
                   aria-label={showPassword ? "Ẩn mật khẩu" : "Hiện mật khẩu"}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-700 cursor-pointer"
                 >
                   {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>

@@ -40,7 +40,7 @@ export function ColorSwatch({ variant, hex, name, surchargeVnd, selected, onSele
       >
         <span className="h-3.5 w-3.5 rounded-full border border-slate-300" style={{ backgroundColor: hex }} />
         <span>{displayName}</span>
-        {surchargeVnd !== "0" && <span className="text-slate-400 font-normal">+{formatVND(surchargeVnd)}</span>}
+        {surchargeVnd !== "0" && <span className="text-slate-500 font-normal">+{formatVND(surchargeVnd)}</span>}
       </button>
     );
   }
@@ -51,9 +51,9 @@ export function ColorSwatch({ variant, hex, name, surchargeVnd, selected, onSele
       aria-label={label}
       aria-pressed={selected}
       onClick={onSelect}
-      className={`flex h-11 w-11 items-center justify-center rounded-full transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF1B2D] focus-visible:ring-offset-2 ${
+      className={`flex h-11 w-11 items-center justify-center rounded-full transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D01828] focus-visible:ring-offset-2 ${
         selected
-          ? "scale-110 ring-2 ring-[#FF1B2D] ring-offset-4 ring-offset-[#F2F2F2]"
+          ? "scale-110 ring-2 ring-[#D01828] ring-offset-4 ring-offset-[#F2F2F2]"
           : "ring-1 ring-black/15 hover:scale-105"
       }`}
       style={{ backgroundColor: hex }}

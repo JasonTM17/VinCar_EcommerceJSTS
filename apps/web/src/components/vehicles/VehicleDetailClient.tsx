@@ -119,13 +119,13 @@ export function VehicleDetailClient({ vehicle }: VehicleDetailClientProps) {
     <div className="min-h-screen overflow-x-clip bg-[#FAFAFA] text-[#111111]">
       <section className="relative bg-[#FAFAFA] px-4 pb-12 pt-24 sm:px-6 lg:px-8 lg:pb-16 lg:pt-28">
         <div className="mx-auto max-w-[1280px]">
-          <Link href="/vehicles" className="mb-6 inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.18em] text-[#666666] hover:text-[#FF1B2D]">
+          <Link href="/vehicles" className="-my-1 mb-4 inline-flex min-h-9 items-center gap-2 py-1.5 text-[11px] font-bold uppercase tracking-[0.18em] text-[#666666] hover:text-[#D01828]">
             <ArrowLeft className="h-3.5 w-3.5" />
             Danh mục
           </Link>
           <div className="relative grid grid-cols-1 items-center gap-8 lg:grid-cols-12 lg:gap-6">
             <div className="pointer-events-none absolute -top-6 left-0 z-10 hidden select-none lg:block">
-              <span className="text-[120px] font-extrabold leading-none tracking-[-0.04em] text-[#E2E2E2]">01</span>
+              <span aria-hidden="true" className="text-[120px] font-extrabold leading-none tracking-[-0.04em] text-[#E2E2E2]">01</span>
             </div>
             <div className="relative flex items-center justify-center py-6 lg:col-span-7 lg:py-10">
               <div className="mx-auto flex h-[280px] w-[70%] max-w-[360px] flex-col bg-[#EAEAEA] p-5 sm:h-[380px] lg:h-[440px]" aria-hidden="true">
@@ -147,7 +147,7 @@ export function VehicleDetailClient({ vehicle }: VehicleDetailClientProps) {
               </div>
             </div>
             <div className="relative z-20 lg:col-span-5 lg:pl-4">
-              <p className="mb-4 text-[11px] font-bold uppercase tracking-[0.22em] text-[#FF1B2D]">{eyebrow}</p>
+              <p className="mb-4 text-[11px] font-bold uppercase tracking-[0.22em] text-[#D01828]">{eyebrow}</p>
               <h1 className="text-4xl uppercase leading-[1.06] tracking-[-0.02em] text-[#111111] sm:text-5xl xl:text-[56px]">
                 <span className="block font-extrabold">{displayName}</span>
                 <span className="mt-1 block font-light">{activeTrim?.name ?? vehicle.category}</span>
@@ -156,7 +156,7 @@ export function VehicleDetailClient({ vehicle }: VehicleDetailClientProps) {
               <div className="mt-8 flex flex-wrap items-center gap-4">
                 <Link
                   href={`/test-drive?model=${vehicle.slug}`}
-                  className="inline-flex items-center gap-4 rounded-full bg-[#FF1B2D] px-8 py-4 text-xs font-bold uppercase tracking-[0.14em] text-white shadow-[0_14px_30px_-10px_rgba(255,27,45,0.55)] transition hover:-translate-y-0.5 hover:bg-[#D91122]"
+                  className="inline-flex items-center gap-4 rounded-full bg-[#D01828] px-8 py-4 text-xs font-bold uppercase tracking-[0.14em] text-white shadow-[0_14px_30px_-10px_rgba(208,24,40,0.55)] transition hover:-translate-y-0.5 hover:bg-[#D91122]"
                 >
                   Đặt lái thử
                   <ArrowRight className="h-4 w-4" />
@@ -164,7 +164,7 @@ export function VehicleDetailClient({ vehicle }: VehicleDetailClientProps) {
                 <SaveVehicleButton slug={vehicle.slug} />
                 <Link
                   href={`/compare?models=${vehicle.slug}`}
-                  className="text-xs font-bold uppercase tracking-[0.1em] text-[#111111] underline-offset-4 transition hover:text-[#FF1B2D] hover:underline"
+                  className="inline-flex min-h-9 items-center text-xs font-bold uppercase tracking-[0.1em] text-[#111111] underline-offset-4 transition hover:text-[#D01828] hover:underline"
                 >
                   So sánh xe
                 </Link>
@@ -176,7 +176,7 @@ export function VehicleDetailClient({ vehicle }: VehicleDetailClientProps) {
                 {hasInteractiveModel ? (
                   <a
                     href="#configurator"
-                    className="text-xs font-bold uppercase tracking-[0.1em] text-[#FF1B2D] underline-offset-4 transition hover:underline"
+                    className="inline-flex min-h-9 items-center text-xs font-bold uppercase tracking-[0.1em] text-[#D01828] underline-offset-4 transition hover:underline"
                   >
                     {sketchfabEmbed ? "Xem mô hình 3D Sketchfab" : "Xem mô hình 3D theo màu"}
                   </a>
@@ -192,7 +192,7 @@ export function VehicleDetailClient({ vehicle }: VehicleDetailClientProps) {
             <div className="flex flex-wrap items-center gap-6 md:col-span-6 md:justify-center sm:gap-8">
               {heroStats.map((stat) => (
                 <div key={stat.label} className="flex items-center gap-4">
-                  <span className="h-10 w-[1.5px] bg-[#FF1B2D]" aria-hidden="true" />
+                  <span className="h-10 w-[1.5px] bg-[#D01828]" aria-hidden="true" />
                   <div>
                     <p className="text-xl font-extrabold tabular-nums leading-none text-[#111111] sm:text-2xl">{stat.value}</p>
                     <p className="mt-1.5 text-[11px] font-medium uppercase tracking-[0.08em] text-[#666666]">{stat.label}</p>
@@ -201,13 +201,13 @@ export function VehicleDetailClient({ vehicle }: VehicleDetailClientProps) {
               ))}
             </div>
             <div className="flex items-center gap-3 md:col-span-3 md:justify-end">
-              <button type="button" onClick={() => cycleColor(-1)} aria-label="Màu xe trước" className="flex h-9 w-9 items-center justify-center rounded-full border border-black/15 bg-white transition hover:border-[#FF1B2D] hover:text-[#FF1B2D]">
+              <button type="button" onClick={() => cycleColor(-1)} aria-label="Màu xe trước" className="flex h-9 w-9 items-center justify-center rounded-full border border-black/15 bg-white transition hover:border-[#D01828] hover:text-[#D01828]">
                 <ChevronLeft className="h-4 w-4" />
               </button>
               <span className="min-w-[46px] text-center text-sm font-bold tabular-nums tracking-[0.14em]">
                 {colors.length ? colorIndex + 1 : 0}/{Math.max(colors.length, 1)}
               </span>
-              <button type="button" onClick={() => cycleColor(1)} aria-label="Màu xe tiếp theo" className="flex h-9 w-9 items-center justify-center rounded-full border border-black/15 bg-white transition hover:border-[#FF1B2D] hover:text-[#FF1B2D]">
+              <button type="button" onClick={() => cycleColor(1)} aria-label="Màu xe tiếp theo" className="flex h-9 w-9 items-center justify-center rounded-full border border-black/15 bg-white transition hover:border-[#D01828] hover:text-[#D01828]">
                 <ChevronRight className="h-4 w-4" />
               </button>
             </div>
@@ -218,9 +218,9 @@ export function VehicleDetailClient({ vehicle }: VehicleDetailClientProps) {
       <section className="border-t border-black/[0.04] bg-white px-4 py-20 sm:px-6 lg:px-8 lg:py-28">
         <div className="mx-auto grid max-w-[1280px] grid-cols-1 items-center gap-10 lg:grid-cols-12 lg:gap-12">
           <div className="relative z-10 pt-8 lg:col-span-5">
-            <span className="absolute -left-2 -top-4 z-0 text-[88px] font-extrabold leading-none tracking-[-0.04em] text-[#E2E2E2] sm:text-[120px]">02</span>
+            <span aria-hidden="true" className="absolute -left-2 -top-4 z-0 text-[88px] font-extrabold leading-none tracking-[-0.04em] text-[#E2E2E2] sm:text-[120px]">02</span>
             <div className="relative z-10 pl-4 sm:pl-8">
-              <p className="mb-3 text-[11px] font-bold uppercase tracking-[0.22em] text-[#FF1B2D]">Hiệu năng vận hành</p>
+              <p className="mb-3 text-[11px] font-bold uppercase tracking-[0.22em] text-[#D01828]">Hiệu năng vận hành</p>
               <h2 className="text-2xl uppercase leading-[1.18] tracking-[-0.015em] text-[#111111] sm:text-3xl lg:text-[34px]">
                 <span className="block font-extrabold">Truyền động</span>
                 <span className="mt-1 block font-light">điện thông minh</span>
@@ -248,9 +248,9 @@ export function VehicleDetailClient({ vehicle }: VehicleDetailClientProps) {
       <section id="configurator" className="scroll-mt-24 border-t border-black/[0.04] bg-[#F2F2F2] px-4 py-20 sm:px-6 lg:px-8 lg:py-28">
         <div className="mx-auto max-w-[1280px]">
           <div className="relative mb-12 pt-8">
-            <span className="pointer-events-none absolute -left-2 -top-4 z-0 select-none text-[88px] font-extrabold leading-[0.88] tracking-[-0.04em] text-[#E2E2E2] sm:text-[120px]">03</span>
+            <span aria-hidden="true" className="pointer-events-none absolute -left-2 -top-4 z-0 select-none text-[88px] font-extrabold leading-[0.88] tracking-[-0.04em] text-[#E2E2E2] sm:text-[120px]">03</span>
             <div className="relative z-10 pl-4 sm:pl-8">
-              <p className="mb-3 text-[11px] font-bold uppercase tracking-[0.22em] text-[#FF1B2D]">Cấu hình cá nhân hóa</p>
+              <p className="mb-3 text-[11px] font-bold uppercase tracking-[0.22em] text-[#D01828]">Cấu hình cá nhân hóa</p>
               <h2 className="text-2xl uppercase leading-[1.15] tracking-[-0.015em] text-[#111111] sm:text-3xl lg:text-[36px]">
                 <span className="font-extrabold">Chọn phiên bản </span>
                 <span className="font-light">& màu ngoại thất</span>
@@ -293,7 +293,7 @@ export function VehicleDetailClient({ vehicle }: VehicleDetailClientProps) {
                         }}
                         className={`rounded-[18px] p-4 text-left transition ${
                           selected
-                            ? "bg-white shadow-[0_14px_30px_-12px_rgba(255,27,45,0.28)] ring-2 ring-[#FF1B2D]"
+                            ? "bg-white shadow-[0_14px_30px_-12px_rgba(208,24,40,0.28)] ring-2 ring-[#D01828]"
                             : "bg-white/75 shadow-[0_6px_20px_-10px_rgba(0,0,0,0.06)] ring-1 ring-black/[0.06] hover:bg-white"
                         }`}
                       >
@@ -322,8 +322,8 @@ export function VehicleDetailClient({ vehicle }: VehicleDetailClientProps) {
                           aria-pressed={selected}
                           title={`${getDisplayColorName(color.name)}${color.surchargeVnd !== "0" ? ` (+${formatVND(color.surchargeVnd)})` : ""}`}
                           onClick={() => selectColor(color.id)}
-                          className={`flex h-11 w-11 items-center justify-center rounded-full transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF1B2D] focus-visible:ring-offset-2 ${
-                            selected ? "scale-110 ring-2 ring-[#FF1B2D] ring-offset-4 ring-offset-[#F2F2F2]" : "ring-1 ring-black/15 hover:scale-105"
+                          className={`flex h-11 w-11 items-center justify-center rounded-full transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D01828] focus-visible:ring-offset-2 ${
+                            selected ? "scale-110 ring-2 ring-[#D01828] ring-offset-4 ring-offset-[#F2F2F2]" : "ring-1 ring-black/15 hover:scale-105"
                           }`}
                           style={{ backgroundColor: color.hex }}
                         >
@@ -336,7 +336,7 @@ export function VehicleDetailClient({ vehicle }: VehicleDetailClientProps) {
               )}
               <div className="flex flex-wrap items-center justify-between gap-4 pt-2">
                 <div>
-                  <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-[#FF1B2D]">Giá niêm yết cấu hình</p>
+                  <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-[#D01828]">Giá niêm yết cấu hình</p>
                   <p className="mt-1 text-3xl font-extrabold tabular-nums sm:text-4xl">{formatVND(totalPrice.toString())}</p>
                 </div>
                 <Link
@@ -345,7 +345,7 @@ export function VehicleDetailClient({ vehicle }: VehicleDetailClientProps) {
                     trimId: activeTrim?.id ?? "",
                     colorId: activeColor?.id,
                   })}`}
-                  className="inline-flex items-center gap-4 rounded-full bg-[#FF1B2D] px-8 py-4 text-xs font-bold uppercase tracking-[0.14em] text-white shadow-[0_14px_30px_-10px_rgba(255,27,45,0.48)] hover:bg-[#D91122]"
+                  className="inline-flex items-center gap-4 rounded-full bg-[#D01828] px-8 py-4 text-xs font-bold uppercase tracking-[0.14em] text-white shadow-[0_14px_30px_-10px_rgba(208,24,40,0.48)] hover:bg-[#D91122]"
                 >
                   Đặt cọc giữ chỗ
                   <ArrowRight className="h-4 w-4" />
@@ -379,7 +379,7 @@ export function VehicleDetailClient({ vehicle }: VehicleDetailClientProps) {
               <div className="grid grid-cols-1 gap-8 md:grid-cols-2">
                 {specSections.map((section) => (
                   <div key={section.id}>
-                    <h3 className="border-b border-black/10 pb-3 text-xs font-bold uppercase tracking-[0.16em] text-[#FF1B2D]">{section.title}</h3>
+                    <h3 className="border-b border-black/10 pb-3 text-xs font-bold uppercase tracking-[0.16em] text-[#D01828]">{section.title}</h3>
                     <dl className="mt-4 space-y-3">
                       {section.rows.map((row) => (
                         <div key={row.label} className="flex justify-between gap-4 text-xs">

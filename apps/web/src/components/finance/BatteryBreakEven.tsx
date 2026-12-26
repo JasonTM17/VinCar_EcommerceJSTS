@@ -146,7 +146,7 @@ export function BatteryBreakEven({ className = "" }: { className?: string }) {
             }`}
           >
             <div className="text-xs font-bold">{item.name}</div>
-            <div className={`text-[10px] mt-0.5 ${selectedPlanId === item.id ? "text-blue-200" : "text-slate-400"}`}>
+            <div className={`text-[10px] mt-0.5 ${selectedPlanId === item.id ? "text-blue-200" : "text-slate-500"}`}>
               {rangeLabel(item)}
             </div>
             <div className={`text-[10px] mt-1 font-semibold ${selectedPlanId === item.id ? "text-white" : "text-slate-600"}`}>
@@ -174,7 +174,7 @@ export function BatteryBreakEven({ className = "" }: { className?: string }) {
           onChange={(e) => setYears(Number(e.target.value))}
           className="w-full accent-[#003F87]"
         />
-        <div className="flex justify-between text-[10px] text-slate-400 mt-1">
+        <div className="flex justify-between text-[10px] text-slate-500 mt-1">
           <span>1 năm</span>
           <span>5 năm</span>
           <span>10 năm</span>
@@ -200,11 +200,11 @@ export function BatteryBreakEven({ className = "" }: { className?: string }) {
         </div>
         <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-4">
           <div className="flex items-center gap-2 mb-2">
-            <Battery className="h-4 w-4 text-emerald-600" />
+            <Battery className="h-4 w-4 text-emerald-700" />
             <span className="text-xs font-bold text-emerald-800">Mua đứt pin</span>
           </div>
           <div className="text-2xl font-extrabold text-emerald-900">{formatVND(plan.batteryValueVnd)}</div>
-          <p className="text-[11px] text-emerald-600 mt-1">Trả một lần khi mua xe</p>
+          <p className="text-[11px] text-emerald-700 mt-1">Trả một lần khi mua xe</p>
           <ul className="mt-3 space-y-1 text-[11px] text-slate-600">
             <li>• Sở hữu trọn vẹn, không phí định kỳ</li>
             <li>• Pin vẫn bảo hành 10 năm / 200.000 km</li>
@@ -221,7 +221,7 @@ export function BatteryBreakEven({ className = "" }: { className?: string }) {
         </p>
       </div>
 
-      <p className="text-[11px] text-slate-400 mt-4 italic">
+      <p className="text-[11px] text-slate-500 mt-4 italic">
         Dữ liệu lấy trực tiếp từ các gói pin ACTIVE trên API; phí thuê pin không nằm trong tổng chi phí lăn bánh một lần. Kết quả chỉ mang tính tham khảo.
       </p>
     </div>

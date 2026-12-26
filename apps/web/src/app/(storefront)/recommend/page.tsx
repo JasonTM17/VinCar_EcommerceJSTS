@@ -131,7 +131,7 @@ export default function RecommendPage() {
             placeholder="Ví dụ: Tôi cần một chiếc xe SUV điện 5 chỗ cho gia đình, thường xuyên đi lại giữa Hà Nội và Hải Phòng, ngân sách khoảng 800 - 900 triệu..."
             className="w-full resize-y rounded-xl border border-slate-300 bg-slate-50 px-4 py-3 text-xs sm:text-sm leading-6 text-slate-800 outline-none transition focus:border-[#003F87] focus:ring-2 focus:ring-[#003F87]/15"
           />
-          <div className="mt-2 flex flex-wrap justify-between gap-2 text-[11px] text-slate-400">
+          <div className="mt-2 flex flex-wrap justify-between gap-2 text-[11px] text-slate-500">
             <span>
               {voice.listening
                 ? voiceInterim
@@ -141,9 +141,9 @@ export default function RecommendPage() {
             </span>
             <span>{need.length}/600 ký tự</span>
           </div>
-          {voice.error ? <p className="mt-1 text-[11px] font-medium text-red-600">{voice.error}</p> : null}
+          {voice.error ? <p role="alert" className="mt-1 text-[11px] font-medium text-red-700">{voice.error}</p> : null}
           {voiceTruncated ? (
-            <p className="mt-1 text-[11px] font-medium text-amber-600">Giọng nói bị cắt ở 600 ký tự — phần thừa không được gửi đi.</p>
+            <p className="mt-1 text-[11px] font-medium text-amber-800">Giọng nói bị cắt ở 600 ký tự — phần thừa không được gửi đi.</p>
           ) : null}
 
           <div className="mt-5 flex items-center justify-end gap-2">
@@ -157,7 +157,7 @@ export default function RecommendPage() {
                 title={voice.listening ? "Dừng ghi âm" : "Nhấn rồi nói nhu cầu xe — AI sẽ tự tìm"}
                 className={`inline-flex min-h-11 items-center gap-2 rounded-full border px-5 py-3 text-xs font-semibold transition-all disabled:opacity-60 cursor-pointer ${
                   voice.listening
-                    ? "border-red-300 bg-red-50 text-red-600 animate-pulse"
+                    ? "border-red-300 bg-red-50 text-red-700 animate-pulse"
                     : "border-slate-300 bg-white text-slate-700 hover:border-[#003F87] hover:text-[#003F87]"
                 }`}
               >
@@ -235,17 +235,17 @@ export default function RecommendPage() {
 
                     <div className="grid grid-cols-2 gap-2 text-xs text-slate-700 mb-4">
                       <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-100">
-                        <span className="text-slate-400 block text-[10px]">Tầm hoạt động:</span>
+                        <span className="text-slate-500 block text-[10px]">Tầm hoạt động:</span>
                         <strong className="text-slate-800">{vehicle.trim.rangeKm} km</strong>
                       </div>
                       <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-100">
-                        <span className="text-slate-400 block text-[10px]">Hệ truyền động:</span>
+                        <span className="text-slate-500 block text-[10px]">Hệ truyền động:</span>
                         <strong className="text-slate-800">{powertrainLabelVi(vehicle.powertrain)}</strong>
                       </div>
                     </div>
 
                     <div className="space-y-1 mb-6">
-                      <span className="text-[10px] text-slate-400 block uppercase font-bold">Điểm tương thích:</span>
+                      <span className="text-[10px] text-slate-500 block uppercase font-bold">Điểm tương thích:</span>
                       <div className="flex flex-wrap gap-1.5">
                         {vehicle.reasonCodes.map((reason) => (
                           <span

@@ -102,25 +102,25 @@ export function HomeCostCalculator() {
           <h2 className="font-display text-4xl lg:text-5xl text-slate-950 font-medium mt-2 leading-tight">
             Dự toán lăn bánh &amp; Trả góp
           </h2>
-          <p className="text-sm text-slate-600 font-light leading-relaxed mt-4">
+          <p className="text-sm text-slate-700 font-light leading-relaxed mt-4">
             Tính toán tức thì tổng chi phí lăn bánh theo khu vực đăng ký biển số và phương án trả góp ưu đãi từ các ngân hàng đối tác.
           </p>
 
           <div className="mt-8 bg-[#F7F7F7] rounded-2xl p-6 border border-slate-200 space-y-3 text-xs">
             <div className="flex justify-between">
-              <span className="text-slate-500">Mẫu xe đang chọn:</span>
+              <span className="text-slate-700">Mẫu xe đang chọn:</span>
               <span className="font-semibold text-slate-950">{selectedModel.displayName}</span>
             </div>
             <div className="flex justify-between">
-              <span className="text-slate-500">Giá xe niêm yết (VAT):</span>
+              <span className="text-slate-700">Giá xe niêm yết (VAT):</span>
               <span className="font-semibold text-slate-950">{priceLabel}</span>
             </div>
             <div className="flex justify-between">
-              <span className="text-slate-500">Lệ phí trước bạ (Xe điện):</span>
-              <span className="font-semibold text-emerald-600">0 VNĐ (Miễn 100%)</span>
+              <span className="text-slate-700">Lệ phí trước bạ (Xe điện):</span>
+              <span className="font-semibold text-emerald-700">0 VNĐ (Miễn 100%)</span>
             </div>
             <div className="flex justify-between">
-              <span className="text-slate-500">Phí đăng ký &amp; lưu hành ({selectedCity.name}):</span>
+              <span className="text-slate-700">Phí đăng ký &amp; lưu hành ({selectedCity.name}):</span>
               <span className="font-semibold text-slate-950">{formatVND(selectedCity.plateFee)}</span>
             </div>
             <div className="flex justify-between pt-3 border-t border-slate-200 text-sm">
@@ -132,7 +132,7 @@ export function HomeCostCalculator() {
 
         <div className="lg:col-span-7 bg-[#FAFAFA] text-slate-900 rounded-3xl p-8 lg:p-10 shadow-sm border border-slate-200 space-y-7">
           <div>
-            <label className="block text-xs uppercase tracking-wider text-slate-500 font-semibold mb-2.5">
+            <label className="block text-xs uppercase tracking-wider text-slate-700 font-semibold mb-2.5">
               Chọn dòng xe điện dự toán
             </label>
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
@@ -162,7 +162,7 @@ export function HomeCostCalculator() {
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label htmlFor="cost-city" className="block text-xs uppercase tracking-wider text-slate-500 font-semibold mb-2">
+              <label htmlFor="cost-city" className="block text-xs uppercase tracking-wider text-slate-700 font-semibold mb-2">
                 Khu vực đăng ký biển số
               </label>
               <select
@@ -180,7 +180,7 @@ export function HomeCostCalculator() {
             </div>
 
             <div>
-              <div className="flex justify-between text-xs uppercase tracking-wider text-slate-500 font-semibold mb-2">
+              <div className="flex justify-between text-xs uppercase tracking-wider text-slate-700 font-semibold mb-2">
                 <span>Thời hạn vay</span>
                 <span className="text-[#0066CC]">{years} năm ({years * 12} tháng)</span>
               </div>
@@ -198,7 +198,7 @@ export function HomeCostCalculator() {
           </div>
 
           <div>
-            <div className="flex justify-between text-xs uppercase tracking-wider text-slate-500 font-semibold mb-2">
+            <div className="flex justify-between text-xs uppercase tracking-wider text-slate-700 font-semibold mb-2">
               <span>Tỷ lệ trả trước</span>
               <span className="text-[#0066CC] font-bold">
                 {prepaidPercent}% ({prepaidAmount !== null ? formatVND(prepaidAmount) : "—"})

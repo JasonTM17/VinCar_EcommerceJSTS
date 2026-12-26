@@ -47,7 +47,7 @@ export function NewsletterSubscribe() {
 
   return (
     <div>
-      <h4 className="text-sm font-semibold text-white tracking-wide mb-2">Bản tin Lạc Việt EV</h4>
+      <h2 className="text-sm font-semibold text-white tracking-wide mb-2">Bản tin Lạc Việt EV</h2>
       <p className="text-xs text-slate-400 mb-3 max-w-md">
         Nhận thông tin ưu đãi, lịch mở bán và sự kiện lái thử mới nhất.
       </p>

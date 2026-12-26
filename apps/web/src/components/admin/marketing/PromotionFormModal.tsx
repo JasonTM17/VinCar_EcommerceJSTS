@@ -379,7 +379,7 @@ export function PromotionFormModal({ open, mode, initial, models, catalogReady, 
       onCancel={() => {
         if (!busy) onClose();
       }}
-      maskClosable={!busy}
+      mask={{ closable: !busy }}
       width={840}
     >
       {formError && <Alert type="error" showIcon title={formError} style={{ marginBottom: 16 }} />}

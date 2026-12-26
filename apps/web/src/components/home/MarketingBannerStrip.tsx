@@ -69,7 +69,7 @@ function BannerCard({ banner, linkUrl }: { banner: Banner; linkUrl: string | nul
         </div>
       )}
       <div className="p-5 sm:p-6">
-        <h3 className="font-display text-xl font-medium text-slate-950">{banner.title}</h3>
+        <h2 className="font-display text-xl font-medium text-slate-950">{banner.title}</h2>
         {banner.subtitle && (
           <p className="mt-1.5 text-xs sm:text-sm leading-relaxed text-slate-600">{banner.subtitle}</p>
         )}

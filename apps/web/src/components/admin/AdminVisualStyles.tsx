@@ -98,6 +98,9 @@ const ADMIN_COMMAND_CSS = `
   box-shadow: 0 0 0 3px rgba(59, 157, 255, 0.2);
   background: rgba(1, 15, 31, 0.86);
 }
+.admin-shell-search:focus-visible {
+  outline: none;
+}
 
 .admin-icon-button,
 .admin-ghost-button,
@@ -170,18 +173,13 @@ const ADMIN_COMMAND_CSS = `
 }
 
 .admin-kpi-value {
-  font-size: 28px;
-  line-height: 36px;
+  font-size: clamp(19px, 1.55vw, 28px);
+  line-height: 1.25;
   letter-spacing: -0.02em;
   font-weight: 600;
   color: var(--admin-on-surface);
   font-variant-numeric: lining-nums tabular-nums;
-}
-@media (min-width: 640px) {
-  .admin-kpi-value {
-    font-size: 34px;
-    line-height: 42px;
-  }
+  white-space: nowrap;
 }
 
 /* antd composition layer — tokens in Providers.tsx set the base theme; these
@@ -242,6 +240,16 @@ const ADMIN_COMMAND_CSS = `
 }
 .admin-command .ant-typography {
   color: inherit;
+}
+/* Page titles now use h2 and section subheads h3 for a sequential outline
+   under the shell's h1; keep the compact command-centre type scale. */
+.admin-command h2.ant-typography {
+  font-size: 24px;
+  line-height: 32px;
+}
+.admin-command h3.ant-typography {
+  font-size: 16px;
+  line-height: 24px;
 }
 .admin-command .ant-statistic-title {
   color: var(--admin-on-surface-variant);
@@ -352,6 +360,14 @@ const ADMIN_COMMAND_CSS = `
 }
 .admin-command .ant-progress-text {
   color: var(--admin-on-surface-variant) !important;
+}
+/* antd's white switch label fails contrast on the blue/grey track; the dark
+   ink matches the primary button treatment and passes AA on both states. */
+.admin-command .ant-switch .ant-switch-inner,
+.admin-command .ant-switch .ant-switch-inner-checked,
+.admin-command .ant-switch .ant-switch-inner-unchecked {
+  color: #001c38 !important;
+  font-weight: 700;
 }
 
 .admin-command .ant-table-wrapper .ant-table,
@@ -492,7 +508,7 @@ const ADMIN_COMMAND_CSS = `
 .admin-command button:focus-visible,
 .admin-command input:focus-visible,
 .admin-command select:focus-visible,
-.admin-command [tabindex]:focus-visible {
+.admin-command [tabindex]:not([tabindex="-1"]):focus-visible {
   outline: 2px solid #3b9dff;
   outline-offset: 2px;
 }

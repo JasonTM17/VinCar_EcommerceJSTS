@@ -16,7 +16,7 @@ export function SaveVehicleButton({ slug }: { slug: string }) {
 
   if (!isLoggedIn) {
     return (
-      <Link href="/login" className="text-xs font-bold uppercase tracking-[0.12em] text-[#111111] underline">
+      <Link href="/login" className="inline-flex min-h-9 items-center text-xs font-bold uppercase tracking-[0.12em] text-[#111111] underline">
         Đăng nhập để lưu xe
       </Link>
     );

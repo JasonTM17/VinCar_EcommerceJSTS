@@ -26,7 +26,7 @@ export function ReviewList({ reviews, loading, ownReviewIds, onEditOwn, onDelete
     <div className="relative min-h-[240px] overflow-hidden rounded-[24px] bg-white shadow-[0_18px_48px_-22px_rgba(0,0,0,0.08)]">
       {loading ? (
         <div className="absolute inset-0 z-10 flex items-center justify-center bg-white/75" aria-live="polite">
-          <Loader2 className="h-6 w-6 animate-spin text-[#FF1B2D]" aria-hidden="true" />
+          <Loader2 className="h-6 w-6 animate-spin text-[#D01828]" aria-hidden="true" />
           <span className="sr-only">Đang tải đánh giá</span>
         </div>
       ) : null}
@@ -48,7 +48,7 @@ export function ReviewList({ reviews, loading, ownReviewIds, onEditOwn, onDelete
                         type="button"
                         aria-label="Sửa đánh giá của bạn"
                         onClick={() => onEditOwn(review)}
-                        className="inline-flex items-center gap-1 rounded-full border border-black/15 px-2.5 py-1 text-[10px] font-bold text-[#444444] transition hover:border-[#111111] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF1B2D] focus-visible:ring-offset-2"
+                        className="inline-flex items-center gap-1 rounded-full border border-black/15 px-2.5 py-1 text-[10px] font-bold text-[#444444] transition hover:border-[#111111] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D01828] focus-visible:ring-offset-2"
                       >
                         <Pencil className="h-3 w-3" aria-hidden="true" />
                         Sửa
@@ -57,7 +57,7 @@ export function ReviewList({ reviews, loading, ownReviewIds, onEditOwn, onDelete
                         type="button"
                         aria-label="Xóa đánh giá của bạn"
                         onClick={() => onDeleteOwn(review)}
-                        className="inline-flex items-center gap-1 rounded-full border border-red-200 px-2.5 py-1 text-[10px] font-bold text-red-600 transition hover:bg-red-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF1B2D] focus-visible:ring-offset-2"
+                        className="inline-flex items-center gap-1 rounded-full border border-red-200 px-2.5 py-1 text-[10px] font-bold text-red-600 transition hover:bg-red-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D01828] focus-visible:ring-offset-2"
                       >
                         <Trash2 className="h-3 w-3" aria-hidden="true" />
                         Xóa
@@ -101,7 +101,7 @@ export function ReviewPagination({ page, pages, loading, onPageChange }: ReviewP
         aria-label="Trang trước"
         disabled={loading || page <= 1}
         onClick={() => onPageChange(page - 1)}
-        className="inline-flex items-center gap-2 rounded-full border border-black/15 bg-white px-4 py-2.5 text-xs font-bold tracking-[0.03em] transition hover:border-[#FF1B2D] hover:text-[#FF1B2D] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF1B2D] focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:border-black/15 disabled:hover:text-inherit"
+        className="inline-flex items-center gap-2 rounded-full border border-black/15 bg-white px-4 py-2.5 text-xs font-bold tracking-[0.03em] transition hover:border-[#D01828] hover:text-[#D01828] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D01828] focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:border-black/15 disabled:hover:text-inherit"
       >
         <ChevronLeft className="h-4 w-4" aria-hidden="true" />
         Trước
@@ -114,7 +114,7 @@ export function ReviewPagination({ page, pages, loading, onPageChange }: ReviewP
         aria-label="Trang sau"
         disabled={loading || page >= pages}
         onClick={() => onPageChange(page + 1)}
-        className="inline-flex items-center gap-2 rounded-full border border-black/15 bg-white px-4 py-2.5 text-xs font-bold tracking-[0.03em] transition hover:border-[#FF1B2D] hover:text-[#FF1B2D] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF1B2D] focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:border-black/15 disabled:hover:text-inherit"
+        className="inline-flex items-center gap-2 rounded-full border border-black/15 bg-white px-4 py-2.5 text-xs font-bold tracking-[0.03em] transition hover:border-[#D01828] hover:text-[#D01828] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D01828] focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:border-black/15 disabled:hover:text-inherit"
       >
         Sau
         <ChevronRight className="h-4 w-4" aria-hidden="true" />

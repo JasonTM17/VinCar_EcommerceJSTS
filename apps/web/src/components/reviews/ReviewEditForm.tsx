@@ -130,7 +130,7 @@ export function ReviewEditForm({
               <label
                 key={value}
                 onMouseEnter={() => setHoverRating(value)}
-                className="cursor-pointer rounded-full p-1 transition focus-within:ring-2 focus-within:ring-[#FF1B2D] focus-within:ring-offset-2"
+                className="cursor-pointer rounded-full p-1 transition focus-within:ring-2 focus-within:ring-[#D01828] focus-within:ring-offset-2"
               >
                 <input
                   ref={value === 1 ? firstRatingRef : undefined}
@@ -181,7 +181,7 @@ export function ReviewEditForm({
           maxLength={REVIEW_TITLE_MAX_LENGTH}
           aria-describedby={`${baseId}-title-count`}
           onChange={(event) => setTitle(event.target.value)}
-          className="mt-2 w-full rounded-2xl border border-black/10 bg-[#FAFAFA] px-4 py-3 text-sm outline-none transition focus:border-[#FF1B2D] focus:ring-2 focus:ring-[#FF1B2D]/15"
+          className="mt-2 w-full rounded-2xl border border-black/10 bg-[#FAFAFA] px-4 py-3 text-sm outline-none transition focus:border-[#D01828] focus:ring-2 focus:ring-[#D01828]/15"
         />
       </div>
 
@@ -212,7 +212,7 @@ export function ReviewEditForm({
           }}
           rows={6}
           required
-          className="mt-2 w-full resize-y rounded-2xl border border-black/10 bg-[#FAFAFA] px-4 py-3 text-sm leading-relaxed outline-none transition focus:border-[#FF1B2D] focus:ring-2 focus:ring-[#FF1B2D]/15"
+          className="mt-2 w-full resize-y rounded-2xl border border-black/10 bg-[#FAFAFA] px-4 py-3 text-sm leading-relaxed outline-none transition focus:border-[#D01828] focus:ring-2 focus:ring-[#D01828]/15"
         />
         {fieldErrors.body ? (
           <p id={`${baseId}-body-error`} role="alert" className="mt-2 text-xs font-semibold text-red-700">
@@ -231,7 +231,7 @@ export function ReviewEditForm({
         <button
           type="submit"
           disabled={submitting || !dirty}
-          className="inline-flex items-center justify-center gap-2 rounded-full bg-[#FF1B2D] px-6 py-3 text-xs font-bold tracking-[0.03em] text-white transition hover:bg-[#D91122] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF1B2D] focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60"
+          className="inline-flex items-center justify-center gap-2 rounded-full bg-[#D01828] px-6 py-3 text-xs font-bold tracking-[0.03em] text-white transition hover:bg-[#D91122] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D01828] focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60"
         >
           {submitting ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : null}
           {submitting ? "Đang lưu" : "Lưu thay đổi"}
@@ -240,7 +240,7 @@ export function ReviewEditForm({
           type="button"
           onClick={onCancel}
           disabled={submitting}
-          className="rounded-full border border-black/15 px-6 py-3 text-xs font-bold tracking-[0.03em] transition hover:border-[#111111] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF1B2D] focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+          className="rounded-full border border-black/15 px-6 py-3 text-xs font-bold tracking-[0.03em] transition hover:border-[#111111] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D01828] focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
         >
           Hủy
         </button>

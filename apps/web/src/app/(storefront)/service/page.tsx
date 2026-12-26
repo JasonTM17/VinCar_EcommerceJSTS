@@ -269,19 +269,19 @@ export default function ServiceBooking({
           ) : (
             <>
               {error && (
-                <div className="p-4 rounded-2xl bg-red-50 border border-red-200 text-red-700 text-xs font-semibold flex items-center gap-2">
-                  <AlertCircle className="w-5 h-5 text-red-600 shrink-0" />
+                <div role="alert" className="p-4 rounded-2xl bg-red-50 border border-red-200 text-red-700 text-xs font-semibold flex items-center gap-2">
+                  <AlertCircle className="w-5 h-5 text-red-700 shrink-0" />
                   <span>{error}</span>
                 </div>
               )}
 
               <div className="bg-white p-6 rounded-3xl border border-slate-200 space-y-3 shadow-sm">
-                <h3 className="text-xs font-bold text-slate-950 uppercase tracking-wider flex items-center gap-2">
+                <h2 className="text-xs font-bold text-slate-950 uppercase tracking-wider flex items-center gap-2">
                   <span className="w-5 h-5 rounded-full bg-slate-950 text-white text-[11px] flex items-center justify-center">
                     1
                   </span>
                   Chọn loại dịch vụ bạn cần
-                </h3>
+                </h2>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   {SERVICE_TYPES.map((type) => {
@@ -308,12 +308,12 @@ export default function ServiceBooking({
               </div>
 
               <div className="bg-white p-6 rounded-3xl border border-slate-200 space-y-4 shadow-sm">
-                <h3 className="text-xs font-bold text-slate-950 uppercase tracking-wider flex items-center gap-2">
+                <h2 className="text-xs font-bold text-slate-950 uppercase tracking-wider flex items-center gap-2">
                   <span className="w-5 h-5 rounded-full bg-slate-950 text-white text-[11px] flex items-center justify-center">
                     2
                   </span>
                   Thông tin xe của bạn
-                </h3>
+                </h2>
 
                 {vehiclesError ? (
                   <div className="p-4 rounded-2xl border border-red-200 bg-red-50 text-xs text-red-700 space-y-2">
@@ -379,12 +379,12 @@ export default function ServiceBooking({
               </div>
 
               <div className="bg-white p-6 rounded-3xl border border-slate-200 space-y-3 shadow-sm">
-                <h3 className="text-xs font-bold text-slate-950 uppercase tracking-wider flex items-center gap-2">
+                <h2 className="text-xs font-bold text-slate-950 uppercase tracking-wider flex items-center gap-2">
                   <span className="w-5 h-5 rounded-full bg-slate-950 text-white text-[11px] flex items-center justify-center">
                     3
                   </span>
                   Chọn xưởng dịch vụ Lạc Việt EV tiếp nhận
-                </h3>
+                </h2>
 
                 {dealersError ? (
                   <div className="p-4 rounded-2xl border border-red-200 bg-red-50 text-xs text-red-700 space-y-2">
@@ -420,12 +420,12 @@ export default function ServiceBooking({
               </div>
 
               <div className="bg-white p-6 rounded-3xl border border-slate-200 space-y-3 shadow-sm">
-                <h3 className="text-xs font-bold text-slate-950 uppercase tracking-wider flex items-center gap-2">
+                <h2 className="text-xs font-bold text-slate-950 uppercase tracking-wider flex items-center gap-2">
                   <span className="w-5 h-5 rounded-full bg-slate-950 text-white text-[11px] flex items-center justify-center">
                     4
                   </span>
                   Chọn ngày và khung giờ bảo dưỡng
-                </h3>
+                </h2>
 
                 <div>
                   <label htmlFor="service-date" className="block text-[11px] text-slate-600 mb-1 font-semibold">
@@ -446,7 +446,7 @@ export default function ServiceBooking({
                   <label className="block text-[11px] text-slate-600 mb-2 font-semibold">Khung giờ có sẵn:</label>
                   {slotsError ? (
                     <div className="py-3 text-center border border-dashed border-red-200 rounded-xl space-y-2">
-                      <p className="text-xs text-red-600 font-semibold">Không tải được khung giờ, vui lòng thử lại.</p>
+                      <p className="text-xs text-red-700 font-semibold">Không tải được khung giờ, vui lòng thử lại.</p>
                       <button
                         type="button"
                         onClick={loadSlots}
@@ -456,7 +456,7 @@ export default function ServiceBooking({
                       </button>
                     </div>
                   ) : slots.length === 0 ? (
-                    <p className="text-xs text-slate-400 py-3 text-center border border-dashed rounded-xl">
+                    <p className="text-xs text-slate-500 py-3 text-center border border-dashed rounded-xl">
                       Không còn khung giờ trống trong ngày này. Vui lòng chọn ngày khác.
                     </p>
                   ) : (
@@ -492,12 +492,12 @@ export default function ServiceBooking({
               </div>
 
               <div className="bg-white p-6 rounded-3xl border border-slate-200 shadow-sm">
-                <h3 className="text-xs font-bold text-slate-950 uppercase tracking-wider flex items-center gap-2 mb-4">
+                <h2 className="text-xs font-bold text-slate-950 uppercase tracking-wider flex items-center gap-2 mb-4">
                   <span className="w-5 h-5 rounded-full bg-slate-950 text-white text-[11px] flex items-center justify-center">
                     5
                   </span>
                   Xác nhận đặt lịch
-                </h3>
+                </h2>
                 <button
                   type="button"
                   onClick={submit}

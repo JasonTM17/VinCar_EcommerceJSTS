@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import Link from "next/link";
 import { X } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { EditorialPanel } from "@/components/storefront/EditorialPanel";
 import { IntroFilmPanel } from "@/components/storefront/IntroFilmPanel";
 import { useStorefront } from "@/components/storefront/storefront-context";
+import { useAuth } from "@/hooks/useAuth";
 import {
   compareFacts,
   HEADER_TOOLS,
@@ -39,9 +40,64 @@ type FinanceResult = {
   totalPaymentVnd: string;
 };
 
-export function CustomerToolDialogs() {
+export function CustomerToolDialogs({ returnFocusRef }: { returnFocusRef?: RefObject<HTMLElement | null> } = {}) {
   const { overlay, tool, vehicles, dismiss } = useStorefront();
   const dialogId = overlay.dialogId;
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const titleId = "customer-tool-dialog-title";
+
+  // Move focus into the dialog while open, keep Tab inside it, and return
+  // focus to the trigger when it closes without a route change.
+  useEffect(() => {
+    if (!dialogId) return;
+    const node = dialogRef.current;
+    const previous =
+      returnFocusRef?.current ??
+      (document.activeElement instanceof HTMLElement && !node?.contains(document.activeElement) ? document.activeElement : null);
+    const openedPath = window.location.pathname;
+    const frame = window.requestAnimationFrame(() => {
+      if (node && !node.contains(document.activeElement)) node.focus();
+    });
+    const focusable = () =>
+      Array.from(
+        node?.querySelectorAll<HTMLElement>(
+          'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        ) ?? [],
+      ).filter((element) => element.getClientRects().length > 0 && element.getAttribute("aria-hidden") !== "true");
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Tab" || !node) return;
+      const items = focusable();
+      if (items.length === 0) {
+        event.preventDefault();
+        node.focus();
+        return;
+      }
+      const first = items[0];
+      const last = items[items.length - 1];
+      const active = document.activeElement;
+      if (event.shiftKey) {
+        if (active === node || active === first || !node.contains(active)) {
+          event.preventDefault();
+          last.focus();
+        }
+      } else if (active === last || !node.contains(active)) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      document.removeEventListener("keydown", onKeyDown);
+      if (previous && previous !== document.body && previous.isConnected && window.location.pathname === openedPath) {
+        const target = previous;
+        window.requestAnimationFrame(() => {
+          if (target.isConnected) target.focus();
+        });
+      }
+    };
+  }, [dialogId, returnFocusRef]);
+
   if (!dialogId) return null;
   const title = HEADER_TOOLS.find((item) => item.id === dialogId)?.label ?? "Công cụ";
 
@@ -52,13 +108,16 @@ export function CustomerToolDialogs() {
       onMouseDown={(event) => event.target === event.currentTarget && dismiss()}
     >
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className="flex max-h-[92vh] max-h-[92dvh] w-full min-w-0 max-w-4xl flex-col overflow-hidden rounded-t-3xl bg-white text-slate-900 shadow-2xl sm:max-h-[85vh] sm:max-h-[85dvh] sm:rounded-3xl"
+        aria-labelledby={titleId}
+        tabIndex={-1}
+        className="flex max-h-[92vh] max-h-[92dvh] w-full min-w-0 max-w-4xl flex-col overflow-hidden rounded-t-3xl bg-white text-slate-900 shadow-2xl outline-none sm:max-h-[85vh] sm:max-h-[85dvh] sm:rounded-3xl"
       >
         <div className="flex shrink-0 items-center justify-between gap-3 border-b border-slate-100 px-4 py-4 sm:px-7 sm:py-5">
-          <h2 className="min-w-0 break-words font-display text-xl text-slate-950 sm:text-2xl">{title}</h2>
+          <h2 id={titleId} className="min-w-0 break-words font-display text-xl text-slate-950 sm:text-2xl">{title}</h2>
           <button
             type="button"
             onClick={dismiss}
@@ -333,13 +392,14 @@ function CostPanel({
           Mở trang trả góp
         </Link>
       </div>
-      {payment && <p className="sm:col-span-2 font-display text-3xl">{payment} / tháng</p>}
-      {error && <p className="sm:col-span-2 text-sm text-red-600">{error}</p>}
+      {payment && <p aria-live="polite" className="sm:col-span-2 font-display text-3xl">{payment} / tháng</p>}
+      {error && <p role="alert" className="sm:col-span-2 text-sm text-red-600">{error}</p>}
     </form>
   );
 }
 
 function TestDrivePanel({ vehicles, modelSlug }: { vehicles: CatalogVehicle[]; modelSlug: string | null }) {
+  const { isLoggedIn } = useAuth();
   const dealers = useDealers(true);
   const cards = showcaseCards(vehicles);
   const [dealerId, setDealerId] = useState("");
@@ -347,7 +407,7 @@ function TestDrivePanel({ vehicles, modelSlug }: { vehicles: CatalogVehicle[]; m
   const [slots, setSlots] = useState<SlotRow[]>([]);
   const [slotId, setSlotId] = useState("");
   const [slotsLoading, setSlotsLoading] = useState(false);
-  const [message, setMessage] = useState("");
+  const [message, setMessage] = useState<{ text: string; tone: "ok" | "error" } | null>(null);
   const dealer = dealerId || dealers[0]?.id || "";
 
   useEffect(() => {
@@ -372,11 +432,11 @@ function TestDrivePanel({ vehicles, modelSlug }: { vehicles: CatalogVehicle[]; m
   async function submit() {
     const token = window.localStorage.getItem(STORAGE_KEYS.token);
     if (!token) {
-      setMessage("Đăng nhập để gửi lịch lái thử.");
+      setMessage({ text: "Đăng nhập để gửi lịch lái thử.", tone: "error" });
       return;
     }
     if (!dealer || !slotId || !slug) {
-      setMessage("Chọn showroom, khung giờ và mẫu xe.");
+      setMessage({ text: "Chọn showroom, khung giờ và mẫu xe.", tone: "error" });
       return;
     }
     try {
@@ -385,9 +445,9 @@ function TestDrivePanel({ vehicles, modelSlug }: { vehicles: CatalogVehicle[]; m
         token,
         body: JSON.stringify({ dealerId: dealer, slotId, modelSlug: slug }),
       });
-      setMessage("Đã đăng ký lái thử.");
+      setMessage({ text: "Đã đăng ký lái thử.", tone: "ok" });
     } catch {
-      setMessage("Chưa đặt được lịch. Kiểm tra khung giờ còn chỗ.");
+      setMessage({ text: "Chưa đặt được lịch. Kiểm tra khung giờ còn chỗ.", tone: "error" });
     }
   }
 
@@ -424,17 +484,27 @@ function TestDrivePanel({ vehicles, modelSlug }: { vehicles: CatalogVehicle[]; m
         ))}
       </select>
       <div className="flex flex-wrap items-center gap-3">
-        <button type="submit" className="rounded-full bg-[#0066CC] px-4 py-2 text-sm font-semibold text-white">
-          Gửi đăng ký
-        </button>
-        <Link href="/login" className="text-sm font-semibold text-[#0066CC]">
-          Đăng nhập
-        </Link>
-        <Link href="/test-drive" className="text-sm font-semibold text-[#0066CC]">
+        {isLoggedIn ? (
+          <button type="submit" className="inline-flex min-h-10 items-center rounded-full bg-[#0066CC] px-4 py-2 text-sm font-semibold text-white">
+            Gửi đăng ký
+          </button>
+        ) : (
+          <Link
+            href={`/login?next=${encodeURIComponent("/test-drive")}`}
+            className="inline-flex min-h-10 items-center rounded-full bg-[#0066CC] px-4 py-2 text-sm font-semibold text-white"
+          >
+            Đăng nhập để gửi đăng ký
+          </Link>
+        )}
+        <Link href="/test-drive" className="inline-flex min-h-10 items-center text-sm font-semibold text-[#0066CC]">
           Mở trang lái thử
         </Link>
       </div>
-      {message && <p className="text-sm">{message}</p>}
+      {message && (
+        <p role={message.tone === "error" ? "alert" : "status"} className={message.tone === "error" ? "text-sm font-medium text-red-600" : "text-sm font-medium text-emerald-700"}>
+          {message.text}
+        </p>
+      )}
     </form>
   );
 }
@@ -465,19 +535,25 @@ function SearchPanel() {
 
   return (
     <div>
-      <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Tìm mẫu xe" aria-label="Tìm mẫu xe" className="w-full min-w-0 max-w-full rounded-xl border px-3 py-2" autoFocus />
-      <ul className="mt-4 divide-y">
-        {cards.map((card) => (
-          <li key={card.slug} className="flex items-center justify-between py-3">
-            <Link href={`/vehicles/${card.slug}`} className="font-medium">
-              {card.name}
-            </Link>
-            <span className="text-sm font-semibold text-[#0066CC]">{card.priceLabel}</span>
-          </li>
-        ))}
-      </ul>
+      <input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Tìm mẫu xe" aria-label="Tìm mẫu xe" className="w-full min-w-0 max-w-full rounded-xl border border-slate-200 px-3 py-2" autoFocus />
+      {query.trim() && cards.length === 0 ? (
+        <p role="status" className="mt-4 text-sm text-slate-500">
+          Không tìm thấy mẫu xe phù hợp.
+        </p>
+      ) : (
+        <ul className="mt-4 divide-y">
+          {cards.map((card) => (
+            <li key={card.slug} className="flex items-center justify-between py-3">
+              <Link href={`/vehicles/${card.slug}`} className="inline-flex min-h-10 items-center font-medium">
+                {card.name}
+              </Link>
+              <span className="text-sm font-semibold text-[#0066CC]">{card.priceLabel}</span>
+            </li>
+          ))}
+        </ul>
+      )}
       {query.trim() && cards.length > 0 && (
-        <Link href={catalogSearchPath(query)} className="mt-3 inline-flex text-sm font-semibold text-[#0066CC]">
+        <Link href={catalogSearchPath(query)} className="mt-3 inline-flex min-h-10 items-center text-sm font-semibold text-[#0066CC]">
           Xem tất cả kết quả cho “{query.trim()}”
         </Link>
       )}

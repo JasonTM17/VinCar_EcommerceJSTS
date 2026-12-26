@@ -58,7 +58,7 @@ export function SavedVehicles({ token }: { token: string | null }) {
           </button>
         </div>
       ) : loading ? (
-        <p className="mt-2 text-xs text-slate-400">Đang tải danh sách xe đã lưu...</p>
+        <p className="mt-2 text-xs text-slate-500">Đang tải danh sách xe đã lưu...</p>
       ) : items.length === 0 ? (
         <p className="mt-2 text-xs text-slate-500">Chưa lưu mẫu xe nào.</p>
       ) : (

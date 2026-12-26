@@ -402,7 +402,7 @@ export default function OnRoad({
                     Trước bạ {formatVND(selectedProvinceFee.registrationFeeVnd)} · Biển số{" "}
                     {formatVND(selectedProvinceFee.plateFeeVnd)} · Phí khác {formatVND(selectedProvinceFee.otherFeesVnd)}
                   </div>
-                  <div className="text-slate-400">Số liệu tham khảo theo quy tắc phí đang hiệu lực tại địa phương.</div>
+                  <div className="text-slate-500">Số liệu tham khảo theo quy tắc phí đang hiệu lực tại địa phương.</div>
                 </div>
               )}
             </div>
@@ -426,7 +426,7 @@ export default function OnRoad({
               )}
             </button>
 
-            {error && <p className="text-xs text-red-600 bg-red-50 p-3 rounded-xl border border-red-200">{error}</p>}
+            {error && <p className="text-xs text-red-700 bg-red-50 p-3 rounded-xl border border-red-200">{error}</p>}
           </div>
         </div>
 
@@ -456,9 +456,9 @@ export default function OnRoad({
                     </div>
                   )}
                   <div>
-                    <h3 className="font-display text-2xl font-medium text-slate-950">
+                    <h2 className="font-display text-2xl font-medium text-slate-950">
                       {displayName || result.configuration.modelName} — {result.configuration.trimName}
-                    </h3>
+                    </h2>
                     <p className="text-xs text-slate-500 mt-0.5">
                       Đăng ký tại: <strong>{PROVINCE_LABELS[province] ?? province}</strong> • Màu:{" "}
                       {result.configuration.colorName ? getDisplayColorName(result.configuration.colorName) : "Tiêu chuẩn"}
@@ -506,7 +506,7 @@ export default function OnRoad({
                   )}
 
                   {result.breakdown.discountVnd !== "0" && (
-                    <div className="flex justify-between py-2.5 text-emerald-600 font-semibold">
+                    <div className="flex justify-between py-2.5 text-emerald-700 font-semibold">
                       <span>Ưu đãi áp dụng:</span>
                       <span>-{formatVND(result.breakdown.discountVnd)}</span>
                     </div>
@@ -515,9 +515,9 @@ export default function OnRoad({
                   <div className="flex justify-between py-2.5">
                     <span className="text-slate-600 flex items-center gap-1.5">
                       <span>Lệ phí trước bạ:</span>
-                      {registrationFeeIsZero && <BadgeCheck className="w-4 h-4 text-emerald-600" />}
+                      {registrationFeeIsZero && <BadgeCheck className="w-4 h-4 text-emerald-700" />}
                     </span>
-                    <strong className={registrationFeeIsZero ? "text-emerald-600" : "text-slate-800"}>
+                    <strong className={registrationFeeIsZero ? "text-emerald-700" : "text-slate-800"}>
                       {formatVND(result.breakdown.registrationFeeVnd)}
                       {registrationFeeIsZero ? " (Miễn theo quy định)" : ""}
                     </strong>
@@ -548,7 +548,7 @@ export default function OnRoad({
                     </div>
                   )}
                 </div>
-                <p className="text-[11px] text-slate-400 italic">{result.disclaimer}</p>
+                <p className="text-[11px] text-slate-500 italic">{result.disclaimer}</p>
 
                 {rentalBreakdown && (
                   <div className="rounded-2xl border border-blue-200 bg-blue-50/80 p-4 text-xs leading-relaxed text-slate-700">
@@ -576,7 +576,7 @@ export default function OnRoad({
                 </div>
               </div>
             ) : (
-              <div className="py-16 text-center text-slate-400 space-y-3">
+              <div className="py-16 text-center text-slate-500 space-y-3">
                 <Calculator className="w-12 h-12 mx-auto text-slate-300" />
                 <p className="text-xs text-slate-500">
                   Vui lòng chọn phiên bản và bấm <strong>&ldquo;Tính chi phí lăn bánh ngay&rdquo;</strong> để xem chi tiết.

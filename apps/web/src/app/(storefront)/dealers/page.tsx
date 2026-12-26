@@ -53,7 +53,7 @@ export default async function Dealers({
 
         <form className="mt-6 flex flex-wrap gap-3 items-center">
           <div className="relative flex-1 min-w-[240px]">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <Search className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
             <input
               name="q"
               aria-label="Tìm theo tên showroom, quận/huyện hoặc địa chỉ"
@@ -136,7 +136,7 @@ export default async function Dealers({
         </div>
       ) : (
         filteredDealers.length === 0 && (
-          <div className="py-16 text-center text-slate-400">
+          <div className="py-16 text-center text-slate-500">
             <Store className="w-12 h-12 mx-auto text-slate-300" />
             <p className="mt-2 text-sm">Không tìm thấy showroom nào phù hợp với bộ lọc.</p>
           </div>

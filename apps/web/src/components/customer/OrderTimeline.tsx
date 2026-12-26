@@ -155,7 +155,7 @@ function circleClasses(step: TimelineStep): string {
   if (step.state === "current") {
     return step.tone === "action" ? "bg-amber-500 text-white shadow-sm" : "bg-[#0066CC] text-white shadow-sm";
   }
-  return "bg-slate-100 text-slate-400 border border-slate-200";
+  return "bg-slate-100 text-slate-500 border border-slate-200";
 }
 
 function labelClasses(step: TimelineStep): string {
@@ -163,7 +163,7 @@ function labelClasses(step: TimelineStep): string {
   if (step.state === "current") {
     return step.tone === "action" ? "text-amber-700 font-extrabold" : "text-[#0066CC] font-extrabold";
   }
-  return "text-slate-400 font-medium";
+  return "text-slate-500 font-medium";
 }
 
 /** Connector segments fill only up to real progress — never beyond. */
@@ -193,7 +193,7 @@ function StepCaption({ step }: { step: TimelineStep }) {
       ? step.tone === "action"
         ? "text-amber-700 font-semibold"
         : "text-[#0066CC] font-semibold"
-      : "text-slate-400";
+      : "text-slate-500";
   return <span className={`mt-0.5 block text-[10px] leading-tight ${tone}`}>{step.caption}</span>;
 }
 
@@ -214,7 +214,7 @@ export function OrderTimeline({
         <XCircle className="h-5 w-5 shrink-0 text-red-500" />
         <div className="space-y-0.5">
           <p className="text-xs font-bold text-red-700">Đơn hàng đã được hủy</p>
-          <p className="text-[11px] leading-relaxed text-red-600">
+          <p className="text-[11px] leading-relaxed text-red-700">
             {refund
               ? refund.status === "PROCESSED"
                 ? `Khoản cọc ${formatVND(refund.amountVnd)} đã được hoàn.`

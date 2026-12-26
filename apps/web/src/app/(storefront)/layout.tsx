@@ -23,11 +23,6 @@ const website = websiteJsonLd(SITE_URL);
 export default function StorefrontLayout({ children }: { children: ReactNode }) {
   return (
     <div className="flex min-h-screen flex-col">
-      <script
-        dangerouslySetInnerHTML={{
-          __html: `try{if(localStorage.getItem("lv-theme-mode")==="dark")document.documentElement.setAttribute("data-theme","dark")}catch(e){}`,
-        }}
-      />
       <JsonLd data={organization} />
       <JsonLd data={website} />
       <Suspense fallback={null}>

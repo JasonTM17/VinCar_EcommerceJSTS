@@ -88,7 +88,7 @@ export function TcoComparison({
     <div className={`rounded-2xl border border-slate-200 bg-white p-6 sm:p-8 shadow-sm ${className}`}>
       <div className="flex items-center gap-3 mb-6">
         <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-50">
-          <TrendingDown className="h-5 w-5 text-emerald-600" />
+          <TrendingDown className="h-5 w-5 text-emerald-700" />
         </div>
         <div>
           <h3 className="text-lg font-bold text-slate-950">Tổng chi phí sở hữu (TCO) — Xe điện vs Xe xăng</h3>
@@ -127,7 +127,7 @@ export function TcoComparison({
                 onClick={() => setYears(y)}
                 className={`flex-1 py-1.5 rounded-lg text-xs font-bold border transition ${
                   years === y
-                    ? "bg-emerald-600 text-white border-emerald-600"
+                    ? "bg-emerald-700 text-white border-emerald-700"
                     : "bg-white text-slate-600 border-slate-200 hover:border-emerald-400"
                 }`}
               >
@@ -253,13 +253,13 @@ export function TcoComparison({
             </tr>
             <tr>
               <td className="py-2.5 px-4 text-slate-600">Giá trị bán lại (sau {years} năm)</td>
-              <td className="py-2.5 px-4 text-emerald-600">−{formatVND(result.ev.resaleVnd)}</td>
-              <td className="py-2.5 px-4 text-orange-600">−{formatVND(result.gas.resaleVnd)}</td>
+              <td className="py-2.5 px-4 text-emerald-700">−{formatVND(result.ev.resaleVnd)}</td>
+              <td className="py-2.5 px-4 text-orange-700">−{formatVND(result.gas.resaleVnd)}</td>
             </tr>
             <tr className="bg-slate-950 text-white">
               <td className="py-3 px-4 font-bold">TỔNG CHI PHÍ SỞ HỮU</td>
               <td className="py-3 px-4 font-extrabold text-emerald-400">{formatVND(result.ev.tcoVnd)}</td>
-              <td className="py-3 px-4 font-extrabold text-orange-400">{formatVND(result.gas.tcoVnd)}</td>
+              <td className="py-3 px-4 font-extrabold text-orange-300">{formatVND(result.gas.tcoVnd)}</td>
             </tr>
             <tr className="bg-slate-50">
               <td className="py-2.5 px-4 text-slate-600">Chi phí mỗi km</td>
@@ -276,7 +276,7 @@ export function TcoComparison({
           savingsPositive || savingsEqual ? "bg-emerald-50 border border-emerald-200" : "bg-orange-50 border border-orange-200"
         }`}
       >
-        <Car className={`h-8 w-8 shrink-0 ${savingsPositive || savingsEqual ? "text-emerald-600" : "text-orange-600"}`} />
+        <Car className={`h-8 w-8 shrink-0 ${savingsPositive || savingsEqual ? "text-emerald-700" : "text-orange-700"}`} />
         <div>
           <p className={`text-sm font-bold ${savingsPositive || savingsEqual ? "text-emerald-800" : "text-orange-800"}`}>
             {savingsEqual
@@ -285,7 +285,7 @@ export function TcoComparison({
                 ? `Tiết kiệm ${formatVND(result.savingsVnd)} sau ${years} năm khi chọn xe điện`
                 : `Xe xăng rẻ hơn ${formatVND(-result.savingsVnd)} trong kịch bản này`}
           </p>
-          <p className="text-xs text-slate-500 mt-0.5">
+          <p className="text-xs text-slate-600 mt-0.5">
             Giả định: điện {electricityPrice.toLocaleString("vi-VN")} ₫/kWh, xăng {gasolinePrice.toLocaleString("vi-VN")} ₫/lít, xe điện tiêu thụ {DEFAULTS.evKwhPer100Km} kWh/100km, xe xăng {DEFAULTS.gasLitersPer100Km} lít/100km. Chi phí được làm tròn nửa lên tới đồng.
           </p>
         </div>

@@ -278,7 +278,7 @@ export default function AdminOperations() {
   return (
     <div className="space-y-6">
       {error && <Alert type="error" showIcon title={error} />}
-      <Typography.Title level={3} style={{ marginTop: 0, marginBottom: 0 }}>
+      <Typography.Title level={2} style={{ marginTop: 0, marginBottom: 0 }}>
         Vận hành &amp; Tồn kho
       </Typography.Title>
       {!loaded ? (

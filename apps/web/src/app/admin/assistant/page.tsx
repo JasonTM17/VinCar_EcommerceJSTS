@@ -289,10 +289,13 @@ export default function AdminAssistantPage() {
                 </Descriptions.Item>
                 <Descriptions.Item label="Mã giảm giá đang chạy">{snapshot.activeCoupons}</Descriptions.Item>
                 <Descriptions.Item label="Chiến dịch đang chạy">{snapshot.runningCampaigns}</Descriptions.Item>
-                <Descriptions.Item label="Dòng chưa có xe tồn" span={3}>
-                  {snapshot.outOfStockModels.length > 0 ? snapshot.outOfStockModels.join(", ") : "—"}
-                </Descriptions.Item>
               </Descriptions>
+              <p className="mt-2 text-xs text-[#8a919e]">
+                Dòng chưa có xe tồn:{" "}
+                <span className="text-[#c0c7d4]">
+                  {snapshot.outOfStockModels.length > 0 ? snapshot.outOfStockModels.join(", ") : "—"}
+                </span>
+              </p>
             </Card>
           </Col>
           <Col xs={24} xl={10}>

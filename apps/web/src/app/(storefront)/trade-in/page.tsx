@@ -421,19 +421,19 @@ export default function TradeInPage({
           ) : (
             <>
               {error && (
-                <div className="p-4 rounded-2xl bg-red-50 border border-red-200 text-red-700 text-xs font-semibold flex items-center gap-2">
-                  <AlertCircle className="w-5 h-5 text-red-600 shrink-0" />
+                <div role="alert" className="p-4 rounded-2xl bg-red-50 border border-red-200 text-red-700 text-xs font-semibold flex items-center gap-2">
+                  <AlertCircle className="w-5 h-5 text-red-700 shrink-0" />
                   <span>{error}</span>
                 </div>
               )}
 
               <div className="bg-white p-6 rounded-3xl border border-slate-200 space-y-4 shadow-sm">
-                <h3 className="text-xs font-bold text-slate-950 uppercase tracking-wider flex items-center gap-2">
+                <h2 className="text-xs font-bold text-slate-950 uppercase tracking-wider flex items-center gap-2">
                   <span className="w-5 h-5 rounded-full bg-slate-950 text-white text-[11px] flex items-center justify-center">
                     1
                   </span>
                   Thông tin xe hiện tại
-                </h3>
+                </h2>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
@@ -532,12 +532,12 @@ export default function TradeInPage({
               </div>
 
               <div className="bg-white p-6 rounded-3xl border border-slate-200 space-y-4 shadow-sm">
-                <h3 className="text-xs font-bold text-slate-950 uppercase tracking-wider flex items-center gap-2">
+                <h2 className="text-xs font-bold text-slate-950 uppercase tracking-wider flex items-center gap-2">
                   <span className="w-5 h-5 rounded-full bg-slate-950 text-white text-[11px] flex items-center justify-center">
                     2
                   </span>
                   Ảnh xe
-                </h3>
+                </h2>
 
                 {uploadAvailable && (
                   <div>
@@ -624,7 +624,7 @@ export default function TradeInPage({
                 )}
 
                 {photoError && (
-                  <p className="text-[11px] text-red-600 font-semibold flex items-center gap-1.5">
+                  <p className="text-[11px] text-red-700 font-semibold flex items-center gap-1.5">
                     <AlertCircle className="w-3.5 h-3.5 shrink-0" />
                     <span>{photoError}</span>
                   </p>
@@ -647,12 +647,12 @@ export default function TradeInPage({
               </div>
 
               <div className="bg-white p-6 rounded-3xl border border-slate-200 space-y-3 shadow-sm">
-                <h3 className="text-xs font-bold text-slate-950 uppercase tracking-wider flex items-center gap-2">
+                <h2 className="text-xs font-bold text-slate-950 uppercase tracking-wider flex items-center gap-2">
                   <span className="w-5 h-5 rounded-full bg-slate-950 text-white text-[11px] flex items-center justify-center">
                     3
                   </span>
                   Đại lý thẩm định
-                </h3>
+                </h2>
 
                 {dealersError ? (
                   <div className="p-4 rounded-2xl border border-red-200 bg-red-50 text-xs text-red-700 space-y-2">
@@ -689,12 +689,12 @@ export default function TradeInPage({
               </div>
 
               <div className="bg-white p-6 rounded-3xl border border-slate-200 shadow-sm">
-                <h3 className="text-xs font-bold text-slate-950 uppercase tracking-wider flex items-center gap-2 mb-4">
+                <h2 className="text-xs font-bold text-slate-950 uppercase tracking-wider flex items-center gap-2 mb-4">
                   <span className="w-5 h-5 rounded-full bg-slate-950 text-white text-[11px] flex items-center justify-center">
                     4
                   </span>
                   Gửi yêu cầu
-                </h3>
+                </h2>
                 <button
                   type="button"
                   onClick={submit}

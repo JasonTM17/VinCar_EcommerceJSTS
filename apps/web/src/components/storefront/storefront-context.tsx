@@ -8,12 +8,10 @@ export type StorefrontValue = {
   vehiclesStatus: "loading" | "ready" | "error";
   overlay: OverlayState;
   tool: ToolContext;
-  theme: "light" | "dark";
   openMenu: (id: NavId) => void;
   toggleNarrow: () => void;
   openTool: (id: ToolId, patch?: Partial<ToolContext>) => void;
   dismiss: () => void;
-  toggleTheme: () => void;
 };
 
 export const StorefrontContext = createContext<StorefrontValue | null>(null);

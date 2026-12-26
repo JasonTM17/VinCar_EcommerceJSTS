@@ -561,7 +561,7 @@ export default function AdminMarketingPacingPage() {
     <div className="space-y-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <Typography.Title level={3} style={{ margin: 0 }}>
+          <Typography.Title level={2} style={{ margin: 0 }}>
             Nhịp ngân sách tiếp thị
           </Typography.Title>
           {report ? (

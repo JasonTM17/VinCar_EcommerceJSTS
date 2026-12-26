@@ -164,7 +164,7 @@ function SellerStatsContent() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <Typography.Title level={3} style={{ marginTop: 0, marginBottom: 4 }}>
+          <Typography.Title level={2} style={{ marginTop: 0, marginBottom: 4 }}>
             Doanh thu &amp; Hiệu suất bán hàng
           </Typography.Title>
           <Typography.Text type="secondary">

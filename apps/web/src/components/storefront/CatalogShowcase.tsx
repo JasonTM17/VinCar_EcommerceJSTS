@@ -243,7 +243,7 @@ export function CatalogShowcase() {
                   <p className="mt-1 text-sm font-semibold">{card.priceLabel}</p>
                 </Link>
                 {card.colors.length > 0 && (
-                  <div className="mt-3 flex flex-wrap items-center gap-1.5" aria-label={`Màu ${card.name}`}>
+                  <div className="-ml-1 mt-2 flex flex-wrap items-center gap-0.5" aria-label={`Màu ${card.name}`}>
                     {card.colors.map((color) => {
                       const colorName = getDisplayColorName(color.name);
                       const isActive = displayColorName === color.name;
@@ -258,11 +258,16 @@ export function CatalogShowcase() {
                             onClick={() =>
                               setSelectedColors((current) => ({ ...current, [card.slug]: color.name }))
                             }
-                            className={`h-5 w-5 cursor-pointer rounded-full ring-1 ring-black/15 transition-transform hover:scale-110 ${
-                              isActive ? "scale-110 ring-2 ring-[#0066CC] ring-offset-2 ring-offset-white" : ""
+                            className={`flex h-8 w-8 cursor-pointer items-center justify-center rounded-full transition-transform hover:scale-110 ${
+                              isActive ? "ring-2 ring-[#0066CC] ring-offset-2 ring-offset-white" : ""
                             }`}
-                            style={{ backgroundColor: color.hex }}
-                          />
+                          >
+                            <span
+                              aria-hidden="true"
+                              className="h-5 w-5 rounded-full ring-1 ring-black/15"
+                              style={{ backgroundColor: color.hex }}
+                            />
+                          </button>
                         );
                       }
                       return (

@@ -1,4 +1,5 @@
 "use client";
+import { SearchOutlined } from "@ant-design/icons";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Alert, App, Button, Card, Col, Input, Popconfirm, Row, Segmented, Skeleton, Space, Statistic, Table, Tag, Typography } from "antd";
@@ -273,7 +274,7 @@ function SellerServiceContent() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <Typography.Title level={3} style={{ marginTop: 0, marginBottom: 4 }}>
+          <Typography.Title level={2} style={{ marginTop: 0, marginBottom: 4 }}>
             Lịch bảo dưỡng &amp; dịch vụ xưởng
           </Typography.Title>
           <Typography.Text type="secondary">
@@ -322,6 +323,7 @@ function SellerServiceContent() {
         </div>
         <Space>
           <Input.Search
+            enterButton={<><span className="sr-only">Tìm kiếm</span><SearchOutlined aria-hidden="true" /></>}
             allowClear
             placeholder="Tìm khách hàng, biển số hoặc mã lịch..."
             aria-label="Tìm kiếm lịch bảo dưỡng"

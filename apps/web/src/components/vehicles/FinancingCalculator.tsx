@@ -182,10 +182,10 @@ export function FinancingCalculator({
     return null;
   }, [referencePrice, model.downPayment]);
 
-  const accentText = accent === "red" ? "text-[#FF1B2D]" : "text-[#0066CC]";
+  const accentText = accent === "red" ? "text-[#D01828]" : "text-[#0066CC]";
   const accentButton =
     accent === "red"
-      ? "border-[#FF1B2D] bg-[#FF1B2D] text-white"
+      ? "border-[#D01828] bg-[#D01828] text-white"
       : "border-[#0066CC] bg-[#0066CC] text-white";
 
   if (referencePrice === null) {
@@ -239,7 +239,7 @@ export function FinancingCalculator({
                   aria-describedby={model.principalError ? principalErrorId : undefined}
                   className="h-12 w-full min-w-0 rounded-xl border border-slate-300 bg-white px-4 pr-10 text-base font-bold tabular-nums text-slate-950 outline-none transition focus:border-[#0066CC]"
                 />
-                <span className="pointer-events-none absolute inset-y-0 right-4 flex items-center text-sm font-semibold text-slate-400">₫</span>
+                <span className="pointer-events-none absolute inset-y-0 right-4 flex items-center text-sm font-semibold text-slate-500">₫</span>
               </div>
               {model.principalError ? (
                 <p id={principalErrorId} role="alert" className="mt-1.5 text-xs font-medium text-red-600">
@@ -265,7 +265,7 @@ export function FinancingCalculator({
                   aria-describedby={model.downPaymentError ? downPaymentErrorId : undefined}
                   className="h-12 w-full min-w-0 rounded-xl border border-slate-300 bg-white px-4 pr-10 text-base font-bold tabular-nums text-slate-950 outline-none transition focus:border-[#0066CC]"
                 />
-                <span className="pointer-events-none absolute inset-y-0 right-4 flex items-center text-sm font-semibold text-slate-400">₫</span>
+                <span className="pointer-events-none absolute inset-y-0 right-4 flex items-center text-sm font-semibold text-slate-500">₫</span>
               </div>
               <div className="mt-2 flex flex-wrap gap-2" role="group" aria-label="Chọn nhanh tỷ lệ trả trước">
                 {DOWN_PAYMENT_PRESETS.map((percent) => (
@@ -309,7 +309,7 @@ export function FinancingCalculator({
                   aria-describedby={model.rateError ? rateErrorId : undefined}
                   className="h-12 w-full min-w-0 rounded-xl border border-slate-300 bg-white px-4 pr-16 text-base font-bold tabular-nums text-slate-950 outline-none transition focus:border-[#0066CC]"
                 />
-                <span className="pointer-events-none absolute inset-y-0 right-4 flex items-center text-sm font-semibold text-slate-400">%/năm</span>
+                <span className="pointer-events-none absolute inset-y-0 right-4 flex items-center text-sm font-semibold text-slate-500">%/năm</span>
               </div>
               {model.rateError ? (
                 <p id={rateErrorId} role="alert" className="mt-1.5 text-xs font-medium text-red-600">
@@ -342,11 +342,11 @@ export function FinancingCalculator({
           {calculation ? (
             <div className="space-y-4">
               <div className="rounded-2xl bg-slate-950 p-5 text-white">
-                <span className="block text-[11px] font-bold tracking-[0.08em] text-slate-400">Trả mỗi tháng</span>
+                <span className="block text-[11px] font-bold tracking-[0.08em] text-slate-300">Trả mỗi tháng</span>
                 <strong className="mt-2 block break-words text-3xl font-extrabold tabular-nums leading-tight text-white sm:text-4xl">
                   {formatVND(calculation.monthlyPaymentVnd)}
                 </strong>
-                <span className="mt-2 block text-xs font-medium text-slate-400">
+                <span className="mt-2 block text-xs font-medium text-slate-300">
                   {calculation.termMonths} tháng • {(calculation.annualRateBps / 100).toLocaleString("vi-VN")}%/năm
                 </span>
               </div>

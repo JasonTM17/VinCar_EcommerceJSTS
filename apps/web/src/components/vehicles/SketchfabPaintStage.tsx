@@ -149,7 +149,7 @@ export function SketchfabPaintStage({
       onKeyDown={handleStageKeyDown}
       data-view-mode={saveData ? "photo" : viewMode}
       data-save-data={saveData ? "true" : "false"}
-      className={`relative min-h-[clamp(300px,48dvh,480px)] w-full overflow-hidden rounded-[20px] bg-gradient-to-b from-[#171920] via-[#111216] to-[#09090B] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#FF1B2D] ${className}`}
+      className={`relative min-h-[clamp(300px,48dvh,480px)] w-full overflow-hidden rounded-[20px] bg-gradient-to-b from-[#171920] via-[#111216] to-[#09090B] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#D01828] ${className}`}
     >
       {detected && !saveData && viewMode === "3d" ? (
         <>

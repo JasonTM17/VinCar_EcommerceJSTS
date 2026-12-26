@@ -11,7 +11,7 @@ export function DealerCard({ dealer }: DealerCardProps) {
     <div className="bg-white rounded-3xl border border-slate-200 p-6 shadow-sm hover:border-[#0066CC]/50 hover:shadow-lg transition-all flex flex-col justify-between">
       <div>
         <div className="flex items-start justify-between gap-2 mb-2">
-          <h3 className="font-display text-xl font-medium text-slate-950 leading-snug">{dealer.name}</h3>
+          <h2 className="font-display text-xl font-medium text-slate-950 leading-snug">{dealer.name}</h2>
           <span className="px-2.5 py-0.5 rounded-full bg-blue-50 text-[#0066CC] font-semibold text-[10px] shrink-0 border border-blue-100 uppercase">
             {dealer.city}
           </span>

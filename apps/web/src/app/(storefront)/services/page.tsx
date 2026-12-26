@@ -82,7 +82,7 @@ export default function ServicesPage() {
             <div className="w-11 h-11 rounded-2xl bg-blue-50 text-[#0066CC] flex items-center justify-center mb-4">
               <ShieldCheck className="w-5 h-5" />
             </div>
-            <h3 className="text-base font-bold text-slate-900 mb-2">Bảo hành 10 năm</h3>
+            <h2 className="text-base font-bold text-slate-900 mb-2">Bảo hành 10 năm</h2>
             <p className="text-xs text-slate-600 leading-relaxed">
               Bảo hành {LACVIET_INFO.warrantyYears} năm hoặc {LACVIET_INFO.warrantyKm.toLocaleString("vi-VN")} km cho toàn bộ dải ô tô điện Lạc Việt EV.
             </p>
@@ -92,7 +92,7 @@ export default function ServicesPage() {
             <div className="w-11 h-11 rounded-2xl bg-blue-50 text-[#0066CC] flex items-center justify-center mb-4">
               <PhoneCall className="w-5 h-5" />
             </div>
-            <h3 className="text-base font-bold text-slate-900 mb-2">Cứu hộ 24/7 Miễn phí</h3>
+            <h2 className="text-base font-bold text-slate-900 mb-2">Cứu hộ 24/7 Miễn phí</h2>
             <p className="text-xs text-slate-600 leading-relaxed">
               Đội ngũ kỹ thuật ứng cứu trên toàn quốc 24/7 hoàn toàn miễn phí trong thời hạn bảo hành.
             </p>
@@ -102,7 +102,7 @@ export default function ServicesPage() {
             <div className="w-11 h-11 rounded-2xl bg-emerald-50 text-emerald-700 flex items-center justify-center mb-4">
               <Zap className="w-5 h-5" />
             </div>
-            <h3 className="text-base font-bold text-slate-900 mb-2">Mobile Service &amp; Charging</h3>
+            <h2 className="text-base font-bold text-slate-900 mb-2">Mobile Service &amp; Charging</h2>
             <p className="text-xs text-slate-600 leading-relaxed">
               Xe sửa chữa và sạc pin lưu động hỗ trợ tận nơi theo yêu cầu của chủ xe Lạc Việt EV.
             </p>
@@ -112,7 +112,7 @@ export default function ServicesPage() {
             <div className="w-11 h-11 rounded-2xl bg-amber-50 text-amber-700 flex items-center justify-center mb-4">
               <Banknote className="w-5 h-5" />
             </div>
-            <h3 className="text-base font-bold text-slate-900 mb-2">Cam kết hỗ trợ lưu xưởng</h3>
+            <h2 className="text-base font-bold text-slate-900 mb-2">Cam kết hỗ trợ lưu xưởng</h2>
             <p className="text-xs text-slate-600 leading-relaxed">
               Hỗ trợ chi phí đi lại minh bạch nếu xe phải lưu xưởng bảo hành quá thời gian cam kết.
             </p>

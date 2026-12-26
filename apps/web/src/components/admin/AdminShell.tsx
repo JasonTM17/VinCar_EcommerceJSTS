@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { Button, Card, Spin, Typography } from "antd";
@@ -18,8 +18,15 @@ import {
 import { useAuth } from "@/hooks/useAuth";
 import { apiFetch, ApiError } from "@/lib/api";
 import { apiErrorMessageVi } from "@/lib/api-error-vi";
-import { ADMIN_NAV_ITEMS, type AdminNavItem } from "./admin-nav";
+import { ADMIN_NAV_GROUPS, ADMIN_NAV_ITEMS, type AdminNavItem } from "./admin-nav";
 import { AdminVisualStyles } from "./AdminVisualStyles";
+
+function groupNavItems(items: AdminNavItem[]) {
+  return ADMIN_NAV_GROUPS.map((group) => ({
+    group,
+    items: items.filter((item) => item.group === group),
+  })).filter((section) => section.items.length > 0);
+}
 
 function isActive(pathname: string, href: string, exact?: boolean) {
   if (exact) return pathname === href;
@@ -78,6 +85,10 @@ export function AdminShell({ children }: { children: ReactNode }) {
   const { user, token, loading, logout } = useAuth();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [navQuery, setNavQuery] = useState("");
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [activeIndex, setActiveIndex] = useState(0);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const searchBoxRef = useRef<HTMLFormElement>(null);
   // Fail-closed: the shell renders only after the server confirms the token
   // belongs to an admin role. localStorage alone is never trusted.
   const [verifyState, setVerifyState] = useState<"checking" | "ok" | "forbidden" | "error">("checking");
@@ -119,7 +130,30 @@ export function AdminShell({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     setMobileOpen(false);
+    setSearchOpen(false);
+    setNavQuery("");
   }, [pathname]);
+
+  useEffect(() => {
+    const onShortcut = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        searchInputRef.current?.focus();
+        setSearchOpen(true);
+      }
+    };
+    const onPointerDown = (event: MouseEvent) => {
+      if (searchBoxRef.current && !searchBoxRef.current.contains(event.target as Node)) {
+        setSearchOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onShortcut);
+    document.addEventListener("mousedown", onPointerDown);
+    return () => {
+      window.removeEventListener("keydown", onShortcut);
+      document.removeEventListener("mousedown", onPointerDown);
+    };
+  }, []);
 
   useEffect(() => {
     if (!mobileOpen) return;
@@ -146,14 +180,41 @@ export function AdminShell({ children }: { children: ReactNode }) {
     return visibleNavItems.filter((item) => normalizeSearchText(item.label).includes(normalizedQuery));
   }, [visibleNavItems, normalizedQuery]);
 
+  const navSections = useMemo(() => groupNavItems(filteredNavItems), [filteredNavItems]);
+  const activeNavItem = useMemo(
+    () => visibleNavItems.find((item) => isActive(pathname, item.href, item.exact)),
+    [visibleNavItems, pathname],
+  );
+  const pageLabel = activeNavItem?.label ?? "Quản trị";
+
   const storeMatchesQuery = normalizedQuery.length > 0 && normalizeSearchText("Cửa hàng").includes(normalizedQuery);
-  const firstSearchTarget = normalizedQuery ? filteredNavItems[0] ?? (storeMatchesQuery ? { href: "/", label: "Cửa hàng" } : null) : null;
+  const searchTargets = useMemo(() => {
+    if (!normalizedQuery) return [];
+    const targets: Array<{ href: string; label: string; icon: AdminNavItem["icon"] }> = filteredNavItems.map((item) => ({
+      href: item.href,
+      label: item.label,
+      icon: item.icon,
+    }));
+    if (storeMatchesQuery) targets.push({ href: "/", label: "Cửa hàng", icon: ShoppingBag });
+    return targets.slice(0, 8);
+  }, [normalizedQuery, filteredNavItems, storeMatchesQuery]);
+
+  useEffect(() => {
+    setActiveIndex(0);
+  }, [normalizedQuery]);
+
+  function goToSearchTarget(target: { href: string }) {
+    router.push(target.href);
+    setMobileOpen(false);
+    setSearchOpen(false);
+    setNavQuery("");
+  }
 
   function submitNavSearch(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!firstSearchTarget) return;
-    router.push(firstSearchTarget.href);
-    setMobileOpen(false);
+    const target = searchTargets[activeIndex] ?? searchTargets[0];
+    if (!target) return;
+    goToSearchTarget(target);
   }
 
   const closeMobileNav = useCallback(() => setMobileOpen(false), []);
@@ -258,6 +319,9 @@ export function AdminShell({ children }: { children: ReactNode }) {
   return (
     <div className="admin-command admin-ambient-mesh min-h-screen bg-[#051424] text-[#d4e4fa] antialiased">
       <AdminVisualStyles />
+      <a href="#admin-main" className="skip-link">
+        Bỏ qua tới nội dung quản trị
+      </a>
 
       {mobileOpen ? (
         <button
@@ -291,9 +355,18 @@ export function AdminShell({ children }: { children: ReactNode }) {
         </div>
 
         <nav aria-label="Khu vực quản trị" className="admin-custom-scrollbar min-h-0 flex-1 overflow-y-auto pr-1">
-          <div className="space-y-1">
-            {filteredNavItems.map((item) => (
-              <NavLink key={item.href} item={item} pathname={pathname} onNavigate={closeMobileNav} />
+          <div className="space-y-4">
+            {navSections.map((section) => (
+              <div key={section.group}>
+                <p className="px-3 pb-1.5 text-[10px] font-semibold uppercase leading-4 tracking-[0.12em] text-[#8a919e]">
+                  {section.group}
+                </p>
+                <div className="space-y-1">
+                  {section.items.map((item) => (
+                    <NavLink key={item.href} item={item} pathname={pathname} onNavigate={closeMobileNav} />
+                  ))}
+                </div>
+              </div>
             ))}
             {filteredNavItems.length === 0 ? (
               <p className="rounded-lg border border-dashed border-[#404752]/60 px-3 py-4 text-[12px] leading-4 text-[#8a919e]">
@@ -304,7 +377,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
         </nav>
 
         <div className="mt-4 border-t border-[#404752]/20 pt-3">
-          <p className="px-3 pb-2 text-[11px] font-medium uppercase leading-[14px] tracking-[0.08em] text-[#8a919e]">Hệ thống</p>
+          <p className="px-3 pb-2 text-[11px] font-medium uppercase leading-[14px] tracking-[0.08em] text-[#8a919e]">Lối tắt</p>
           <Link
             href="/"
             onClick={closeMobileNav}
@@ -329,31 +402,94 @@ export function AdminShell({ children }: { children: ReactNode }) {
             >
               <Menu aria-hidden size={21} />
             </button>
-            <form role="search" className="relative min-w-0 flex-1" onSubmit={submitNavSearch}>
+            <form role="search" ref={searchBoxRef} className="relative min-w-0 flex-1" onSubmit={submitNavSearch}>
               <Search aria-hidden size={18} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[#8a919e]" />
               <input
+                ref={searchInputRef}
+                role="combobox"
                 aria-label="Tìm kiếm menu quản trị"
-                className="admin-shell-search pl-9 pr-9"
-                placeholder="Tìm kiếm..."
+                aria-expanded={searchOpen && normalizedQuery.length > 0}
+                aria-controls="admin-nav-search-results"
+                aria-autocomplete="list"
+                aria-activedescendant={searchOpen && searchTargets[activeIndex] ? `admin-nav-option-${activeIndex}` : undefined}
+                className="admin-shell-search pl-9 pr-14"
+                placeholder="Tìm trang quản trị… (Ctrl K)"
                 type="search"
                 value={navQuery}
-                onChange={(event) => setNavQuery(event.target.value)}
+                onChange={(event) => {
+                  setNavQuery(event.target.value);
+                  setSearchOpen(true);
+                }}
+                onFocus={() => {
+                  if (navQuery) setSearchOpen(true);
+                }}
                 onKeyDown={(event) => {
-                  if (event.key === "Escape" && navQuery) {
+                  if (event.key === "ArrowDown") {
+                    event.preventDefault();
+                    setSearchOpen(true);
+                    setActiveIndex((index) => Math.min(Math.max(searchTargets.length - 1, 0), index + 1));
+                  } else if (event.key === "ArrowUp") {
+                    event.preventDefault();
+                    setSearchOpen(true);
+                    setActiveIndex((index) => Math.max(0, index - 1));
+                  } else if (event.key === "Escape") {
                     event.stopPropagation();
-                    setNavQuery("");
+                    if (navQuery) setNavQuery("");
+                    setSearchOpen(false);
                   }
                 }}
               />
+              <kbd className="pointer-events-none absolute right-9 top-1/2 hidden -translate-y-1/2 rounded border border-[#404752]/60 bg-[#0b1726] px-1.5 py-0.5 text-[10px] font-medium text-[#8a919e] sm:block">
+                Ctrl K
+              </kbd>
               {navQuery ? (
                 <button
                   type="button"
                   aria-label="Xóa tìm kiếm"
                   className="absolute right-1.5 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-lg text-[#8a919e] transition-colors hover:bg-[#1c2b3c]/70 hover:text-[#d4e4fa]"
-                  onClick={() => setNavQuery("")}
+                  onClick={() => {
+                    setNavQuery("");
+                    setSearchOpen(false);
+                    searchInputRef.current?.focus();
+                  }}
                 >
                   <X aria-hidden size={15} />
                 </button>
+              ) : null}
+              {searchOpen && normalizedQuery ? (
+                <div
+                  id="admin-nav-search-results"
+                  role="listbox"
+                  aria-label="Kết quả tìm kiếm menu"
+                  className="absolute inset-x-0 top-[calc(100%+6px)] z-50 rounded-xl border border-[#404752]/50 bg-[#0d1c2d] p-1.5 shadow-2xl"
+                >
+                  {searchTargets.length === 0 ? (
+                    <p className="px-3 py-2.5 text-[12px] text-[#8a919e]">Không có mục phù hợp.</p>
+                  ) : (
+                    searchTargets.map((target, index) => {
+                      const Icon = target.icon;
+                      const active = index === activeIndex;
+                      return (
+                        <button
+                          key={target.href}
+                          id={`admin-nav-option-${index}`}
+                          type="button"
+                          role="option"
+                          aria-selected={active}
+                          onMouseEnter={() => setActiveIndex(index)}
+                          onClick={() => goToSearchTarget(target)}
+                          className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-[12px] transition-colors ${
+                            active ? "bg-[#1c2b3c] text-[#a2c9ff]" : "text-[#c0c7d4] hover:bg-[#1c2b3c]/60"
+                          }`}
+                        >
+                          <Icon aria-hidden size={16} className="shrink-0" />
+                          <span className="min-w-0 flex-1 truncate">{target.label}</span>
+                          {active ? <span className="text-[10px] text-[#8a919e]">Enter ↵</span> : null}
+                        </button>
+                      );
+                    })
+                  )}
+                </div>
               ) : null}
             </form>
           </div>
@@ -394,8 +530,11 @@ export function AdminShell({ children }: { children: ReactNode }) {
           </div>
         </header>
 
-        <main className="w-full flex-1 px-4 py-4 sm:px-8 sm:py-8">
-          <div className="mx-auto max-w-[1600px]">{children}</div>
+        <main id="admin-main" tabIndex={-1} className="w-full flex-1 px-4 py-4 outline-none sm:px-8 sm:py-8">
+          <div className="mx-auto max-w-[1600px]">
+            {pathname !== "/admin" ? <h1 className="sr-only">{pageLabel}</h1> : null}
+            {children}
+          </div>
         </main>
       </div>
     </div>

@@ -26,9 +26,9 @@ export function Footer() {
       <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-12 py-12 lg:py-16">
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-8 lg:gap-10 text-xs lg:text-[13px]">
           <div>
-            <h4 className="text-white font-semibold mb-3 tracking-wide">Các dòng Ô tô LẠC VIỆT EV</h4>
-            <ul className="space-y-2.5">
-              <li><Link href="/vehicles/lv-sport-gt" className="hover:text-white transition">Lạc Việt LV-Sport GT</Link></li>
+            <h2 className="text-white font-semibold mb-3 tracking-wide">Các dòng Ô tô LẠC VIỆT EV</h2>
+            <ul className="space-y-1.5">
+              <li><Link href="/vehicles/lv-sport-gt" className="inline-block py-0.5 hover:text-white transition">Lạc Việt LV-Sport GT</Link></li>
               <li><Link href="/vehicles/lv-urban-c5" className="hover:text-white transition">Lạc Việt LV-Urban C5</Link></li>
               <li><Link href="/vehicles/lv-5-suv" className="hover:text-white transition">Lạc Việt LV-5 SUV</Link></li>
               <li><Link href="/vehicles/lv-7-mpv" className="hover:text-white transition">Lạc Việt LV-7 MPV</Link></li>
@@ -41,7 +41,7 @@ export function Footer() {
           </div>
 
           <div>
-            <h4 className="text-white font-semibold mb-3 tracking-wide">Mua xe &amp; Tài chính</h4>
+            <h2 className="text-white font-semibold mb-3 tracking-wide">Mua xe &amp; Tài chính</h2>
             <ul className="space-y-2.5">
               <li><Link href="/configurator" className="hover:text-white transition">Cấu hình xe &amp; Đặt cọc</Link></li>
               <li><Link href="/accessories" className="hover:text-white transition">Phụ kiện chính hãng</Link></li>
@@ -55,7 +55,7 @@ export function Footer() {
           </div>
 
           <div>
-            <h4 className="text-white font-semibold mb-3 tracking-wide">Hệ thống Showroom &amp; Sạc</h4>
+            <h2 className="text-white font-semibold mb-3 tracking-wide">Hệ thống Showroom &amp; Sạc</h2>
             <ul className="space-y-2.5">
               <li><Link href="/dealers" className="hover:text-white transition">Tìm Showroom gần nhất</Link></li>
               <li><Link href="/charging" className="hover:text-white transition">Mạng lưới trạm sạc {LACVIET_INFO.chargingNetwork}</Link></li>
@@ -66,7 +66,7 @@ export function Footer() {
           </div>
 
           <div>
-            <h4 className="text-white font-semibold mb-3 tracking-wide">Chăm sóc khách hàng</h4>
+            <h2 className="text-white font-semibold mb-3 tracking-wide">Chăm sóc khách hàng</h2>
             <a
               href={`tel:${LACVIET_INFO.hotline.replace(/\s+/g, "")}`}
               className="flex items-center space-x-2 text-white text-sm lg:text-base font-medium mb-2 whitespace-nowrap hover:text-[#60A5FA] transition"
@@ -77,7 +77,7 @@ export function Footer() {
             <p className="text-[11px] lg:text-xs text-slate-400 leading-relaxed">
               Hỗ trợ kỹ thuật, cứu hộ pin 24/7 và đặt hẹn tư vấn lái thử trực tiếp tại Showroom Lạc Việt EV toàn quốc.
             </p>
-            <a href={`mailto:${LACVIET_INFO.email}`} className="mt-2 block text-[11px] text-slate-500 transition hover:text-white">{LACVIET_INFO.email}</a>
+            <a href={`mailto:${LACVIET_INFO.email}`} className="mt-2 inline-block py-1 text-[11px] text-slate-400 transition hover:text-white">{LACVIET_INFO.email}</a>
           </div>
         </div>
 
@@ -86,7 +86,7 @@ export function Footer() {
         </div>
       </div>
 
-      <div className="border-t border-white/10 py-6 px-6 lg:px-12 max-w-[1440px] mx-auto flex flex-col sm:flex-row items-center justify-between text-xs text-slate-500 gap-4">
+      <div className="border-t border-white/10 py-6 px-6 lg:px-12 max-w-[1440px] mx-auto flex flex-col sm:flex-row items-center justify-between text-xs text-slate-400 gap-4">
         <div>© 2026 LẠC VIỆT EV — Nền tảng showroom ô tô điện thuần Việt.</div>
         <div className="flex flex-wrap items-center gap-6">
           <Link href="/services" className="hover:text-white transition-colors">Chính sách hậu mãi</Link>

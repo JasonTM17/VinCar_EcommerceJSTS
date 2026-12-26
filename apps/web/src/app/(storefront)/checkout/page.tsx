@@ -556,12 +556,12 @@ export default function Checkout() {
         </div>
       ) : orderSuccess ? (
         <div className={`max-w-3xl mx-auto bg-white rounded-3xl border-2 p-8 sm:p-12 shadow-2xl text-center space-y-6 ${orderSuccess.paymentError ? "border-amber-400" : "border-emerald-500"}`}>
-          <div className={`w-20 h-20 rounded-full flex items-center justify-center mx-auto shadow-inner ${orderSuccess.paymentError ? "bg-amber-100 text-amber-600" : "bg-emerald-100 text-emerald-600"}`}>
+          <div className={`w-20 h-20 rounded-full flex items-center justify-center mx-auto shadow-inner ${orderSuccess.paymentError ? "bg-amber-100 text-amber-800" : "bg-emerald-100 text-emerald-700"}`}>
             {orderSuccess.paymentError ? <AlertTriangle className="w-11 h-11" /> : <CheckCircle2 className="w-11 h-11" />}
           </div>
 
           <div>
-            <span className={`text-xs font-bold uppercase tracking-widest block mb-1 ${orderSuccess.paymentError ? "text-amber-700" : "text-emerald-600"}`}>
+            <span className={`text-xs font-bold uppercase tracking-widest block mb-1 ${orderSuccess.paymentError ? "text-amber-700" : "text-emerald-700"}`}>
               {orderSuccess.paymentError ? "ĐƠN HÀNG ĐÃ ĐƯỢC TẠO — CHƯA HOÀN TẤT THANH TOÁN CỌC" : "GIAO DỊCH ĐẶT CỌC THÀNH CÔNG"}
             </span>
             <h2 className="font-display text-3xl font-medium text-slate-950">
@@ -644,7 +644,7 @@ export default function Checkout() {
 
             <div className="flex justify-between border-b border-slate-200 pb-2">
               <span className="text-slate-500">{orderSuccess.paymentError ? "Số tiền cọc cần thanh toán:" : "Số tiền đặt cọc đã thanh toán:"}</span>
-              <strong className={`font-extrabold text-base ${orderSuccess.paymentError ? "text-amber-700" : "text-emerald-600"}`}>{depositAmount != null ? formatVND(depositAmount) : "Đang cập nhật..."}</strong>
+              <strong className={`font-extrabold text-base ${orderSuccess.paymentError ? "text-amber-700" : "text-emerald-700"}`}>{depositAmount != null ? formatVND(depositAmount) : "Đang cập nhật..."}</strong>
             </div>
 
             <div className="flex justify-between border-b border-slate-200 pb-2">
@@ -700,12 +700,12 @@ export default function Checkout() {
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-10">
           <div className="lg:col-span-7 space-y-8">
             <div className="bg-white p-6 sm:p-8 rounded-3xl border border-slate-200 space-y-4">
-              <h3 className="text-sm font-bold text-slate-950 uppercase tracking-wider flex items-center gap-2">
+              <h2 className="text-sm font-bold text-slate-950 uppercase tracking-wider flex items-center gap-2">
                 <span className="w-6 h-6 rounded-full bg-slate-950 text-white text-xs flex items-center justify-center">
                   1
                 </span>
                 Showroom Lạc Việt EV tiếp nhận bàn giao
-              </h3>
+              </h2>
 
               <div className="space-y-3">
                 {dealersError ? (
@@ -739,7 +739,7 @@ export default function Checkout() {
                     <div className="text-xs">
                       <strong className="block text-slate-900 font-bold">{d.name}</strong>
                       <span className="text-slate-500 block mt-0.5">{d.address}</span>
-                      <span className="text-slate-400 mt-1 block">Hotline: {d.phone}</span>
+                      <span className="text-slate-500 mt-1 block">Hotline: {d.phone}</span>
                     </div>
                   </label>
                 ))
@@ -748,12 +748,12 @@ export default function Checkout() {
             </div>
 
             <div className="bg-white p-6 sm:p-8 rounded-3xl border border-slate-200 space-y-4">
-              <h3 className="text-sm font-bold text-slate-950 uppercase tracking-wider flex items-center gap-2">
+              <h2 className="text-sm font-bold text-slate-950 uppercase tracking-wider flex items-center gap-2">
                 <span className="w-6 h-6 rounded-full bg-slate-950 text-white text-xs flex items-center justify-center">
                   2
                 </span>
                 Xác nhận thanh toán đặt cọc
-              </h3>
+              </h2>
 
               <div className="flex items-center gap-3 p-4 rounded-2xl border border-slate-200 bg-slate-50">
                 <QrCode className="w-6 h-6 text-[#0066CC] shrink-0" />
@@ -775,7 +775,7 @@ export default function Checkout() {
                   className="w-24 h-16 object-contain bg-white rounded-xl p-1 border border-slate-200"
                 />
                 <div className="min-w-0">
-                  <h3 className="font-display text-xl font-medium text-slate-950">{carName}</h3>
+                  <h2 className="font-display text-xl font-medium text-slate-950">{carName}</h2>
                   <span className="mt-1 flex items-center gap-2 text-xs text-slate-500">
                     <span>
                       {trimName} • Màu {colorName}
@@ -802,7 +802,7 @@ export default function Checkout() {
               <div className="p-3.5 rounded-2xl bg-[#FAFAFA] border border-slate-200 space-y-2">
                 <div className="flex items-center justify-between text-xs">
                   <span className="font-bold text-slate-700">Mã ưu đãi / Coupon</span>
-                  <span className="text-[10px] text-slate-400">Gợi ý: WELCOME500, TET5PERCENT</span>
+                  <span className="text-[10px] text-slate-500">Gợi ý: WELCOME500, TET5PERCENT</span>
                 </div>
                 <div className="flex gap-2">
                   <input
@@ -824,7 +824,7 @@ export default function Checkout() {
                     <button
                       type="button"
                       onClick={handleRemoveCoupon}
-                      className="px-3 py-2 rounded-xl text-xs font-semibold border border-red-200 text-red-600 hover:bg-red-50 transition-colors cursor-pointer"
+                      className="px-3 py-2 rounded-xl text-xs font-semibold border border-red-200 text-red-700 hover:bg-red-50 transition-colors cursor-pointer"
                     >
                       Bỏ mã
                     </button>
@@ -839,7 +839,7 @@ export default function Checkout() {
                     </button>
                   )}
                 </div>
-                {couponError && <p className="text-[11px] text-red-600">{couponError}</p>}
+                {couponError && <p className="text-[11px] text-red-700">{couponError}</p>}
                 {couponResult && (
                   <p className="text-[11px] text-emerald-700 font-semibold">
                     ✓ Đã áp dụng {couponResult.code} ({couponResult.name}): giảm {formatVND(couponResult.discountVnd)}
@@ -856,7 +856,7 @@ export default function Checkout() {
                         setCampaignCode("");
                         localStorage.removeItem(STORAGE_KEYS.utmCampaign);
                       }}
-                      className="text-slate-400 hover:text-slate-700 underline cursor-pointer"
+                      className="text-slate-500 hover:text-slate-700 underline cursor-pointer"
                     >
                       Xóa
                     </button>
@@ -867,7 +867,7 @@ export default function Checkout() {
               <div className="p-3.5 rounded-2xl bg-[#FAFAFA] border border-slate-200 space-y-2">
                 <div className="flex items-center justify-between text-xs">
                   <span className="font-bold text-slate-700">Mã giới thiệu (không bắt buộc)</span>
-                  {validatingReferral && <span className="text-[10px] text-slate-400">Đang kiểm tra...</span>}
+                  {validatingReferral && <span className="text-[10px] text-slate-500">Đang kiểm tra...</span>}
                 </div>
                 <input
                   type="text"
@@ -892,17 +892,17 @@ export default function Checkout() {
                     ✓ Mã giới thiệu của {referralResult.referrerDisplayName}
                   </p>
                 )}
-                {referralError && <p role="alert" className="text-[11px] text-red-600">{referralError}</p>}
+                {referralError && <p role="alert" className="text-[11px] text-red-700">{referralError}</p>}
               </div>
 
               {(tradeInLoadState === "loading" || tradeInLoadState === "error" || tradeInCredits.length > 0) && (
                 <div className="p-3.5 rounded-2xl bg-[#FAFAFA] border border-slate-200 space-y-2">
                   <div className="flex items-center justify-between text-xs">
                     <span className="font-bold text-slate-700">Áp dụng giá trị xe cũ</span>
-                    {tradeInLoadState === "loading" && <span className="text-[10px] text-slate-400">Đang tải...</span>}
+                    {tradeInLoadState === "loading" && <span className="text-[10px] text-slate-500">Đang tải...</span>}
                   </div>
                   {tradeInLoadState === "error" ? (
-                    <div className="flex items-center justify-between gap-3 text-[11px] text-red-600">
+                    <div className="flex items-center justify-between gap-3 text-[11px] text-red-700">
                       <span>Không tải được giá trị xe cũ.</span>
                       <button type="button" onClick={loadTradeInCredits} className="font-semibold text-[#0066CC] underline cursor-pointer">
                         Thử lại
@@ -947,7 +947,7 @@ export default function Checkout() {
                     </div>
                   ) : null}
                   {tradeInCreditExceedsOrder && (
-                    <p role="alert" className="text-[11px] text-red-600">
+                    <p role="alert" className="text-[11px] text-red-700">
                       Giá trị xe cũ không được vượt quá tổng giá trị đơn hàng sau ưu đãi.
                     </p>
                   )}
@@ -1003,7 +1003,7 @@ export default function Checkout() {
                     )}
                     <div className="flex justify-between">
                       <span>Lệ phí trước bạ:</span>
-                      <strong className={storedRegistrationFee === 0n ? "text-emerald-600" : "text-slate-800"}>
+                      <strong className={storedRegistrationFee === 0n ? "text-emerald-700" : "text-slate-800"}>
                         {formatVND(storedRegistrationFee)}
                         {storedRegistrationFee === 0n ? " (Miễn theo quy định)" : ""}
                       </strong>
@@ -1016,7 +1016,7 @@ export default function Checkout() {
                       <span>Phí bảo trì đường bộ, đăng kiểm &amp; TNDS:</span>
                       <strong className="text-slate-800">{formatVND(storedOtherFees)}</strong>
                     </div>
-                    <span className="block text-[10px] text-slate-400">
+                    <span className="block text-[10px] text-slate-500">
                       Các khoản trên đã bao gồm trong tổng giá trị báo giá dự kiến và được khóa theo snapshot báo giá.
                     </span>
                   </>
@@ -1034,7 +1034,7 @@ export default function Checkout() {
 
                 <div className="flex justify-between">
                   <span>Ưu đãi sạc pin VIETCHARGE:</span>
-                  <strong className="text-emerald-600">Miễn phí theo chính sách</strong>
+                  <strong className="text-emerald-700">Miễn phí theo chính sách</strong>
                 </div>
               </div>
 
@@ -1051,7 +1051,7 @@ export default function Checkout() {
               </div>
 
               {error && (
-                <p className="text-xs text-red-600 bg-red-50 p-3 rounded-xl border border-red-200">{error}</p>
+                <p className="text-xs text-red-700 bg-red-50 p-3 rounded-xl border border-red-200">{error}</p>
               )}
 
               <p className="text-center text-[11px] text-slate-500">

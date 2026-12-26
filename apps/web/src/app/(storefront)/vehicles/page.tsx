@@ -75,7 +75,7 @@ export default async function Vehicles({
               aria-label="Tìm theo tên xe"
               defaultValue={sp.q ?? ""}
               placeholder="Tìm theo tên xe (Sport GT, 5 SUV, 7 MPV, Mini M4...)"
-              className="w-full rounded-full border border-slate-300 bg-white pl-10 pr-4 py-2.5 text-xs text-slate-800 placeholder:text-slate-400 focus:border-[#0066CC] outline-none"
+              className="w-full rounded-full border border-slate-300 bg-white pl-10 pr-4 py-2.5 text-xs text-slate-800 placeholder:text-slate-500 focus:border-[#0066CC] outline-none"
             />
           </div>
 

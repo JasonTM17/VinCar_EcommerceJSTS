@@ -897,7 +897,7 @@ export default function AdminFinance() {
   return (
     <div className="space-y-6">
       {error && <Alert type="error" showIcon title={error} />}
-      <Typography.Title level={3} style={{ marginTop: 0, marginBottom: 0 }}>Tài chính &amp; Thanh toán</Typography.Title>
+      <Typography.Title level={2} style={{ marginTop: 0, marginBottom: 0 }}>Tài chính &amp; Thanh toán</Typography.Title>
 
       <Card title="Kỳ báo cáo">
         <Typography.Paragraph type="secondary" style={{ margin: 0, fontSize: 12 }}>
@@ -1005,7 +1005,7 @@ export default function AdminFinance() {
               giao dịch; gánh nặng mã giảm giá là phần ưu đãi tiêu hao trên tổng giá trị giao dịch của kỳ báo cáo.
             </Typography.Paragraph>
             <div className="mt-5">
-              <Typography.Title level={5} style={{ marginBottom: 8 }}>Xu hướng doanh thu</Typography.Title>
+              <Typography.Title level={2} style={{ marginBottom: 8 }}>Xu hướng doanh thu</Typography.Title>
               <TrendChart data={statsTrendData} height={280} />
             </div>
             <div className="mt-5 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -1018,7 +1018,7 @@ export default function AdminFinance() {
                 <KpiCard key={label} title={label} value={vnd(value)} />
               ))}
             </div>
-            <Typography.Title level={5} style={{ marginTop: 24 }}>Đại lý nổi bật</Typography.Title>
+            <Typography.Title level={2} style={{ marginTop: 24 }}>Đại lý nổi bật</Typography.Title>
             <Table<SettlementStats["dealers"][number]>
               size="middle"
               rowKey="dealerId"
@@ -1091,7 +1091,7 @@ export default function AdminFinance() {
           columns={revenueMonthColumns}
           dataSource={revenue?.byMonth ?? []}
         />
-        <Typography.Title level={5} style={{ marginTop: 24 }}>Theo đại lý</Typography.Title>
+        <Typography.Title level={2} style={{ marginTop: 24 }}>Theo đại lý</Typography.Title>
         <Table<RevenueDealer>
           size="middle"
           rowKey={(record) => record.dealerId ?? "no-dealer"}
@@ -1248,7 +1248,7 @@ export default function AdminFinance() {
           dataSource={payouts}
         />
         <div className="mt-5 border-t border-white/5 pt-5">
-          <Typography.Title level={5} style={{ marginTop: 0 }}>Tạo đợt chi trả</Typography.Title>
+          <Typography.Title level={2} style={{ marginTop: 0 }}>Tạo đợt chi trả</Typography.Title>
           <Typography.Paragraph type="secondary" style={{ marginBottom: 16, fontSize: 12 }}>
             Đợt chi trả mới ở trạng thái chờ xử lý và cần được duyệt trước khi thanh toán
           </Typography.Paragraph>
@@ -1396,7 +1396,7 @@ export default function AdminFinance() {
           dataSource={ledger}
         />
         <div className="mt-5 border-t border-white/5 pt-5">
-          <Typography.Title level={5} style={{ marginTop: 0 }}>Tạo bút toán điều chỉnh</Typography.Title>
+          <Typography.Title level={2} style={{ marginTop: 0 }}>Tạo bút toán điều chỉnh</Typography.Title>
           <Typography.Paragraph type="secondary" style={{ marginBottom: 16, fontSize: 12 }}>
             Điều chỉnh thủ công ghi ngay vào sổ cái đại lý và cần ghi chú làm căn cứ kiểm toán
           </Typography.Paragraph>

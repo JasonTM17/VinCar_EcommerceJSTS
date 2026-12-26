@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import Link from "next/link";
 import { HERO_CAMPAIGNS, heroPriceLabel } from "@/lib/storefront-ui";
 import { useStorefront } from "@/components/storefront/storefront-context";
@@ -8,7 +8,21 @@ import { useStorefront } from "@/components/storefront/storefront-context";
 export function CampaignHero() {
   const { vehicles, openTool } = useStorefront();
   const [active, setActive] = useState(0);
+  const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const current = HERO_CAMPAIGNS[active] ?? HERO_CAMPAIGNS[0];
+
+  function onTabKeyDown(event: ReactKeyboardEvent<HTMLButtonElement>, index: number) {
+    const total = HERO_CAMPAIGNS.length;
+    let next = index;
+    if (event.key === "ArrowRight") next = (index + 1) % total;
+    else if (event.key === "ArrowLeft") next = (index - 1 + total) % total;
+    else if (event.key === "Home") next = 0;
+    else if (event.key === "End") next = total - 1;
+    else return;
+    event.preventDefault();
+    setActive(next);
+    tabRefs.current[next]?.focus();
+  }
 
   return (
     <section className="relative min-h-[72vh] w-full overflow-hidden bg-[#0B0B0C]" data-hero="campaigns">
@@ -82,11 +96,16 @@ export function CampaignHero() {
         {HERO_CAMPAIGNS.map((campaign, index) => (
           <button
             key={campaign.id}
+            ref={(node) => {
+              tabRefs.current[index] = node;
+            }}
             type="button"
             role="tab"
             aria-selected={index === active}
             aria-controls={`hero-${campaign.id}`}
+            tabIndex={index === active ? 0 : -1}
             onClick={() => setActive(index)}
+            onKeyDown={(event) => onTabKeyDown(event, index)}
             aria-current={index === active ? "true" : undefined}
             className={`shrink-0 rounded-full px-3 py-1.5 text-xs font-semibold ${index === active ? "bg-white text-slate-950" : "bg-black/40 text-white"}`}
           >

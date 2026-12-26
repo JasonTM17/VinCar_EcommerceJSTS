@@ -338,7 +338,7 @@ export default function AdminPromotionAnalyticsPage() {
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <Typography.Title level={3} style={{ marginTop: 0, marginBottom: 0 }}>
+        <Typography.Title level={2} style={{ marginTop: 0, marginBottom: 0 }}>
           Hiệu quả khuyến mãi &amp; phễu báo giá
         </Typography.Title>
         <Space wrap>

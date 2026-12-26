@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { Alert, App, Button, Card, Form, Input, Modal, Select, Space, Table, Typography } from "antd";
 import type { TableProps } from "antd";
-import { BarChartOutlined, PlusOutlined } from "@ant-design/icons";
+import { BarChartOutlined, PlusOutlined, SearchOutlined } from "@ant-design/icons";
 import { apiFetch } from "@/lib/api";
 import { apiErrorMessageVi } from "@/lib/api-error-vi";
 import { STORAGE_KEYS } from "@/lib/storage-keys";
@@ -173,7 +173,7 @@ export default function AdminSellers() {
   return (
     <div className="space-y-6">
       {error && <Alert type="error" showIcon title={error} />}
-      <Typography.Title level={3} style={{ marginTop: 0, marginBottom: 0 }}>Quản lý đội ngũ bán hàng &amp; Showroom</Typography.Title>
+      <Typography.Title level={2} style={{ marginTop: 0, marginBottom: 0 }}>Quản lý đội ngũ bán hàng &amp; Showroom</Typography.Title>
 
       {loaded && (
         <section className="grid grid-cols-1 gap-4 sm:grid-cols-3" aria-label="Tổng quan đội ngũ bán hàng">
@@ -188,6 +188,7 @@ export default function AdminSellers() {
         extra={
           <Space wrap>
             <Input.Search
+              enterButton={<><span className="sr-only">Tìm kiếm</span><SearchOutlined aria-hidden="true" /></>}
               aria-label="Tìm kiếm người bán"
               allowClear
               placeholder="Tìm tên, thư điện tử hoặc showroom..."

@@ -35,7 +35,7 @@ export default function StorefrontNotFound() {
             Đăng ký lái thử
           </Link>
         </div>
-        <p className="mt-10 flex items-center justify-center gap-2 text-[11px] text-slate-400">
+        <p className="mt-10 flex items-center justify-center gap-2 text-[11px] text-slate-500">
           <Compass className="w-3.5 h-3.5" />
           <span>Lạc Việt EV — Showroom Ô Tô Điện Thuần Việt</span>
         </p>

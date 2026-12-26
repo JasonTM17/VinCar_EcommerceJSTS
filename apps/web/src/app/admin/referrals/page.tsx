@@ -204,7 +204,7 @@ export default function AdminReferralsPage() {
 
   return (
     <div className="space-y-6">
-      <Typography.Title level={3} style={{ marginTop: 0, marginBottom: 0 }}>
+      <Typography.Title level={2} style={{ marginTop: 0, marginBottom: 0 }}>
         Giới thiệu &amp; thưởng
       </Typography.Title>
 

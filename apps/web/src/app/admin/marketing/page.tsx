@@ -900,7 +900,7 @@ export default function AdminMarketing() {
   return (
     <div className="space-y-6">
       {error && <Alert type="error" showIcon title={error} />}
-      <Typography.Title level={3} style={{ marginTop: 0, marginBottom: 0 }}>Vận hành tiếp thị</Typography.Title>
+      <Typography.Title level={2} style={{ marginTop: 0, marginBottom: 0 }}>Vận hành tiếp thị</Typography.Title>
 
       {!loaded ? (
         <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-6" aria-hidden="true">

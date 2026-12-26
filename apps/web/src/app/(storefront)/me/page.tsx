@@ -892,7 +892,7 @@ export default function CustomerPortalPage() {
             >
               <span>Thông báo ({notifications.length})</span>
               {unreadCount > 0 && (
-                <span className="bg-rose-500 text-white text-[10px] font-black px-1.5 py-0.2 rounded-full">
+                <span className="bg-rose-600 text-white text-[10px] font-black px-1.5 py-0.2 rounded-full">
                   {unreadCount}
                 </span>
               )}
@@ -920,7 +920,7 @@ export default function CustomerPortalPage() {
             }`}
           >
             <span>{banner.text}</span>
-            <button type="button" onClick={() => setBanner(null)} className="text-slate-400 hover:text-slate-700 cursor-pointer">
+            <button type="button" onClick={() => setBanner(null)} className="text-slate-500 hover:text-slate-700 cursor-pointer">
               <X className="w-4 h-4" />
             </button>
           </div>
@@ -964,7 +964,7 @@ export default function CustomerPortalPage() {
             {ordersError ? (
               <div className="bg-white rounded-3xl p-12 text-center border border-red-200">
                 <XCircle className="w-12 h-12 text-red-300 mx-auto mb-3" />
-                <h3 className="text-base font-bold text-slate-900 mb-1">Không tải được dữ liệu, vui lòng thử lại</h3>
+                <h2 className="text-base font-bold text-slate-900 mb-1">Không tải được dữ liệu, vui lòng thử lại</h2>
                 <p className="text-xs text-slate-500 mb-6">
                   Không kết nối được tới máy chủ để lấy danh sách đơn hàng của bạn.
                 </p>
@@ -979,7 +979,7 @@ export default function CustomerPortalPage() {
             ) : orders.length === 0 ? (
               <div className="bg-white rounded-3xl p-12 text-center border border-slate-200">
                 <Car className="w-12 h-12 text-slate-300 mx-auto mb-3" />
-                <h3 className="text-base font-bold text-slate-900 mb-1">Chưa có đơn hàng đặt cọc nào</h3>
+                <h2 className="text-base font-bold text-slate-900 mb-1">Chưa có đơn hàng đặt cọc nào</h2>
                 <p className="text-xs text-slate-500 mb-6">
                   Hãy chọn mẫu xe ưng ý và tiến hành đặt cọc để nhận ưu đãi tiên phong từ Lạc Việt EV.
                 </p>
@@ -1019,7 +1019,7 @@ export default function CustomerPortalPage() {
                   >
                     <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center pb-4 mb-4 border-b border-slate-100 gap-2">
                       <div>
-                        <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
                           Mã hợp đồng: {order.id}
                         </span>
                         <p className="text-xs text-slate-500">
@@ -1042,7 +1042,7 @@ export default function CustomerPortalPage() {
                       </div>
 
                       <div className="lg:col-span-5 space-y-2">
-                        <h3 className="font-display text-2xl font-medium text-slate-950">{carName}</h3>
+                        <h2 className="font-display text-2xl font-medium text-slate-950">{carName}</h2>
                         <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
                           <span className="font-semibold bg-slate-100 px-2.5 py-0.5 rounded-full">
                             Phiên bản: {trimName}
@@ -1106,7 +1106,7 @@ export default function CustomerPortalPage() {
                                 setCancelOrderTarget(order);
                                 setCancelReason("");
                               }}
-                              className="px-3.5 py-2 border border-red-200 text-red-600 hover:bg-red-50 text-xs font-semibold rounded-full transition-colors cursor-pointer"
+                              className="px-3.5 py-2 border border-red-200 text-red-700 hover:bg-red-50 text-xs font-semibold rounded-full transition-colors cursor-pointer"
                             >
                               Hủy đơn
                             </button>
@@ -1137,7 +1137,7 @@ export default function CustomerPortalPage() {
             {testDrivesError ? (
               <div className="bg-white rounded-3xl p-12 text-center border border-red-200">
                 <XCircle className="w-12 h-12 text-red-300 mx-auto mb-3" />
-                <h3 className="text-base font-bold text-slate-900 mb-1">Không tải được dữ liệu, vui lòng thử lại</h3>
+                <h2 className="text-base font-bold text-slate-900 mb-1">Không tải được dữ liệu, vui lòng thử lại</h2>
                 <p className="text-xs text-slate-500 mb-6">
                   Không kết nối được tới máy chủ để lấy lịch hẹn lái thử của bạn.
                 </p>
@@ -1152,7 +1152,7 @@ export default function CustomerPortalPage() {
             ) : testDrives.length === 0 ? (
               <div className="bg-white rounded-3xl p-12 text-center border border-slate-200">
                 <Car className="w-12 h-12 text-slate-300 mx-auto mb-3" />
-                <h3 className="text-base font-bold text-slate-900 mb-1">Chưa có lịch hẹn lái thử nào</h3>
+                <h2 className="text-base font-bold text-slate-900 mb-1">Chưa có lịch hẹn lái thử nào</h2>
                 <p className="text-xs text-slate-500 mb-6">
                   Đăng ký lái thử miễn phí tại Showroom để trực tiếp cầm lái các dòng xe điện Lạc Việt EV.
                 </p>
@@ -1162,7 +1162,7 @@ export default function CustomerPortalPage() {
                 >
                   Đăng ký lái thử ngay
                 </Link>
-                <p className="text-[11px] text-slate-400 mt-4">
+                <p className="text-[11px] text-slate-500 mt-4">
                   Xe của bạn cần bảo dưỡng?{" "}
                   <Link href="/service" className="font-semibold text-[#0066CC] hover:underline">
                     Đặt lịch bảo dưỡng tại đây
@@ -1208,7 +1208,7 @@ export default function CustomerPortalPage() {
                         </span>
                       </div>
 
-                      <h4 className="text-sm font-bold text-slate-900 mb-1">{booking.dealer?.name}</h4>
+                      <h2 className="text-sm font-bold text-slate-900 mb-1">{booking.dealer?.name}</h2>
                       <p className="text-xs text-slate-500 mb-4">{booking.dealer?.address}</p>
 
                       <div className="p-3.5 bg-[#FAFAFA] rounded-2xl text-xs space-y-1 mb-4 border border-slate-100">
@@ -1233,7 +1233,7 @@ export default function CustomerPortalPage() {
                       <button
                         type="button"
                         onClick={() => void cancelTestDrive(booking.id)}
-                        className="text-xs text-red-600 hover:text-red-700 font-semibold border border-red-200 hover:bg-red-50 py-2 rounded-full transition-colors cursor-pointer"
+                        className="text-xs text-red-700 hover:text-red-700 font-semibold border border-red-200 hover:bg-red-50 py-2 rounded-full transition-colors cursor-pointer"
                       >
                         Hủy lịch hẹn này
                       </button>
@@ -1249,7 +1249,7 @@ export default function CustomerPortalPage() {
             {serviceBookingsError ? (
               <div className="bg-white rounded-3xl p-12 text-center border border-red-200">
                 <XCircle className="w-12 h-12 text-red-300 mx-auto mb-3" />
-                <h3 className="text-base font-bold text-slate-900 mb-1">Không tải được dữ liệu, vui lòng thử lại</h3>
+                <h2 className="text-base font-bold text-slate-900 mb-1">Không tải được dữ liệu, vui lòng thử lại</h2>
                 <p className="text-xs text-slate-500 mb-6">
                   Không kết nối được tới máy chủ để lấy lịch bảo dưỡng của bạn.
                 </p>
@@ -1264,7 +1264,7 @@ export default function CustomerPortalPage() {
             ) : serviceBookings.length === 0 ? (
               <div className="bg-white rounded-3xl p-12 text-center border border-slate-200">
                 <Wrench className="w-12 h-12 text-slate-300 mx-auto mb-3" />
-                <h3 className="text-base font-bold text-slate-900 mb-1">Chưa có lịch bảo dưỡng nào</h3>
+                <h2 className="text-base font-bold text-slate-900 mb-1">Chưa có lịch bảo dưỡng nào</h2>
                 <p className="text-xs text-slate-500 mb-6">
                   Đặt lịch bảo dưỡng, kiểm tra pin hoặc cập nhật phần mềm tại xưởng dịch vụ Lạc Việt EV gần bạn.
                 </p>
@@ -1297,7 +1297,7 @@ export default function CustomerPortalPage() {
                           </span>
                         </div>
 
-                        <h4 className="text-sm font-bold text-slate-900 mb-1">{booking.dealer?.name}</h4>
+                        <h2 className="text-sm font-bold text-slate-900 mb-1">{booking.dealer?.name}</h2>
                         <p className="text-xs text-slate-500 mb-4">{booking.dealer?.address}</p>
 
                         <div className="p-3.5 bg-[#FAFAFA] rounded-2xl text-xs space-y-1 mb-4 border border-slate-100">
@@ -1326,7 +1326,7 @@ export default function CustomerPortalPage() {
                         <button
                           type="button"
                           onClick={() => setCancelServiceTarget(booking)}
-                          className="text-xs text-red-600 hover:text-red-700 font-semibold border border-red-200 hover:bg-red-50 py-2 rounded-full transition-colors cursor-pointer"
+                          className="text-xs text-red-700 hover:text-red-700 font-semibold border border-red-200 hover:bg-red-50 py-2 rounded-full transition-colors cursor-pointer"
                         >
                           Hủy lịch bảo dưỡng này
                         </button>
@@ -1342,7 +1342,7 @@ export default function CustomerPortalPage() {
             {tradeInsError ? (
               <div className="bg-white rounded-3xl p-12 text-center border border-red-200">
                 <XCircle className="w-12 h-12 text-red-300 mx-auto mb-3" />
-                <h3 className="text-base font-bold text-slate-900 mb-1">Không tải được dữ liệu, vui lòng thử lại</h3>
+                <h2 className="text-base font-bold text-slate-900 mb-1">Không tải được dữ liệu, vui lòng thử lại</h2>
                 <p className="text-xs text-slate-500 mb-6">
                   Không kết nối được tới máy chủ để lấy yêu cầu thu cũ đổi mới của bạn.
                 </p>
@@ -1357,7 +1357,7 @@ export default function CustomerPortalPage() {
             ) : tradeIns.length === 0 ? (
               <div className="bg-white rounded-3xl p-12 text-center border border-slate-200">
                 <ArrowLeftRight className="w-12 h-12 text-slate-300 mx-auto mb-3" />
-                <h3 className="text-base font-bold text-slate-900 mb-1">Chưa có yêu cầu thu cũ đổi mới</h3>
+                <h2 className="text-base font-bold text-slate-900 mb-1">Chưa có yêu cầu thu cũ đổi mới</h2>
                 <p className="text-xs text-slate-500 mb-6">
                   Gửi thông tin xe hiện tại để nhân viên Lạc Việt EV thẩm định và báo giá.
                 </p>
@@ -1396,9 +1396,9 @@ export default function CustomerPortalPage() {
                           </span>
                         </div>
 
-                        <h4 className="text-sm font-bold text-slate-900 mb-1">
+                        <h2 className="text-sm font-bold text-slate-900 mb-1">
                           {request.dealer?.name ?? "Nhân viên phân bổ đại lý"}
-                        </h4>
+                        </h2>
                         <p className="text-xs text-slate-500 mb-4">
                           Ngày gửi: {new Date(request.createdAt).toLocaleDateString("vi-VN")}
                         </p>
@@ -1467,7 +1467,7 @@ export default function CustomerPortalPage() {
                             <button
                               type="button"
                               onClick={() => setTradeInActionTarget({ request, action: "cancel" })}
-                              className="flex-1 text-xs text-red-600 hover:text-red-700 font-semibold border border-red-200 hover:bg-red-50 py-2 rounded-full transition-colors cursor-pointer"
+                              className="flex-1 text-xs text-red-700 hover:text-red-700 font-semibold border border-red-200 hover:bg-red-50 py-2 rounded-full transition-colors cursor-pointer"
                             >
                               Hủy yêu cầu
                             </button>
@@ -1485,7 +1485,7 @@ export default function CustomerPortalPage() {
             {referralError ? (
               <div className="bg-white rounded-3xl p-12 text-center border border-red-200">
                 <XCircle className="w-12 h-12 text-red-300 mx-auto mb-3" />
-                <h3 className="text-base font-bold text-slate-900 mb-1">Không tải được dữ liệu, vui lòng thử lại</h3>
+                <h2 className="text-base font-bold text-slate-900 mb-1">Không tải được dữ liệu, vui lòng thử lại</h2>
                 <p className="text-xs text-slate-500 mb-6">{referralError}</p>
                 <button
                   type="button"
@@ -1498,7 +1498,7 @@ export default function CustomerPortalPage() {
             ) : !referral ? (
               <div className="bg-white rounded-3xl p-12 text-center border border-slate-200">
                 <Gift className="w-12 h-12 text-slate-300 mx-auto mb-3" />
-                <h3 className="text-base font-bold text-slate-900 mb-4">Chưa có dữ liệu giới thiệu</h3>
+                <h2 className="text-base font-bold text-slate-900 mb-4">Chưa có dữ liệu giới thiệu</h2>
                 <button
                   type="button"
                   onClick={loadAll}
@@ -1588,7 +1588,7 @@ export default function CustomerPortalPage() {
 
                 <section className="bg-white rounded-3xl border border-slate-200 shadow-sm overflow-hidden">
                   <div className="px-6 py-5 border-b border-slate-100">
-                    <h3 className="text-sm font-extrabold text-slate-950">Danh sách giới thiệu</h3>
+                    <h2 className="text-sm font-extrabold text-slate-950">Danh sách giới thiệu</h2>
                   </div>
                   {referral.referrals.length === 0 ? (
                     <div className="p-10 text-center">
@@ -1605,7 +1605,7 @@ export default function CustomerPortalPage() {
                         return (
                           <div key={item.id} className="px-6 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                             <div>
-                              <h4 className="text-sm font-bold text-slate-900">{item.refereeDisplayName}</h4>
+                              <h2 className="text-sm font-bold text-slate-900">{item.refereeDisplayName}</h2>
                               <p className="mt-0.5 text-[11px] text-slate-500">
                                 Ngày giới thiệu: {new Date(item.createdAt).toLocaleDateString("vi-VN")}
                               </p>
@@ -1632,7 +1632,7 @@ export default function CustomerPortalPage() {
             {reviewsError ? (
               <div className="bg-white rounded-3xl p-12 text-center border border-red-200">
                 <XCircle className="w-12 h-12 text-red-300 mx-auto mb-3" />
-                <h3 className="text-base font-bold text-slate-900 mb-1">Không tải được dữ liệu, vui lòng thử lại</h3>
+                <h2 className="text-base font-bold text-slate-900 mb-1">Không tải được dữ liệu, vui lòng thử lại</h2>
                 <p className="text-xs text-slate-500 mb-6">
                   Không kết nối được tới máy chủ để lấy danh sách đánh giá của bạn.
                 </p>
@@ -1647,7 +1647,7 @@ export default function CustomerPortalPage() {
             ) : reviews.length === 0 ? (
               <div className="bg-white rounded-3xl p-12 text-center border border-slate-200">
                 <Star className="w-12 h-12 text-slate-300 mx-auto mb-3" />
-                <h3 className="text-base font-bold text-slate-900 mb-1">Chưa có đánh giá nào</h3>
+                <h2 className="text-base font-bold text-slate-900 mb-1">Chưa có đánh giá nào</h2>
                 <p className="text-xs text-slate-500">
                   Sau khi đơn đặt cọc được thanh toán, bạn có thể viết đánh giá trên trang của mẫu xe.
                 </p>
@@ -1690,14 +1690,14 @@ export default function CustomerPortalPage() {
                             {badge.label}
                           </span>
                           {dateLabel ? (
-                            <time dateTime={review.createdAt} className="ml-auto text-[11px] tabular-nums text-slate-400">
+                            <time dateTime={review.createdAt} className="ml-auto text-[11px] tabular-nums text-slate-500">
                               {dateLabel}
                             </time>
                           ) : null}
                         </div>
                         <StarRating rating={review.rating} className="mt-2" />
                         {review.title ? (
-                          <h4 className="mt-2 break-words text-sm font-bold text-slate-900">{review.title}</h4>
+                          <h2 className="mt-2 break-words text-sm font-bold text-slate-900">{review.title}</h2>
                         ) : null}
                         <p className="mt-1.5 whitespace-pre-line break-words text-xs leading-relaxed text-slate-600">
                           {review.body}
@@ -1721,7 +1721,7 @@ export default function CustomerPortalPage() {
                               setDeleteReviewError("");
                               setDeleteReviewTarget(review);
                             }}
-                            className="inline-flex items-center gap-1.5 rounded-full border border-red-200 px-3.5 py-1.5 text-[11px] font-semibold text-red-600 hover:bg-red-50 transition-colors cursor-pointer"
+                            className="inline-flex items-center gap-1.5 rounded-full border border-red-200 px-3.5 py-1.5 text-[11px] font-semibold text-red-700 hover:bg-red-50 transition-colors cursor-pointer"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                             Xóa
@@ -1739,7 +1739,7 @@ export default function CustomerPortalPage() {
             {notificationsError ? (
               <div className="bg-white rounded-3xl p-12 text-center border border-red-200">
                 <XCircle className="w-12 h-12 text-red-300 mx-auto mb-3" />
-                <h3 className="text-base font-bold text-slate-900 mb-1">Không tải được dữ liệu, vui lòng thử lại</h3>
+                <h2 className="text-base font-bold text-slate-900 mb-1">Không tải được dữ liệu, vui lòng thử lại</h2>
                 <p className="text-xs text-slate-500 mb-6">
                   Không kết nối được tới máy chủ để lấy thông báo của bạn.
                 </p>
@@ -1754,7 +1754,7 @@ export default function CustomerPortalPage() {
             ) : notifications.length === 0 ? (
               <div className="bg-white rounded-3xl p-12 text-center border border-slate-200">
                 <BellOff className="w-12 h-12 text-slate-300 mx-auto mb-3" />
-                <h3 className="text-base font-bold text-slate-900 mb-1">Chưa có thông báo mới</h3>
+                <h2 className="text-base font-bold text-slate-900 mb-1">Chưa có thông báo mới</h2>
                 <p className="text-xs text-slate-500">
                   Mọi cập nhật về đặt cọc, hoàn tiền và lịch hẹn lái thử sẽ xuất hiện tại đây.
                 </p>
@@ -1779,9 +1779,9 @@ export default function CustomerPortalPage() {
                           {n.title}
                         </Link>
                       ) : (
-                        <h4 className="text-sm font-bold text-slate-900">{n.title}</h4>
+                        <h2 className="text-sm font-bold text-slate-900">{n.title}</h2>
                       )}
-                      <span className="text-[10px] text-slate-400">
+                      <span className="text-[10px] text-slate-500">
                         {new Date(n.createdAt).toLocaleString("vi-VN")}
                       </span>
                     </div>
@@ -1839,7 +1839,7 @@ export default function CustomerPortalPage() {
               <div className="w-10 h-10 rounded-xl bg-blue-50 text-[#0066CC] flex items-center justify-center mb-3">
                 <Tag className="w-5 h-5" />
               </div>
-              <h3 className="text-sm font-extrabold text-slate-900 mb-1">Mã ưu đãi chào mừng</h3>
+              <h2 className="text-sm font-extrabold text-slate-900 mb-1">Mã ưu đãi chào mừng</h2>
               <p className="text-xs text-slate-500 mb-4">
                 Áp dụng mã ưu đãi trực tiếp khi thanh toán đặt cọc trực tuyến trên cổng Lạc Việt ID.
               </p>
@@ -1852,7 +1852,7 @@ export default function CustomerPortalPage() {
               <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center mb-3">
                 <Zap className="w-5 h-5" />
               </div>
-              <h3 className="text-sm font-extrabold text-slate-900 mb-1">Ưu đãi sạc pin VIETCHARGE</h3>
+              <h2 className="text-sm font-extrabold text-slate-900 mb-1">Ưu đãi sạc pin VIETCHARGE</h2>
               <p className="text-xs text-slate-500 mb-4">
                 Ưu đãi sạc nhanh DC tại hệ thống trạm sạc VIETCHARGE phủ sóng trên toàn quốc.
               </p>
@@ -1865,7 +1865,7 @@ export default function CustomerPortalPage() {
               <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-700 flex items-center justify-center mb-3">
                 <ParkingCircle className="w-5 h-5" />
               </div>
-              <h3 className="text-sm font-extrabold text-slate-900 mb-1">Đặc quyền đỗ xe Showroom</h3>
+              <h2 className="text-sm font-extrabold text-slate-900 mb-1">Đặc quyền đỗ xe Showroom</h2>
               <p className="text-xs text-slate-500 mb-4">
                 Miễn phí kiểm tra xe định kỳ, rửa xe và sạc pin ưu tiên tại hệ thống Showroom Lạc Việt EV.
               </p>
@@ -1884,7 +1884,7 @@ export default function CustomerPortalPage() {
             <button
               type="button"
               onClick={() => setSelectedOrderForCert(null)}
-              className="absolute top-4 right-4 text-slate-400 hover:text-slate-700 p-2 cursor-pointer"
+              className="absolute top-4 right-4 text-slate-500 hover:text-slate-700 p-2 cursor-pointer"
               aria-label="Đóng"
             >
               <X className="w-5 h-5" />
@@ -1897,18 +1897,18 @@ export default function CustomerPortalPage() {
               <h2 className="font-display text-2xl font-medium text-slate-900 uppercase tracking-wider">
                 Giấy xác nhận đặt cọc xe điện trực tuyến
               </h2>
-              <p className="text-[11px] text-slate-400 font-mono mt-1">Mã chứng nhận: {selectedOrderForCert.id}</p>
+              <p className="text-[11px] text-slate-500 font-mono mt-1">Mã chứng nhận: {selectedOrderForCert.id}</p>
             </div>
 
             <div className="py-6 space-y-4 text-xs">
               <div className="p-4 bg-[#FAFAFA] rounded-2xl border border-slate-200">
                 <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <span className="text-slate-400 text-[11px]">Chủ hợp đồng:</span>
+                    <span className="text-slate-500 text-[11px]">Chủ hợp đồng:</span>
                     <p className="font-bold text-slate-900">{user?.name}</p>
                   </div>
                   <div>
-                    <span className="text-slate-400 text-[11px]">Email đăng ký:</span>
+                    <span className="text-slate-500 text-[11px]">Email đăng ký:</span>
                     <p className="font-bold text-slate-900 truncate">{user?.email}</p>
                   </div>
                 </div>
@@ -1916,7 +1916,7 @@ export default function CustomerPortalPage() {
 
               <div className="grid grid-cols-2 gap-4">
                 <div className="p-4 rounded-2xl border border-slate-200">
-                  <span className="text-slate-400 text-[11px]">Mẫu xe đặt cọc:</span>
+                  <span className="text-slate-500 text-[11px]">Mẫu xe đặt cọc:</span>
                   <p className="text-sm font-bold text-[#0066CC] mt-0.5">
                     {(() => {
                       const configuration = selectedOrderForCert.quote.snapshot?.configuration;
@@ -1931,7 +1931,7 @@ export default function CustomerPortalPage() {
                 </div>
 
                 <div className="p-4 rounded-2xl border border-slate-200">
-                  <span className="text-slate-400 text-[11px]">Số tiền đặt cọc (10%):</span>
+                  <span className="text-slate-500 text-[11px]">Số tiền đặt cọc (10%):</span>
                   <p className="text-sm font-bold text-emerald-700 mt-0.5">
                     {formatVND(selectedOrderForCert.depositVnd)}
                   </p>
@@ -1973,7 +1973,7 @@ export default function CustomerPortalPage() {
       {cancelServiceTarget && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4">
-            <h3 className="text-base font-extrabold text-slate-900">Xác nhận hủy lịch bảo dưỡng</h3>
+            <h2 className="text-base font-extrabold text-slate-900">Xác nhận hủy lịch bảo dưỡng</h2>
             <p className="text-xs text-slate-600">
               Bạn chắc chắn muốn hủy lịch <strong>{serviceTypeLabelVi(cancelServiceTarget.serviceType)}</strong> ngày{" "}
               <strong>{formatServiceDayVi(cancelServiceTarget.slot?.date ?? "")}</strong> lúc{" "}
@@ -2010,9 +2010,9 @@ export default function CustomerPortalPage() {
             aria-labelledby="tradein-action-title"
             className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4"
           >
-            <h3 id="tradein-action-title" className="text-base font-extrabold text-slate-900">
+            <h2 id="tradein-action-title" className="text-base font-extrabold text-slate-900">
               {tradeInActionTarget.action === "accept" ? "Xác nhận chấp nhận báo giá" : "Xác nhận hủy yêu cầu"}
-            </h3>
+            </h2>
             {tradeInActionTarget.action === "accept" ? (
               <p className="text-xs text-slate-600 leading-relaxed">
                 Bạn chấp nhận báo giá <strong>{formatVND(tradeInActionTarget.request.offerVnd)}</strong> cho xe{" "}
@@ -2065,7 +2065,7 @@ export default function CustomerPortalPage() {
       {cancelOrderTarget && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4">
-            <h3 className="text-base font-extrabold text-slate-900">Xác nhận hủy đơn hàng</h3>
+            <h2 className="text-base font-extrabold text-slate-900">Xác nhận hủy đơn hàng</h2>
             <p className="text-xs text-slate-600">
               Bạn chắc chắn muốn hủy hợp đồng <strong className="font-mono">{cancelOrderTarget.id}</strong>? Nếu đã thanh toán tiền cọc, yêu cầu hoàn tiền sẽ được tạo tự động để bộ phận tài chính duyệt.
             </p>

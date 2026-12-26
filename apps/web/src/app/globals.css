@@ -82,7 +82,101 @@ body {
 a:focus-visible,
 button:focus-visible,
 input:focus-visible,
-select:focus-visible {
+select:focus-visible,
+textarea:focus-visible,
+summary:focus-visible,
+[tabindex]:not([tabindex="-1"]):focus-visible {
   outline: 2px solid #0066CC;
   outline-offset: 2px;
+}
+
+/* Keyboard-first skip link shared by the storefront, admin and seller shells. */
+.skip-link {
+  position: fixed;
+  left: 1rem;
+  top: 0.75rem;
+  z-index: 200;
+  transform: translateY(-250%);
+  border-radius: 9999px;
+  background: #0b0b0c;
+  color: #ffffff;
+  padding: 0.625rem 1rem;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  line-height: 1.25rem;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.28);
+}
+.skip-link:focus,
+.skip-link:focus-visible {
+  transform: translateY(0);
+  color: #ffffff;
+  outline: 2px solid #60a5fa;
+  outline-offset: 2px;
+}
+
+/* Range sliders need a comfortable pointer/touch hit area on every browser. */
+input[type="range"] {
+  min-height: 28px;
+  accent-color: #0066cc;
+  cursor: pointer;
+}
+
+/* Seller portal surfaces inherit antd's light tokens; keep long money values
+   on one line instead of breaking mid-number inside KPI cards. */
+.seller-portal .ant-statistic-content {
+  white-space: nowrap;
+  font-variant-numeric: lining-nums tabular-nums;
+}
+/* antd's default light preset Tag palette falls below WCAG AA at 12px; these
+   pairings keep the same colour semantics with >= 4.5:1 text contrast. */
+.seller-portal #seller-main .ant-tag.ant-tag-default {
+  color: #334155 !important;
+  background: #f1f5f9 !important;
+  border-color: #cbd5e1 !important;
+}
+.seller-portal #seller-main .ant-tag.ant-tag-green,
+.seller-portal #seller-main .ant-tag.ant-tag-lime {
+  color: #166534 !important;
+  background: #dcfce7 !important;
+  border-color: #86efac !important;
+}
+.seller-portal #seller-main .ant-tag.ant-tag-gold,
+.seller-portal #seller-main .ant-tag.ant-tag-orange,
+.seller-portal #seller-main .ant-tag.ant-tag-volcano {
+  color: #92400e !important;
+  background: #fef3c7 !important;
+  border-color: #fcd34d !important;
+}
+.seller-portal #seller-main .ant-tag.ant-tag-cyan {
+  color: #155e75 !important;
+  background: #cffafe !important;
+  border-color: #67e8f9 !important;
+}
+.seller-portal #seller-main .ant-tag.ant-tag-blue,
+.seller-portal #seller-main .ant-tag.ant-tag-geekblue {
+  color: #1e40af !important;
+  background: #dbeafe !important;
+  border-color: #93c5fd !important;
+}
+.seller-portal #seller-main .ant-tag.ant-tag-red {
+  color: #991b1b !important;
+  background: #fee2e2 !important;
+  border-color: #fca5a5 !important;
+}
+/* Seller page titles are h2 for a sequential outline; keep the compact 24px
+   look the portal used before the heading-level fix. */
+.seller-portal h2.ant-typography {
+  font-size: 24px !important;
+  line-height: 32px !important;
+  margin-top: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }

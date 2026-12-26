@@ -1,4 +1,5 @@
 "use client";
+import { SearchOutlined } from "@ant-design/icons";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
@@ -434,7 +435,7 @@ function SellerTradeInContent() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <Typography.Title level={3} style={{ marginTop: 0, marginBottom: 4 }}>
+          <Typography.Title level={2} style={{ marginTop: 0, marginBottom: 4 }}>
             Thu cũ đổi mới
           </Typography.Title>
           <Typography.Text type="secondary">
@@ -494,6 +495,7 @@ function SellerTradeInContent() {
         </div>
         <Space>
           <Input.Search
+            enterButton={<><span className="sr-only">Tìm kiếm</span><SearchOutlined aria-hidden="true" /></>}
             allowClear
             placeholder="Tìm khách hàng, xe hoặc mã yêu cầu..."
             aria-label="Tìm kiếm yêu cầu thu cũ đổi mới"
@@ -532,7 +534,7 @@ function SellerTradeInContent() {
         cancelText="Hủy"
         confirmLoading={offerBusy}
         cancelButtonProps={{ disabled: offerBusy }}
-        maskClosable={!offerBusy}
+        mask={{ closable: !offerBusy }}
         onOk={() => void submitOffer()}
         onCancel={() => {
           if (!offerBusy) setOfferTarget(null);
@@ -576,7 +578,7 @@ function SellerTradeInContent() {
         cancelText="Hủy"
         confirmLoading={rejectBusy}
         cancelButtonProps={{ disabled: rejectBusy }}
-        maskClosable={!rejectBusy}
+        mask={{ closable: !rejectBusy }}
         onOk={() => void submitReject()}
         onCancel={() => {
           if (!rejectBusy) setRejectTarget(null);

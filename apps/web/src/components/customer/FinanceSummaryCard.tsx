@@ -177,7 +177,7 @@ export function FinanceSummaryCard({ finance }: { finance: FinanceSummary }) {
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
         {tiles.map((tile) => (
           <div key={tile.label} className="bg-slate-50 rounded-xl p-4 border border-slate-100">
-            <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1.5">{tile.label}</p>
+            <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1.5">{tile.label}</p>
             <p className={`text-sm sm:text-base font-extrabold ${tile.valueClassName}`}>{tile.value}</p>
           </div>
         ))}
@@ -186,14 +186,14 @@ export function FinanceSummaryCard({ finance }: { finance: FinanceSummary }) {
       {/* Recent payments */}
       <div className="mt-5 pt-5 border-t border-slate-100">
         <div className="flex items-center gap-2 mb-3">
-          <CreditCard className="w-4 h-4 text-slate-400" aria-hidden="true" />
+          <CreditCard className="w-4 h-4 text-slate-500" aria-hidden="true" />
           <h3 className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Thanh toán gần đây</h3>
         </div>
         {recentPayments.length === 0 ? (
           <div className="flex flex-col items-center gap-1 rounded-xl border border-dashed border-slate-200 bg-slate-50 px-4 py-6 text-center">
             <CreditCard className="w-6 h-6 text-slate-300" aria-hidden="true" />
             <p className="text-xs font-bold text-slate-600">Chưa có giao dịch thanh toán nào.</p>
-            <p className="text-[11px] text-slate-400">
+            <p className="text-[11px] text-slate-500">
               Giao dịch đặt cọc gần đây của bạn sẽ hiển thị tại đây.
             </p>
           </div>

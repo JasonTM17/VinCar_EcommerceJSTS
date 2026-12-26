@@ -232,7 +232,7 @@ export default function ComparePage({
     const colors = firstTrimColors(slug);
     const activeColor = activeColorFor(slug);
     if (colors.length === 0) {
-      return <span className="text-slate-400">—</span>;
+      return <span className="text-slate-500">—</span>;
     }
     return (
       <div className="flex flex-col items-center md:items-start gap-2">
@@ -254,7 +254,7 @@ export default function ComparePage({
           <p className="text-xs font-semibold text-[#0B0B0C]">
             {getDisplayColorName(activeColor.name)}
             {activeColor.surchargeVnd !== "0" && (
-              <span className="text-slate-400 font-normal"> (+{formatVND(activeColor.surchargeVnd)})</span>
+              <span className="text-slate-500 font-normal"> (+{formatVND(activeColor.surchargeVnd)})</span>
             )}
           </p>
         )}
@@ -308,7 +308,7 @@ export default function ComparePage({
 
           {/* Quick Presets */}
           <div className="flex flex-wrap items-center justify-center gap-2 mt-6 text-xs">
-            <span className="text-slate-400 font-medium">Gợi ý so sánh nhanh:</span>
+            <span className="text-slate-500 font-medium">Gợi ý so sánh nhanh:</span>
             {PRESETS.map((preset) => (
               <button
                 key={preset.label}
@@ -350,7 +350,7 @@ export default function ComparePage({
           <>
             {slugs.length < COMPARE_LIMIT && availableSlugs.length > 0 && (
               <div className="mb-4 flex items-center justify-end gap-3">
-                <span className="text-xs text-slate-400 tabular-nums">
+                <span className="text-xs text-slate-500 tabular-nums">
                   {slugs.length}/{COMPARE_LIMIT} xe
                 </span>
                 <select
@@ -378,7 +378,7 @@ export default function ComparePage({
                   {/* Header Row: Vehicle Pickers */}
                   <div className="grid border-b border-black/5" style={{ gridTemplateColumns: gridTemplate }}>
                     <div className="px-4 sm:px-6 py-6 flex flex-col justify-end bg-[#FAF9F6] border-r border-black/5">
-                      <span className="text-xs font-bold text-slate-400 uppercase tracking-wider">Tiêu chí so sánh</span>
+                      <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Tiêu chí so sánh</span>
                       <p className="text-base font-extrabold text-[#0B0B0C] mt-1">Thông số kỹ thuật &amp; Giá</p>
                     </div>
 
@@ -391,11 +391,11 @@ export default function ComparePage({
                             type="button"
                             onClick={() => removeSlot(index)}
                             aria-label={`Bỏ ${vehicleName(slug)} khỏi so sánh`}
-                            className="absolute top-2.5 right-2.5 inline-flex h-7 w-7 items-center justify-center rounded-full text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC]"
+                            className="absolute top-2.5 right-2.5 inline-flex h-7 w-7 items-center justify-center rounded-full text-slate-500 transition hover:bg-slate-100 hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC]"
                           >
                             <X className="h-3.5 w-3.5" />
                           </button>
-                          <label htmlFor={`compare-vehicle-${index + 1}`} className="block text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-2">
+                          <label htmlFor={`compare-vehicle-${index + 1}`} className="block text-[11px] font-bold text-slate-500 uppercase tracking-wider mb-2">
                             Xe {index + 1}
                           </label>
                           <select
@@ -430,7 +430,7 @@ export default function ComparePage({
                           >
                             Xem mô hình 3D
                           </Link>
-                          <h3 className="text-base font-black text-[#0B0B0C]">{vehicleName(slug)}</h3>
+                          <h2 className="text-base font-black text-[#0B0B0C]">{vehicleName(slug)}</h2>
                           <p className="text-xs text-slate-500">{vehicleSegment(slug)}</p>
                         </div>
                       );
@@ -442,7 +442,7 @@ export default function ComparePage({
                     <span className="text-xs font-extrabold text-[#0066CC] uppercase tracking-wider">
                       1. Thông số nổi bật
                     </span>
-                    <span className="text-[11px] text-slate-400">Ô xanh nhỉnh hơn theo đúng số liệu hệ thống</span>
+                    <span className="text-[11px] text-slate-500">Ô xanh nhỉnh hơn theo đúng số liệu hệ thống</span>
                   </div>
                   <div className="divide-y divide-slate-100 text-xs">
                     {highlightRows.map((row) => renderRow(row.id, row.label, row.values, { leadIndex: row.leadIndex }))}
@@ -532,7 +532,7 @@ export default function ComparePage({
           </>
         )}
 
-        <p className="mt-4 text-center text-[11px] text-slate-400 max-w-3xl mx-auto">
+        <p className="mt-4 text-center text-[11px] text-slate-500 max-w-3xl mx-auto">
           {catalogError
             ? "Giá niêm yết và thông số đang được cập nhật từ hệ thống — số liệu hiển thị chỉ mang tính tham khảo, vui lòng thử lại sau."
             : "Giá niêm yết và thông số kỹ thuật được đồng bộ trực tiếp từ hệ thống. Giá từ phiên bản thấp nhất, chưa bao gồm ưu đãi theo thời điểm."}
