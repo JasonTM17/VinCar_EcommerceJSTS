@@ -2,7 +2,21 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { Calendar, LogOut, Menu, ReceiptText, Search, ShieldCheck, Store, User as UserIcon, X } from "lucide-react";
+import {
+  Calculator,
+  Calendar,
+  GitCompare,
+  Glasses,
+  LogOut,
+  Menu,
+  ReceiptText,
+  Search,
+  ShieldCheck,
+  Store,
+  User as UserIcon,
+  X,
+  type LucideIcon,
+} from "lucide-react";
 import { useStorefront } from "@/components/storefront/storefront-context";
 import { NotificationBell } from "@/components/notifications/NotificationBell";
 import { BRAND_MARK_IMAGE } from "@/lib/car-assets";
@@ -22,6 +36,12 @@ import {
 // the header and created duplicate entry points.
 const UTILITY_TOOL_IDS = ["vr-showroom", "compare", "cost-estimator", "search"] as const;
 const UTILITY_TOOLS = HEADER_TOOLS.filter((tool) => (UTILITY_TOOL_IDS as readonly string[]).includes(tool.id));
+const UTILITY_TOOL_ICONS: Partial<Record<(typeof HEADER_TOOLS)[number]["id"], LucideIcon>> = {
+  "vr-showroom": Glasses,
+  compare: GitCompare,
+  "cost-estimator": Calculator,
+  search: Search,
+};
 
 export function Header() {
   const { user, token, isLoggedIn, logout } = useAuth();
@@ -54,17 +74,21 @@ export function Header() {
           <img src={BRAND_MARK_IMAGE} alt="" width={32} height={32} loading="eager" fetchPriority="high" decoding="async" className="h-8 w-8 rounded-full object-cover" />
           <span className="hidden text-sm font-bold tracking-[0.16em] min-[360px]:inline">LẠC VIỆT</span>
         </Link>
-        <div className="ml-auto hidden items-center gap-1 lg:flex">
-          {UTILITY_TOOLS.map((tool) => (
-            <button
-              key={tool.id}
-              type="button"
-              onClick={() => openTool(tool.id, tool.id === "tech-detail" ? { techId: TECHNOLOGIES[0].id } : undefined)}
-              className={`inline-flex min-h-9 items-center rounded-full px-3 text-xs font-medium transition-colors hover:bg-slate-100 ${muted}`}
-            >
-              {tool.label}
-            </button>
-          ))}
+        <div className="ml-auto hidden items-center gap-0.5 lg:flex">
+          {UTILITY_TOOLS.map((tool) => {
+            const Icon = UTILITY_TOOL_ICONS[tool.id];
+            return (
+              <button
+                key={tool.id}
+                type="button"
+                onClick={() => openTool(tool.id, tool.id === "tech-detail" ? { techId: TECHNOLOGIES[0].id } : undefined)}
+                className={`inline-flex min-h-9 items-center gap-1.5 rounded-full px-3 text-xs font-medium transition-colors hover:bg-slate-100 ${muted}`}
+              >
+                {Icon ? <Icon className="h-3.5 w-3.5" aria-hidden="true" /> : null}
+                {tool.label}
+              </button>
+            );
+          })}
         </div>
         <button
           type="button"
@@ -119,8 +143,13 @@ export function Header() {
             </div>
           </>
         ) : (
-          <Link href="/login" aria-label="Đăng nhập Lạc Việt ID" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-slate-100">
-            <UserIcon className="h-4 w-4" />
+          <Link
+            href="/login"
+            aria-label="Đăng nhập Lạc Việt ID"
+            className="flex h-8 w-8 shrink-0 items-center justify-center gap-1.5 rounded-full bg-slate-100 px-0 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-200 sm:w-auto sm:px-3"
+          >
+            <UserIcon className="h-4 w-4 shrink-0" />
+            <span className="hidden sm:inline">Đăng nhập</span>
           </Link>
         )}
         <button type="button" className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-1 text-xs font-semibold lg:hidden ${muted}`} aria-expanded={overlay.narrowOpen} aria-label="Mở menu" onClick={toggleNarrow}>
