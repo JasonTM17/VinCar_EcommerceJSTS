@@ -143,6 +143,13 @@ export default function AdminAssistantPage() {
   const assistantEnabled = useFeatureFlag("RAG_ADMIN_ASSISTANT_ENABLED");
 
   const load = useCallback(async () => {
+    if (assistantEnabled !== true) {
+      if (assistantEnabled === false) {
+        setError("");
+        setLoaded(true);
+      }
+      return;
+    }
     setError("");
     try {
       const [snap, rows] = await Promise.all([
@@ -156,7 +163,7 @@ export default function AdminAssistantPage() {
     } finally {
       setLoaded(true);
     }
-  }, []);
+  }, [assistantEnabled]);
 
   useEffect(() => {
     void load();

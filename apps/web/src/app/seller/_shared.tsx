@@ -507,6 +507,7 @@ export function SellerHeader() {
             gap: 10,
             color: "#F5F3EE",
             whiteSpace: "nowrap",
+            flexShrink: 0,
           }}
         >
           <ShopOutlined style={{ fontSize: 20, color: "#60A5FA" }} />
@@ -523,15 +524,17 @@ export function SellerHeader() {
           theme="dark"
           items={menuItems}
           selectedKeys={selectedKey ? [selectedKey] : []}
-          style={{ flex: 1, minWidth: 0, background: "transparent", borderBottom: "none" }}
+          style={{ flex: 1, minWidth: 0, overflow: "hidden", background: "transparent", borderBottom: "none" }}
         />
         {user ? (
           <Space size={8} align="center" style={{ flexShrink: 0 }}>
-            <span className="hidden sm:inline-flex">
-              <Tag color={user.role === "ADMIN" ? "blue" : user.role === "DEALER_MANAGER" ? "cyan" : "green"} style={{ marginInlineEnd: 0 }}>
-                {user.role === "ADMIN" ? "Quản trị viên" : user.role === "DEALER_MANAGER" ? "Quản lý đại lý" : "Người bán"}
-              </Tag>
-            </span>
+            {(user.role === "ADMIN" || user.role === "DEALER_MANAGER" || user.role === "SELLER") && (
+              <span className="hidden sm:inline-flex">
+                <Tag color={user.role === "ADMIN" ? "blue" : user.role === "DEALER_MANAGER" ? "cyan" : "green"} style={{ marginInlineEnd: 0 }}>
+                  {user.role === "ADMIN" ? "Quản trị viên" : user.role === "DEALER_MANAGER" ? "Quản lý đại lý" : "Người bán"}
+                </Tag>
+              </span>
+            )}
             <Avatar size={28} style={{ backgroundColor: "#0066CC", fontSize: 12, fontWeight: 800 }}>
               {user.name.slice(0, 1).toUpperCase()}
             </Avatar>

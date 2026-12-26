@@ -177,7 +177,7 @@ export function Header() {
       </div>
 
       {overlay.narrowOpen && (
-        <nav aria-label="Điều hướng chính" className="border-t border-slate-200 bg-white px-4 py-3 lg:hidden">
+        <nav aria-label="Menu di động" className="max-h-[calc(100dvh-3.5rem)] overflow-y-auto border-t border-slate-200 bg-white px-4 py-3 lg:hidden">
           <div className="flex items-center justify-between">
             <p className="text-xs font-semibold uppercase tracking-wide text-slate-700">Mục lục</p>
             <button type="button" aria-label="Đóng" onClick={dismiss} className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-full p-2 text-slate-600">

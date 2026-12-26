@@ -508,11 +508,11 @@ export default function AdminTestDriveOpsPage() {
                       <div key={key}>
                         <div className="flex items-center justify-between gap-2 text-xs">
                           <TestDriveStatusChip status={key} />
-                          <span className="font-semibold tabular-nums text-slate-900">
-                            {formatCount(count)} <span className="font-normal text-slate-500">· {share}%</span>
+                          <span className="font-semibold tabular-nums text-white">
+                            {formatCount(count)} <span className="font-normal text-slate-400">· {share}%</span>
                           </span>
                         </div>
-                        <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-slate-100">
+                        <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-white/10">
                           <div className="h-full rounded-full bg-sky-500" style={{ width: `${share}%` }} />
                         </div>
                       </div>
@@ -531,12 +531,12 @@ export default function AdminTestDriveOpsPage() {
                     return (
                       <div key={key}>
                         <div className="flex items-center justify-between gap-2 text-xs">
-                          <span className="font-medium text-slate-800">{deliveryLabel(key)}</span>
-                          <span className="font-semibold tabular-nums text-slate-900">
-                            {formatCount(count)} <span className="font-normal text-slate-500">· {share}%</span>
+                          <span className="font-medium text-slate-200">{deliveryLabel(key)}</span>
+                          <span className="font-semibold tabular-nums text-white">
+                            {formatCount(count)} <span className="font-normal text-slate-400">· {share}%</span>
                           </span>
                         </div>
-                        <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-slate-100">
+                        <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-white/10">
                           <div className="h-full rounded-full bg-indigo-500" style={{ width: `${share}%` }} />
                         </div>
                       </div>
@@ -556,8 +556,8 @@ export default function AdminTestDriveOpsPage() {
                     { label: "GMV gắn attribution", value: formatVnd(summary.attributedGmvVnd) },
                   ].map((item) => (
                     <div key={item.label} className="flex items-center justify-between gap-2 text-xs">
-                      <span className="font-medium text-slate-800">{item.label}</span>
-                      <span className="font-semibold tabular-nums text-slate-900">{item.value}</span>
+                      <span className="font-medium text-slate-200">{item.label}</span>
+                      <span className="font-semibold tabular-nums text-white">{item.value}</span>
                     </div>
                   ))}
                 </div>

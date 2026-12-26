@@ -973,10 +973,18 @@ export default function Checkout() {
                 </div>
 
                 {discountVnd > 0n && (
-                  <div className="flex justify-between text-emerald-700">
-                    <span>Giảm giá:</span>
-                    <strong>-{formatVND(discountVnd)}</strong>
-                  </div>
+                  <>
+                    <div className="flex justify-between text-emerald-700">
+                      <span>Giảm giá:</span>
+                      <strong>-{formatVND(discountVnd)}</strong>
+                    </div>
+                    {grossTotal !== null && (
+                      <div className="flex justify-between font-semibold text-slate-800">
+                        <span>Tổng đơn sau giảm giá:</span>
+                        <strong>{formatVND(grossTotal > discountVnd ? grossTotal - discountVnd : 0n)}</strong>
+                      </div>
+                    )}
+                  </>
                 )}
 
                 {selectedTradeIn && !tradeInCreditExceedsOrder && tradeInApplication && tradeInApplication.creditVnd > 0n && (

@@ -11,23 +11,42 @@ export interface User {
   role: string;
 }
 
+const AUTH_CHANGED_EVENT = "lacviet-auth-changed";
+
+export function notifyAuthChanged() {
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new Event(AUTH_CHANGED_EVENT));
+  }
+}
+
 export function useAuth() {
   const [token, setToken] = useState<string | null>(null);
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
+  const syncFromStorage = useCallback(() => {
     try {
       const storedToken = localStorage.getItem(STORAGE_KEYS.token);
       const storedUser = localStorage.getItem(STORAGE_KEYS.user);
-      if (storedToken) setToken(storedToken);
-      if (storedUser) setUser(JSON.parse(storedUser));
+      setToken(storedToken || null);
+      setUser(storedUser ? JSON.parse(storedUser) : null);
     } catch {
-      // ignore JSON parse error
+      setToken(null);
+      setUser(null);
     } finally {
       setLoading(false);
     }
   }, []);
+
+  useEffect(() => {
+    syncFromStorage();
+    window.addEventListener(AUTH_CHANGED_EVENT, syncFromStorage);
+    window.addEventListener("storage", syncFromStorage);
+    return () => {
+      window.removeEventListener(AUTH_CHANGED_EVENT, syncFromStorage);
+      window.removeEventListener("storage", syncFromStorage);
+    };
+  }, [syncFromStorage]);
 
   const login = useCallback(async (email: string, password: string) => {
     const res = await apiFetch<{ token: string; user: User }>("/auth/login", {
@@ -38,6 +57,7 @@ export function useAuth() {
     localStorage.setItem(STORAGE_KEYS.user, JSON.stringify(res.user));
     setToken(res.token);
     setUser(res.user);
+    notifyAuthChanged();
     return res;
   }, []);
 
@@ -53,6 +73,7 @@ export function useAuth() {
     localStorage.removeItem(STORAGE_KEYS.user);
     setToken(null);
     setUser(null);
+    notifyAuthChanged();
   }, []);
 
   return {

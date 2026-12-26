@@ -263,8 +263,8 @@ export function TcoComparison({
             </tr>
             <tr className="bg-slate-50">
               <td className="py-2.5 px-4 text-slate-600">Chi phí mỗi km</td>
-              <td className="py-2.5 px-4 font-bold text-emerald-700">{formatVND(result.ev.costPerKmVnd)} ₫/km</td>
-              <td className="py-2.5 px-4 font-bold text-orange-700">{formatVND(result.gas.costPerKmVnd)} ₫/km</td>
+              <td className="py-2.5 px-4 font-bold text-emerald-700">{formatVND(result.ev.costPerKmVnd)}/km</td>
+              <td className="py-2.5 px-4 font-bold text-orange-700">{formatVND(result.gas.costPerKmVnd)}/km</td>
             </tr>
           </tbody>
         </table>

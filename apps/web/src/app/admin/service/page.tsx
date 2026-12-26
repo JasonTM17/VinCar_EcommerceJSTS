@@ -452,11 +452,11 @@ export default function AdminServiceOpsPage() {
                         <div key={key}>
                           <div className="flex items-center justify-between gap-2 text-xs">
                             <ServiceStatusChip status={key} />
-                            <span className="font-semibold tabular-nums text-slate-900">
-                              {formatCount(count)} <span className="font-normal text-slate-500">· {share}%</span>
+                            <span className="font-semibold tabular-nums text-white">
+                              {formatCount(count)} <span className="font-normal text-slate-400">· {share}%</span>
                             </span>
                           </div>
-                          <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-slate-100">
+                          <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-white/10">
                             <div className="h-full rounded-full bg-sky-500" style={{ width: `${share}%` }} />
                           </div>
                         </div>
@@ -474,12 +474,12 @@ export default function AdminServiceOpsPage() {
                       return (
                         <div key={key}>
                           <div className="flex items-center justify-between gap-2 text-xs">
-                            <span className="font-medium text-slate-800">{serviceTypeLabelVi(key)}</span>
-                            <span className="font-semibold tabular-nums text-slate-900">
-                              {formatCount(count)} <span className="font-normal text-slate-500">· {share}%</span>
+                            <span className="font-medium text-slate-200">{serviceTypeLabelVi(key)}</span>
+                            <span className="font-semibold tabular-nums text-white">
+                              {formatCount(count)} <span className="font-normal text-slate-400">· {share}%</span>
                             </span>
                           </div>
-                          <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-slate-100">
+                          <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-white/10">
                             <div className="h-full rounded-full bg-indigo-500" style={{ width: `${share}%` }} />
                           </div>
                         </div>

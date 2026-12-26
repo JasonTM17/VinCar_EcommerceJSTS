@@ -8,6 +8,7 @@ import { apiFetch } from "@/lib/api";
 import { apiErrorMessageVi } from "@/lib/api-error-vi";
 import { BRAND_MARK_IMAGE } from "@/lib/car-assets";
 import { STORAGE_KEYS } from "@/lib/storage-keys";
+import { notifyAuthChanged } from "@/hooks/useAuth";
 
 export default function Login() {
   const router = useRouter();
@@ -86,6 +87,7 @@ export default function Login() {
       });
       localStorage.setItem(STORAGE_KEYS.token, res.token);
       localStorage.setItem(STORAGE_KEYS.user, JSON.stringify(res.user));
+      notifyAuthChanged();
       setMsg(
         mode === "login"
           ? `Đăng nhập thành công! Xin chào ${res.user.name}`
