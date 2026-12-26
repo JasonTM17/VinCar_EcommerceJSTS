@@ -362,8 +362,8 @@ try {
     if (!sellerLoggedIn) {
       const shown = await sellerPage
         .evaluate(() => {
-          const alertEl = document.querySelector('[role="alert"]');
-          const body = document.body.innerText.replace(/\n+/g, " | ").slice(0, 220);
+          const alertEl = globalThis.document.querySelector('[role="alert"]');
+          const body = globalThis.document.body.innerText.replace(/\n+/g, " | ").slice(0, 220);
           return `${alertEl?.textContent?.trim() ?? "no alert"} :: ${body}`;
         })
         .catch(() => "unavailable");
