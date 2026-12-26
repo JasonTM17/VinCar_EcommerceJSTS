@@ -212,7 +212,7 @@ export default function Checkout() {
   async function handleValidateCoupon() {
     const code = couponInput.trim().toUpperCase();
     if (!code) {
-      setCouponError("Vui lòng nhập mã ưu đãi.");
+      setCouponError("Vui lòng nhập mã giảm giá.");
       return;
     }
     const token = localStorage.getItem(STORAGE_KEYS.token);
@@ -237,7 +237,7 @@ export default function Checkout() {
       // expired, over its usage limit or already redeemed by this account).
       setCouponError(
         apiErrorMessageVi(err, {
-          400: "Mã ưu đãi không hợp lệ, đã hết hạn hoặc không áp dụng cho đơn hàng này.",
+          400: "Mã giảm giá không hợp lệ, đã hết hạn hoặc không áp dụng cho đơn hàng này.",
         }),
       );
     } finally {
@@ -378,7 +378,7 @@ export default function Checkout() {
           setError(
             "Tạo đơn hàng thất bại. " +
               apiErrorMessageVi(err, {
-                400: "Báo giá hoặc mã ưu đãi không còn hợp lệ. Vui lòng quay lại trang cấu hình xe để tạo báo giá mới rồi thử lại.",
+                400: "Báo giá hoặc mã giảm giá không còn hợp lệ. Vui lòng quay lại trang cấu hình xe để tạo báo giá mới rồi thử lại.",
                 409: "Đơn hàng đã được xử lý hoặc trạng thái báo giá đã thay đổi. Vui lòng kiểm tra lại trong mục đơn hàng tại Lạc Việt ID.",
               }),
           );
@@ -752,7 +752,7 @@ export default function Checkout() {
                 <span className="w-6 h-6 rounded-full bg-slate-950 text-white text-xs flex items-center justify-center">
                   2
                 </span>
-                Xác nhận thanh toán đặt cọc
+                Xác nhận đặt cọc
               </h2>
 
               <div className="flex items-center gap-3 p-4 rounded-2xl border border-slate-200 bg-slate-50">
@@ -801,13 +801,12 @@ export default function Checkout() {
 
               <div className="p-3.5 rounded-2xl bg-[#FAFAFA] border border-slate-200 space-y-2">
                 <div className="flex items-center justify-between text-xs">
-                  <span className="font-bold text-slate-700">Mã ưu đãi / Coupon</span>
-                  <span className="text-[10px] text-slate-500">Gợi ý: WELCOME500, TET5PERCENT</span>
+                  <span className="font-bold text-slate-700">Mã giảm giá</span>
                 </div>
                 <div className="flex gap-2">
                   <input
                     type="text"
-                    aria-label="Mã ưu đãi"
+                    aria-label="Mã giảm giá"
                     value={couponInput}
                     onChange={(e) => setCouponInput(e.target.value.toUpperCase())}
                     onKeyDown={(e) => {
@@ -816,9 +815,9 @@ export default function Checkout() {
                         void handleValidateCoupon();
                       }
                     }}
-                    placeholder="Nhập mã ưu đãi..."
+                    placeholder="Nhập mã giảm giá..."
                     disabled={Boolean(couponResult)}
-                    className="flex-1 bg-white border border-slate-300 rounded-xl px-3 py-2 text-xs font-mono font-bold uppercase focus:border-[#0066CC] outline-none disabled:bg-slate-100"
+                    className="flex-1 bg-white border border-slate-300 rounded-xl px-3 py-2 text-xs font-mono font-bold uppercase focus:border-[#0066CC] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-1 disabled:bg-slate-100"
                   />
                   {couponResult ? (
                     <button
@@ -885,7 +884,7 @@ export default function Checkout() {
                   autoComplete="off"
                   spellCheck={false}
                   disabled={loading}
-                  className="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-xs font-mono font-bold uppercase focus:border-[#0066CC] outline-none disabled:bg-slate-100"
+                  className="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-xs font-mono font-bold uppercase focus:border-[#0066CC] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-1 disabled:bg-slate-100"
                 />
                 {referralResult?.valid && referralResult.referrerDisplayName && (
                   <p aria-live="polite" className="text-[11px] text-emerald-700 font-semibold">
@@ -910,7 +909,7 @@ export default function Checkout() {
                     </div>
                   ) : tradeInCredits.length > 0 ? (
                     <div className="space-y-2" role="radiogroup" aria-label="Áp dụng giá trị xe cũ">
-                      <label className="flex min-h-8 items-center gap-2 rounded-xl px-2 py-1.5 text-xs text-slate-600 cursor-pointer">
+                      <label className="flex min-h-11 items-center gap-2 rounded-xl px-2 py-1.5 text-xs text-slate-600 cursor-pointer">
                         <input
                           type="radio"
                           name="trade-in-credit"
@@ -975,7 +974,7 @@ export default function Checkout() {
 
                 {discountVnd > 0n && (
                   <div className="flex justify-between text-emerald-700">
-                    <span>Giảm giá mã ưu đãi:</span>
+                    <span>Giảm giá:</span>
                     <strong>-{formatVND(discountVnd)}</strong>
                   </div>
                 )}
@@ -1051,7 +1050,7 @@ export default function Checkout() {
               </div>
 
               {error && (
-                <p className="text-xs text-red-700 bg-red-50 p-3 rounded-xl border border-red-200">{error}</p>
+                <p role="alert" className="text-xs text-red-700 bg-red-50 p-3 rounded-xl border border-red-200">{error}</p>
               )}
 
               <p className="text-center text-[11px] text-slate-500">
@@ -1072,7 +1071,7 @@ export default function Checkout() {
                 ) : (
                   <>
                     <Lock className="w-4 h-4" />
-                    <span>Xác nhận &amp; Thanh toán cọc</span>
+                    <span>Xác nhận đặt cọc</span>
                   </>
                 )}
               </button>

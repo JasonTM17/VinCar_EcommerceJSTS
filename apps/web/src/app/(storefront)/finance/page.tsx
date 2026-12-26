@@ -208,7 +208,7 @@ export default function Finance({
                 step="10000000"
                 value={price}
                 onChange={(e) => setPrice(Number(e.target.value))}
-                className="w-full rounded-lg border border-slate-300 bg-slate-50 px-4 py-2.5 text-sm text-[#003F87] font-extrabold focus:border-[#003F87] outline-none"
+                className="w-full rounded-lg border border-slate-300 bg-slate-50 px-4 py-2.5 text-sm text-[#003F87] font-extrabold focus:border-[#003F87] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-1"
               />
               <span className="text-xs text-slate-500 mt-1 block">Hiện tại: {formatVND(priceText || 0)}</span>
             </div>
@@ -248,6 +248,7 @@ export default function Finance({
                   <button
                     key={m}
                     type="button"
+                    aria-pressed={months === m}
                     onClick={() => setMonths(m)}
                     className={`py-2 rounded-lg text-xs font-bold border transition-all ${
                       months === m
@@ -275,6 +276,7 @@ export default function Finance({
                   <button
                     key={item.r}
                     type="button"
+                    aria-pressed={rate === item.r}
                     onClick={() => setRate(item.r)}
                     className={`py-2 rounded-lg text-xs font-bold border transition-all ${
                       rate === item.r
@@ -297,7 +299,7 @@ export default function Finance({
                 id="finance-method"
                 value={method}
                 onChange={(e) => setMethod(e.target.value as "EQUAL_PAYMENT" | "EQUAL_PRINCIPAL")}
-                className="w-full rounded-lg border border-slate-300 bg-slate-50 px-4 py-2 text-xs text-slate-800 font-medium focus:border-[#003F87] outline-none"
+                className="w-full rounded-lg border border-slate-300 bg-slate-50 px-4 py-2 text-xs text-slate-800 font-medium focus:border-[#003F87] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-1"
               >
                 <option value="EQUAL_PAYMENT">Trả đều hàng tháng (Gốc + Lãi cố định)</option>
                 <option value="EQUAL_PRINCIPAL">Gốc đều hàng tháng (Lãi giảm dần theo dư nợ)</option>
@@ -338,7 +340,7 @@ export default function Finance({
                     value={extraMonthly}
                     onChange={(e) => setExtraMonthly(e.target.value)}
                     placeholder="0"
-                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-900 outline-none focus:border-[#003F87]"
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-900 focus:outline-none focus:border-[#003F87] focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-1"
                   />
                 </div>
                 <div>
@@ -353,7 +355,7 @@ export default function Finance({
                     step={0.01}
                     value={earlyFeePercent}
                     onChange={(e) => setEarlyFeePercent(e.target.value)}
-                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-900 outline-none focus:border-[#003F87]"
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-900 focus:outline-none focus:border-[#003F87] focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-1"
                   />
                 </div>
                 <div>
@@ -368,7 +370,7 @@ export default function Finance({
                     value={lumpSum}
                     onChange={(e) => setLumpSum(e.target.value)}
                     placeholder="0"
-                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-900 outline-none focus:border-[#003F87]"
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-900 focus:outline-none focus:border-[#003F87] focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-1"
                   />
                 </div>
                 <div>
@@ -384,7 +386,7 @@ export default function Finance({
                     value={lumpSumMonth}
                     onChange={(e) => setLumpSumMonth(e.target.value)}
                     disabled={!lumpSum || Number(lumpSum) <= 0}
-                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-900 outline-none focus:border-[#003F87] disabled:opacity-50"
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-900 focus:outline-none focus:border-[#003F87] focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-1 disabled:opacity-50"
                   />
                 </div>
               </div>

@@ -128,7 +128,7 @@ export function FinanceInsightsPanel({ insights, loading, error = "", onRetry, c
 
   const couponColumns: TableProps<FinanceCouponRow>["columns"] = [
     {
-      title: "Mã ưu đãi",
+      title: "Mã giảm giá",
       render: (_, row) => (
         <span>
           <span className="font-semibold">{row.code}</span>
@@ -339,13 +339,13 @@ export function FinanceInsightsPanel({ insights, loading, error = "", onRetry, c
   const renderGrowth = (data: FinanceInsights) => (
     <div className="space-y-6">
       <div>
-        <SectionTitle>Hiệu quả mã ưu đãi</SectionTitle>
+        <SectionTitle>Hiệu quả mã giảm giá</SectionTitle>
         <Table<FinanceCouponRow>
           size="middle"
           rowKey="couponId"
           pagination={compactPagination}
           scroll={{ x: 820 }}
-          locale={emptyLocale("Chưa có lượt dùng mã ưu đãi")}
+          locale={emptyLocale("Chưa có lượt dùng mã giảm giá")}
           columns={couponColumns}
           dataSource={data.coupons}
         />

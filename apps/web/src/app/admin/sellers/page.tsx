@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import Link from "next/link";
 import { Alert, App, Button, Card, Form, Input, Modal, Select, Space, Table, Typography } from "antd";
 import type { TableProps } from "antd";
 import { BarChartOutlined, PlusOutlined, SearchOutlined } from "@ant-design/icons";
@@ -159,11 +158,9 @@ export default function AdminSellers() {
       title: "Hiệu suất Showroom",
       render: (_, s) =>
         s.dealer?.id ? (
-          <Link href={`/seller?dealerId=${encodeURIComponent(s.dealer.id)}`}>
-            <Button size="small" icon={<BarChartOutlined />}>
-              Xem KPI bán hàng
-            </Button>
-          </Link>
+          <Button size="small" icon={<BarChartOutlined />} href={`/seller?dealerId=${encodeURIComponent(s.dealer.id)}`}>
+            Xem KPI bán hàng
+          </Button>
         ) : (
           <Typography.Text type="secondary">—</Typography.Text>
         ),

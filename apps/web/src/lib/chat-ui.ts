@@ -1,6 +1,6 @@
-const GENERAL_SUGGESTIONS = ["Xe dưới 700 triệu", "Xe 7 chỗ", "So sánh LV-Sport GT và LV-7 MPV", "Đặt lái thử"] as const;
+const GENERAL_SUGGESTIONS = ["Xe dưới 700 triệu", "Xe 7 chỗ", "So sánh LV-Sport GT và LV-7 MPV", "Đăng ký lái thử"] as const;
 
-const VEHICLE_SUGGESTIONS = ["Giá niêm yết của xe này", "Tầm hoạt động và pin", "Bảo hành pin", "Đặt lái thử"] as const;
+const VEHICLE_SUGGESTIONS = ["Giá niêm yết của xe này", "Tầm hoạt động và pin", "Bảo hành pin", "Đăng ký lái thử"] as const;
 
 /** Published vehicle slug from a storefront path. Query strings and other routes return null. */
 export function vehicleSlugFromPath(pathname: string | null | undefined): string | null {

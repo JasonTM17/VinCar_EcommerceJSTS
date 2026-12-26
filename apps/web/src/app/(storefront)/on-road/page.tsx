@@ -272,7 +272,7 @@ export default function OnRoad({
                   const found = vehicles.find((v) => v.id === e.target.value);
                   if (found) chooseVehicle(found);
                 }}
-                className="w-full rounded-xl border border-slate-300 bg-slate-50 px-4 py-2.5 text-xs text-slate-950 font-semibold focus:border-[#0066CC] outline-none"
+                className="w-full rounded-xl border border-slate-300 bg-slate-50 px-4 py-2.5 text-xs text-slate-950 font-semibold focus:border-[#0066CC] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-1"
               >
                 {vehicles.length === 0 ? <option value="">Đang tải danh sách xe...</option> : null}
                 {vehicles.map((v) => (
@@ -382,7 +382,7 @@ export default function OnRoad({
                 id="on-road-province"
                 value={province}
                 onChange={(e) => setProvince(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 bg-slate-50 px-4 py-2.5 text-xs text-slate-800 font-semibold focus:border-[#0066CC] outline-none"
+                className="w-full rounded-xl border border-slate-300 bg-slate-50 px-4 py-2.5 text-xs text-slate-800 font-semibold focus:border-[#0066CC] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-1"
               >
                 {(provinces.length > 0 ? provinces.map((entry) => entry.province) : ["Ho Chi Minh", "Ha Noi", "Hai Phong", "Can Tho"]).map(
                   (value) => (
@@ -426,7 +426,7 @@ export default function OnRoad({
               )}
             </button>
 
-            {error && <p className="text-xs text-red-700 bg-red-50 p-3 rounded-xl border border-red-200">{error}</p>}
+            {error && <p role="alert" className="text-xs text-red-700 bg-red-50 p-3 rounded-xl border border-red-200">{error}</p>}
           </div>
         </div>
 

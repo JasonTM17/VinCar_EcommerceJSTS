@@ -99,7 +99,8 @@ const ADMIN_COMMAND_CSS = `
   background: rgba(1, 15, 31, 0.86);
 }
 .admin-shell-search:focus-visible {
-  outline: none;
+  outline: 2px solid var(--admin-primary-container);
+  outline-offset: 2px;
 }
 
 .admin-icon-button,

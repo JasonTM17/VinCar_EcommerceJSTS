@@ -110,7 +110,7 @@ export function HomeChargingNetwork() {
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Tìm theo tên showroom, quận/huyện hoặc tỉnh thành..."
-              className="w-full rounded-full border border-slate-300 bg-[#FAFAFA] pl-11 pr-4 py-2.5 text-xs sm:text-sm text-slate-800 outline-none focus:border-[#0066CC]"
+              className="w-full rounded-full border border-slate-300 bg-[#FAFAFA] pl-11 pr-4 py-2.5 text-xs sm:text-sm text-slate-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-1 focus:border-[#0066CC]"
             />
           </div>
           <button
@@ -162,7 +162,7 @@ export function HomeChargingNetwork() {
                   className="flex-1 py-2.5 px-3 rounded-full bg-slate-950 hover:bg-[#0066CC] text-white text-xs font-semibold text-center transition inline-flex items-center justify-center gap-1.5"
                 >
                   <Calendar className="w-3.5 h-3.5" />
-                  <span>Đặt lái thử</span>
+                  <span>Đăng ký lái thử</span>
                 </Link>
                 <a
                   href={`tel:${d.phone.replace(/\s+/g, "")}`}

@@ -82,7 +82,7 @@ export function Header() {
                 key={tool.id}
                 type="button"
                 onClick={() => openTool(tool.id, tool.id === "tech-detail" ? { techId: TECHNOLOGIES[0].id } : undefined)}
-                className={`inline-flex min-h-9 items-center gap-1.5 rounded-full px-3 text-xs font-medium transition-colors hover:bg-slate-100 ${muted}`}
+                className={`inline-flex min-h-11 items-center gap-1.5 rounded-full px-3 text-xs font-medium transition-colors hover:bg-slate-100 ${muted}`}
               >
                 {Icon ? <Icon className="h-3.5 w-3.5" aria-hidden="true" /> : null}
                 {tool.label}
@@ -94,13 +94,13 @@ export function Header() {
           type="button"
           onClick={() => openTool("search")}
           aria-label="Tìm kiếm"
-          className={`ml-auto shrink-0 rounded-full p-2 lg:ml-0 lg:hidden ${muted}`}
+          className={`ml-auto inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-full p-2 lg:ml-0 lg:hidden ${muted}`}
         >
           <Search className="h-4 w-4" />
         </button>
-        <Link href="/test-drive" className="hidden min-h-9 items-center gap-1 rounded-full bg-[#0066CC] px-3.5 text-xs font-semibold text-white transition-colors hover:bg-[#0052A3] sm:inline-flex">
+        <Link href="/test-drive" className="hidden min-h-11 items-center gap-1 rounded-full bg-[#0066CC] px-3.5 text-xs font-semibold text-white transition-colors hover:bg-[#0052A3] sm:inline-flex">
           <Calendar className="h-3.5 w-3.5" />
-          Đặt lái thử
+          Đăng ký lái thử
         </Link>
         {isLoggedIn ? (
           <>
@@ -112,7 +112,7 @@ export function Header() {
                 aria-haspopup="menu"
                 aria-label="Tài khoản"
                 onClick={() => setUserMenuOpen((open) => !open)}
-                className="rounded-full bg-slate-100 px-2 py-1 text-xs font-semibold text-slate-800"
+                className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-full bg-slate-100 px-2 py-2 text-xs font-semibold text-slate-800"
               >
                 {user?.name?.[0]?.toUpperCase() ?? "U"}
               </button>
@@ -146,13 +146,13 @@ export function Header() {
           <Link
             href="/login"
             aria-label="Đăng nhập Lạc Việt ID"
-            className="flex h-8 w-8 shrink-0 items-center justify-center gap-1.5 rounded-full bg-slate-100 px-0 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-200 sm:w-auto sm:px-3"
+            className="flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-1.5 rounded-full bg-slate-100 px-0 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-200 sm:w-auto sm:px-3"
           >
             <UserIcon className="h-4 w-4 shrink-0" />
             <span className="hidden sm:inline">Đăng nhập</span>
           </Link>
         )}
-        <button type="button" className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-1 text-xs font-semibold lg:hidden ${muted}`} aria-expanded={overlay.narrowOpen} aria-label="Mở menu" onClick={toggleNarrow}>
+        <button type="button" className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-1 min-h-11 min-w-11 text-xs font-semibold lg:hidden ${muted}`} aria-expanded={overlay.narrowOpen} aria-label="Mở menu" onClick={toggleNarrow}>
           {overlay.narrowOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
           Menu
         </button>
@@ -180,7 +180,7 @@ export function Header() {
         <nav aria-label="Điều hướng chính" className="border-t border-slate-200 bg-white px-4 py-3 lg:hidden">
           <div className="flex items-center justify-between">
             <p className="text-xs font-semibold uppercase tracking-wide text-slate-700">Mục lục</p>
-            <button type="button" aria-label="Đóng" onClick={dismiss} className="rounded-full p-2 text-slate-600">
+            <button type="button" aria-label="Đóng" onClick={dismiss} className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-full p-2 text-slate-600">
               <X className="h-4 w-4" />
             </button>
           </div>
@@ -204,7 +204,7 @@ export function Header() {
             className="mt-3 flex min-h-11 items-center justify-center gap-2 rounded-full bg-[#0066CC] px-4 text-sm font-semibold text-white"
           >
             <Calendar className="h-4 w-4" />
-            Đặt lái thử
+            Đăng ký lái thử
           </Link>
         </nav>
       )}
@@ -230,7 +230,7 @@ function MegaPanel({
       <div className="mx-auto max-w-[1440px] px-4 py-6 lg:px-10">
         <div className="mb-4 flex items-center justify-between">
           <h2 className="font-display text-xl">{NAV_DESTINATIONS.find((item) => item.id === menuId)?.label}</h2>
-          <button type="button" aria-label="Đóng" onClick={onClose} className="rounded-full p-2 hover:bg-slate-100">
+          <button type="button" aria-label="Đóng" onClick={onClose} className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-full p-2 hover:bg-slate-100">
             <X className="h-4 w-4" />
           </button>
         </div>

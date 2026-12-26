@@ -1,7 +1,6 @@
 "use client";
 
 import { use, useCallback, useEffect, useState } from "react";
-import Link from "next/link";
 import { Alert, App, Button, Card, Descriptions, Form, Input, Popconfirm, Skeleton, Space, Typography } from "antd";
 import { ArrowLeftOutlined, CloudUploadOutlined, EyeOutlined, HistoryOutlined, SaveOutlined } from "@ant-design/icons";
 import { apiFetch } from "@/lib/api";
@@ -90,18 +89,16 @@ export default function AdminCmsEditor({ params }: { params: Promise<{ id: strin
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Space wrap>
-          <Link href="/admin/cms">
-            <Button icon={<ArrowLeftOutlined />}>Danh sách CMS</Button>
-          </Link>
+          <Button icon={<ArrowLeftOutlined />} href="/admin/cms">Danh sách CMS</Button>
           <Typography.Title level={2} style={{ margin: 0 }}>
             {page.title}
           </Typography.Title>
           <StatusDotChip status={page.status} />
         </Space>
         {page.status === "PUBLISHED" && (
-          <Link href={`/cms/${page.slug}`} target="_blank">
-            <Button icon={<EyeOutlined />}>Xem trang công khai</Button>
-          </Link>
+          <Button icon={<EyeOutlined />} href={`/cms/${page.slug}`} target="_blank" rel="noopener noreferrer">
+            Xem trang công khai
+          </Button>
         )}
       </div>
 

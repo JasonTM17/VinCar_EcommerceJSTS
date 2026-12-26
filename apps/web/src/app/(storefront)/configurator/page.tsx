@@ -452,7 +452,7 @@ export default function Configurator({
                   <div className="col-span-full rounded-[18px] border border-dashed border-slate-300 bg-slate-50 p-6 text-center">
                     {error ? (
                       <>
-                        <p className="text-sm font-semibold text-red-700">Không tải được danh sách xe, vui lòng thử lại.</p>
+                        <p role="alert" className="text-sm font-semibold text-red-700">Không tải được danh sách xe, vui lòng thử lại.</p>
                         <button
                           type="button"
                           onClick={loadVehicles}

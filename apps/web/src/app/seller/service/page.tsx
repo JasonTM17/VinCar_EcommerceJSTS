@@ -285,7 +285,18 @@ function SellerServiceContent() {
 
       <DealerScopeGate scope={scope} />
 
-      {error && <Alert type="error" showIcon title={error} />}
+      {error && (
+        <Alert
+          type="error"
+          showIcon
+          title={error}
+          action={
+            <Button size="small" onClick={() => void load()}>
+              Thử lại
+            </Button>
+          }
+        />
+      )}
 
       {!loading && (
         <Row gutter={[16, 16]}>

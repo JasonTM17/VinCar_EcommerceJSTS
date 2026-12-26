@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
@@ -330,6 +330,193 @@ function TabParamSync({ onTab }: { onTab: (tab: CustomerTab) => void }) {
   return null;
 }
 
+/** Focusable targets used for the dialog Tab loop; disabled controls are skipped. */
+const DIALOG_FOCUSABLE_SELECTOR =
+  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+interface ConfirmDialogProps {
+  title: string;
+  description: ReactNode;
+  confirmLabel: string;
+  /** Omit for a read-only overlay such as the deposit certificate. */
+  cancelLabel?: string;
+  busy?: boolean;
+  busyLabel?: string;
+  tone?: "danger" | "neutral";
+  /** Optional line rendered above the title (certificate masthead). */
+  eyebrow?: ReactNode;
+  /** Optional line rendered under the title (certificate reference number). */
+  caption?: ReactNode;
+  headerClassName?: string;
+  titleClassName?: string;
+  bodyClassName?: string;
+  /** Content rendered between the body and the footer (e.g. an optional input). */
+  details?: ReactNode;
+  footerClassName?: string;
+  panelClassName?: string;
+  confirmClassName?: string;
+  /** Extra footer control rendered before cancel/confirm (certificate print). */
+  footerStart?: ReactNode;
+  showCloseIcon?: boolean;
+  onClose: () => void;
+  onConfirm: () => void;
+}
+
+/**
+ * Vietnamese confirm dialog shared by the four /me overlays (deposit
+ * certificate, cancel order, cancel service booking, trade-in action). It
+ * carries the behaviour the fake overlays lacked: real dialog semantics, Escape
+ * and backdrop close while not busy, focus into the safe action on open, focus
+ * back to the trigger on close, and a Tab loop that keeps the page behind
+ * unreachable.
+ */
+function ConfirmDialog({
+  title,
+  description,
+  confirmLabel,
+  cancelLabel,
+  busy = false,
+  busyLabel,
+  tone = "danger",
+  eyebrow,
+  caption,
+  headerClassName,
+  titleClassName = "text-base font-extrabold text-slate-900",
+  bodyClassName,
+  details,
+  footerClassName = "flex justify-end gap-2 pt-2",
+  panelClassName = "bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4",
+  confirmClassName,
+  footerStart,
+  showCloseIcon = false,
+  onClose,
+  onConfirm,
+}: ConfirmDialogProps) {
+  const titleId = useId();
+  const descriptionId = useId();
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  const triggerRef = useRef<HTMLElement | null>(null);
+
+  // Remember what opened the overlay so keyboard focus can return to it instead
+  // of dropping back at the top of the page, and move focus to the safe action.
+  // The opener must be read BEFORE anything focuses the dialog: React applies
+  // `autoFocus` during the commit phase, i.e. before any effect here could run,
+  // which would capture the dialog's own button and make the restore dead code.
+  useEffect(() => {
+    triggerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const initial = panelRef.current?.querySelector<HTMLElement>("[data-autofocus]") ?? panelRef.current;
+    initial?.focus();
+    return () => {
+      const trigger = triggerRef.current;
+      if (trigger && trigger.isConnected) trigger.focus();
+    };
+  }, []);
+
+  // Escape is a document-level affordance: focus can sit on the overlay or on
+  // body (clicked text) and the dialog must still close.
+  useEffect(() => {
+    function onEscape(event: KeyboardEvent) {
+      if (event.key === "Escape" && !busy) onClose();
+    }
+    document.addEventListener("keydown", onEscape);
+    return () => document.removeEventListener("keydown", onEscape);
+  }, [busy, onClose]);
+
+  function handleKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
+    if (event.key !== "Tab") return;
+    const focusables = Array.from(panelRef.current?.querySelectorAll<HTMLElement>(DIALOG_FOCUSABLE_SELECTOR) ?? []).filter(
+      (node) => node.offsetParent !== null || node === document.activeElement,
+    );
+    if (focusables.length === 0) {
+      event.preventDefault();
+      return;
+    }
+    const first = focusables[0];
+    const last = focusables[focusables.length - 1];
+    if (!panelRef.current?.contains(document.activeElement)) {
+      event.preventDefault();
+      first.focus();
+    } else if (event.shiftKey && (document.activeElement === first || document.activeElement === panelRef.current)) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault();
+      first.focus();
+    }
+  }
+
+  const confirmButtonClass =
+    confirmClassName ??
+    (tone === "danger"
+      ? "px-4 py-2 rounded-full text-xs font-semibold bg-red-600 hover:bg-red-700 text-white disabled:opacity-50 cursor-pointer"
+      : "px-4 py-2 rounded-full text-xs font-semibold bg-slate-950 hover:bg-[#0066CC] text-white disabled:opacity-50 cursor-pointer");
+
+  return (
+    <div
+      className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4"
+      onClick={(event) => {
+        if (event.target === event.currentTarget && !busy) onClose();
+      }}
+    >
+      <div
+        ref={panelRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        aria-describedby={descriptionId}
+        tabIndex={-1}
+        className={panelClassName}
+        onKeyDown={handleKeyDown}
+      >
+        {showCloseIcon && (
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={busy}
+            className="absolute top-4 right-4 inline-flex min-h-11 min-w-11 items-center justify-center text-slate-500 hover:text-slate-700 p-2 cursor-pointer disabled:opacity-50"
+            aria-label="Đóng"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        )}
+        <div className={headerClassName}>
+          {eyebrow}
+          <h2 id={titleId} className={titleClassName}>
+            {title}
+          </h2>
+          {caption}
+        </div>
+        <div id={descriptionId} className={bodyClassName}>
+          {description}
+        </div>
+        {details}
+        <div className={footerClassName}>
+          {footerStart}
+          {cancelLabel ? (
+            <button
+              type="button"
+              data-autofocus
+              onClick={onClose}
+              className="px-4 py-2 rounded-full text-xs font-semibold border border-slate-300 text-slate-700 hover:bg-slate-50 cursor-pointer"
+            >
+              {cancelLabel}
+            </button>
+          ) : null}
+          <button
+            type="button"
+            data-autofocus={cancelLabel ? undefined : true}
+            disabled={busy}
+            onClick={onConfirm}
+            className={confirmButtonClass}
+          >
+            {busy ? busyLabel ?? confirmLabel : confirmLabel}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function CustomerPortalPage() {
   const { user, token, isLoggedIn, logout, loading: authLoading } = useAuth();
   const [activeTab, setActiveTab] = useState<CustomerTab>("orders");
@@ -381,14 +568,25 @@ export default function CustomerPortalPage() {
   // so the ordered car is identified from server data, never a hardcoded slug.
   const [trimSlugMap, setTrimSlugMap] = useState<Record<string, string>>({});
 
-  useEffect(() => {
-    if (!tradeInActionTarget) return;
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !tradeInActionBusy) setTradeInActionTarget(null);
-    };
-    document.addEventListener("keydown", closeOnEscape);
-    return () => document.removeEventListener("keydown", closeOnEscape);
-  }, [tradeInActionTarget, tradeInActionBusy]);
+  const tabButtonRefs = useRef<Partial<Record<CustomerTab, HTMLButtonElement | null>>>({});
+
+  /**
+   * Roving tabindex for the account section tablist: ArrowLeft/ArrowRight, Home
+   * and End move the selection and the focus together, as a tablist should —
+   * the colour change alone never told a keyboard user which section was open.
+   */
+  function onTabKeyDown(event: ReactKeyboardEvent<HTMLButtonElement>, key: CustomerTab) {
+    const index = CUSTOMER_TABS.indexOf(key);
+    let next: CustomerTab | undefined;
+    if (event.key === "ArrowRight") next = CUSTOMER_TABS[(index + 1) % CUSTOMER_TABS.length];
+    else if (event.key === "ArrowLeft") next = CUSTOMER_TABS[(index - 1 + CUSTOMER_TABS.length) % CUSTOMER_TABS.length];
+    else if (event.key === "Home") next = CUSTOMER_TABS[0];
+    else if (event.key === "End") next = CUSTOMER_TABS[CUSTOMER_TABS.length - 1];
+    if (!next) return;
+    event.preventDefault();
+    setActiveTab(next);
+    tabButtonRefs.current[next]?.focus();
+  }
 
   function loadAll() {
     if (!token) return;
@@ -717,7 +915,7 @@ export default function CustomerPortalPage() {
   if (authLoading) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-[#FAFAFA]">
-        <div className="flex items-center gap-3 text-slate-500 text-xs font-semibold">
+        <div role="status" aria-live="polite" className="flex items-center gap-3 text-slate-500 text-xs font-semibold">
           <Loader2 className="w-5 h-5 animate-spin text-[#0066CC]" />
           <span>Đang tải thông tin tài khoản...</span>
         </div>
@@ -828,9 +1026,18 @@ export default function CustomerPortalPage() {
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 mt-8 border-t border-white/10 pt-4">
+          <div role="tablist" aria-label="Mục tài khoản" className="flex flex-wrap items-center gap-2 mt-8 border-t border-white/10 pt-4">
             <button
               type="button"
+              role="tab"
+              id="me-tab-orders"
+              aria-selected={activeTab === "orders"}
+              aria-controls="me-panel-orders"
+              tabIndex={activeTab === "orders" ? 0 : -1}
+              ref={(node) => {
+                tabButtonRefs.current.orders = node;
+              }}
+              onKeyDown={(event) => onTabKeyDown(event, "orders")}
               onClick={() => setActiveTab("orders")}
               className={`px-4 py-2 rounded-full text-xs font-semibold transition-all cursor-pointer ${
                 activeTab === "orders" ? "bg-white text-slate-950 shadow" : "text-slate-300 hover:bg-white/10"
@@ -840,6 +1047,15 @@ export default function CustomerPortalPage() {
             </button>
             <button
               type="button"
+              role="tab"
+              id="me-tab-testdrives"
+              aria-selected={activeTab === "testdrives"}
+              aria-controls="me-panel-testdrives"
+              tabIndex={activeTab === "testdrives" ? 0 : -1}
+              ref={(node) => {
+                tabButtonRefs.current.testdrives = node;
+              }}
+              onKeyDown={(event) => onTabKeyDown(event, "testdrives")}
               onClick={() => setActiveTab("testdrives")}
               className={`px-4 py-2 rounded-full text-xs font-semibold transition-all cursor-pointer ${
                 activeTab === "testdrives" ? "bg-white text-slate-950 shadow" : "text-slate-300 hover:bg-white/10"
@@ -849,6 +1065,15 @@ export default function CustomerPortalPage() {
             </button>
             <button
               type="button"
+              role="tab"
+              id="me-tab-service"
+              aria-selected={activeTab === "service"}
+              aria-controls="me-panel-service"
+              tabIndex={activeTab === "service" ? 0 : -1}
+              ref={(node) => {
+                tabButtonRefs.current.service = node;
+              }}
+              onKeyDown={(event) => onTabKeyDown(event, "service")}
               onClick={() => setActiveTab("service")}
               className={`px-4 py-2 rounded-full text-xs font-semibold transition-all cursor-pointer ${
                 activeTab === "service" ? "bg-white text-slate-950 shadow" : "text-slate-300 hover:bg-white/10"
@@ -858,6 +1083,15 @@ export default function CustomerPortalPage() {
             </button>
             <button
               type="button"
+              role="tab"
+              id="me-tab-tradein"
+              aria-selected={activeTab === "tradein"}
+              aria-controls="me-panel-tradein"
+              tabIndex={activeTab === "tradein" ? 0 : -1}
+              ref={(node) => {
+                tabButtonRefs.current.tradein = node;
+              }}
+              onKeyDown={(event) => onTabKeyDown(event, "tradein")}
               onClick={() => setActiveTab("tradein")}
               className={`px-4 py-2 rounded-full text-xs font-semibold transition-all cursor-pointer ${
                 activeTab === "tradein" ? "bg-white text-slate-950 shadow" : "text-slate-300 hover:bg-white/10"
@@ -867,6 +1101,15 @@ export default function CustomerPortalPage() {
             </button>
             <button
               type="button"
+              role="tab"
+              id="me-tab-referral"
+              aria-selected={activeTab === "referral"}
+              aria-controls="me-panel-referral"
+              tabIndex={activeTab === "referral" ? 0 : -1}
+              ref={(node) => {
+                tabButtonRefs.current.referral = node;
+              }}
+              onKeyDown={(event) => onTabKeyDown(event, "referral")}
               onClick={() => setActiveTab("referral")}
               className={`px-4 py-2 rounded-full text-xs font-semibold transition-all cursor-pointer ${
                 activeTab === "referral" ? "bg-white text-slate-950 shadow" : "text-slate-300 hover:bg-white/10"
@@ -876,6 +1119,15 @@ export default function CustomerPortalPage() {
             </button>
             <button
               type="button"
+              role="tab"
+              id="me-tab-reviews"
+              aria-selected={activeTab === "reviews"}
+              aria-controls="me-panel-reviews"
+              tabIndex={activeTab === "reviews" ? 0 : -1}
+              ref={(node) => {
+                tabButtonRefs.current.reviews = node;
+              }}
+              onKeyDown={(event) => onTabKeyDown(event, "reviews")}
               onClick={() => setActiveTab("reviews")}
               className={`px-4 py-2 rounded-full text-xs font-semibold transition-all cursor-pointer ${
                 activeTab === "reviews" ? "bg-white text-slate-950 shadow" : "text-slate-300 hover:bg-white/10"
@@ -885,6 +1137,15 @@ export default function CustomerPortalPage() {
             </button>
             <button
               type="button"
+              role="tab"
+              id="me-tab-notifications"
+              aria-selected={activeTab === "notifications"}
+              aria-controls="me-panel-notifications"
+              tabIndex={activeTab === "notifications" ? 0 : -1}
+              ref={(node) => {
+                tabButtonRefs.current.notifications = node;
+              }}
+              onKeyDown={(event) => onTabKeyDown(event, "notifications")}
               onClick={() => setActiveTab("notifications")}
               className={`px-4 py-2 rounded-full text-xs font-semibold transition-all inline-flex items-center gap-1.5 cursor-pointer ${
                 activeTab === "notifications" ? "bg-white text-slate-950 shadow" : "text-slate-300 hover:bg-white/10"
@@ -899,6 +1160,15 @@ export default function CustomerPortalPage() {
             </button>
             <button
               type="button"
+              role="tab"
+              id="me-tab-club"
+              aria-selected={activeTab === "club"}
+              aria-controls="me-panel-club"
+              tabIndex={activeTab === "club" ? 0 : -1}
+              ref={(node) => {
+                tabButtonRefs.current.club = node;
+              }}
+              onKeyDown={(event) => onTabKeyDown(event, "club")}
               onClick={() => setActiveTab("club")}
               className={`px-4 py-2 rounded-full text-xs font-semibold transition-all cursor-pointer ${
                 activeTab === "club" ? "bg-white text-slate-950 shadow" : "text-slate-300 hover:bg-white/10"
@@ -913,6 +1183,7 @@ export default function CustomerPortalPage() {
       <main className="max-w-[1440px] mx-auto px-6 lg:px-16 mt-8 space-y-6">
         {banner && (
           <div
+            role={banner.type === "success" ? "status" : "alert"}
             className={`rounded-2xl border p-4 text-xs font-semibold flex items-center justify-between ${
               banner.type === "success"
                 ? "bg-emerald-50 border-emerald-200 text-emerald-800"
@@ -920,7 +1191,12 @@ export default function CustomerPortalPage() {
             }`}
           >
             <span>{banner.text}</span>
-            <button type="button" onClick={() => setBanner(null)} className="text-slate-500 hover:text-slate-700 cursor-pointer">
+            <button
+              type="button"
+              aria-label="Đóng thông báo"
+              onClick={() => setBanner(null)}
+              className="inline-flex min-h-11 min-w-11 items-center justify-center -m-2 p-2 text-slate-500 hover:text-slate-700 cursor-pointer"
+            >
               <X className="w-4 h-4" />
             </button>
           </div>
@@ -938,7 +1214,7 @@ export default function CustomerPortalPage() {
         {loading && !finance && !financeError ? (
           <FinanceSummaryCardSkeleton />
         ) : financeError ? (
-          <div className="bg-white rounded-2xl border border-red-200 p-5 flex flex-wrap items-center justify-between gap-3">
+          <div role="alert" className="bg-white rounded-2xl border border-red-200 p-5 flex flex-wrap items-center justify-between gap-3">
             <p className="text-xs font-semibold text-red-700">
               Không tải được tổng quan tài chính. {financeError}
             </p>
@@ -955,14 +1231,22 @@ export default function CustomerPortalPage() {
         ) : null}
 
         {loading ? (
-          <div className="bg-white rounded-3xl p-12 text-center border border-slate-200">
-            <Loader2 className="w-8 h-8 animate-spin text-[#0066CC] mx-auto" />
-            <p className="text-xs text-slate-500 mt-2">Đang đồng bộ dữ liệu hợp đồng...</p>
+          <div
+            role="tabpanel"
+            id={`me-panel-${activeTab}`}
+            aria-labelledby={`me-tab-${activeTab}`}
+            tabIndex={0}
+            aria-busy="true"
+          >
+            <div role="status" aria-live="polite" className="bg-white rounded-3xl p-12 text-center border border-slate-200">
+              <Loader2 className="w-8 h-8 animate-spin text-[#0066CC] mx-auto" />
+              <p className="text-xs text-slate-500 mt-2">Đang đồng bộ dữ liệu hợp đồng...</p>
+            </div>
           </div>
         ) : activeTab === "orders" ? (
-          <div className="space-y-6">
+          <div role="tabpanel" id={`me-panel-${activeTab}`} aria-labelledby={`me-tab-${activeTab}`} tabIndex={0} className="space-y-6">
             {ordersError ? (
-              <div className="bg-white rounded-3xl p-12 text-center border border-red-200">
+              <div role="alert" className="bg-white rounded-3xl p-12 text-center border border-red-200">
                 <XCircle className="w-12 h-12 text-red-300 mx-auto mb-3" />
                 <h2 className="text-base font-bold text-slate-900 mb-1">Không tải được dữ liệu, vui lòng thử lại</h2>
                 <p className="text-xs text-slate-500 mb-6">
@@ -1133,9 +1417,9 @@ export default function CustomerPortalPage() {
             )}
           </div>
         ) : activeTab === "testdrives" ? (
-          <div>
+          <div role="tabpanel" id={`me-panel-${activeTab}`} aria-labelledby={`me-tab-${activeTab}`} tabIndex={0}>
             {testDrivesError ? (
-              <div className="bg-white rounded-3xl p-12 text-center border border-red-200">
+              <div role="alert" className="bg-white rounded-3xl p-12 text-center border border-red-200">
                 <XCircle className="w-12 h-12 text-red-300 mx-auto mb-3" />
                 <h2 className="text-base font-bold text-slate-900 mb-1">Không tải được dữ liệu, vui lòng thử lại</h2>
                 <p className="text-xs text-slate-500 mb-6">
@@ -1245,9 +1529,9 @@ export default function CustomerPortalPage() {
             )}
           </div>
         ) : activeTab === "service" ? (
-          <div>
+          <div role="tabpanel" id={`me-panel-${activeTab}`} aria-labelledby={`me-tab-${activeTab}`} tabIndex={0}>
             {serviceBookingsError ? (
-              <div className="bg-white rounded-3xl p-12 text-center border border-red-200">
+              <div role="alert" className="bg-white rounded-3xl p-12 text-center border border-red-200">
                 <XCircle className="w-12 h-12 text-red-300 mx-auto mb-3" />
                 <h2 className="text-base font-bold text-slate-900 mb-1">Không tải được dữ liệu, vui lòng thử lại</h2>
                 <p className="text-xs text-slate-500 mb-6">
@@ -1338,9 +1622,9 @@ export default function CustomerPortalPage() {
             )}
           </div>
         ) : activeTab === "tradein" ? (
-          <div>
+          <div role="tabpanel" id={`me-panel-${activeTab}`} aria-labelledby={`me-tab-${activeTab}`} tabIndex={0}>
             {tradeInsError ? (
-              <div className="bg-white rounded-3xl p-12 text-center border border-red-200">
+              <div role="alert" className="bg-white rounded-3xl p-12 text-center border border-red-200">
                 <XCircle className="w-12 h-12 text-red-300 mx-auto mb-3" />
                 <h2 className="text-base font-bold text-slate-900 mb-1">Không tải được dữ liệu, vui lòng thử lại</h2>
                 <p className="text-xs text-slate-500 mb-6">
@@ -1481,9 +1765,9 @@ export default function CustomerPortalPage() {
             )}
           </div>
         ) : activeTab === "referral" ? (
-          <div className="space-y-6">
+          <div role="tabpanel" id={`me-panel-${activeTab}`} aria-labelledby={`me-tab-${activeTab}`} tabIndex={0} className="space-y-6">
             {referralError ? (
-              <div className="bg-white rounded-3xl p-12 text-center border border-red-200">
+              <div role="alert" className="bg-white rounded-3xl p-12 text-center border border-red-200">
                 <XCircle className="w-12 h-12 text-red-300 mx-auto mb-3" />
                 <h2 className="text-base font-bold text-slate-900 mb-1">Không tải được dữ liệu, vui lòng thử lại</h2>
                 <p className="text-xs text-slate-500 mb-6">{referralError}</p>
@@ -1628,9 +1912,9 @@ export default function CustomerPortalPage() {
             )}
           </div>
         ) : activeTab === "reviews" ? (
-          <div className="space-y-4">
+          <div role="tabpanel" id={`me-panel-${activeTab}`} aria-labelledby={`me-tab-${activeTab}`} tabIndex={0} className="space-y-4">
             {reviewsError ? (
-              <div className="bg-white rounded-3xl p-12 text-center border border-red-200">
+              <div role="alert" className="bg-white rounded-3xl p-12 text-center border border-red-200">
                 <XCircle className="w-12 h-12 text-red-300 mx-auto mb-3" />
                 <h2 className="text-base font-bold text-slate-900 mb-1">Không tải được dữ liệu, vui lòng thử lại</h2>
                 <p className="text-xs text-slate-500 mb-6">
@@ -1735,9 +2019,9 @@ export default function CustomerPortalPage() {
             )}
           </div>
         ) : activeTab === "notifications" ? (
-          <div className="space-y-4">
+          <div role="tabpanel" id={`me-panel-${activeTab}`} aria-labelledby={`me-tab-${activeTab}`} tabIndex={0} className="space-y-4">
             {notificationsError ? (
-              <div className="bg-white rounded-3xl p-12 text-center border border-red-200">
+              <div role="alert" className="bg-white rounded-3xl p-12 text-center border border-red-200">
                 <XCircle className="w-12 h-12 text-red-300 mx-auto mb-3" />
                 <h2 className="text-base font-bold text-slate-900 mb-1">Không tải được dữ liệu, vui lòng thử lại</h2>
                 <p className="text-xs text-slate-500 mb-6">
@@ -1801,7 +2085,7 @@ export default function CustomerPortalPage() {
             )}
           </div>
         ) : (
-          <div className="space-y-6">
+          <div role="tabpanel" id={`me-panel-${activeTab}`} aria-labelledby={`me-tab-${activeTab}`} tabIndex={0} className="space-y-6">
             {/* Member snapshot from this account's own orders and finance rows. */}
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
               {[
@@ -1839,9 +2123,9 @@ export default function CustomerPortalPage() {
               <div className="w-10 h-10 rounded-xl bg-blue-50 text-[#0066CC] flex items-center justify-center mb-3">
                 <Tag className="w-5 h-5" />
               </div>
-              <h2 className="text-sm font-extrabold text-slate-900 mb-1">Mã ưu đãi chào mừng</h2>
+              <h2 className="text-sm font-extrabold text-slate-900 mb-1">Mã giảm giá chào mừng</h2>
               <p className="text-xs text-slate-500 mb-4">
-                Áp dụng mã ưu đãi trực tiếp khi thanh toán đặt cọc trực tuyến trên cổng Lạc Việt ID.
+                Áp dụng mã giảm giá trực tiếp khi thanh toán đặt cọc trực tuyến trên cổng Lạc Việt ID.
               </p>
               <div className="p-3 bg-blue-50/70 border border-blue-200 rounded-xl font-mono text-xs font-bold text-[#0066CC] text-center">
                 WELCOME500
@@ -1879,28 +2163,36 @@ export default function CustomerPortalPage() {
       </main>
 
       {selectedOrderForCert && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-2xl w-full p-8 shadow-2xl border-2 border-slate-950 relative">
+        <ConfirmDialog
+          title="Giấy xác nhận đặt cọc xe điện trực tuyến"
+          eyebrow={
+            <div className="flex items-center justify-center gap-2 mb-2">
+              <span className="text-xl font-bold tracking-[0.2em] text-slate-950">LẠC VIỆT EV</span>
+            </div>
+          }
+          caption={
+            <p className="text-[11px] text-slate-500 font-mono mt-1">Mã chứng nhận: {selectedOrderForCert.id}</p>
+          }
+          headerClassName="text-center pb-6 border-b-2 border-slate-100"
+          titleClassName="font-display text-2xl font-medium text-slate-900 uppercase tracking-wider"
+          bodyClassName="py-6 space-y-4 text-xs"
+          footerClassName="pt-4 border-t border-slate-100 flex items-center justify-end gap-3"
+          panelClassName="bg-white rounded-3xl max-w-2xl w-full p-8 shadow-2xl border-2 border-slate-950 relative"
+          showCloseIcon
+          footerStart={
             <button
               type="button"
-              onClick={() => setSelectedOrderForCert(null)}
-              className="absolute top-4 right-4 text-slate-500 hover:text-slate-700 p-2 cursor-pointer"
-              aria-label="Đóng"
+              onClick={() => window.print()}
+              className="bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold px-4 py-2.5 rounded-full transition-colors flex items-center gap-1.5 cursor-pointer"
             >
-              <X className="w-5 h-5" />
+              <Printer className="w-4 h-4" />
+              <span>In xác nhận</span>
             </button>
-
-            <div className="text-center pb-6 border-b-2 border-slate-100">
-              <div className="flex items-center justify-center gap-2 mb-2">
-                <span className="text-xl font-bold tracking-[0.2em] text-slate-950">LẠC VIỆT EV</span>
-              </div>
-              <h2 className="font-display text-2xl font-medium text-slate-900 uppercase tracking-wider">
-                Giấy xác nhận đặt cọc xe điện trực tuyến
-              </h2>
-              <p className="text-[11px] text-slate-500 font-mono mt-1">Mã chứng nhận: {selectedOrderForCert.id}</p>
-            </div>
-
-            <div className="py-6 space-y-4 text-xs">
+          }
+          confirmLabel="Đóng"
+          confirmClassName="bg-slate-950 hover:bg-[#0066CC] text-white text-xs font-semibold px-5 py-2.5 rounded-full transition-colors cursor-pointer"
+          description={
+            <>
               <div className="p-4 bg-[#FAFAFA] rounded-2xl border border-slate-200">
                 <div className="grid grid-cols-2 gap-3">
                   <div>
@@ -1947,33 +2239,17 @@ export default function CustomerPortalPage() {
                 </p>
                 <p>• Hợp đồng có giá trị giữ xe và áp dụng chính sách ưu đãi Lệ phí trước bạ 0% theo quy định.</p>
               </div>
-            </div>
-
-            <div className="pt-4 border-t border-slate-100 flex items-center justify-end gap-3">
-              <button
-                type="button"
-                onClick={() => window.print()}
-                className="bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold px-4 py-2.5 rounded-full transition-colors flex items-center gap-1.5 cursor-pointer"
-              >
-                <Printer className="w-4 h-4" />
-                <span>In xác nhận</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setSelectedOrderForCert(null)}
-                className="bg-slate-950 hover:bg-[#0066CC] text-white text-xs font-semibold px-5 py-2.5 rounded-full transition-colors cursor-pointer"
-              >
-                Đóng
-              </button>
-            </div>
-          </div>
-        </div>
+            </>
+          }
+          onClose={() => setSelectedOrderForCert(null)}
+          onConfirm={() => setSelectedOrderForCert(null)}
+        />
       )}
 
       {cancelServiceTarget && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4">
-            <h2 className="text-base font-extrabold text-slate-900">Xác nhận hủy lịch bảo dưỡng</h2>
+        <ConfirmDialog
+          title="Xác nhận hủy lịch bảo dưỡng"
+          description={
             <p className="text-xs text-slate-600">
               Bạn chắc chắn muốn hủy lịch <strong>{serviceTypeLabelVi(cancelServiceTarget.serviceType)}</strong> ngày{" "}
               <strong>{formatServiceDayVi(cancelServiceTarget.slot?.date ?? "")}</strong> lúc{" "}
@@ -1981,39 +2257,21 @@ export default function CustomerPortalPage() {
               <strong>{cancelServiceTarget.dealer?.name}</strong>? Khung giờ đã đặt sẽ được giải phóng cho khách hàng
               khác.
             </p>
-            <div className="flex justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => setCancelServiceTarget(null)}
-                className="px-4 py-2 rounded-full text-xs font-semibold border border-slate-300 text-slate-700 hover:bg-slate-50 cursor-pointer"
-              >
-                Quay lại
-              </button>
-              <button
-                type="button"
-                disabled={cancelServiceBusy}
-                onClick={() => void confirmCancelServiceBooking()}
-                className="px-4 py-2 rounded-full text-xs font-semibold bg-red-600 hover:bg-red-700 text-white disabled:opacity-50 cursor-pointer"
-              >
-                {cancelServiceBusy ? "Đang hủy..." : "Xác nhận hủy lịch"}
-              </button>
-            </div>
-          </div>
-        </div>
+          }
+          cancelLabel="Quay lại"
+          confirmLabel="Xác nhận hủy lịch"
+          busyLabel="Đang hủy..."
+          busy={cancelServiceBusy}
+          onClose={() => setCancelServiceTarget(null)}
+          onConfirm={() => void confirmCancelServiceBooking()}
+        />
       )}
 
       {tradeInActionTarget && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="tradein-action-title"
-            className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4"
-          >
-            <h2 id="tradein-action-title" className="text-base font-extrabold text-slate-900">
-              {tradeInActionTarget.action === "accept" ? "Xác nhận chấp nhận báo giá" : "Xác nhận hủy yêu cầu"}
-            </h2>
-            {tradeInActionTarget.action === "accept" ? (
+        <ConfirmDialog
+          title={tradeInActionTarget.action === "accept" ? "Xác nhận chấp nhận báo giá" : "Xác nhận hủy yêu cầu"}
+          description={
+            tradeInActionTarget.action === "accept" ? (
               <p className="text-xs text-slate-600 leading-relaxed">
                 Bạn chấp nhận báo giá <strong>{formatVND(tradeInActionTarget.request.offerVnd)}</strong> cho xe{" "}
                 <strong>
@@ -2031,44 +2289,27 @@ export default function CustomerPortalPage() {
                 </strong>
                 ? Yêu cầu đã hủy sẽ không được thẩm định tiếp.
               </p>
-            )}
-            <div className="flex justify-end gap-2 pt-2">
-              <button
-                type="button"
-                autoFocus
-                onClick={() => setTradeInActionTarget(null)}
-                className="px-4 py-2 rounded-full text-xs font-semibold border border-slate-300 text-slate-700 hover:bg-slate-50 cursor-pointer"
-              >
-                Quay lại
-              </button>
-              <button
-                type="button"
-                disabled={tradeInActionBusy}
-                onClick={() => void confirmTradeInAction()}
-                className={`px-4 py-2 rounded-full text-xs font-semibold text-white disabled:opacity-50 cursor-pointer ${
-                  tradeInActionTarget.action === "accept"
-                    ? "bg-slate-950 hover:bg-[#0066CC]"
-                    : "bg-red-600 hover:bg-red-700"
-                }`}
-              >
-                {tradeInActionBusy
-                  ? "Đang xử lý..."
-                  : tradeInActionTarget.action === "accept"
-                    ? "Chấp nhận báo giá"
-                    : "Xác nhận hủy"}
-              </button>
-            </div>
-          </div>
-        </div>
+            )
+          }
+          cancelLabel="Quay lại"
+          confirmLabel={tradeInActionTarget.action === "accept" ? "Chấp nhận báo giá" : "Xác nhận hủy"}
+          busyLabel="Đang xử lý..."
+          busy={tradeInActionBusy}
+          tone={tradeInActionTarget.action === "accept" ? "neutral" : "danger"}
+          onClose={() => setTradeInActionTarget(null)}
+          onConfirm={() => void confirmTradeInAction()}
+        />
       )}
 
       {cancelOrderTarget && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4">
-            <h2 className="text-base font-extrabold text-slate-900">Xác nhận hủy đơn hàng</h2>
+        <ConfirmDialog
+          title="Xác nhận hủy đơn hàng"
+          description={
             <p className="text-xs text-slate-600">
               Bạn chắc chắn muốn hủy hợp đồng <strong className="font-mono">{cancelOrderTarget.id}</strong>? Nếu đã thanh toán tiền cọc, yêu cầu hoàn tiền sẽ được tạo tự động để bộ phận tài chính duyệt.
             </p>
+          }
+          details={
             <div>
               <label htmlFor="cancel-order-reason" className="block text-xs font-semibold text-slate-700 mb-1">Lý do hủy (không bắt buộc)</label>
               <input
@@ -2080,25 +2321,14 @@ export default function CustomerPortalPage() {
                 className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs focus:border-[#0066CC] outline-none"
               />
             </div>
-            <div className="flex justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => setCancelOrderTarget(null)}
-                className="px-4 py-2 rounded-full text-xs font-semibold border border-slate-300 text-slate-700 hover:bg-slate-50 cursor-pointer"
-              >
-                Quay lại
-              </button>
-              <button
-                type="button"
-                disabled={cancelBusy}
-                onClick={() => void confirmCancelOrder()}
-                className="px-4 py-2 rounded-full text-xs font-semibold bg-red-600 hover:bg-red-700 text-white disabled:opacity-50 cursor-pointer"
-              >
-                {cancelBusy ? "Đang hủy..." : "Xác nhận hủy đơn"}
-              </button>
-            </div>
-          </div>
-        </div>
+          }
+          cancelLabel="Quay lại"
+          confirmLabel="Xác nhận hủy đơn"
+          busyLabel="Đang hủy..."
+          busy={cancelBusy}
+          onClose={() => setCancelOrderTarget(null)}
+          onConfirm={() => void confirmCancelOrder()}
+        />
       )}
 
       {deleteReviewTarget && (

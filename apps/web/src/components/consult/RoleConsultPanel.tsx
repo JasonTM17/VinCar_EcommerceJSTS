@@ -92,7 +92,7 @@ export function RoleConsultPanel({
           maxLength={800}
           onChange={(event) => setQuestion(event.target.value)}
           placeholder="Hỏi theo dữ liệu của bạn"
-          className="h-10 min-w-0 flex-1 rounded-xl border border-slate-200 px-3 text-sm outline-none focus:border-[#003F87]"
+          className="h-10 min-w-0 flex-1 rounded-xl border border-slate-200 px-3 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-1 focus:border-[#003F87]"
         />
         <button
           type="submit"

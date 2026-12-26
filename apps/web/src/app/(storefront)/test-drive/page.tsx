@@ -248,6 +248,7 @@ export default function TestDrive({
                   key={v.id}
                   type="button"
                   onClick={() => setModelSlug(v.slug)}
+                  aria-pressed={modelSlug === v.slug}
                   className={`p-3 rounded-2xl border text-left transition-all cursor-pointer ${
                     modelSlug === v.slug
                       ? "border-[#0066CC] bg-blue-50/50 shadow-sm font-bold"
@@ -326,7 +327,7 @@ export default function TestDrive({
                     maxLength={HOME_FIELD_CAPS.homeAddress}
                     onChange={(e) => setHomeAddress(e.target.value)}
                     placeholder="Ví dụ: Số 12 ngõ 34 đường Láng"
-                    className="w-full bg-slate-50 border border-slate-300 rounded-xl px-4 py-2.5 text-xs text-slate-950 font-semibold focus:border-[#0066CC] outline-none"
+                    className="w-full bg-slate-50 border border-slate-300 rounded-xl px-4 py-2.5 text-xs text-slate-950 font-semibold focus:border-[#0066CC] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-1"
                   />
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -340,7 +341,7 @@ export default function TestDrive({
                       value={homeWard}
                       maxLength={HOME_FIELD_CAPS.homeWard}
                       onChange={(e) => setHomeWard(e.target.value)}
-                      className="w-full bg-slate-50 border border-slate-300 rounded-xl px-4 py-2.5 text-xs text-slate-950 font-semibold focus:border-[#0066CC] outline-none"
+                      className="w-full bg-slate-50 border border-slate-300 rounded-xl px-4 py-2.5 text-xs text-slate-950 font-semibold focus:border-[#0066CC] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-1"
                     />
                   </div>
                   <div>
@@ -353,7 +354,7 @@ export default function TestDrive({
                       value={homeDistrict}
                       maxLength={HOME_FIELD_CAPS.homeDistrict}
                       onChange={(e) => setHomeDistrict(e.target.value)}
-                      className="w-full bg-slate-50 border border-slate-300 rounded-xl px-4 py-2.5 text-xs text-slate-950 font-semibold focus:border-[#0066CC] outline-none"
+                      className="w-full bg-slate-50 border border-slate-300 rounded-xl px-4 py-2.5 text-xs text-slate-950 font-semibold focus:border-[#0066CC] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-1"
                     />
                   </div>
                   <div>
@@ -366,7 +367,7 @@ export default function TestDrive({
                       value={homeCity}
                       maxLength={HOME_FIELD_CAPS.homeCity}
                       onChange={(e) => setHomeCity(e.target.value)}
-                      className="w-full bg-slate-50 border border-slate-300 rounded-xl px-4 py-2.5 text-xs text-slate-950 font-semibold focus:border-[#0066CC] outline-none"
+                      className="w-full bg-slate-50 border border-slate-300 rounded-xl px-4 py-2.5 text-xs text-slate-950 font-semibold focus:border-[#0066CC] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-1"
                     />
                   </div>
                 </div>
@@ -398,7 +399,7 @@ export default function TestDrive({
                 value={dealerId}
                 aria-label="Showroom Lạc Việt EV tiếp nhận"
                 onChange={(e) => setDealerId(e.target.value)}
-                className="w-full bg-slate-50 border border-slate-300 rounded-xl px-4 py-2.5 text-xs text-slate-950 font-semibold focus:border-[#0066CC] outline-none"
+                className="w-full bg-slate-50 border border-slate-300 rounded-xl px-4 py-2.5 text-xs text-slate-950 font-semibold focus:border-[#0066CC] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-1"
               >
                 {dealers.map((d) => (
                   <option key={d.id} value={d.id}>
@@ -430,7 +431,7 @@ export default function TestDrive({
                 id="test-drive-date"
                 value={date}
                 onChange={(e) => setDate(e.target.value)}
-                className="w-full bg-slate-50 border border-slate-300 rounded-xl px-4 py-2 text-xs text-slate-800 font-semibold focus:border-[#0066CC] outline-none"
+                className="w-full bg-slate-50 border border-slate-300 rounded-xl px-4 py-2 text-xs text-slate-800 font-semibold focus:border-[#0066CC] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-1"
               />
             </div>
 
@@ -454,7 +455,7 @@ export default function TestDrive({
                   Không còn khung giờ trống trong ngày này. Vui lòng chọn ngày khác.
                 </p>
               ) : (
-                <div className="grid grid-cols-2 gap-3">
+                <div role="group" aria-label="Khung giờ" className="grid grid-cols-2 gap-3">
                   {slots.map((s) => {
                     const full = s.booked >= s.capacity;
                     return (
@@ -463,6 +464,7 @@ export default function TestDrive({
                         type="button"
                         onClick={() => !full && setSlotId(s.id)}
                         disabled={full}
+                        aria-pressed={slotId === s.id}
                         className={`p-3 rounded-2xl border text-left transition-all cursor-pointer ${
                           slotId === s.id
                             ? "border-[#0066CC] bg-blue-50/50 shadow-sm"

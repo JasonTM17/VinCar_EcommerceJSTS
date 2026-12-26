@@ -653,6 +653,6 @@ test("the narrow header keeps brand and controls inside small mobile viewports",
   const header = readFileSync(new URL("../components/common/Header.tsx", import.meta.url), "utf8");
   assert.match(header, /items-center gap-2 px-4 min-\[360px\]:gap-3/);
   assert.match(header, /hidden text-sm font-bold tracking-\[0\.16em\] min-\[360px\]:inline/);
-  assert.match(header, /flex h-8 w-8 shrink-0 items-center justify-center/);
+  assert.match(header, /flex min-h-11 min-w-11 shrink-0 items-center justify-center/);
   assert.match(header, /inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-1/);
 });

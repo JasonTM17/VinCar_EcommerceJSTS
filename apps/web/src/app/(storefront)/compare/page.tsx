@@ -336,7 +336,7 @@ export default function ComparePage({
                 if (event.target.value) addSlug(event.target.value);
               }}
               aria-label="Chọn mẫu xe để so sánh"
-              className="mt-5 w-full max-w-xs rounded-xl border border-slate-300 bg-slate-50 px-4 py-2.5 text-xs font-bold text-[#0066CC] focus:border-[#0066CC] outline-none"
+              className="mt-5 w-full max-w-xs rounded-xl border border-slate-300 bg-slate-50 px-4 py-2.5 text-xs font-bold text-[#0066CC] focus:border-[#0066CC] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-1"
             >
               <option value="">Chọn mẫu xe</option>
               {availableSlugs.map((slug) => (
@@ -359,7 +359,7 @@ export default function ComparePage({
                     if (event.target.value) addSlug(event.target.value);
                   }}
                   aria-label="Thêm xe vào so sánh"
-                  className="rounded-full border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-[#0066CC] focus:border-[#0066CC] outline-none cursor-pointer"
+                  className="rounded-full border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-[#0066CC] focus:border-[#0066CC] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-1 cursor-pointer"
                 >
                   <option value="">+ Thêm xe so sánh</option>
                   {availableSlugs.map((slug) => (
@@ -391,7 +391,7 @@ export default function ComparePage({
                             type="button"
                             onClick={() => removeSlot(index)}
                             aria-label={`Bỏ ${vehicleName(slug)} khỏi so sánh`}
-                            className="absolute top-2.5 right-2.5 inline-flex h-7 w-7 items-center justify-center rounded-full text-slate-500 transition hover:bg-slate-100 hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC]"
+                            className="absolute top-2.5 right-2.5 inline-flex min-h-11 min-w-11 items-center justify-center rounded-full text-slate-500 transition hover:bg-slate-100 hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-2"
                           >
                             <X className="h-3.5 w-3.5" />
                           </button>
@@ -402,7 +402,7 @@ export default function ComparePage({
                             id={`compare-vehicle-${index + 1}`}
                             value={slug}
                             onChange={(event) => setSlot(index, event.target.value)}
-                            className="w-full rounded-xl border border-slate-300 bg-slate-50 px-4 py-2.5 text-xs font-bold text-[#0066CC] focus:border-[#0066CC] outline-none mb-4 text-center"
+                            className="w-full rounded-xl border border-slate-300 bg-slate-50 px-4 py-2.5 text-xs font-bold text-[#0066CC] focus:border-[#0066CC] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-1 mb-4 text-center"
                           >
                             {modelKeys
                               .filter((key) => key === slug || !slugs.includes(key))

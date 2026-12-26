@@ -76,7 +76,7 @@ export default async function AccessoriesPage({
         </header>
 
         {loadError ? (
-          <div className="mt-8 rounded-3xl border border-red-200 bg-white py-20 text-center">
+          <div role="alert" className="mt-8 rounded-3xl border border-red-200 bg-white py-20 text-center">
             <CarFront aria-hidden="true" className="mx-auto h-10 w-10 text-red-300" />
             <p className="mt-3 text-sm font-semibold text-slate-700">Không tải được danh mục phụ kiện, vui lòng thử lại.</p>
             <Link

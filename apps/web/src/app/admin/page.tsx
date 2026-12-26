@@ -2,7 +2,6 @@
 import { SearchOutlined } from "@ant-design/icons";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import Link from "next/link";
 import {
   Alert,
   App,
@@ -695,9 +694,14 @@ export default function Admin() {
     {
       title: "Chi tiết",
       render: (_, d) => (
-        <Link href={`/seller?dealerId=${encodeURIComponent(d.dealerId)}`}>
-          <Button size="small" icon={<BarChart3 size={15} />}>Xem KPI</Button>
-        </Link>
+        <Button
+          size="small"
+          icon={<BarChart3 size={15} />}
+          href={`/seller?dealerId=${encodeURIComponent(d.dealerId)}`}
+          aria-label={`Xem chi tiết ${d.dealerName ?? d.dealerId}`}
+        >
+          Xem chi tiết
+        </Button>
       ),
     },
   ];
@@ -765,7 +769,7 @@ export default function Admin() {
             </>
           ) : null}
           <Button href="/seller" icon={<Store size={16} />}>
-            KPI từng Showroom
+            Xem chi tiết Showroom
           </Button>
         </div>
       </section>
@@ -1047,11 +1051,13 @@ export default function Admin() {
                   />
                 </Space>
                 {managerDealerId ? (
-                  <Link href={`/seller?dealerId=${encodeURIComponent(managerDealerId)}`}>
-                    <Button type="primary" icon={<BarChart3 size={16} />}>
-                      Mở chi tiết Showroom này
-                    </Button>
-                  </Link>
+                  <Button
+                    type="primary"
+                    icon={<BarChart3 size={16} />}
+                    href={`/seller?dealerId=${encodeURIComponent(managerDealerId)}`}
+                  >
+                    Xem chi tiết Showroom
+                  </Button>
                 ) : null}
               </div>
             )}

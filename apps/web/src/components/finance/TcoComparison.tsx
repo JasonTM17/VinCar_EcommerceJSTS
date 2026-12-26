@@ -150,7 +150,7 @@ export function TcoComparison({
               const value = Number(e.target.value);
               if (Number.isSafeInteger(value) && value > 0) setGasPriceVnd(BigInt(value));
             }}
-            className="w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-800 outline-none focus:border-emerald-500"
+            className="w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-1 focus:border-emerald-500"
           />
         </div>
         <div>
@@ -167,7 +167,7 @@ export function TcoComparison({
               const value = Number(e.target.value);
               if (Number.isSafeInteger(value) && value >= 0) setElectricityPrice(value);
             }}
-            className="w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-800 outline-none focus:border-emerald-500"
+            className="w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-1 focus:border-emerald-500"
           />
         </div>
         <div>
@@ -184,7 +184,7 @@ export function TcoComparison({
               const value = Number(e.target.value);
               if (Number.isSafeInteger(value) && value >= 0) setGasolinePrice(value);
             }}
-            className="w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-800 outline-none focus:border-emerald-500"
+            className="w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-1 focus:border-emerald-500"
           />
         </div>
         <div>
@@ -199,7 +199,7 @@ export function TcoComparison({
             aria-invalid={Boolean(gasInterestError)}
             aria-describedby={gasInterestError ? "tco-gas-interest-error" : undefined}
             onChange={(e) => setGasInterestText(e.target.value)}
-            className="w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-800 outline-none focus:border-emerald-500"
+            className="w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-1 focus:border-emerald-500"
           />
           {gasInterestError && <p id="tco-gas-interest-error" role="alert" className="mt-1 text-[11px] text-red-600">{gasInterestError}</p>}
         </div>

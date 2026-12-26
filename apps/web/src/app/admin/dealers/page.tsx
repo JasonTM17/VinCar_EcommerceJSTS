@@ -221,7 +221,7 @@ export default function AdminDealersPage() {
             <Form.Item name="province" label="Tỉnh/Thành phố" rules={[{ required: true, message: "Nhập tỉnh/thành" }]} style={{ width: "50%", marginRight: 8 }}>
               <Input maxLength={120} />
             </Form.Item>
-            <Form.Item name="city" label="Quận/Thành phố" rules={[{ required: true, message: "Nhập quận/thành phố" }]} style={{ width: "50%" }}>
+            <Form.Item name="city" label="Quận/Huyện" rules={[{ required: true, message: "Nhập quận/huyện" }]} style={{ width: "50%" }}>
               <Input maxLength={120} />
             </Form.Item>
           </Space.Compact>
@@ -252,7 +252,7 @@ export default function AdminDealersPage() {
             <Form.Item name="province" label="Tỉnh/Thành phố" rules={[{ required: true, message: "Nhập tỉnh/thành" }]} style={{ width: "50%", marginRight: 8 }}>
               <Input maxLength={120} />
             </Form.Item>
-            <Form.Item name="city" label="Quận/Thành phố" rules={[{ required: true, message: "Nhập quận/thành phố" }]} style={{ width: "50%" }}>
+            <Form.Item name="city" label="Quận/Huyện" rules={[{ required: true, message: "Nhập quận/huyện" }]} style={{ width: "50%" }}>
               <Input maxLength={120} />
             </Form.Item>
           </Space.Compact>

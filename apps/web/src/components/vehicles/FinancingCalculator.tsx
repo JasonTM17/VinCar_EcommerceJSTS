@@ -237,7 +237,7 @@ export function FinancingCalculator({
                   autoComplete="off"
                   aria-invalid={Boolean(model.principalError)}
                   aria-describedby={model.principalError ? principalErrorId : undefined}
-                  className="h-12 w-full min-w-0 rounded-xl border border-slate-300 bg-white px-4 pr-10 text-base font-bold tabular-nums text-slate-950 outline-none transition focus:border-[#0066CC]"
+                  className="h-12 w-full min-w-0 rounded-xl border border-slate-300 bg-white px-4 pr-10 text-base font-bold tabular-nums text-slate-950 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-1 transition focus:border-[#0066CC]"
                 />
                 <span className="pointer-events-none absolute inset-y-0 right-4 flex items-center text-sm font-semibold text-slate-500">₫</span>
               </div>
@@ -263,7 +263,7 @@ export function FinancingCalculator({
                   autoComplete="off"
                   aria-invalid={Boolean(model.downPaymentError)}
                   aria-describedby={model.downPaymentError ? downPaymentErrorId : undefined}
-                  className="h-12 w-full min-w-0 rounded-xl border border-slate-300 bg-white px-4 pr-10 text-base font-bold tabular-nums text-slate-950 outline-none transition focus:border-[#0066CC]"
+                  className="h-12 w-full min-w-0 rounded-xl border border-slate-300 bg-white px-4 pr-10 text-base font-bold tabular-nums text-slate-950 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-1 transition focus:border-[#0066CC]"
                 />
                 <span className="pointer-events-none absolute inset-y-0 right-4 flex items-center text-sm font-semibold text-slate-500">₫</span>
               </div>
@@ -307,7 +307,7 @@ export function FinancingCalculator({
                   autoComplete="off"
                   aria-invalid={Boolean(model.rateError)}
                   aria-describedby={model.rateError ? rateErrorId : undefined}
-                  className="h-12 w-full min-w-0 rounded-xl border border-slate-300 bg-white px-4 pr-16 text-base font-bold tabular-nums text-slate-950 outline-none transition focus:border-[#0066CC]"
+                  className="h-12 w-full min-w-0 rounded-xl border border-slate-300 bg-white px-4 pr-16 text-base font-bold tabular-nums text-slate-950 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-1 transition focus:border-[#0066CC]"
                 />
                 <span className="pointer-events-none absolute inset-y-0 right-4 flex items-center text-sm font-semibold text-slate-500">%/năm</span>
               </div>
@@ -326,7 +326,7 @@ export function FinancingCalculator({
                 id={`${inputId}-term`}
                 value={termMonths}
                 onChange={(event) => setTermMonths(Number(event.target.value))}
-                className="h-12 w-full min-w-0 rounded-xl border border-slate-300 bg-white px-4 text-base font-bold text-slate-950 outline-none transition focus:border-[#0066CC]"
+                className="h-12 w-full min-w-0 rounded-xl border border-slate-300 bg-white px-4 text-base font-bold text-slate-950 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-1 transition focus:border-[#0066CC]"
               >
                 {FINANCING_TERM_OPTIONS_MONTHS.map((months) => (
                   <option key={months} value={months}>

@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import Link from "next/link";
 import { Alert, Button, Card, Skeleton, Space, Table, Typography } from "antd";
 import type { TableProps } from "antd";
 import { apiFetch } from "@/lib/api";
@@ -116,9 +115,9 @@ export default function AdminSeoAuditPage() {
       title: "Thao tác",
       width: 90,
       render: (_, row) => (
-        <Link href={`/admin/cms/${row.id}`}>
-          <Button size="small">Sửa</Button>
-        </Link>
+        <Button size="small" href={`/admin/cms/${row.id}`}>
+          Sửa
+        </Button>
       ),
     },
   ];
@@ -157,9 +156,9 @@ export default function AdminSeoAuditPage() {
       title: "Thao tác",
       width: 100,
       render: () => (
-        <Link href="/admin/catalog">
-          <Button size="small">Danh mục</Button>
-        </Link>
+        <Button size="small" href="/admin/catalog">
+          Danh mục
+        </Button>
       ),
     },
   ];

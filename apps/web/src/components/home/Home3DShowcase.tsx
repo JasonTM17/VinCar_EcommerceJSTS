@@ -226,7 +226,7 @@ export function Home3DShowcase() {
                 className="inline-flex items-center justify-center gap-2 rounded-full border border-white/25 px-6 py-3 text-xs font-semibold text-white/80 transition hover:border-white/50 hover:bg-white/5 hover:text-white"
               >
                 <Calendar className="h-3.5 w-3.5" />
-                Đặt lái thử
+                Đăng ký lái thử
               </Link>
             </div>
           </div>

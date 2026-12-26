@@ -99,6 +99,7 @@ export function HomeLineup() {
                 <button
                   key={tab.id}
                   type="button"
+                  aria-pressed={active}
                   onClick={() => setFilter(tab.id)}
                   className={`px-4 py-2 rounded-full text-xs font-semibold border transition cursor-pointer ${
                     active

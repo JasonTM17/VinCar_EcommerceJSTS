@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { Button, Card, Spin, Typography } from "antd";
@@ -20,6 +20,10 @@ import { apiFetch, ApiError } from "@/lib/api";
 import { apiErrorMessageVi } from "@/lib/api-error-vi";
 import { ADMIN_NAV_GROUPS, ADMIN_NAV_ITEMS, type AdminNavItem } from "./admin-nav";
 import { AdminVisualStyles } from "./AdminVisualStyles";
+
+/** Focusable targets used for the mobile drawer Tab loop; disabled controls are skipped. */
+const ADMIN_DIALOG_FOCUSABLE_SELECTOR =
+  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 function groupNavItems(items: AdminNavItem[]) {
   return ADMIN_NAV_GROUPS.map((group) => ({
@@ -89,6 +93,9 @@ export function AdminShell({ children }: { children: ReactNode }) {
   const [activeIndex, setActiveIndex] = useState(0);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const searchBoxRef = useRef<HTMLFormElement>(null);
+  const sidebarRef = useRef<HTMLElement>(null);
+  const mobileMenuButtonRef = useRef<HTMLButtonElement>(null);
+  const mobileDialogTitleId = useId();
   // Fail-closed: the shell renders only after the server confirms the token
   // belongs to an admin role. localStorage alone is never trusted.
   const [verifyState, setVerifyState] = useState<"checking" | "ok" | "forbidden" | "error">("checking");
@@ -155,17 +162,70 @@ export function AdminShell({ children }: { children: ReactNode }) {
     };
   }, []);
 
+  // Mobile drawer = a real modal dialog: Escape closes, Tab loops inside the
+  // drawer (the page behind stays out of reach), focus moves in on open and
+  // returns to the menu trigger on close. The desktop sidebar is always visible
+  // and never modal, so this effect only runs while mobileOpen is true.
   useEffect(() => {
     if (!mobileOpen) return;
+    // The drawer is only modal below the lg breakpoint (the breakpoint that hides
+    // the trigger and the backdrop). Widening the viewport while it is open
+    // closes it instead of trapping focus inside the always-visible sidebar.
+    const desktopQuery = window.matchMedia("(min-width: 1024px)");
+    if (desktopQuery.matches) {
+      setMobileOpen(false);
+      return;
+    }
+    const onBreakpoint = (event: MediaQueryListEvent) => {
+      if (event.matches) setMobileOpen(false);
+    };
+    const sidebar = sidebarRef.current;
     const originalOverflow = document.body.style.overflow;
+    const trigger = mobileMenuButtonRef.current ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
+    const focusable = () =>
+      Array.from(sidebar?.querySelectorAll<HTMLElement>(ADMIN_DIALOG_FOCUSABLE_SELECTOR) ?? []).filter(
+        (node) => node.offsetParent !== null || node === document.activeElement,
+      );
+    const frame = window.requestAnimationFrame(() => {
+      if (!sidebar || sidebar.contains(document.activeElement)) return;
+      const first = focusable()[0];
+      if (first) first.focus();
+      else sidebar.focus();
+    });
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setMobileOpen(false);
+      if (event.key === "Escape") {
+        setMobileOpen(false);
+        return;
+      }
+      if (event.key !== "Tab") return;
+      const items = focusable();
+      if (items.length === 0) {
+        event.preventDefault();
+        sidebar?.focus();
+        return;
+      }
+      const first = items[0];
+      const last = items[items.length - 1];
+      const active = document.activeElement;
+      if (event.shiftKey) {
+        if (active === first || !sidebar?.contains(active)) {
+          event.preventDefault();
+          last.focus();
+        }
+      } else if (active === last || !sidebar?.contains(active)) {
+        event.preventDefault();
+        first.focus();
+      }
     };
     document.body.style.overflow = "hidden";
     window.addEventListener("keydown", onKeyDown);
+    desktopQuery.addEventListener("change", onBreakpoint);
     return () => {
+      window.cancelAnimationFrame(frame);
       document.body.style.overflow = originalOverflow;
       window.removeEventListener("keydown", onKeyDown);
+      desktopQuery.removeEventListener("change", onBreakpoint);
+      if (trigger && trigger.isConnected) trigger.focus();
     };
   }, [mobileOpen]);
 
@@ -294,9 +354,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
           </Typography.Title>
           <Typography.Text type="secondary">Tài khoản hiện tại không thuộc nhóm quản trị.</Typography.Text>
           <div className="mt-6 flex justify-center gap-3">
-            <Link href="/">
-              <Button>Cửa hàng</Button>
-            </Link>
+            <Button href="/">Cửa hàng</Button>
             <Button
               type="primary"
               onClick={() => {
@@ -334,7 +392,12 @@ export function AdminShell({ children }: { children: ReactNode }) {
 
       <aside
         id="admin-sidebar"
+        ref={sidebarRef}
+        role={mobileOpen ? "dialog" : undefined}
+        aria-modal={mobileOpen ? true : undefined}
+        aria-labelledby={mobileOpen ? mobileDialogTitleId : undefined}
         aria-label="Điều hướng quản trị"
+        tabIndex={mobileOpen ? -1 : undefined}
         className={`fixed left-0 top-0 z-40 flex h-screen w-60 flex-col border-r border-[#404752]/20 bg-[#0d1c2d]/80 px-4 py-6 backdrop-blur-md transition-transform duration-200 ${
           mobileOpen ? "translate-x-0" : "-translate-x-full"
         } lg:translate-x-0`}
@@ -345,11 +408,18 @@ export function AdminShell({ children }: { children: ReactNode }) {
               <CarFront aria-hidden size={21} color="#001c38" strokeWidth={2.3} />
             </span>
             <span className="min-w-0">
-              <span className="block truncate text-[18px] font-semibold leading-6 tracking-[-0.01em] text-[#d4e4fa]">Lạc Việt EV</span>
+              <span id={mobileDialogTitleId} className="block truncate text-[18px] font-semibold leading-6 tracking-[-0.01em] text-[#d4e4fa]">Lạc Việt EV</span>
               <span className="block text-[11px] font-medium leading-[14px] tracking-[0.04em] text-[#c0c7d4]">Admin Portal</span>
             </span>
           </Link>
-          <button type="button" aria-label="Đóng menu quản trị" className="admin-icon-button inline-flex lg:hidden" onClick={closeMobileNav}>
+          <button
+            type="button"
+            aria-label="Đóng menu quản trị"
+            aria-controls="admin-sidebar"
+            aria-expanded={mobileOpen}
+            className="admin-icon-button inline-flex min-h-11 min-w-11 items-center justify-center lg:hidden"
+            onClick={closeMobileNav}
+          >
             <X aria-hidden size={20} />
           </button>
         </div>
@@ -394,10 +464,11 @@ export function AdminShell({ children }: { children: ReactNode }) {
           <div className="flex min-w-0 max-w-md flex-1 items-center gap-2 sm:gap-3">
             <button
               type="button"
+              ref={mobileMenuButtonRef}
               aria-label="Mở menu quản trị"
               aria-controls="admin-sidebar"
               aria-expanded={mobileOpen}
-              className="admin-icon-button inline-flex lg:hidden"
+              className="admin-icon-button inline-flex min-h-11 min-w-11 items-center justify-center lg:hidden"
               onClick={() => setMobileOpen(true)}
             >
               <Menu aria-hidden size={21} />
@@ -439,14 +510,14 @@ export function AdminShell({ children }: { children: ReactNode }) {
                   }
                 }}
               />
-              <kbd className="pointer-events-none absolute right-9 top-1/2 hidden -translate-y-1/2 rounded border border-[#404752]/60 bg-[#0b1726] px-1.5 py-0.5 text-[10px] font-medium text-[#8a919e] sm:block">
+              <kbd className="pointer-events-none absolute right-9 top-1/2 z-10 hidden -translate-y-1/2 rounded border border-[#404752]/60 bg-[#0b1726] px-1.5 py-0.5 text-[10px] font-medium text-[#8a919e] sm:block">
                 Ctrl K
               </kbd>
               {navQuery ? (
                 <button
                   type="button"
                   aria-label="Xóa tìm kiếm"
-                  className="absolute right-1.5 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-lg text-[#8a919e] transition-colors hover:bg-[#1c2b3c]/70 hover:text-[#d4e4fa]"
+                  className="absolute right-1.5 top-1/2 flex min-h-11 min-w-11 -translate-y-1/2 items-center justify-center rounded-lg text-[#8a919e] transition-colors hover:bg-[#1c2b3c]/70 hover:text-[#d4e4fa]"
                   onClick={() => {
                     setNavQuery("");
                     setSearchOpen(false);
@@ -495,7 +566,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
           </div>
 
           <div className="flex shrink-0 items-center gap-2 sm:gap-3">
-            <Link href={notificationHref} aria-label={notificationLabel} className="admin-icon-button inline-flex relative">
+            <Link href={notificationHref} aria-label={notificationLabel} className="admin-icon-button inline-flex min-h-11 min-w-11 items-center justify-center relative">
               <Bell aria-hidden size={21} />
             </Link>
 
@@ -519,7 +590,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
             <button
               type="button"
               aria-label="Đăng xuất"
-              className="admin-icon-button inline-flex"
+              className="admin-icon-button inline-flex min-h-11 min-w-11 items-center justify-center"
               onClick={() => {
                 logout();
                 router.push("/login");

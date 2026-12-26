@@ -86,7 +86,7 @@ export function AffordabilityCheck({
             inputMode="numeric"
             value={incomeText}
             onChange={(e) => setIncomeText(e.target.value)}
-            className="w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-sm font-bold text-slate-900 outline-none focus:border-[#003F87]"
+            className="w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-sm font-bold text-slate-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-1 focus:border-[#003F87]"
           />
         </div>
         <div>
@@ -99,7 +99,7 @@ export function AffordabilityCheck({
             inputMode="numeric"
             value={debtText}
             onChange={(e) => setDebtText(e.target.value)}
-            className="w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-sm font-bold text-slate-900 outline-none focus:border-[#003F87]"
+            className="w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-sm font-bold text-slate-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-1 focus:border-[#003F87]"
           />
         </div>
       </div>

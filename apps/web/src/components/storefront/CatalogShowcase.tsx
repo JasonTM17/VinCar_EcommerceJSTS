@@ -101,11 +101,11 @@ export function CatalogShowcase() {
         </div>
 
         <div className="mt-8 flex flex-wrap gap-2">
-          <button type="button" onClick={() => setSegment(null)} className={chip(segment === null)}>
+          <button type="button" aria-pressed={segment === null} onClick={() => setSegment(null)} className={chip(segment === null)}>
             Mọi phân khúc
           </button>
           {SHOWCASE_SEGMENTS.map((item) => (
-            <button key={item.id} type="button" onClick={() => setSegment(item.id)} className={chip(segment === item.id)}>
+            <button key={item.id} type="button" aria-pressed={segment === item.id} onClick={() => setSegment(item.id)} className={chip(segment === item.id)}>
               {item.label}
             </button>
           ))}
@@ -114,7 +114,7 @@ export function CatalogShowcase() {
         <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap gap-2">
             {TABS.map((item) => (
-              <button key={item.id} type="button" onClick={() => setTab(item.id)} className={chip(tab === item.id)}>
+              <button key={item.id} type="button" aria-pressed={tab === item.id} onClick={() => setTab(item.id)} className={chip(tab === item.id)}>
                 {item.label}
               </button>
             ))}
@@ -140,7 +140,7 @@ export function CatalogShowcase() {
             onChange={(event) => setQuery(event.target.value)}
             aria-label="Tìm mẫu xe"
             placeholder="Tìm mẫu xe"
-            className="rounded-full border border-slate-300 bg-white px-4 py-2 text-sm outline-none focus:border-[#0066CC]"
+            className="rounded-full border border-slate-300 bg-white px-4 py-2 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-1 focus:border-[#0066CC]"
           />
           {bodyOptions.length > 1 && (
             <select
@@ -258,7 +258,7 @@ export function CatalogShowcase() {
                             onClick={() =>
                               setSelectedColors((current) => ({ ...current, [card.slug]: color.name }))
                             }
-                            className={`flex h-8 w-8 cursor-pointer items-center justify-center rounded-full transition-transform hover:scale-110 ${
+                            className={`flex min-h-11 min-w-11 cursor-pointer items-center justify-center p-3 rounded-full transition-transform hover:scale-110 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-1 ${
                               isActive ? "ring-2 ring-[#0066CC] ring-offset-2 ring-offset-white" : ""
                             }`}
                           >

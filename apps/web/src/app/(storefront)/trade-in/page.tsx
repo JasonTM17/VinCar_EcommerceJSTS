@@ -448,7 +448,7 @@ export default function TradeInPage({
                       placeholder="Ví dụ: Toyota"
                       maxLength={80}
                       autoComplete="off"
-                      className="w-full bg-slate-50 border border-slate-300 rounded-xl px-4 py-2.5 text-xs text-slate-950 font-semibold focus:border-[#0066CC] outline-none"
+                      className="w-full bg-slate-50 border border-slate-300 rounded-xl px-4 py-2.5 text-xs text-slate-950 font-semibold focus:border-[#0066CC] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-1"
                     />
                   </div>
                   <div>
@@ -463,7 +463,7 @@ export default function TradeInPage({
                       placeholder="Ví dụ: Vios G"
                       maxLength={100}
                       autoComplete="off"
-                      className="w-full bg-slate-50 border border-slate-300 rounded-xl px-4 py-2.5 text-xs text-slate-950 font-semibold focus:border-[#0066CC] outline-none"
+                      className="w-full bg-slate-50 border border-slate-300 rounded-xl px-4 py-2.5 text-xs text-slate-950 font-semibold focus:border-[#0066CC] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-1"
                     />
                   </div>
                   <div>
@@ -480,7 +480,7 @@ export default function TradeInPage({
                       minLength={4}
                       maxLength={4}
                       autoComplete="off"
-                      className="w-full bg-slate-50 border border-slate-300 rounded-xl px-4 py-2.5 text-xs text-slate-950 font-semibold focus:border-[#0066CC] outline-none"
+                      className="w-full bg-slate-50 border border-slate-300 rounded-xl px-4 py-2.5 text-xs text-slate-950 font-semibold focus:border-[#0066CC] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-1"
                     />
                   </div>
                   <div>
@@ -495,7 +495,7 @@ export default function TradeInPage({
                       onChange={(e) => setMileageKm(e.target.value)}
                       placeholder="Ví dụ: 45200"
                       autoComplete="off"
-                      className="w-full bg-slate-50 border border-slate-300 rounded-xl px-4 py-2.5 text-xs text-slate-950 font-semibold focus:border-[#0066CC] outline-none"
+                      className="w-full bg-slate-50 border border-slate-300 rounded-xl px-4 py-2.5 text-xs text-slate-950 font-semibold focus:border-[#0066CC] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-1"
                     />
                   </div>
                   <div className="sm:col-span-2">
@@ -510,7 +510,7 @@ export default function TradeInPage({
                       placeholder="Ví dụ: 30A-123.45"
                       maxLength={20}
                       autoComplete="off"
-                      className="w-full bg-slate-50 border border-slate-300 rounded-xl px-4 py-2.5 text-xs text-slate-950 font-semibold focus:border-[#0066CC] outline-none uppercase"
+                      className="w-full bg-slate-50 border border-slate-300 rounded-xl px-4 py-2.5 text-xs text-slate-950 font-semibold focus:border-[#0066CC] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-1 uppercase"
                     />
                   </div>
                 </div>
@@ -526,7 +526,7 @@ export default function TradeInPage({
                     placeholder="Ví dụ: xe bảo dưỡng định kỳ, không tai nạn"
                     maxLength={1000}
                     rows={3}
-                    className="w-full bg-slate-50 border border-slate-300 rounded-xl px-4 py-2.5 text-xs text-slate-800 focus:border-[#0066CC] outline-none resize-none"
+                    className="w-full bg-slate-50 border border-slate-300 rounded-xl px-4 py-2.5 text-xs text-slate-800 focus:border-[#0066CC] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-1 resize-none"
                   />
                 </div>
               </div>
@@ -609,12 +609,12 @@ export default function TradeInPage({
                           type="button"
                           onClick={() => removePhotoItem(item.key)}
                           aria-label={`Xóa ảnh ${item.fileName}`}
-                          className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-slate-950 text-white flex items-center justify-center hover:bg-red-600 transition-colors cursor-pointer"
+                          className="absolute -top-1.5 -right-1.5 min-h-11 min-w-11 rounded-full bg-slate-950 text-white inline-flex items-center justify-center hover:bg-red-600 transition-colors cursor-pointer focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-2"
                         >
                           <X className="w-3 h-3" />
                         </button>
                         {item.status === "error" && item.error && (
-                          <p className="absolute inset-x-0 bottom-0 bg-red-600/90 text-white text-[9px] leading-tight font-semibold px-1.5 py-1 rounded-b-xl">
+                          <p role="alert" className="absolute inset-x-0 bottom-0 bg-red-600/90 text-white text-[9px] leading-tight font-semibold px-1.5 py-1 rounded-b-xl">
                             {item.error}
                           </p>
                         )}
@@ -624,7 +624,7 @@ export default function TradeInPage({
                 )}
 
                 {photoError && (
-                  <p className="text-[11px] text-red-700 font-semibold flex items-center gap-1.5">
+                  <p role="alert" className="text-[11px] text-red-700 font-semibold flex items-center gap-1.5">
                     <AlertCircle className="w-3.5 h-3.5 shrink-0" />
                     <span>{photoError}</span>
                   </p>
@@ -640,7 +640,7 @@ export default function TradeInPage({
                     onChange={(e) => setPhotosText(e.target.value)}
                     placeholder="https://example.com/anh-xe-1.jpg"
                     rows={4}
-                    className="w-full bg-slate-50 border border-slate-300 rounded-xl px-4 py-2.5 text-xs text-slate-800 focus:border-[#0066CC] outline-none resize-none font-mono"
+                    className="w-full bg-slate-50 border border-slate-300 rounded-xl px-4 py-2.5 text-xs text-slate-800 focus:border-[#0066CC] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-1 resize-none font-mono"
                   />
                   <p className="mt-1 text-[11px] text-slate-500">Mỗi dòng một đường dẫn http(s) — tổng cộng tối đa 12 ảnh.</p>
                 </div>
@@ -670,7 +670,7 @@ export default function TradeInPage({
                     value={dealerId}
                     aria-label="Đại lý thẩm định"
                     onChange={(e) => setDealerId(e.target.value)}
-                    className="w-full bg-slate-50 border border-slate-300 rounded-xl px-4 py-2.5 text-xs text-slate-950 font-semibold focus:border-[#0066CC] outline-none"
+                    className="w-full bg-slate-50 border border-slate-300 rounded-xl px-4 py-2.5 text-xs text-slate-950 font-semibold focus:border-[#0066CC] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-1"
                   >
                     <option value="">Để nhân viên phân bổ</option>
                     {dealers.map((dealer) => (

@@ -335,7 +335,7 @@ export default function ServiceBooking({
                       id="service-model"
                       value={modelSlug}
                       onChange={(e) => setModelSlug(e.target.value)}
-                      className="w-full bg-slate-50 border border-slate-300 rounded-xl px-4 py-2.5 text-xs text-slate-950 font-semibold focus:border-[#0066CC] outline-none"
+                      className="w-full bg-slate-50 border border-slate-300 rounded-xl px-4 py-2.5 text-xs text-slate-950 font-semibold focus:border-[#0066CC] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-1"
                     >
                       {vehicles.map((v) => (
                         <option key={v.id} value={v.slug}>
@@ -358,7 +358,7 @@ export default function ServiceBooking({
                     placeholder="Ví dụ: 30A-123.45"
                     maxLength={20}
                     autoComplete="off"
-                    className="w-full bg-slate-50 border border-slate-300 rounded-xl px-4 py-2.5 text-xs text-slate-950 font-semibold focus:border-[#0066CC] outline-none uppercase"
+                    className="w-full bg-slate-50 border border-slate-300 rounded-xl px-4 py-2.5 text-xs text-slate-950 font-semibold focus:border-[#0066CC] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-1 uppercase"
                   />
                 </div>
 
@@ -373,7 +373,7 @@ export default function ServiceBooking({
                     placeholder="Ví dụ: xe có tiếng ồn lạ ở bánh trước khi phanh"
                     maxLength={500}
                     rows={3}
-                    className="w-full bg-slate-50 border border-slate-300 rounded-xl px-4 py-2.5 text-xs text-slate-800 focus:border-[#0066CC] outline-none resize-none"
+                    className="w-full bg-slate-50 border border-slate-300 rounded-xl px-4 py-2.5 text-xs text-slate-800 focus:border-[#0066CC] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-1 resize-none"
                   />
                 </div>
               </div>
@@ -402,7 +402,7 @@ export default function ServiceBooking({
                     value={dealerId}
                     aria-label="Xưởng dịch vụ Lạc Việt EV tiếp nhận"
                     onChange={(e) => setDealerId(e.target.value)}
-                    className="w-full bg-slate-50 border border-slate-300 rounded-xl px-4 py-2.5 text-xs text-slate-950 font-semibold focus:border-[#0066CC] outline-none"
+                    className="w-full bg-slate-50 border border-slate-300 rounded-xl px-4 py-2.5 text-xs text-slate-950 font-semibold focus:border-[#0066CC] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-1"
                   >
                     {dealers.map((d) => (
                       <option key={d.id} value={d.id}>
@@ -438,7 +438,7 @@ export default function ServiceBooking({
                     min={dateInputValue(new Date())}
                     max={dateInputValue(new Date(Date.now() + SERVICE_BOOKING_WINDOW_DAYS * 24 * 60 * 60 * 1000))}
                     onChange={(e) => setDate(e.target.value)}
-                    className="w-full bg-slate-50 border border-slate-300 rounded-xl px-4 py-2 text-xs text-slate-800 font-semibold focus:border-[#0066CC] outline-none"
+                    className="w-full bg-slate-50 border border-slate-300 rounded-xl px-4 py-2 text-xs text-slate-800 font-semibold focus:border-[#0066CC] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-1"
                   />
                 </div>
 
@@ -460,7 +460,7 @@ export default function ServiceBooking({
                       Không còn khung giờ trống trong ngày này. Vui lòng chọn ngày khác.
                     </p>
                   ) : (
-                    <div className="grid grid-cols-2 gap-3">
+                    <div role="group" aria-label="Khung giờ" className="grid grid-cols-2 gap-3">
                       {slots.map((s) => {
                         const full = s.booked >= s.capacity;
                         const past = isServiceSlotPast(s.date, s.startTime);
@@ -471,6 +471,7 @@ export default function ServiceBooking({
                             type="button"
                             onClick={() => !unavailable && setSlotId(s.id)}
                             disabled={unavailable}
+                            aria-pressed={slotId === s.id}
                             className={`p-3 rounded-2xl border text-left transition-all cursor-pointer ${
                               slotId === s.id
                                 ? "border-[#0066CC] bg-blue-50/50 shadow-sm"

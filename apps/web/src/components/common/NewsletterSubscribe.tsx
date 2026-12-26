@@ -60,7 +60,7 @@ export function NewsletterSubscribe() {
           disabled={state === "submitting"}
           aria-label="Địa chỉ email"
           aria-invalid={state === "error" || undefined}
-          className="flex-1 rounded-full border border-white/15 bg-white/5 px-4 py-2 text-xs sm:text-sm text-white placeholder:text-slate-500 outline-none transition-colors focus:border-[#0066CC] disabled:opacity-50"
+          className="flex-1 rounded-full border border-white/15 bg-white/5 px-4 py-2 text-xs sm:text-sm text-white placeholder:text-slate-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-1 transition-colors focus:border-[#0066CC] disabled:opacity-50"
         />
         <button
           type="submit"

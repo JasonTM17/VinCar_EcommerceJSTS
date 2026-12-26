@@ -158,7 +158,7 @@ export function VehicleDetailClient({ vehicle }: VehicleDetailClientProps) {
                   href={`/test-drive?model=${vehicle.slug}`}
                   className="inline-flex items-center gap-4 rounded-full bg-[#D01828] px-8 py-4 text-xs font-bold uppercase tracking-[0.14em] text-white shadow-[0_14px_30px_-10px_rgba(208,24,40,0.55)] transition hover:-translate-y-0.5 hover:bg-[#D91122]"
                 >
-                  Đặt lái thử
+                  Đăng ký lái thử
                   <ArrowRight className="h-4 w-4" />
                 </Link>
                 <SaveVehicleButton slug={vehicle.slug} />
@@ -201,13 +201,13 @@ export function VehicleDetailClient({ vehicle }: VehicleDetailClientProps) {
               ))}
             </div>
             <div className="flex items-center gap-3 md:col-span-3 md:justify-end">
-              <button type="button" onClick={() => cycleColor(-1)} aria-label="Màu xe trước" className="flex h-9 w-9 items-center justify-center rounded-full border border-black/15 bg-white transition hover:border-[#D01828] hover:text-[#D01828]">
+              <button type="button" onClick={() => cycleColor(-1)} aria-label="Màu xe trước" className="flex min-h-11 min-w-11 items-center justify-center rounded-full border border-black/15 bg-white transition hover:border-[#D01828] hover:text-[#D01828] focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-2">
                 <ChevronLeft className="h-4 w-4" />
               </button>
               <span className="min-w-[46px] text-center text-sm font-bold tabular-nums tracking-[0.14em]">
                 {colors.length ? colorIndex + 1 : 0}/{Math.max(colors.length, 1)}
               </span>
-              <button type="button" onClick={() => cycleColor(1)} aria-label="Màu xe tiếp theo" className="flex h-9 w-9 items-center justify-center rounded-full border border-black/15 bg-white transition hover:border-[#D01828] hover:text-[#D01828]">
+              <button type="button" onClick={() => cycleColor(1)} aria-label="Màu xe tiếp theo" className="flex min-h-11 min-w-11 items-center justify-center rounded-full border border-black/15 bg-white transition hover:border-[#D01828] hover:text-[#D01828] focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-2">
                 <ChevronRight className="h-4 w-4" />
               </button>
             </div>

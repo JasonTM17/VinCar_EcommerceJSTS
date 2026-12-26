@@ -576,7 +576,7 @@ export function VehicleTurntable({
               onClick={() => rotate3d(-Math.PI / 5)}
               aria-label="Xoay trái"
               title="Xoay xe sang trái"
-              className="absolute left-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-black/55 hover:bg-black/80 text-white border border-white/15 backdrop-blur-sm flex items-center justify-center transition cursor-pointer"
+              className="absolute left-3 top-1/2 -translate-y-1/2 min-h-11 min-w-11 rounded-full bg-black/55 hover:bg-black/80 text-white border border-white/15 backdrop-blur-sm flex items-center justify-center transition cursor-pointer focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-2"
             >
               <ChevronLeft className="w-4 h-4" />
             </button>
@@ -585,7 +585,7 @@ export function VehicleTurntable({
               onClick={() => rotate3d(Math.PI / 5)}
               aria-label="Xoay phải"
               title="Xoay xe sang phải"
-              className="absolute right-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-black/55 hover:bg-black/80 text-white border border-white/15 backdrop-blur-sm flex items-center justify-center transition cursor-pointer"
+              className="absolute right-3 top-1/2 -translate-y-1/2 min-h-11 min-w-11 rounded-full bg-black/55 hover:bg-black/80 text-white border border-white/15 backdrop-blur-sm flex items-center justify-center transition cursor-pointer focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-2"
             >
               <ChevronRight className="w-4 h-4" />
             </button>
@@ -714,7 +714,7 @@ export function VehicleTurntable({
                   }}
                   aria-label={viewMode === "real" ? "Ảnh trước" : "Xoay trái"}
                   title={viewMode === "real" ? "Ảnh trước" : "Xoay góc trước"}
-                  className="absolute left-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-black/55 hover:bg-black/80 text-white border border-white/15 backdrop-blur-sm flex items-center justify-center transition cursor-pointer"
+                  className="absolute left-3 top-1/2 -translate-y-1/2 min-h-11 min-w-11 rounded-full bg-black/55 hover:bg-black/80 text-white border border-white/15 backdrop-blur-sm flex items-center justify-center transition cursor-pointer focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-2"
                 >
                   <ChevronLeft className="w-4 h-4" />
                 </button>
@@ -727,7 +727,7 @@ export function VehicleTurntable({
                   }}
                   aria-label={viewMode === "real" ? "Ảnh sau" : "Xoay phải"}
                   title={viewMode === "real" ? "Ảnh sau" : "Xoay góc tiếp theo"}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-black/55 hover:bg-black/80 text-white border border-white/15 backdrop-blur-sm flex items-center justify-center transition cursor-pointer"
+                  className="absolute right-3 top-1/2 -translate-y-1/2 min-h-11 min-w-11 rounded-full bg-black/55 hover:bg-black/80 text-white border border-white/15 backdrop-blur-sm flex items-center justify-center transition cursor-pointer focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-2"
                 >
                   <ChevronRight className="w-4 h-4" />
                 </button>
@@ -756,7 +756,7 @@ export function VehicleTurntable({
                 setAutoSpin(false);
                 setAngleIdx((prev) => (prev + 1) % spinViews.length);
               }}
-              className="w-8 h-8 rounded-[2px] flex items-center justify-center text-[#F5F3EE] hover:bg-white/10 transition cursor-pointer"
+              className="min-h-11 min-w-11 rounded-[2px] flex items-center justify-center text-[#F5F3EE] hover:bg-white/10 transition cursor-pointer focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-2"
               title="Đổi góc xoay tiếp theo"
               aria-label="Đổi góc xoay"
             >
@@ -768,7 +768,7 @@ export function VehicleTurntable({
             type="button"
             aria-pressed={autoSpin}
             onClick={() => setAutoSpin((p) => !p)}
-            className={`w-8 h-8 rounded-[2px] flex items-center justify-center transition cursor-pointer ${
+            className={`min-h-11 min-w-11 rounded-[2px] flex items-center justify-center transition cursor-pointer focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-2 ${
               autoSpin ? "bg-[#C9C5BD] text-[#0B0B0C]" : "text-[#F5F3EE] hover:bg-white/10"
             }`}
             title={autoSpin ? "Dừng trình chiếu" : "Tự động trình chiếu / xoay"}
@@ -788,7 +788,7 @@ export function VehicleTurntable({
                 setZoom((z) => Math.min(2.2, Number((z + 0.25).toFixed(2))));
               }
             }}
-            className="w-8 h-8 rounded-[2px] flex items-center justify-center text-[#F5F3EE] hover:bg-white/10 transition cursor-pointer"
+            className="min-h-11 min-w-11 rounded-[2px] flex items-center justify-center text-[#F5F3EE] hover:bg-white/10 transition cursor-pointer focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-2"
             title="Phóng to"
             aria-label="Phóng to"
           >
@@ -804,7 +804,7 @@ export function VehicleTurntable({
                 setZoom((z) => Math.max(1, Number((z - 0.25).toFixed(2))));
               }
             }}
-            className="w-8 h-8 rounded-[2px] flex items-center justify-center text-[#F5F3EE] hover:bg-white/10 transition cursor-pointer"
+            className="min-h-11 min-w-11 rounded-[2px] flex items-center justify-center text-[#F5F3EE] hover:bg-white/10 transition cursor-pointer focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-2"
             title="Thu nhỏ"
             aria-label="Thu nhỏ"
           >
@@ -825,7 +825,7 @@ export function VehicleTurntable({
                 setPan({ x: 0, y: 0 });
               }
             }}
-            className="w-8 h-8 rounded-[2px] flex items-center justify-center text-[#C9C5BD] hover:bg-white/10 transition cursor-pointer"
+            className="min-h-11 min-w-11 rounded-[2px] flex items-center justify-center text-[#C9C5BD] hover:bg-white/10 transition cursor-pointer focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-2"
             title="Đặt lại góc nhìn"
             aria-label="Đặt lại góc nhìn"
           >
@@ -839,7 +839,7 @@ export function VehicleTurntable({
                 type="button"
                 aria-pressed={lightsOn}
                 onClick={() => setLightsOn((prev) => !prev)}
-                className={`w-8 h-8 rounded-[2px] flex items-center justify-center transition cursor-pointer ${
+                className={`min-h-11 min-w-11 rounded-[2px] flex items-center justify-center transition cursor-pointer focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-2 ${
                   lightsOn ? "bg-[#C9C5BD] text-[#0B0B0C]" : "text-[#F5F3EE] hover:bg-white/10"
                 }`}
                 title={lightsOn ? "Tắt đèn xe" : "Bật đèn xe"}
@@ -854,7 +854,7 @@ export function VehicleTurntable({
           <button
             type="button"
             onClick={toggleFullscreen}
-            className="w-8 h-8 rounded-[2px] flex items-center justify-center text-[#C9C5BD] hover:bg-white/10 transition cursor-pointer"
+            className="min-h-11 min-w-11 rounded-[2px] flex items-center justify-center text-[#C9C5BD] hover:bg-white/10 transition cursor-pointer focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-2"
             title={isFullscreen ? "Thu gọn toàn màn hình" : "Xem toàn màn hình"}
             aria-label="Toàn màn hình"
           >

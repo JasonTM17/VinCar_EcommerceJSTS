@@ -226,7 +226,7 @@ export function ChatWidget() {
                 type="button"
                 onClick={() => (sessionId ? setConfirmDelete(true) : resetConversation())}
                 aria-label="Xóa cuộc trò chuyện"
-                className="rounded-full p-2 text-slate-300 hover:bg-white/10 hover:text-white cursor-pointer"
+                className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-full text-slate-300 hover:bg-white/10 hover:text-white cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC]"
               >
                 <Trash2 className="w-4 h-4" />
               </button>
@@ -235,7 +235,7 @@ export function ChatWidget() {
               type="button"
               onClick={() => setOpen(false)}
               aria-label="Đóng tư vấn"
-              className="rounded-full p-2 text-slate-300 hover:bg-white/10 hover:text-white cursor-pointer"
+              className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-full text-slate-300 hover:bg-white/10 hover:text-white cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC]"
             >
               <X className="w-4 h-4" />
             </button>
@@ -294,7 +294,7 @@ export function ChatWidget() {
                 onChange={(event) => setInput(event.target.value)}
                 maxLength={800}
                 placeholder="Nhập câu hỏi…"
-                className="h-11 min-w-0 flex-1 rounded-xl border border-slate-200 px-3 text-sm outline-none transition-colors focus:border-[#0066CC]"
+                className="h-11 min-w-0 flex-1 rounded-xl border border-slate-200 px-3 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-1 transition-colors focus:border-[#0066CC]"
               />
               <button
                 type="submit"

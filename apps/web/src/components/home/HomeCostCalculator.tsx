@@ -143,6 +143,7 @@ export function HomeCostCalculator() {
                   <button
                     key={slug}
                     type="button"
+                    aria-pressed={active}
                     onClick={() => setSelectedSlug(slug)}
                     className={`py-2.5 px-3 rounded-xl text-left text-xs border transition cursor-pointer ${
                       active
@@ -169,7 +170,7 @@ export function HomeCostCalculator() {
                 id="cost-city"
                 value={cityId}
                 onChange={(e) => setCityId(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-xs font-semibold text-slate-800 outline-none focus:border-[#0066CC]"
+                className="w-full rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-xs font-semibold text-slate-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-1 focus:border-[#0066CC]"
               >
                 {CITY_FEES.map((c) => (
                   <option key={c.id} value={c.id}>

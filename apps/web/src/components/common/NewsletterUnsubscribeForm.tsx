@@ -49,7 +49,7 @@ export function NewsletterUnsubscribeForm() {
           disabled={state === "submitting"}
           aria-label="Địa chỉ email"
           aria-invalid={state === "error" || undefined}
-          className="flex-1 rounded-full border border-slate-300 bg-white px-4 py-2.5 text-sm text-slate-950 outline-none transition-colors focus:border-[#0066CC] disabled:opacity-50"
+          className="flex-1 rounded-full border border-slate-300 bg-white px-4 py-2.5 text-sm text-slate-950 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-1 transition-colors focus:border-[#0066CC] disabled:opacity-50"
         />
         <button
           type="submit"

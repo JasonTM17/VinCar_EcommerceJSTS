@@ -150,7 +150,7 @@ export function NotificationBell({ token }: { token: string | null }) {
         aria-controls="notification-bell-panel"
         aria-label={unreadCount > 0 ? `Thông báo, ${unreadCount} chưa đọc` : "Thông báo"}
         onClick={toggleOpen}
-        className={`relative rounded-full p-2 ${muted}`}
+        className={`relative inline-flex min-h-11 min-w-11 items-center justify-center rounded-full p-2 ${muted}`}
       >
         <Bell className="h-4 w-4" />
         {badge ? (

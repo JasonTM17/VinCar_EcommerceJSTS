@@ -181,7 +181,7 @@ export default function RecommendPage() {
       </section>
 
       {error && (
-        <div className="mx-auto mt-8 max-w-3xl rounded-2xl border border-amber-300 bg-amber-50 p-4 text-xs font-semibold text-amber-900">
+        <div role="alert" className="mx-auto mt-8 max-w-3xl rounded-2xl border border-amber-300 bg-amber-50 p-4 text-xs font-semibold text-amber-900">
           <span>{error}</span>
         </div>
       )}

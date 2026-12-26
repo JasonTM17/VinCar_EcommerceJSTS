@@ -165,11 +165,11 @@ export default function Login() {
         </div>
 
         {error && (
-          <div className="p-3 bg-red-50 border border-red-200 rounded-xl text-xs text-red-700">{error}</div>
+          <div role="alert" className="p-3 bg-red-50 border border-red-200 rounded-xl text-xs text-red-700">{error}</div>
         )}
 
         {msg && (
-          <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-emerald-700 font-semibold">
+          <div role="status" className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-emerald-700 font-semibold">
             {msg}
           </div>
         )}
@@ -185,7 +185,7 @@ export default function Login() {
                 onChange={(e) => setName(e.target.value)}
                 required
                 minLength={2}
-                className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-2.5 focus:border-[#0066CC] outline-none"
+                className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-2.5 focus:border-[#0066CC] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-1"
                 placeholder="Nguyễn Văn A"
               />
             </div>
@@ -200,7 +200,7 @@ export default function Login() {
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 required
-                className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-2.5 focus:border-[#0066CC] outline-none"
+                className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-2.5 focus:border-[#0066CC] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-1"
                 placeholder="example@lacvietev.vn"
               />
             </div>
@@ -243,7 +243,7 @@ export default function Login() {
                   onChange={(e) => setPassword(e.target.value)}
                   required
                   minLength={mode === "register" || mode === "reset" ? 8 : undefined}
-                  className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-2.5 pr-10 focus:border-[#0066CC] outline-none"
+                  className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-2.5 pr-10 focus:border-[#0066CC] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-1"
                   placeholder="••••••••"
                 />
                 <button

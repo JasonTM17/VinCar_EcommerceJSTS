@@ -65,6 +65,13 @@ export function CustomerToolDialogs({ returnFocusRef }: { returnFocusRef?: RefOb
         ) ?? [],
       ).filter((element) => element.getClientRects().length > 0 && element.getAttribute("aria-hidden") !== "true");
     const onKeyDown = (event: KeyboardEvent) => {
+      // Escape and the backdrop both close: a modal that only reacts to a click
+      // is unusable for keyboard and screen-reader users.
+      if (event.key === "Escape") {
+        event.preventDefault();
+        dismiss();
+        return;
+      }
       if (event.key !== "Tab" || !node) return;
       const items = focusable();
       if (items.length === 0) {
@@ -96,7 +103,7 @@ export function CustomerToolDialogs({ returnFocusRef }: { returnFocusRef?: RefOb
         });
       }
     };
-  }, [dialogId, returnFocusRef]);
+  }, [dialogId, dismiss, returnFocusRef]);
 
   if (!dialogId) return null;
   const title = HEADER_TOOLS.find((item) => item.id === dialogId)?.label ?? "Công cụ";
@@ -122,7 +129,7 @@ export function CustomerToolDialogs({ returnFocusRef }: { returnFocusRef?: RefOb
             type="button"
             onClick={dismiss}
             aria-label="Đóng"
-            className="shrink-0 rounded-full bg-slate-100 p-2 text-slate-500 transition-colors hover:bg-slate-200 hover:text-slate-900"
+            className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-full bg-slate-100 p-2 text-slate-500 transition-colors hover:bg-slate-200 hover:text-slate-900"
           >
             <X className="h-5 w-5" />
           </button>

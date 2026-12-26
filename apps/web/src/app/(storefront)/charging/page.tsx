@@ -278,7 +278,7 @@ export default function ChargingPage() {
                   id="charging-car-model"
                   value={carModel}
                   onChange={(e) => setCarModel(e.target.value)}
-                  className="w-full rounded-xl border border-slate-300 bg-slate-50 px-4 py-3 text-xs font-semibold focus:border-[#0066CC] outline-none"
+                  className="w-full rounded-xl border border-slate-300 bg-slate-50 px-4 py-3 text-xs font-semibold focus:border-[#0066CC] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-1"
                 >
                   {models.map((m) => (
                     <option key={m.slug} value={m.slug}>

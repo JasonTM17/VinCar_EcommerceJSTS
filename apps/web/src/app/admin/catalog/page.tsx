@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import Link from "next/link";
 import {
   Alert,
   App,
@@ -297,9 +296,9 @@ export default function AdminCatalog() {
       width: 180,
       render: (_, m) => (
         <Space size={8} wrap>
-          <Link href={`/vehicles/${m.slug}`} target="_blank">
-            <Button size="small">Xem</Button>
-          </Link>
+          <Button size="small" href={`/vehicles/${m.slug}`} target="_blank" rel="noopener noreferrer">
+            Xem
+          </Button>
           {m.status !== "ARCHIVED" ? (
             <Popconfirm
               title={`Lưu trữ mẫu xe ${m.name}?`}

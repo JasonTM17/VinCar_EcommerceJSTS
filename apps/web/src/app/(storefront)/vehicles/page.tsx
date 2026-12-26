@@ -75,7 +75,7 @@ export default async function Vehicles({
               aria-label="Tìm theo tên xe"
               defaultValue={sp.q ?? ""}
               placeholder="Tìm theo tên xe (Sport GT, 5 SUV, 7 MPV, Mini M4...)"
-              className="w-full rounded-full border border-slate-300 bg-white pl-10 pr-4 py-2.5 text-xs text-slate-800 placeholder:text-slate-500 focus:border-[#0066CC] outline-none"
+              className="w-full rounded-full border border-slate-300 bg-white pl-10 pr-4 py-2.5 text-xs text-slate-800 placeholder:text-slate-500 focus:border-[#0066CC] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-1"
             />
           </div>
 
@@ -83,7 +83,7 @@ export default async function Vehicles({
             name="category"
             aria-label="Lọc theo phân khúc xe"
             defaultValue={sp.category ?? ""}
-            className="rounded-full border border-slate-300 bg-white px-4 py-2.5 text-xs text-slate-700 font-medium focus:border-[#0066CC] outline-none"
+            className="rounded-full border border-slate-300 bg-white px-4 py-2.5 text-xs text-slate-700 font-medium focus:border-[#0066CC] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-1"
           >
             <option value="">Tất cả phân khúc</option>
             <option value="SUV">SUV điện</option>

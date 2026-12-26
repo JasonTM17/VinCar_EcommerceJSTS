@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Alert, App, Button, Card, Form, Input, Modal, Space, Table, Typography } from "antd";
 import type { TableProps } from "antd";
@@ -114,17 +113,21 @@ export default function AdminCmsPages() {
       align: "right",
       render: (_, page) => (
         <Space size={8}>
-          <Link href={`/admin/cms/${page.id}`}>
-            <Button size="small" icon={<EditOutlined />}>
-              Sửa
-            </Button>
-          </Link>
+          <Button size="small" icon={<EditOutlined />} href={`/admin/cms/${page.id}`}>
+            Sửa
+          </Button>
           {page.status === "PUBLISHED" && (
-            <Link href={`/cms/${page.slug}`} target="_blank">
-              <Button size="small" type="primary" ghost icon={<EyeOutlined />}>
-                Xem
-              </Button>
-            </Link>
+            <Button
+              size="small"
+              type="primary"
+              ghost
+              icon={<EyeOutlined />}
+              href={`/cms/${page.slug}`}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Xem
+            </Button>
           )}
         </Space>
       ),

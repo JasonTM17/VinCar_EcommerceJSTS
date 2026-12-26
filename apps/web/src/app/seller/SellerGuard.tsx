@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useState, type ReactNode } from "react";
-import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Button, Card, Space, Spin, Typography } from "antd";
 import { LockOutlined, StopOutlined, WarningOutlined } from "@ant-design/icons";
@@ -92,9 +91,9 @@ export function SellerGuard({ children }: { children: ReactNode }) {
           Vui lòng đăng nhập để tiếp tục vào cổng người bán.
         </Typography.Text>
         <div className="mt-6">
-          <Link href={`/login?next=${encodeURIComponent(pathname || "/seller")}`}>
-            <Button type="primary">Đăng nhập</Button>
-          </Link>
+          <Button type="primary" href={`/login?next=${encodeURIComponent(pathname || "/seller")}`}>
+            Đăng nhập
+          </Button>
         </div>
       </Card>
     );
@@ -111,12 +110,10 @@ export function SellerGuard({ children }: { children: ReactNode }) {
           Tài khoản của bạn không có quyền người bán.
         </Typography.Text>
         <Space className="mt-6" size={12}>
-          <Link href="/">
-            <Button>Về cửa hàng</Button>
-          </Link>
-          <Link href={`/login?next=${encodeURIComponent(pathname || "/seller")}`}>
-            <Button type="primary">Đổi tài khoản</Button>
-          </Link>
+          <Button href="/">Về cửa hàng</Button>
+          <Button type="primary" href={`/login?next=${encodeURIComponent(pathname || "/seller")}`}>
+            Đổi tài khoản
+          </Button>
         </Space>
       </Card>
     );
@@ -141,9 +138,9 @@ export function SellerGuard({ children }: { children: ReactNode }) {
           <Button type="primary" onClick={() => void verify()}>
             Thử lại
           </Button>
-          <Link href={`/login?next=${encodeURIComponent(pathname || "/seller")}`}>
-            <Button>Đăng nhập lại</Button>
-          </Link>
+          <Button href={`/login?next=${encodeURIComponent(pathname || "/seller")}`}>
+            Đăng nhập lại
+          </Button>
         </Space>
       </Card>
     );
