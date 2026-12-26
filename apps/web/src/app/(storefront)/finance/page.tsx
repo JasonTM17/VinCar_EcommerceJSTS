@@ -135,7 +135,7 @@ export default function Finance({
   useEffect(() => {
     if (!canSubmit) {
       setResult(null);
-      setError("");
+      setError("Vui lòng nhập giá xe hợp lệ (lớn hơn 0 ₫) để tính lịch trả nợ.");
       return;
     }
     const timer = setTimeout(() => {
@@ -603,10 +603,14 @@ export default function Finance({
                   </div>
                 </div>
               </div>
-            ) : (
+            ) : loading ? (
               <div className="py-20 text-center text-slate-500">
                 <Loader2 className="w-9 h-9 animate-spin text-[#0066CC] mx-auto" />
                 <p className="mt-2 text-xs">Đang tính toán bảng lịch trả nợ...</p>
+              </div>
+            ) : (
+              <div className="py-16 text-center text-xs text-slate-500">
+                Nhập giá xe và thông số vay hợp lệ để xem bảng lịch trả nợ chi tiết.
               </div>
             )}
           </div>

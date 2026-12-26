@@ -337,14 +337,14 @@ export default function AdminInventoryPage() {
                         ? "bg-sky-500"
                         : "bg-emerald-500";
                 return (
-                  <div key={bucket.key} className="rounded-xl border border-slate-200 p-4">
-                    <div className="flex items-center justify-between text-xs font-semibold text-slate-600">
+                  <div key={bucket.key} className="rounded-xl border border-white/10 bg-white/[0.03] p-4">
+                    <div className="flex items-center justify-between text-xs font-semibold text-slate-300">
                       <span>{bucket.label}</span>
                       <span>{share}%</span>
                     </div>
-                    <div className="mt-2 text-2xl font-bold tabular-nums text-slate-950">{formatCount(bucket.count)} xe</div>
-                    <div className="mt-1 text-xs text-slate-500">{formatVnd(bucket.valueVnd)}</div>
-                    <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-slate-100">
+                    <div className="mt-2 text-2xl font-bold tabular-nums text-white">{formatCount(bucket.count)} xe</div>
+                    <div className="mt-1 text-xs text-slate-400">{formatVnd(bucket.valueVnd)}</div>
+                    <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-white/10">
                       <div className={`h-full rounded-full ${tone}`} style={{ width: `${share}%` }} />
                     </div>
                   </div>

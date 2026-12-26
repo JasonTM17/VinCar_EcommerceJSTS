@@ -682,7 +682,7 @@ export default function AdminCustomersPage() {
             <KpiCard
               title="Khách rủi ro / win-back"
               value={formatCount(summary.winBackCustomers)}
-              meta={`AT_RISK ${formatCount(summary.atRiskCount)} · Đã rời bỏ ${formatCount(summary.churnedCount)}`}
+              meta={`Nguy cơ rời bỏ ${formatCount(summary.atRiskCount)} · Đã rời bỏ ${formatCount(summary.churnedCount)}`}
               sparkline="none"
             />
           </section>

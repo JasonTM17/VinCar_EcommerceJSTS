@@ -342,6 +342,15 @@ export default function CustomerPortalPage() {
   const [reviews, setReviews] = useState<OwnedReviewListItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [selectedOrderForCert, setSelectedOrderForCert] = useState<OrderItem | null>(null);
+
+  useEffect(() => {
+    if (!selectedOrderForCert) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setSelectedOrderForCert(null);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [selectedOrderForCert]);
   const [cancelOrderTarget, setCancelOrderTarget] = useState<OrderItem | null>(null);
   const [cancelReason, setCancelReason] = useState("");
   const [cancelBusy, setCancelBusy] = useState(false);
@@ -1879,7 +1888,12 @@ export default function CustomerPortalPage() {
       </main>
 
       {selectedOrderForCert && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Chứng nhận đặt cọc"
+          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4"
+        >
           <div className="bg-white rounded-3xl max-w-2xl w-full p-8 shadow-2xl border-2 border-slate-950 relative">
             <button
               type="button"

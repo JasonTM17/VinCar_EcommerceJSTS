@@ -802,7 +802,7 @@ export default function Checkout() {
               <div className="p-3.5 rounded-2xl bg-[#FAFAFA] border border-slate-200 space-y-2">
                 <div className="flex items-center justify-between text-xs">
                   <span className="font-bold text-slate-700">Mã ưu đãi / Coupon</span>
-                  <span className="text-[10px] text-slate-500">Gợi ý: WELCOME500, TET5PERCENT</span>
+                  <span className="text-[10px] text-slate-500">Gợi ý: WELCOME500 (đơn đầu), TET5PERCENT</span>
                 </div>
                 <div className="flex gap-2">
                   <input
