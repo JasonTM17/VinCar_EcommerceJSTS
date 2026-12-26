@@ -218,11 +218,16 @@ check(
   compare.text.includes(`src="${vf6Cutout}"`) && compare.text.includes(`src="${vf7Cutout}"`),
   `expect ${vf6Cutout} + ${vf7Cutout}`,
 );
-// The swap is observable, not a no-op: live catalog card art differs from the
-// SSR cutout, so the header image visibly changes when client data lands.
+// Fresh seeds align the live catalog card art with the curated SSR color card,
+// while older databases may still return a different catalog frame; either way
+// both headers must resolve to real, non-placeholder car imagery.
 check(
-  "live catalog card art differs from the SSR cutout (visible swap)",
-  Boolean(vf7?.cardImage && vf6?.cardImage) && vf7.cardImage !== vf7Cutout && vf6.cardImage !== vf6Cutout,
+  "live catalog card art resolves for compare headers",
+  Boolean(vf7?.cardImage && vf6?.cardImage) &&
+    vf7.cardImage.startsWith("/assets/cars/") &&
+    vf6.cardImage.startsWith("/assets/cars/") &&
+    vf7.cardImage !== "/assets/cars/ev-brand-mark.webp" &&
+    vf6.cardImage !== "/assets/cars/ev-brand-mark.webp",
 );
 for (const [label, src] of [["lv-5-suv cutout", vf6Cutout], ["lv-sport-gt cutout", vf7Cutout]]) {
   const probe = await head(`${WEB}${src}`);
