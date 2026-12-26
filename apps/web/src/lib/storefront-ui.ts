@@ -1,4 +1,5 @@
 import { getCarImage, getHeroBannerImage } from "./car-assets.ts";
+import { getShowcaseCardImage, getShowcaseColorImage } from "./showcase-images.ts";
 import { formatVND } from "./formatters.ts";
 
 export const THEME_STORAGE_KEY = "lv-theme-mode";
@@ -229,7 +230,7 @@ export type ShowcaseCard = {
   popular: boolean;
   fresh: boolean;
   offer: boolean;
-  colors: Array<{ name: string; hex: string }>;
+  colors: Array<{ name: string; hex: string; imageUrl?: string | null }>;
 };
 
 export type OverlayState = {
@@ -329,7 +330,7 @@ export function toShowcaseCard(vehicle: CatalogVehicle): ShowcaseCard | null {
     name: vehicle.name,
     segment: vehicle.segment || "khac",
     bodyStyle: vehicle.bodyStyle || vehicle.category || "",
-    image: vehicle.cardImage || vehicle.heroImage || "",
+    image: getShowcaseCardImage(vehicle.slug) ?? (vehicle.cardImage || vehicle.heroImage || ""),
     priceVnd,
     priceLabel: formatVND(priceVnd),
     rangeKm,
@@ -338,19 +339,23 @@ export function toShowcaseCard(vehicle: CatalogVehicle): ShowcaseCard | null {
     popular: Boolean(vehicle.listing?.popular),
     fresh: Boolean(vehicle.listing?.fresh),
     offer: Boolean(vehicle.listing?.offer),
-    colors: showcaseColors(vehicle.trims),
+    colors: showcaseColors(vehicle.trims, vehicle.slug),
   };
 }
 
-function showcaseColors(trims: CatalogTrim[]): Array<{ name: string; hex: string }> {
+function showcaseColors(trims: CatalogTrim[], slug: string): Array<{ name: string; hex: string; imageUrl?: string | null }> {
   const seen = new Set<string>();
-  const colors: Array<{ name: string; hex: string }> = [];
+  const colors: Array<{ name: string; hex: string; imageUrl?: string | null }> = [];
   for (const trim of trims) {
     for (const color of trim.colors ?? []) {
       const hex = color.hex?.trim();
       if (!hex || seen.has(hex.toLowerCase())) continue;
       seen.add(hex.toLowerCase());
-      colors.push({ name: color.name, hex });
+      colors.push({
+        name: color.name,
+        hex,
+        imageUrl: getShowcaseColorImage(slug, color),
+      });
       if (colors.length === 5) return colors;
     }
   }

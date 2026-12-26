@@ -33,6 +33,7 @@ export function CatalogShowcase() {
   const [seats, setSeats] = useState<number | null>(null);
   const [priceCap, setPriceCap] = useState<number | null>(null);
   const [picked, setPicked] = useState<string[]>([]);
+  const [selectedColors, setSelectedColors] = useState<Record<string, string>>({});
   const [reduced, setReduced] = useState(false);
   const [counted, setCounted] = useState(0);
 
@@ -210,64 +211,98 @@ export function CatalogShowcase() {
         ) : null}
 
         <div className="mt-8 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-          {cards.map((card) => (
-            <article key={card.slug} className="flex flex-col rounded-3xl border border-slate-200 bg-white p-4">
-              <Link href={`/vehicles/${card.slug}`} className="block">
-                {card.image ? (
-                  <img
-                    src={card.image}
-                    srcSet={getResponsiveImageSrcSet(card.image)}
-                    sizes="(max-width: 640px) 90vw, (max-width: 1280px) 45vw, 30vw"
-                    alt={card.name}
-                    width={960}
-                    height={535}
-                    loading="lazy"
-                    decoding="async"
-                    className="aspect-[16/9] w-full object-contain"
-                  />
-                ) : (
-                  <div className="aspect-[16/9] w-full rounded-2xl bg-slate-100" />
-                )}
-                <p className="mt-3 text-[11px] font-semibold uppercase tracking-wide text-[#0066CC]">{card.bodyStyle}</p>
-                <h3 className="font-display text-2xl text-slate-950">{card.name}</h3>
-                <p className="mt-1 text-sm font-semibold">{card.priceLabel}</p>
-              </Link>
-              {card.colors.length > 0 && (
-                <div className="mt-3 flex gap-1.5" aria-label={`Màu ${card.name}`}>
-                  {card.colors.map((color) => (
-                    <span
-                      key={color.hex}
-                      title={getDisplayColorName(color.name)}
-                      className="h-4 w-4 rounded-full ring-1 ring-black/15"
-                      style={{ backgroundColor: color.hex }}
+          {cards.map((card) => {
+            const defaultColorName =
+              card.colors.find((color) => color.imageUrl && color.imageUrl === card.image)?.name ?? null;
+            const selectedColorName = selectedColors[card.slug] ?? defaultColorName;
+            const selectedColor = selectedColorName
+              ? card.colors.find((color) => color.name === selectedColorName && color.imageUrl)
+              : undefined;
+            const displayImage = selectedColor?.imageUrl || card.image;
+            const displayColorName = selectedColor?.name ?? null;
+            return (
+              <article key={card.slug} className="flex flex-col rounded-3xl border border-slate-200 bg-white p-4">
+                <Link href={`/vehicles/${card.slug}`} className="block">
+                  {displayImage ? (
+                    <img
+                      src={displayImage}
+                      srcSet={getResponsiveImageSrcSet(displayImage)}
+                      sizes="(max-width: 640px) 90vw, (max-width: 1280px) 45vw, 30vw"
+                      alt={displayColorName ? `${card.name} - ${getDisplayColorName(displayColorName)}` : card.name}
+                      width={960}
+                      height={535}
+                      loading="lazy"
+                      decoding="async"
+                      className="aspect-[16/9] w-full object-contain transition-opacity duration-200"
                     />
-                  ))}
+                  ) : (
+                    <div className="aspect-[16/9] w-full rounded-2xl bg-slate-100" />
+                  )}
+                  <p className="mt-3 text-[11px] font-semibold uppercase tracking-wide text-[#0066CC]">{card.bodyStyle}</p>
+                  <h3 className="font-display text-2xl text-slate-950">{card.name}</h3>
+                  <p className="mt-1 text-sm font-semibold">{card.priceLabel}</p>
+                </Link>
+                {card.colors.length > 0 && (
+                  <div className="mt-3 flex flex-wrap items-center gap-1.5" aria-label={`Màu ${card.name}`}>
+                    {card.colors.map((color) => {
+                      const colorName = getDisplayColorName(color.name);
+                      const isActive = displayColorName === color.name;
+                      if (color.imageUrl) {
+                        return (
+                          <button
+                            key={color.hex}
+                            type="button"
+                            aria-label={`Chọn màu ${colorName}`}
+                            aria-pressed={isActive}
+                            title={colorName}
+                            onClick={() =>
+                              setSelectedColors((current) => ({ ...current, [card.slug]: color.name }))
+                            }
+                            className={`h-5 w-5 cursor-pointer rounded-full ring-1 ring-black/15 transition-transform hover:scale-110 ${
+                              isActive ? "scale-110 ring-2 ring-[#0066CC] ring-offset-2 ring-offset-white" : ""
+                            }`}
+                            style={{ backgroundColor: color.hex }}
+                          />
+                        );
+                      }
+                      return (
+                        <span
+                          key={color.hex}
+                          title={colorName}
+                          aria-label={colorName}
+                          role="img"
+                          className="h-5 w-5 rounded-full ring-1 ring-black/15"
+                          style={{ backgroundColor: color.hex }}
+                        />
+                      );
+                    })}
+                  </div>
+                )}
+                <p className="mt-1 text-xs text-slate-500">
+                  {card.rangeKm} km · {card.seats} chỗ
+                </p>
+                <div className="mt-4 flex flex-wrap gap-2">
+                  <button type="button" onClick={() => openTool("product-detail", { modelSlug: card.slug })} className="rounded-full bg-slate-950 px-3 py-1.5 text-xs font-semibold text-white">
+                    Chi tiết
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={picked.includes(card.slug)}
+                    onClick={() => togglePick(card.slug)}
+                    className={picked.includes(card.slug) ? "rounded-full bg-[#0066CC] px-3 py-1.5 text-xs font-semibold text-white" : "rounded-full border border-slate-200 px-3 py-1.5 text-xs"}
+                  >
+                    {picked.includes(card.slug) ? "Đang so sánh" : "So sánh"}
+                  </button>
+                  <button type="button" onClick={() => openTool("test-drive", { modelSlug: card.slug })} className="rounded-full border border-slate-200 px-3 py-1.5 text-xs">
+                    Lái thử
+                  </button>
+                  <button type="button" onClick={() => openTool("cost-estimator", { modelSlug: card.slug, costTab: "finance" })} className="rounded-full border border-slate-200 px-3 py-1.5 text-xs">
+                    Trả góp
+                  </button>
                 </div>
-              )}
-              <p className="mt-1 text-xs text-slate-500">
-                {card.rangeKm} km · {card.seats} chỗ
-              </p>
-              <div className="mt-4 flex flex-wrap gap-2">
-                <button type="button" onClick={() => openTool("product-detail", { modelSlug: card.slug })} className="rounded-full bg-slate-950 px-3 py-1.5 text-xs font-semibold text-white">
-                  Chi tiết
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={picked.includes(card.slug)}
-                  onClick={() => togglePick(card.slug)}
-                  className={picked.includes(card.slug) ? "rounded-full bg-[#0066CC] px-3 py-1.5 text-xs font-semibold text-white" : "rounded-full border border-slate-200 px-3 py-1.5 text-xs"}
-                >
-                  {picked.includes(card.slug) ? "Đang so sánh" : "So sánh"}
-                </button>
-                <button type="button" onClick={() => openTool("test-drive", { modelSlug: card.slug })} className="rounded-full border border-slate-200 px-3 py-1.5 text-xs">
-                  Lái thử
-                </button>
-                <button type="button" onClick={() => openTool("cost-estimator", { modelSlug: card.slug, costTab: "finance" })} className="rounded-full border border-slate-200 px-3 py-1.5 text-xs">
-                  Trả góp
-                </button>
-              </div>
-            </article>
-          ))}
+              </article>
+            );
+          })}
         </div>
 
         {pickedCards.length > 0 && (

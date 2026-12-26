@@ -42,7 +42,7 @@ const PRESENTATION: Record<string, Presentation> = {
   'lv-mini-m4': {
     segment: 'do-thi',
     bodyStyle: 'Mini 4 chỗ',
-    cardImage: '/assets/cars/catalog-32/lv-mini-m4-pearl.webp',
+    cardImage: '/assets/cars/editorial/lv-mini-m4-cutout-sage.webp',
     heroImage: '/assets/cars/studio-4k/lv-mini-m4-pearl.webp',
     gallery: [
       img('/assets/cars/catalog-32/lv-mini-m4-pearl.webp', 'Ngọc trai'),
@@ -57,7 +57,7 @@ const PRESENTATION: Record<string, Presentation> = {
   'lv-urban-c5': {
     segment: 'pho-thong',
     bodyStyle: 'CUV 5 chỗ',
-    cardImage: '/assets/cars/catalog-32/lv-urban-c5-pearl.webp',
+    cardImage: '/assets/cars/catalog-32/lv-urban-c5-slate.webp',
     heroImage: '/assets/cars/studio-4k/lv-urban-c5-pearl.webp',
     gallery: [
       img('/assets/cars/catalog-32/lv-urban-c5-pearl.webp', 'Ngọc trai'),
@@ -72,7 +72,7 @@ const PRESENTATION: Record<string, Presentation> = {
   'lv-5-suv': {
     segment: 'gia-dinh',
     bodyStyle: 'SUV 5 chỗ',
-    cardImage: '/assets/cars/studio-4k/lv-5-suv-pearl.webp',
+    cardImage: '/assets/cars/color-illustrations/lv-5-suv-crimson-red.webp',
     heroImage: '/assets/cars/hero-transparent/lv-5-suv.webp',
     gallery: [
       img('/assets/cars/studio-4k/lv-5-suv-pearl.webp', 'Studio'),
@@ -87,7 +87,7 @@ const PRESENTATION: Record<string, Presentation> = {
   'lv-sport-gt': {
     segment: 'hieu-nang',
     bodyStyle: 'Coupe 2 chỗ',
-    cardImage: '/assets/cars/studio-4k/lv-sport-gt-pearl.webp',
+    cardImage: '/assets/cars/catalog-32/lv-sport-gt-cobalt.webp',
     heroImage: '/assets/cars/hero-transparent/lv-sport-gt.webp',
     gallery: [
       img('/assets/cars/studio-4k/lv-sport-gt-pearl.webp', 'Studio'),
@@ -112,7 +112,7 @@ const PRESENTATION: Record<string, Presentation> = {
   'lv-7-mpv': {
     segment: 'gia-dinh',
     bodyStyle: 'MPV 7 chỗ',
-    cardImage: '/assets/cars/editorial/lv-7-mpv-cutout.webp',
+    cardImage: '/assets/cars/catalog-32/lv-7-mpv-ocean.webp',
     heroImage: '/assets/cars/hero-transparent/lv-7-mpv.webp',
     gallery: [
       img('/assets/cars/editorial/lv-7-mpv-cutout.webp', 'Studio'),
@@ -127,7 +127,7 @@ const PRESENTATION: Record<string, Presentation> = {
   'lv-cargo-v9': {
     segment: 'doanh-nghiep',
     bodyStyle: 'Xe tải van điện',
-    cardImage: '/assets/cars/studio-4k/lv-cargo-v9-pearl.webp',
+    cardImage: '/assets/cars/editorial/lv-cargo-v9-cutout.webp',
     heroImage: '/assets/cars/hero-transparent/lv-cargo-v9.webp',
     gallery: [
       img('/assets/cars/studio-4k/lv-cargo-v9-pearl.webp', 'Studio'),
@@ -142,7 +142,7 @@ const PRESENTATION: Record<string, Presentation> = {
   'lv-city-h3': {
     segment: 'do-thi',
     bodyStyle: 'Hatchback 5 chỗ',
-    cardImage: '/assets/cars/studio-4k/lv-city-h3-pearl.webp',
+    cardImage: '/assets/cars/catalog-32/lv-city-h3-yellow.webp',
     heroImage: '/assets/cars/catalog-32/lv-city-h3-pearl.webp',
     gallery: [
       img('/assets/cars/studio-4k/lv-city-h3-pearl.webp', 'Studio'),
@@ -157,7 +157,7 @@ const PRESENTATION: Record<string, Presentation> = {
   'lv-sedan-s3': {
     segment: 'pho-thong',
     bodyStyle: 'Sedan 5 chỗ',
-    cardImage: '/assets/cars/studio-4k/lv-sedan-s3-pearl.webp',
+    cardImage: '/assets/cars/catalog-32/lv-sedan-s3-black.webp',
     heroImage: '/assets/cars/covers/cover-sedan-s3-1920w.webp',
     gallery: [
       img('/assets/cars/studio-4k/lv-sedan-s3-pearl.webp', 'Studio'),
@@ -185,7 +185,7 @@ const PRESENTATION: Record<string, Presentation> = {
   'lv-7-prestige': {
     segment: 'gia-dinh',
     bodyStyle: 'Flagship SUV 7 chỗ',
-    cardImage: '/assets/cars/studio-4k/lv-7-prestige-pearl.webp',
+    cardImage: '/assets/cars/catalog-32/lv-7-prestige-indigo.webp',
     heroImage: '/assets/cars/covers/cover-prestige-1920w.webp',
     gallery: [
       img('/assets/cars/studio-4k/lv-7-prestige-pearl.webp', 'Studio'),

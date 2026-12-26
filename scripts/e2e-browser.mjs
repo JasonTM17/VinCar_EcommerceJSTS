@@ -292,6 +292,33 @@ try {
   for (const path of publicPaths) {
     await checkRoute(publicPage, path, `storefront route ${path} renders without runtime error`, publicErrors);
   }
+  await publicPage.goto(`${WEB}/#showcase`, { waitUntil: "domcontentloaded" });
+  const showcaseCards = publicPage.locator("#showcase article");
+  await showcaseCards.first().waitFor({ state: "visible", timeout: UI_TIMEOUT_MS });
+  const showcaseCount = await showcaseCards.count();
+  const showcaseSrcs = await showcaseCards
+    .locator("img")
+    .evaluateAll((imgs) => imgs.map((img) => img.getAttribute("src") ?? ""));
+  check(
+    "homepage showcase cards use distinct color-forward images",
+    showcaseCount >= 6 &&
+      showcaseSrcs.length === showcaseCount &&
+      new Set(showcaseSrcs).size === showcaseCount &&
+      showcaseSrcs.every((src) => src && !src.includes("-pearl.webp")),
+    JSON.stringify(showcaseSrcs).slice(0, 300),
+  );
+  const swatchCard = showcaseCards
+    .filter({ has: publicPage.locator('button[aria-label^="Chọn màu"][aria-pressed="false"]') })
+    .first();
+  if ((await swatchCard.count()) > 0) {
+    const cardImage = swatchCard.locator("img").first();
+    const beforeSrc = await cardImage.getAttribute("src");
+    await swatchCard.locator('button[aria-label^="Chọn màu"][aria-pressed="false"]').first().click();
+    const srcChanged = await waitUntil(async () => (await cardImage.getAttribute("src")) !== beforeSrc, 5_000);
+    check("homepage showcase color swatch switches the card image", srcChanged, String(beforeSrc));
+  } else {
+    check("homepage showcase color swatch switches the card image", false, "no unpressed color swatch found");
+  }
   await publicContext.close();
 
   // 7c. Seller portal login + every seller route renders without runtime errors.

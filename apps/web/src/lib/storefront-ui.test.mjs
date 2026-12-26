@@ -6,6 +6,7 @@ const ui = await import("./storefront-ui.ts");
 const { serializeVehicle } = await import("../../../api/src/catalog/serialize-vehicle.ts");
 const { formatVND } = await import("./formatters.ts");
 const { getCarImage, getVehicleCardImage, getHeroBannerImage, getDisplayColorName, BRAND_MARK_IMAGE } = await import("./car-assets.ts");
+const { SHOWCASE_CARD_IMAGES, getShowcaseColorImage } = await import("./showcase-images.ts");
 
 test("hero campaigns stay in branch order and point at the cover srcset", () => {
   assert.deepEqual(ui.HERO_CAMPAIGN_IDS, ["offer", "sedan-s3", "prestige", "trail-x7", "warranty"]);
@@ -187,17 +188,17 @@ test("unknown vehicle imagery falls back to the neutral brand mark, never anothe
 test("every seeded catalog slug resolves to its own existing local card image", () => {
   const expected = {
     "lv-trail-x7": "/assets/cars/covers/cover-trail-x7-1920w.webp",
-    "lv-7-prestige": "/assets/cars/studio-4k/lv-7-prestige-pearl.webp",
+    "lv-7-prestige": "/assets/cars/catalog-32/lv-7-prestige-indigo.webp",
     "lv-pickup-p6": "/assets/cars/catalog-32/lv-pickup-p6-titanium.webp",
-    "lv-sedan-s3": "/assets/cars/studio-4k/lv-sedan-s3-pearl.webp",
-    "lv-city-h3": "/assets/cars/studio-4k/lv-city-h3-pearl.webp",
-    "lv-cargo-v9": "/assets/cars/lv-cargo-v9.webp",
-    "lv-7-mpv": "/assets/cars/lv-7-mpv.webp",
+    "lv-sedan-s3": "/assets/cars/catalog-32/lv-sedan-s3-black.webp",
+    "lv-city-h3": "/assets/cars/catalog-32/lv-city-h3-yellow.webp",
+    "lv-cargo-v9": "/assets/cars/editorial/lv-cargo-v9-cutout.webp",
+    "lv-7-mpv": "/assets/cars/catalog-32/lv-7-mpv-ocean.webp",
     "lv-sedan-s8": "/assets/cars/covers/cover-family.webp",
-    "lv-sport-gt": "/assets/cars/lv-sport-gt.webp",
-    "lv-5-suv": "/assets/cars/lv-5-suv.webp",
-    "lv-urban-c5": "/assets/cars/lv-urban-c5.webp",
-    "lv-mini-m4": "/assets/cars/lv-mini-m4.webp",
+    "lv-sport-gt": "/assets/cars/catalog-32/lv-sport-gt-cobalt.webp",
+    "lv-5-suv": "/assets/cars/color-illustrations/lv-5-suv-crimson-red.webp",
+    "lv-urban-c5": "/assets/cars/catalog-32/lv-urban-c5-slate.webp",
+    "lv-mini-m4": "/assets/cars/editorial/lv-mini-m4-cutout-sage.webp",
   };
   for (const [slug, image] of Object.entries(expected)) {
     assert.equal(getCarImage(slug), image, slug);
@@ -206,16 +207,22 @@ test("every seeded catalog slug resolves to its own existing local card image", 
   }
 });
 
-test("vehicle cards prefer API catalog imagery and retain the slug-only fallback", () => {
+test("vehicle cards use curated color-forward art for seeded slugs and API imagery for unknown slugs", () => {
   const source = readFileSync(new URL("../components/vehicles/VehicleCard.tsx", import.meta.url), "utf8");
   assert.match(source, /const cardImage = getVehicleCardImage\(vehicle\)/);
   assert.match(source, /src=\{cardImage\}/);
   assert.match(source, /srcSet=\{cardSrcSet\}/);
   const apiImage = "/assets/cars/catalog-32/lv-pickup-p6-silver.webp";
-  assert.equal(getVehicleCardImage({ slug: "lv-pickup-p6", cardImage: apiImage }), apiImage);
+  // Seeded slugs keep their curated color-forward card even when an older DB cardImage is white.
+  assert.equal(
+    getVehicleCardImage({ slug: "lv-pickup-p6", cardImage: "/assets/cars/catalog-32/lv-pickup-p6-black.webp" }),
+    SHOWCASE_CARD_IMAGES["lv-pickup-p6"],
+  );
+  // Unknown/admin-defined slugs still honor API catalog imagery and gallery fallbacks.
+  assert.equal(getVehicleCardImage({ slug: "custom-model", cardImage: apiImage }), apiImage);
   assert.equal(
     getVehicleCardImage({
-      slug: "lv-pickup-p6",
+      slug: "custom-model",
       cardImage: "  ",
       gallery: [{ src: " /assets/cars/catalog-32/lv-pickup-p6-black.webp " }],
       heroImage: apiImage,
@@ -226,24 +233,63 @@ test("vehicle cards prefer API catalog imagery and retain the slug-only fallback
   assert.equal(getVehicleCardImage({ slug: "not-a-catalog-model" }), BRAND_MARK_IMAGE);
 });
 
-test("homepage showcase keeps catalog-owned imagery without derived color overrides", () => {
+test("homepage showcase uses distinct color-forward defaults and interactive local color imagery", () => {
   const vehicle = {
     slug: "lv-mini-m4",
     name: "LV-Mini M4",
     status: "PUBLISHED",
-    cardImage: "/api/catalog-card.webp",
-    heroImage: "/api/catalog-hero.webp",
-    gallery: [{ src: "/api/gallery.webp", label: "Gallery" }],
-    trims: [{ name: "Standard", basePriceVnd: "100000000", rangeKm: 400, colors: [] }],
+    cardImage: "/assets/cars/catalog-32/lv-mini-m4-pearl.webp",
+    heroImage: "/assets/cars/studio-4k/lv-mini-m4-pearl.webp",
+    gallery: [{ src: "/assets/cars/catalog-32/lv-mini-m4-pearl.webp", label: "Gallery" }],
+    trims: [
+      {
+        name: "Standard",
+        basePriceVnd: "100000000",
+        rangeKm: 400,
+        colors: [
+          { name: "Xanh Lá Zen (Zen Green)", hex: "#4ADE80", surchargeVnd: "0" },
+          { name: "Trắng Brahminy (Brahminy White)", hex: "#F8FAFC", surchargeVnd: "0" },
+          { name: "Hồng Iris (Iris Pink)", hex: "#F472B6", surchargeVnd: "0" },
+        ],
+      },
+    ],
   };
-  assert.equal(ui.toShowcaseCard(vehicle).image, "/api/catalog-card.webp");
-  assert.equal(ui.showcaseCards([vehicle])[0].image, "/api/catalog-card.webp");
-  assert.equal(ui.toShowcaseCard({ ...vehicle, cardImage: "", heroImage: "" }).image, "");
+  const card = ui.toShowcaseCard(vehicle);
+  assert.equal(card.image, "/assets/cars/editorial/lv-mini-m4-cutout-sage.webp");
+  assert.equal(card.colors[0].imageUrl, "/assets/cars/editorial/lv-mini-m4-cutout-sage.webp");
+  assert.equal(card.colors[1].imageUrl, "/assets/cars/studio-4k/lv-mini-m4-pearl.webp");
+  assert.equal(card.colors[2].imageUrl, null);
+
+  // Unknown slugs still prefer API catalog imagery.
+  const custom = { ...vehicle, slug: "custom-showcase", cardImage: "/api/catalog-card.webp" };
+  assert.equal(ui.toShowcaseCard(custom).image, "/api/catalog-card.webp");
+
+  // Every seeded default exists locally, is unique and avoids the old white pearl default.
+  const defaults = Object.values(SHOWCASE_CARD_IMAGES);
+  assert.equal(defaults.length, 12);
+  assert.equal(new Set(defaults).size, 12);
+  for (const [slug, image] of Object.entries(SHOWCASE_CARD_IMAGES)) {
+    assert.ok(existsSync(new URL(`../../public${image}`, import.meta.url)), `${slug}: missing ${image}`);
+    assert.ok(!image.includes("-pearl.webp"), `${slug}: still white pearl default`);
+    assert.equal(getCarImage(slug), image, slug);
+  }
+  // Color resolver prefers API-provided imagery, then local same-model fallback.
+  assert.equal(
+    getShowcaseColorImage("lv-5-suv", {
+      name: "Đỏ Crimson Red",
+      imageUrl: "/assets/cars/color-illustrations/lv-5-suv-crimson-red.webp",
+    }),
+    "/assets/cars/color-illustrations/lv-5-suv-crimson-red.webp",
+  );
+  assert.equal(
+    getShowcaseColorImage("lv-urban-c5", { name: "Đỏ Crimson Red", imageUrl: null }),
+    "/assets/cars/catalog-32/lv-urban-c5-red.webp",
+  );
+  assert.equal(getShowcaseColorImage("lv-mini-m4", { name: "Hồng Iris (Iris Pink)", imageUrl: null }), null);
 
   const source = readFileSync(new URL("../components/storefront/CatalogShowcase.tsx", import.meta.url), "utf8");
-  assert.ok(!source.includes("getShowcaseCarImage"));
-  assert.ok(!source.includes("color-illustrations"));
-  assert.ok(!source.includes("derived-illustration"));
+  assert.match(source, /Chọn màu/);
+  assert.match(source, /aria-pressed=\{isActive\}/);
 });
 
 test("detail hero and turntable use catalog image urls instead of the flagship fallback", () => {
@@ -261,10 +307,10 @@ test("detail hero and turntable use catalog image urls instead of the flagship f
         accelLabel: "7,8 giây",
         colors: [
           {
-            name: "Đen",
-            hex: "#111827",
+            name: "Ngọc trai",
+            hex: "#F8FAFC",
             surchargeVnd: "0",
-            imageUrl: "/assets/cars/catalog-32/lv-sedan-s3-black.webp",
+            imageUrl: "/assets/cars/studio-4k/lv-sedan-s3-pearl.webp",
           },
         ],
       },

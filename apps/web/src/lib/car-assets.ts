@@ -1,6 +1,7 @@
 // Local media & editorial showcase metadata aligned with the Lạc Việt EV design.
 // Database slugs remain stable across API/E2E contracts while storefront views render
 // local .webp studio cards, transparent hero posters, dark 360 turntable views, and story frames.
+import { getShowcaseCardImage } from "./showcase-images.ts";
 
 export type VehicleAssetSlug = "lv-sport-gt" | "lv-urban-c5" | "lv-mini-m4" | "lv-5-suv" | "lv-7-mpv" | "lv-cargo-v9";
 
@@ -57,7 +58,7 @@ export const EDITORIAL_VEHICLES: Record<VehicleAssetSlug, EditorialMeta> = {
     accelerationSec: "3,1 s",
     powerHp: 450,
     rangeKm: 540,
-    cardImage: "/assets/cars/lv-sport-gt.webp",
+    cardImage: "/assets/cars/catalog-32/lv-sport-gt-cobalt.webp",
     heroTransparent: `${HERO_DIR}/lv-sport-gt.webp`,
     heroDarkBanner: `${REAL_DIR}/lv-sport-gt-showroom-1.jpg`,
   },
@@ -74,7 +75,7 @@ export const EDITORIAL_VEHICLES: Record<VehicleAssetSlug, EditorialMeta> = {
     accelerationSec: "6,4 s",
     powerHp: 201,
     rangeKm: 410,
-    cardImage: "/assets/cars/lv-urban-c5.webp",
+    cardImage: "/assets/cars/catalog-32/lv-urban-c5-slate.webp",
     heroTransparent: `${HERO_DIR}/lv-urban-c5.webp`,
     heroDarkBanner: `${REAL_DIR}/lv-urban-c5-1.jpg`,
   },
@@ -91,7 +92,7 @@ export const EDITORIAL_VEHICLES: Record<VehicleAssetSlug, EditorialMeta> = {
     accelerationSec: "8,9 s",
     powerHp: 68,
     rangeKm: 235,
-    cardImage: "/assets/cars/lv-mini-m4.webp",
+    cardImage: "/assets/cars/editorial/lv-mini-m4-cutout-sage.webp",
     heroTransparent: `${HERO_DIR}/lv-mini-m4.webp`,
     heroDarkBanner: `${REAL_DIR}/lv-mini-m4-1.jpg`,
   },
@@ -108,7 +109,7 @@ export const EDITORIAL_VEHICLES: Record<VehicleAssetSlug, EditorialMeta> = {
     accelerationSec: "5,8 s",
     powerHp: 349,
     rangeKm: 440,
-    cardImage: "/assets/cars/lv-5-suv.webp",
+    cardImage: "/assets/cars/color-illustrations/lv-5-suv-crimson-red.webp",
     heroTransparent: `${HERO_DIR}/lv-5-suv.webp`,
     heroDarkBanner: `${REAL_DIR}/lv-5-suv-1.jpg`,
   },
@@ -125,7 +126,7 @@ export const EDITORIAL_VEHICLES: Record<VehicleAssetSlug, EditorialMeta> = {
     accelerationSec: "6,2 s",
     powerHp: 402,
     rangeKm: 626,
-    cardImage: "/assets/cars/lv-7-mpv.webp",
+    cardImage: "/assets/cars/catalog-32/lv-7-mpv-ocean.webp",
     heroTransparent: `${HERO_DIR}/lv-7-mpv.webp`,
     heroDarkBanner: `${REAL_DIR}/lv-7-mpv-1.jpg`,
   },
@@ -142,7 +143,7 @@ export const EDITORIAL_VEHICLES: Record<VehicleAssetSlug, EditorialMeta> = {
     accelerationSec: "9,5 s",
     powerHp: 134,
     rangeKm: 300,
-    cardImage: "/assets/cars/lv-cargo-v9.webp",
+    cardImage: "/assets/cars/editorial/lv-cargo-v9-cutout.webp",
     heroTransparent: `${HERO_DIR}/lv-cargo-v9.webp`,
     heroDarkBanner: `${REAL_DIR}/lv-cargo-v9-1.jpg`,
   },
@@ -269,16 +270,21 @@ export function getRealGalleryViews(slug: string): RealPhotoView[] | null {
  * Vehicle.cardImage. Keep these non-editorial entries aligned with the catalog
  * presentation seed so they never fall back to another model or the brand mark. */
 const CATALOG_CARD_IMAGES: Record<string, string> = {
-  "lv-city-h3": "/assets/cars/studio-4k/lv-city-h3-pearl.webp",
-  "lv-sedan-s3": "/assets/cars/studio-4k/lv-sedan-s3-pearl.webp",
+  "lv-city-h3": "/assets/cars/catalog-32/lv-city-h3-yellow.webp",
+  "lv-sedan-s3": "/assets/cars/catalog-32/lv-sedan-s3-black.webp",
   "lv-pickup-p6": "/assets/cars/catalog-32/lv-pickup-p6-titanium.webp",
-  "lv-7-prestige": "/assets/cars/studio-4k/lv-7-prestige-pearl.webp",
+  "lv-7-prestige": "/assets/cars/catalog-32/lv-7-prestige-indigo.webp",
   "lv-trail-x7": "/assets/cars/covers/cover-trail-x7-1920w.webp",
   "lv-sedan-s8": "/assets/cars/covers/cover-family.webp",
 };
 
 export function getCarImage(slug: string): string {
-  return getEditorialVehicle(slug)?.cardImage ?? CATALOG_CARD_IMAGES[slug] ?? BRAND_MARK_IMAGE;
+  return (
+    getShowcaseCardImage(slug) ??
+    getEditorialVehicle(slug)?.cardImage ??
+    CATALOG_CARD_IMAGES[slug] ??
+    BRAND_MARK_IMAGE
+  );
 }
 
 // Same-model/same-color smaller renditions already shipped in the catalog.
@@ -329,6 +335,10 @@ export function getVehicleCardImage(vehicle: {
   heroImage?: string | null;
   gallery?: ReadonlyArray<{ src: string }> | null;
 }): string {
+  // Seeded slugs use the curated color-forward showcase frame even when an
+  // older database still stores a white pearl catalog cardImage.
+  const showcaseImage = getShowcaseCardImage(vehicle.slug);
+  if (showcaseImage) return showcaseImage;
   const candidates = [vehicle.cardImage, vehicle.gallery?.[0]?.src, vehicle.heroImage];
   const catalogImage = candidates.find((value) => Boolean(value?.trim()));
   return catalogImage?.trim() || getCarImage(vehicle.slug);
