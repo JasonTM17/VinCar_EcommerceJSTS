@@ -92,7 +92,11 @@ function safeDate(value: string | null | undefined): string {
 /** Compact display id, e.g. "cm5xk2p9q8r1" → "#K2P9Q8R1": last 8 chars, like the seller portal. */
 function shortOrderId(value: string | null | undefined): string {
   const raw = (value ?? "").trim();
-  return raw ? `#${raw.slice(-8).toUpperCase()}` : "—";
+  if (!raw) return "—";
+  if (raw.startsWith("seed-demo-")) {
+    return `#${raw.slice("seed-demo-".length).toUpperCase()}`;
+  }
+  return `#${raw.slice(-8).toUpperCase()}`;
 }
 
 function StatusBadge({

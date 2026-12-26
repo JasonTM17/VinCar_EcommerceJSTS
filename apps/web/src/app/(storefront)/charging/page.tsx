@@ -84,7 +84,7 @@ export default function ChargingPage() {
   const savings = gasCost - evCost;
 
   return (
-    <div className="bg-[#FAF9F6] min-h-screen text-[#0B0B0C] pb-24">
+    <main className="bg-[#FAF9F6] min-h-screen text-[#0B0B0C] pb-24">
       {/* Dark Luxury Hero Banner */}
       <section className="relative bg-gradient-to-br from-[#0B0B0C] via-[#111927] to-[#0B2A4A] text-white pt-28 pb-20 px-4 sm:px-6 lg:px-8 overflow-hidden">
         <div className="max-w-7xl mx-auto relative z-10 grid grid-cols-1 lg:grid-cols-2 gap-12 items-center">
@@ -419,6 +419,6 @@ export default function ChargingPage() {
           </div>
         </div>
       </section>
-    </div>
+    </main>
   );
 }

@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import {
   Alert,
   App,
@@ -10,6 +11,7 @@ import {
   Input,
   Modal,
   Popconfirm,
+  Result,
   Segmented,
   Select,
   Skeleton,
@@ -31,6 +33,7 @@ import { DarkTrendChart as TrendChart } from "@/components/admin/cockpit/DarkTre
 import { StatusDotChip } from "@/components/admin/cockpit/StatusDotChip";
 import { FinanceInsightsPanel } from "@/components/admin/finance/FinanceInsightsPanel";
 import { formatVnd as vnd, type FinanceInsights } from "@/lib/admin-finance-insights";
+import { useAuth } from "@/hooks/useAuth";
 
 type Dealer = { id: string; name: string; province?: string };
 
@@ -221,6 +224,8 @@ function dateText(value: string | null | undefined) {
 
 export default function AdminFinance() {
   const { message } = App.useApp();
+  const { user, loading: authLoading } = useAuth();
+  const isAdmin = user?.role === "ADMIN";
   const [from, setFrom] = useState<string>(() => yearAgoIso());
   const [to, setTo] = useState<string>(() => todayIso());
   const [revenue, setRevenue] = useState<RevenueReport | null>(null);
@@ -383,29 +388,29 @@ export default function AdminFinance() {
   }, [refundFilter]);
 
   useEffect(() => {
-    if (isReportWindowValid(from, to)) void loadRevenue();
-  }, [loadRevenue, from, to]);
+    if (isAdmin && isReportWindowValid(from, to)) void loadRevenue();
+  }, [isAdmin, loadRevenue, from, to]);
   useEffect(() => {
-    if (isReportWindowValid(from, to)) void loadStats();
-  }, [loadStats, from, to]);
+    if (isAdmin && isReportWindowValid(from, to)) void loadStats();
+  }, [isAdmin, loadStats, from, to]);
   useEffect(() => {
-    if (isReportWindowValid(from, to)) void loadInsights();
-  }, [loadInsights, from, to]);
+    if (isAdmin && isReportWindowValid(from, to)) void loadInsights();
+  }, [isAdmin, loadInsights, from, to]);
   useEffect(() => {
-    void loadRules();
-  }, [loadRules]);
+    if (isAdmin) void loadRules();
+  }, [isAdmin, loadRules]);
   useEffect(() => {
-    void loadPayouts();
-  }, [loadPayouts]);
+    if (isAdmin) void loadPayouts();
+  }, [isAdmin, loadPayouts]);
   useEffect(() => {
-    void loadLedger();
-  }, [loadLedger]);
+    if (isAdmin) void loadLedger();
+  }, [isAdmin, loadLedger]);
   useEffect(() => {
-    void loadDealers();
-  }, [loadDealers]);
+    if (isAdmin) void loadDealers();
+  }, [isAdmin, loadDealers]);
   useEffect(() => {
-    void loadRefunds();
-  }, [loadRefunds]);
+    if (isAdmin) void loadRefunds();
+  }, [isAdmin, loadRefunds]);
 
   useEffect(() => {
     if (error) void message.error(error);
@@ -893,6 +898,21 @@ export default function AdminFinance() {
       ),
     },
   ];
+
+  if (!authLoading && user && !isAdmin) {
+    return (
+      <Result
+        status="403"
+        title="Không có quyền truy cập"
+        subTitle="Trang tài chính & thanh toán tổng hợp chỉ dành cho Quản trị viên (ADMIN)."
+        extra={
+          <Link href="/admin">
+            <Button type="primary">Quay lại Bảng điều hành</Button>
+          </Link>
+        }
+      />
+    );
+  }
 
   return (
     <div className="space-y-6">
