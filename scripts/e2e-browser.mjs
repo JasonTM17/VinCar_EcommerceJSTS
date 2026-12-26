@@ -185,15 +185,20 @@ try {
   await page.getByText("Nhật ký quản trị").first().waitFor({ timeout: UI_TIMEOUT_MS });
   await page.getByLabel("Tìm theo hành động, đối tượng hoặc mã").fill("TEST_DRIVE_COMPLETED");
   await page.getByRole("button", { name: /Lọc/ }).click();
-  const auditLabels = page.getByText("Hoàn tất lịch lái thử");
+  // Scoped to the table body: the same label can appear in more than one cell
+  // of the logged row (action + target), so the assertion is "the filtered
+  // table renders at least one data row that carries the localized label",
+  // not a global text match. A waitFor alone cannot tell an empty table from a
+  // populated one, which is what the old `check(name, true)` silently did.
+  const auditRows = page.locator(".ant-table-tbody tr.ant-table-row");
+  const auditLabels = auditRows.getByText("Hoàn tất lịch lái thử");
   await auditLabels.first().waitFor({ timeout: UI_TIMEOUT_MS });
-  // Assert a single matching row is really on screen: a waitFor alone cannot
-  // distinguish "rendered once" from "rendered many times", and `.first()`
-  // caps `.count()` at 1, so count the full locator instead.
   check(
     "audit explorer filters rows and shows localized action label",
-    (await auditLabels.first().isVisible()) && (await auditLabels.count()) === 1,
-    `visible=${await auditLabels.first().isVisible()} matches=${await auditLabels.count()}`,
+    (await auditLabels.first().isVisible()) &&
+      (await auditLabels.count()) >= 1 &&
+      (await auditRows.count()) >= 1,
+    `visible=${await auditLabels.first().isVisible()} labels=${await auditLabels.count()} rows=${await auditRows.count()}`,
   );
 
   // 5. New admin analytics/ops pages render their heading and loaded table rows.
