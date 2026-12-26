@@ -185,8 +185,16 @@ try {
   await page.getByText("Nhật ký quản trị").first().waitFor({ timeout: UI_TIMEOUT_MS });
   await page.getByLabel("Tìm theo hành động, đối tượng hoặc mã").fill("TEST_DRIVE_COMPLETED");
   await page.getByRole("button", { name: /Lọc/ }).click();
-  await page.getByText("Hoàn tất lịch lái thử").first().waitFor({ timeout: UI_TIMEOUT_MS });
-  check("audit explorer filters rows and shows localized action label", true);
+  const auditLabels = page.getByText("Hoàn tất lịch lái thử");
+  await auditLabels.first().waitFor({ timeout: UI_TIMEOUT_MS });
+  // Assert a single matching row is really on screen: a waitFor alone cannot
+  // distinguish "rendered once" from "rendered many times", and `.first()`
+  // caps `.count()` at 1, so count the full locator instead.
+  check(
+    "audit explorer filters rows and shows localized action label",
+    (await auditLabels.first().isVisible()) && (await auditLabels.count()) === 1,
+    `visible=${await auditLabels.first().isVisible()} matches=${await auditLabels.count()}`,
+  );
 
   // 5. New admin analytics/ops pages render their heading and loaded table rows.
   const adminPages = [
