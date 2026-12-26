@@ -84,7 +84,11 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html lang="vi" className={`${bodyFont.variable} ${displayFont.variable} scroll-smooth`}>
+    <html
+      lang="vi"
+      data-scroll-behavior="smooth"
+      className={`${bodyFont.variable} ${displayFont.variable} scroll-smooth`}
+    >
       <body className="min-h-screen bg-white text-slate-900 antialiased selection:bg-[#0066CC] selection:text-white">
         {children}
       </body>

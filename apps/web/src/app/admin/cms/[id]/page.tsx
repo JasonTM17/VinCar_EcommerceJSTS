@@ -70,7 +70,7 @@ export default function AdminCmsEditor({ params }: { params: Promise<{ id: strin
 
   if (!page) {
     return error ? (
-      <Alert type="error" showIcon message={error} />
+      <Alert type="error" showIcon title={error} />
     ) : (
       <Card>
         <Skeleton active title={{ width: "35%" }} paragraph={{ rows: 8 }} />
@@ -105,7 +105,7 @@ export default function AdminCmsEditor({ params }: { params: Promise<{ id: strin
         )}
       </div>
 
-      {error && <Alert type="error" showIcon message={error} />}
+      {error && <Alert type="error" showIcon title={error} />}
 
       <div className="grid gap-6 xl:grid-cols-[1fr_340px]">
         <div className="space-y-6">

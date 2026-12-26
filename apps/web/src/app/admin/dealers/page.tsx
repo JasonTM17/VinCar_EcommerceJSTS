@@ -155,7 +155,7 @@ export default function AdminDealersPage() {
       }
       styles={{ body: { paddingTop: 12 } }}
     >
-      {error ? <Alert type="error" message={error} showIcon style={{ marginBottom: 16 }} /> : null}
+      {error ? <Alert type="error" title={error} showIcon style={{ marginBottom: 16 }} /> : null}
       <Table<Dealer>
         rowKey="id"
         loading={loading}

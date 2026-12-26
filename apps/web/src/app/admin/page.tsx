@@ -707,7 +707,7 @@ export default function Admin() {
         <div className="admin-glass-card rounded-xl p-6 sm:p-8">
           <h1 className="text-[22px] font-semibold leading-7 tracking-[-0.01em] text-[#d4e4fa]">Bảng điều hành quản trị</h1>
           <div className="mt-5">
-            <Alert type="error" showIcon message={error} />
+            <Alert type="error" showIcon title={error} />
           </div>
           <div className="mt-5 flex flex-wrap gap-3">
             <Button type="primary" onClick={() => void load()}>
@@ -775,7 +775,7 @@ export default function Admin() {
             key={key}
             type="error"
             showIcon
-            message={SECTION_ERROR_TITLES[key]}
+            title={SECTION_ERROR_TITLES[key]}
             description={sectionErrors[key]}
             action={
               <Button size="small" onClick={() => void load()}>
@@ -1104,7 +1104,7 @@ export default function Admin() {
             className="mt-3"
             type="warning"
             showIcon
-            message="Chưa có đại lý/showroom nào trong hệ thống — không thể tạo khung giờ lái thử."
+            title="Chưa có đại lý/showroom nào trong hệ thống — không thể tạo khung giờ lái thử."
           />
         ) : null}
         <Form layout="vertical" className="mt-4 flex flex-wrap items-end gap-3">
@@ -1264,7 +1264,7 @@ export default function Admin() {
               <Alert
                 type="warning"
                 showIcon
-                message="Đại lý này hiện chưa có xe sẵn kho. Hãy thêm xe trong mục Vận hành & Tồn kho trước khi phân bổ."
+                title="Đại lý này hiện chưa có xe sẵn kho. Hãy thêm xe trong mục Vận hành & Tồn kho trước khi phân bổ."
               />
             ) : (
               <Form layout="vertical">

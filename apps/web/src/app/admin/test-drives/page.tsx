@@ -413,7 +413,7 @@ export default function AdminTestDriveOpsPage() {
         <Alert
           type="error"
           showIcon
-          message={combinedError}
+          title={combinedError}
           action={
             <Button size="small" onClick={reload}>
               Thử lại
@@ -429,7 +429,7 @@ export default function AdminTestDriveOpsPage() {
               key={alert.code}
               showIcon
               type={alert.severity === "CRITICAL" ? "error" : alert.severity === "WARNING" ? "warning" : "info"}
-              message={alert.message}
+              title={alert.message}
             />
           ))}
         </div>

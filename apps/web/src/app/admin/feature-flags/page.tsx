@@ -132,7 +132,7 @@ export default function AdminFeatureFlagsPage() {
 
   return (
     <Space orientation="vertical" size={16} style={{ width: "100%" }}>
-      {error ? <Alert type="error" showIcon message={error} /> : null}
+      {error ? <Alert type="error" showIcon title={error} /> : null}
 
       <Card title="Chỉ mục tri thức truy xuất" size="small" extra={<Button icon={<SyncOutlined />} loading={reindexing} onClick={() => void reindex()}>Dựng lại</Button>}>
         {status ? (

@@ -150,7 +150,7 @@ function SellerPayoutsContent() {
 
       <DealerScopeGate scope={scope} />
 
-      {error && <Alert type="error" showIcon message={error} />}
+      {error && <Alert type="error" showIcon title={error} />}
 
       {!loading && payouts.length > 0 && (
         <Row gutter={[16, 16]}>

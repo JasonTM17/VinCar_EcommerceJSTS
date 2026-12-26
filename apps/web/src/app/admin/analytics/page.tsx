@@ -223,13 +223,13 @@ export default function AdminAnalytics() {
 
   return (
     <div className="space-y-6">
-      {error && <Alert type="error" showIcon message={error} />}
-      {seriesError && <Alert type="error" showIcon message={seriesError} />}
+      {error && <Alert type="error" showIcon title={error} />}
+      {seriesError && <Alert type="error" showIcon title={seriesError} />}
       {seriesLoaded && series?.truncated && (
         <Alert
           type="warning"
           showIcon
-          message="Số liệu sự kiện tiếp thị trong khoảng này chỉ hiển thị một phần"
+          title="Số liệu sự kiện tiếp thị trong khoảng này chỉ hiển thị một phần"
           description="Khoảng thời gian có hơn 100.000 sự kiện tiếp thị; các số liệu đơn hàng, thanh toán và lái thử vẫn đầy đủ."
         />
       )}

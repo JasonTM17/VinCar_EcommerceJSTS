@@ -172,7 +172,7 @@ export default function AdminSellers() {
 
   return (
     <div className="space-y-6">
-      {error && <Alert type="error" showIcon message={error} />}
+      {error && <Alert type="error" showIcon title={error} />}
       <Typography.Title level={3} style={{ marginTop: 0, marginBottom: 0 }}>Quản lý đội ngũ bán hàng &amp; Showroom</Typography.Title>
 
       {loaded && (

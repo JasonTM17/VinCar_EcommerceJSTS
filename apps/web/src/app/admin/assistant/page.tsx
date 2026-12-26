@@ -223,7 +223,7 @@ export default function AdminAssistantPage() {
           <Alert
             type="warning"
             showIcon
-            message="Trợ lý AI đang tắt"
+            title="Trợ lý AI đang tắt"
             description="Bật cờ tính năng RAG_ADMIN_ASSISTANT_ENABLED trong mục Cờ tính năng để sử dụng trợ lý."
           />
         ) : (
@@ -262,11 +262,11 @@ export default function AdminAssistantPage() {
           <Alert
             type="warning"
             showIcon
-            message={error}
+            title={error}
             description="Bật cờ tính năng RAG_ADMIN_ASSISTANT_ENABLED trong mục Cờ tính năng để sử dụng trợ lý."
           />
         ) : (
-          <Alert type="error" showIcon message="Không tải được trợ lý AI" description={error} />
+          <Alert type="error" showIcon title="Không tải được trợ lý AI" description={error} />
         )
       ) : null}
 

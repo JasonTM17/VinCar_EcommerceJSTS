@@ -257,7 +257,7 @@ export default function AdminInventoryPage() {
         </Space>
       </div>
 
-      {error ? <Alert type="error" showIcon message={error} closable onClose={() => setError("")} /> : null}
+      {error ? <Alert type="error" showIcon title={error} closable onClose={() => setError("")} /> : null}
 
       {health && health.alerts.length > 0 ? (
         <div className="space-y-2">
@@ -266,7 +266,7 @@ export default function AdminInventoryPage() {
               key={alert.code}
               showIcon
               type={alert.severity === "CRITICAL" ? "error" : alert.severity === "WARNING" ? "warning" : "info"}
-              message={alert.message}
+              title={alert.message}
               description={
                 alert.valueVnd !== undefined
                   ? `Giá trị tồn liên quan: ${formatVnd(alert.valueVnd)}`

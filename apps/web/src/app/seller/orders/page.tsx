@@ -253,7 +253,7 @@ function SellerOrdersContent() {
 
       <DealerScopeGate scope={scope} />
 
-      {error && <Alert type="error" showIcon message={error} />}
+      {error && <Alert type="error" showIcon title={error} />}
 
       {!loading && (
         <Row gutter={[16, 16]}>

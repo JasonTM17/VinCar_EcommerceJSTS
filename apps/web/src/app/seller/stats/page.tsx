@@ -188,7 +188,7 @@ function SellerStatsContent() {
 
       <DealerScopeGate scope={scope} />
 
-      {error && <Alert type="error" showIcon message={error} />}
+      {error && <Alert type="error" showIcon title={error} />}
 
       {loading && !stats ? (
         <Card>

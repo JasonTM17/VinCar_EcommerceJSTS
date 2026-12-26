@@ -178,12 +178,12 @@ function SellerInventoryContent() {
 
       <DealerScopeGate scope={scope} />
 
-      {error && <Alert type="error" showIcon message={error} />}
+      {error && <Alert type="error" showIcon title={error} />}
       {vehicleReferenceError && (
         <Alert
           type="warning"
           showIcon
-          message="Không tải được tên mẫu xe tham chiếu."
+          title="Không tải được tên mẫu xe tham chiếu."
           description={vehicleReferenceError}
           action={<Button size="small" onClick={() => void load()}>Thử lại</Button>}
         />

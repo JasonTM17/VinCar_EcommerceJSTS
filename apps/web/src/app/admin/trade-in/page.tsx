@@ -168,7 +168,7 @@ export default function AdminTradeInPage() {
 
   return (
     <Card title="Định giá xe cũ (trade-in)" styles={{ body: { paddingTop: 12 } }}>
-      {error ? <Alert type="error" message={error} showIcon style={{ marginBottom: 16 }} /> : null}
+      {error ? <Alert type="error" title={error} showIcon style={{ marginBottom: 16 }} /> : null}
       <Space wrap style={{ marginBottom: 12 }}>
         <Select
           aria-label="Lọc trạng thái"

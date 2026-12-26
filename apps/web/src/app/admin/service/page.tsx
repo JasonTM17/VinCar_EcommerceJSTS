@@ -357,7 +357,7 @@ export default function AdminServiceOpsPage() {
         <Alert
           type="error"
           showIcon
-          message={combinedError}
+          title={combinedError}
           action={
             <Button size="small" onClick={reload}>
               Thử lại
@@ -367,7 +367,7 @@ export default function AdminServiceOpsPage() {
       ) : null}
 
       {actionError ? (
-        <Alert type="error" showIcon closable message={actionError} onClose={() => setActionError("")} />
+        <Alert type="error" showIcon closable title={actionError} onClose={() => setActionError("")} />
       ) : null}
 
       {overview && overview.alerts.length > 0 ? (
@@ -377,7 +377,7 @@ export default function AdminServiceOpsPage() {
               key={alert.code}
               showIcon
               type={alert.severity === "CRITICAL" ? "error" : alert.severity === "WARNING" ? "warning" : "info"}
-              message={alert.message}
+              title={alert.message}
             />
           ))}
         </div>

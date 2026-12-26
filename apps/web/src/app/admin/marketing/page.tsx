@@ -207,7 +207,7 @@ function CampaignSeriesDetail({ detail, loading }: { detail?: CampaignDetail; lo
         <Alert
           type="warning"
           showIcon
-          message="Chuỗi 30 ngày chỉ hiển thị một phần"
+          title="Chuỗi 30 ngày chỉ hiển thị một phần"
           description="Chiến dịch có hơn 10.000 sự kiện trong 30 ngày qua; biểu đồ giữ các ngày gần nhất còn tổng phễu và doanh thu vẫn chính xác."
         />
       )}
@@ -899,7 +899,7 @@ export default function AdminMarketing() {
 
   return (
     <div className="space-y-6">
-      {error && <Alert type="error" showIcon message={error} />}
+      {error && <Alert type="error" showIcon title={error} />}
       <Typography.Title level={3} style={{ marginTop: 0, marginBottom: 0 }}>Vận hành tiếp thị</Typography.Title>
 
       {!loaded ? (
@@ -1029,7 +1029,7 @@ export default function AdminMarketing() {
                   <Alert
                     type="error"
                     showIcon
-                    message="Không tải được thống kê chi tiết chiến dịch."
+                    title="Không tải được thống kê chi tiết chiến dịch."
                     description={rowError}
                     action={
                       <Button size="small" onClick={() => void loadCampaignDetail(row.id)}>

@@ -273,7 +273,7 @@ export function PromotionsSection() {
           type="error"
           showIcon
           closable
-          message="Không cập nhật được trạng thái chương trình"
+          title="Không cập nhật được trạng thái chương trình"
           description={actionError}
           onClose={() => setActionError("")}
           style={{ marginBottom: 12 }}
@@ -283,7 +283,7 @@ export function PromotionsSection() {
         <Alert
           type="error"
           showIcon
-          message="Không tải được chương trình ưu đãi"
+          title="Không tải được chương trình ưu đãi"
           description={error}
           action={
             <Button size="small" onClick={() => void load()}>
@@ -297,7 +297,7 @@ export function PromotionsSection() {
         <Alert
           type="warning"
           showIcon
-          message="Không tải được danh mục xe"
+          title="Không tải được danh mục xe"
           description={
             catalogReady
               ? `${catalogError} Danh sách mẫu xe đang dùng dữ liệu tải trước đó.`

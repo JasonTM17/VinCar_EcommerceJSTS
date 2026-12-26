@@ -211,7 +211,7 @@ export default function AdminReviewsPage() {
       {error ? (
         <Alert
           type="error"
-          message={error}
+          title={error}
           showIcon
           style={{ marginBottom: 16 }}
           action={
@@ -224,7 +224,7 @@ export default function AdminReviewsPage() {
       {actionError ? (
         <Alert
           type="error"
-          message="Không cập nhật được trạng thái đánh giá"
+          title="Không cập nhật được trạng thái đánh giá"
           description={actionError}
           showIcon
           closable

@@ -133,7 +133,7 @@ export default function AdminCmsPages() {
 
   return (
     <div className="space-y-6">
-      {error && <Alert type="error" showIcon message={error} />}
+      {error && <Alert type="error" showIcon title={error} />}
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>

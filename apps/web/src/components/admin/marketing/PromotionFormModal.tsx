@@ -382,7 +382,7 @@ export function PromotionFormModal({ open, mode, initial, models, catalogReady, 
       maskClosable={!busy}
       width={840}
     >
-      {formError && <Alert type="error" showIcon message={formError} style={{ marginBottom: 16 }} />}
+      {formError && <Alert type="error" showIcon title={formError} style={{ marginBottom: 16 }} />}
       <Form layout="vertical" className="grid gap-x-6 sm:grid-cols-2">
         <Form.Item label="Mã chương trình" required {...fieldValidation("code")}>
           <Input

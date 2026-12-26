@@ -226,7 +226,7 @@ export function DealerScopeBar({
       <Alert
         type="error"
         showIcon
-        message="Không xác định được phạm vi phòng trưng bày"
+        title="Không xác định được phạm vi phòng trưng bày"
         description={error}
         action={
           onRetry ? (
@@ -241,7 +241,7 @@ export function DealerScopeBar({
   if (dealers.length === 0) return null;
   return (
     <div className="space-y-2">
-      {notice && <Alert type="warning" showIcon message={notice} />}
+      {notice && <Alert type="warning" showIcon title={notice} />}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-blue-200 bg-blue-50/70 px-4 py-2.5">
         <div className="flex items-center gap-2 text-xs text-slate-700">
           <Tag color="blue" style={{ marginInlineEnd: 0 }}>

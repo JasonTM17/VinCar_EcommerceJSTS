@@ -376,7 +376,7 @@ function SellerOverviewContent() {
 
       <DealerScopeGate scope={scope} />
 
-      {error && <Alert type="error" showIcon message={error} />}
+      {error && <Alert type="error" showIcon title={error} />}
 
       {!overview && !error && (
         <div className="space-y-6" aria-busy="true" aria-label="Đang tải dữ liệu">
@@ -502,7 +502,7 @@ function SellerOverviewContent() {
           >
             {!stats ? (
               error ? (
-                <Alert type="error" showIcon message="Không tải được thống kê tài chính." />
+                <Alert type="error" showIcon title="Không tải được thống kê tài chính." />
               ) : (
                 <div aria-busy="true" aria-label="Đang tải thống kê tài chính">
                   <Skeleton active title={{ width: "30%" }} paragraph={{ rows: 6 }} />

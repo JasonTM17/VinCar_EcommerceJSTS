@@ -277,7 +277,7 @@ export default function AdminOperations() {
 
   return (
     <div className="space-y-6">
-      {error && <Alert type="error" showIcon message={error} />}
+      {error && <Alert type="error" showIcon title={error} />}
       <Typography.Title level={3} style={{ marginTop: 0, marginBottom: 0 }}>
         Vận hành &amp; Tồn kho
       </Typography.Title>
@@ -383,7 +383,7 @@ export default function AdminOperations() {
           <Alert
             type="error"
             showIcon
-            message="Không tải được hàng đợi sự kiện."
+            title="Không tải được hàng đợi sự kiện."
             description={outboxError}
             action={
               <Button size="small" onClick={() => void load()}>
