@@ -248,6 +248,30 @@ describe('ChatService RAG hybrid (feature-flagged)', () => {
     expect(result.message.content).toContain('Hiện chưa có mẫu xe đang mở bán');
   });
 
+  it('keeps the reply byte-identical to flag-off when the flag is on but retrieval degrades', async () => {
+    // The documented invariant is byte-identity, not "some reply was returned":
+    // a degraded RAG turn must match the flag-off turn exactly, including the
+    // suggestions/actions/vehicles and the metadata persisted for history.
+    const message = 'Xe dưới 700 triệu';
+    const off = makeService({ flag: false, rag: 'null' });
+    const ragDown = makeService({ flag: true, rag: 'throw' });
+    const [legacy, degraded] = await Promise.all([
+      off.service.postMessage({ message }),
+      ragDown.service.postMessage({ message }),
+    ]);
+
+    expect(ragDown.rag.answer).toHaveBeenCalled();
+    expect(degraded.message.content).toBe(legacy.message.content);
+    expect(degraded.suggestions).toEqual(legacy.suggestions);
+    expect(degraded.actions).toEqual(legacy.actions);
+    expect(degraded.vehicles).toEqual(legacy.vehicles);
+    expect('citations' in degraded).toBe(false);
+
+    const assistantMetadata = (mock: ChatPrismaMock) =>
+      mock.chatMessage.create.mock.calls.find((call) => call[0].data.role === 'ASSISTANT')?.[0].data.metadata;
+    expect(assistantMetadata(ragDown.mock)).toEqual(assistantMetadata(off.mock));
+  });
+
   it('resolves with the fallback intent for an astronomic budget input instead of rejecting', async () => {
     const { service, mock } = makeService({ flag: false, rag: 'null' });
     const result = await service.postMessage({ message: `${'9'.repeat(300)} ty` });
