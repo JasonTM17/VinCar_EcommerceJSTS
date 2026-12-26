@@ -118,8 +118,11 @@ const ADMIN_COMMAND_CSS = `
   letter-spacing: 0.02em;
   transition: background 160ms ease, border-color 160ms ease, color 160ms ease, opacity 160ms ease, box-shadow 160ms ease;
 }
+/* Icon-only controls are the 44x44 keyboard/touch targets; the text buttons
+   above stay at 40 because they carry a label. */
 .admin-icon-button {
-  width: 40px;
+  width: 44px;
+  min-height: 44px;
   color: var(--admin-on-surface-variant);
   background: transparent;
 }
