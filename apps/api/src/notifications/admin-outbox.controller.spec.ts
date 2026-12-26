@@ -25,10 +25,23 @@ describe('AdminOutboxController', () => {
     expect(dispatch).not.toHaveBeenCalled();
   });
 
-  it('lists the newest 100 events for ADMIN', () => {
+  it('lists the newest 100 events for ADMIN without leaking the raw payload', () => {
     findMany.mockReturnValue([]);
     controller.list({ role: 'ADMIN' });
-    expect(findMany).toHaveBeenCalledWith({ orderBy: { createdAt: 'desc' }, take: 100 });
+    expect(findMany).toHaveBeenCalledWith({
+      orderBy: { createdAt: 'desc' },
+      take: 100,
+      select: { id: true, type: true, status: true, attempts: true, createdAt: true, processedAt: true },
+    });
+  });
+
+  it('never selects the payload column that can carry a live reset token', () => {
+    findMany.mockReturnValue([{ id: 'e1', type: 'PASSWORD_RESET', status: 'PROCESSED', attempts: 0 }]);
+    const rows = controller.list({ role: 'ADMIN' }) as unknown as Array<Record<string, unknown>>;
+    expect(rows[0]).not.toHaveProperty('payload');
+    const selected = (findMany.mock.calls[0][0] as { select: Record<string, boolean> }).select;
+    expect(selected).not.toHaveProperty('payload');
+    expect(Object.keys(selected).sort()).toEqual(['attempts', 'createdAt', 'id', 'processedAt', 'status', 'type']);
   });
 
   it('triggers a dispatch for ADMIN', () => {

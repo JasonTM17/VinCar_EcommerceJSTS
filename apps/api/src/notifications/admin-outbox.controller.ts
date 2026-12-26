@@ -16,7 +16,15 @@ export class AdminOutboxController {
   @UseGuards(AuthGuard)
   list(@CurrentUser() user: { role: string }) {
     this.requireAdmin(user);
-    return this.prisma.outboxEvent.findMany({ orderBy: { createdAt: 'desc' }, take: 100 });
+    // Read model only: the raw payload of a PASSWORD_RESET event carries the
+    // signed reset link (a live 15-minute bearer token), so it must never leave
+    // this endpoint. The ops console renders id/type/status/attempts and the
+    // two timestamps; the payload is not part of any consumer's contract.
+    return this.prisma.outboxEvent.findMany({
+      orderBy: { createdAt: 'desc' },
+      take: 100,
+      select: { id: true, type: true, status: true, attempts: true, createdAt: true, processedAt: true },
+    });
   }
 
   @Post('outbox/dispatch')
