@@ -21,7 +21,7 @@ Mọi bước đều chạy được trên production với dữ liệu demo đ�
 ## Bề mặt tính năng theo vai trò
 
 **Người mua (storefront công khai)**
-- Catalogue 12 mẫu xe, 6 mẫu có model 3D GLB tương tác đổi màu trực tiếp; showroom VR nhúng theo từng đại lý (stage 3D nội bộ `/vr/<id>` của showroom, mở từ công cụ **Showroom VR** trên header)
+- Catalogue 12 mẫu xe, 6 mẫu có stage 3D tương tác đổi màu (4 model GLB + 2 thân xe parametric dựng bằng code); showroom VR nhúng theo từng đại lý (stage 3D nội bộ `/vr/<id>` của showroom, mở từ công cụ **Showroom VR** trên header)
 - Phim giới thiệu Lạc Việt EV (`ev-intro.mp4` + poster riêng): nút phát/dừng và tắt tiếng ngay trên khối trang chủ, dialog toàn màn hình từ header, tôn trọng `prefers-reduced-motion`, khai báo `VideoObject` JSON-LD duy nhất ở trang chủ
 - Configurator đầy đủ: trim, màu ngoại thất, gói thuê pin (Tiêu chuẩn 1,9 tr/tháng · Mở rộng 2,9 tr/tháng), phụ kiện chính hãng — sao chép liên kết cấu hình chia sẻ được
 - Thanh toán cọc: coupon, mã giới thiệu, trừ tiền trade-in; mock-payment demo một chạm trên production
@@ -40,7 +40,7 @@ Mọi bước đều chạy được trên production với dữ liệu demo đ�
 
 ## AI/RAG — cấu hình chuyên sâu ba vai trò
 
-Pipeline retrieval nội bộ (không vector store ngoài): hybrid cosine trên hashed n-gram embedding 384-dim (FNV-1a, trọng số 0,65) + IDF-weighted lexical overlap (0,35) trên knowledge base CMS, catalog fact sheets và support facts. Sinh câu trả lời qua **DeepSeek** (primary) → **LongCat** (fallback) → extractive fallback xác định khi không có key — thiết kế **fail-closed**: chatbot không bao giờ 500 vì lỗi retrieval, flag tắt thì trả lời nguyên bản rule-based. Knowledge base 8 trang chuyên sâu (thuê pin, trả góp, đổi xe cũ, sạc pin, bảo hành, đặt lịch lái thử, cam kết showroom, chỉ số kinh doanh) với 42 chunks, prewarm khi khởi động. Mọi câu trả lời kèm citation, mọi consult đều ghi audit.
+Pipeline retrieval nội bộ (không vector store ngoài): hybrid cosine trên hashed n-gram embedding 384-dim (FNV-1a, trọng số 0,65) + IDF-weighted lexical overlap (0,35) trên knowledge base CMS, catalog fact sheets và support facts. Sinh câu trả lời qua **DeepSeek** (primary) → **LongCat** (fallback) → extractive fallback xác định khi không có key — thiết kế **fail-closed**: chatbot không bao giờ 500 vì lỗi retrieval, flag tắt thì trả lời nguyên bản rule-based. Knowledge base 21 trang chuyên sâu (thuê pin, trả góp, đổi xe cũ, sạc pin, bảo hành, đặt lịch lái thử, cam kết showroom, chỉ số kinh doanh, …) — chunk index tính lúc khởi động, không phải số cố định — prewarm khi khởi động. Mọi câu trả lời kèm citation, mọi consult đều ghi audit.
 
 ## Kiến trúc
 
@@ -67,6 +67,10 @@ Pipeline retrieval nội bộ (không vector store ngoài): hybrid cosine trên 
 ```bash
 docker compose up -d db redis          # PostgreSQL :5434 + Redis
 pnpm install
+# Lần đầu: tạo env từ file mẫu. `-n` để KHÔNG ghi đè .env đang dùng.
+cp -n apps/api/.env.example apps/api/.env
+cp -n apps/web/.env.example apps/web/.env.local
+pnpm prisma:generate                    # Prisma client (typecheck/build/test cũng tự chạy)
 pnpm --filter @autonova/api exec prisma migrate deploy
 pnpm db:seed                           # seed idempotent, corpus demo đầy đủ
 pnpm dev                               # API :4000 + web :3000 (+ worker)
@@ -74,18 +78,20 @@ pnpm dev                               # API :4000 + web :3000 (+ worker)
 
 Gates (giống hệt CI): `pnpm lint` · `pnpm typecheck` · `pnpm test` · `pnpm build`
 
-Production-like stack đầy đủ một lệnh (db, redis, migrate, api, worker, web, db-backup):
+Production-like stack đầy đủ một lệnh (db, redis, migrate, api, worker, web, db-backup).
+Compose **trượt ngay** nếu thiếu secret, nên phải có env file trước:
 
 ```bash
-docker compose -f docker-compose.prod.yml up -d --build
+cp -n .env.prod.example .env.prod       # điền secret thật, không commit
+docker compose -p autonova-prod -f docker-compose.prod.yml --env-file .env.prod up -d --build
 ```
 
 ## Chất lượng & vận hành
 
-- **CI:** gitleaks quét secret theo commit range, typecheck strict (kể cả seed.ts), 1.600+ unit tests, build + 15 live e2e journeys (bao gồm browser E2E bằng Chrome/playwright-core: 52 kiểm tra cho admin login, test-drive lifecycle UI, audit filter, toàn bộ route admin/seller, storefront công khai, `/finance` + `/on-road` và mobile home) — concurrency cancel-in-progress, timeout 20 phút
+- **CI:** gitleaks quét secret theo commit range, typecheck strict (kể cả seed.ts), 1.600+ unit tests, build + 15 live e2e journeys (bao gồm browser E2E bằng Chrome/playwright-core: 54 kiểm tra cho admin login, test-drive lifecycle UI, audit filter, toàn bộ route admin/seller, storefront công khai, `/finance` + `/on-road` và mobile home) — concurrency cancel-in-progress, timeout 20 phút
 - **Docker:** multi-stage pruned images (api 685 MB / web 479 MB / worker 631 MB), layer caching (rebuild sau đổi source ~95 s), context 82 MB nhờ exclude `**/node_modules`, non-root runtime, healthcheck cho api/web (worker cố ý không probe — xem `apps/worker/Dockerfile`)
 - **Deploy:** push `main` → Render (API, Docker) + Vercel (storefront) tự động; release → workflow publish images lên ghcr.io
-- **Dữ liệu demo production:** 420 đơn · 709 thanh toán · 1.387 payment events · 55 hoàn tiền · 194 users · 209 reviews · 244 lái thử · 8 trang knowledge · 42 chunks RAG
+- **Dữ liệu demo production:** 420 đơn · 709 thanh toán · 1.387 payment events · 55 hoàn tiền · 194 users · 209 reviews · 244 lái thử · 21 trang knowledge
 
 ## Tài liệu
 

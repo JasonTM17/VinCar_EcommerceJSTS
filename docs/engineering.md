@@ -14,7 +14,11 @@ Node 24, pnpm 11, TypeScript 5.9. API: NestJS 11 + Prisma 6 + PostgreSQL 16
 
 ## Commands
 - `docker compose up -d db redis` — start PostgreSQL + Redis.
-- `pnpm install` then `pnpm --filter @autonova/api exec prisma migrate deploy`
+- First run only: `cp -n apps/api/.env.example apps/api/.env` and
+  `cp -n apps/web/.env.example apps/web/.env.local`. `-n` keeps an existing
+  file untouched — never overwrite a working `.env`.
+- `pnpm install`, then `pnpm prisma:generate` (migrate does not generate the
+  client), then `pnpm --filter @autonova/api exec prisma migrate deploy`
   then `pnpm db:seed` — migration-backed schema sync + idempotent seed (identities: admin@autonova.local / Admin123!,
   customer@autonova.local / Customer123!, seller@autonova.local / Seller123!,
   manager@autonova.local / Manager123!, plus the demo corpus staff
@@ -47,11 +51,12 @@ Node 24, pnpm 11, TypeScript 5.9. API: NestJS 11 + Prisma 6 + PostgreSQL 16
   it logs in through the real UI, completes a test-drive booking through the
   admin UI, filters the audit explorer, checks all admin routes, logs in as the
   seller and checks every seller route, crawls the public storefront routes and
-  exercises the `/finance` and `/on-road` calculators (52 browser checks,
+  exercises the `/finance` and `/on-road` calculators (54 browser checks,
   zero uncaught `pageerror`). One at a time: `node scripts/e2e-rag.mjs`.
   `e2e-rate-limit.mjs` is the exception — it spawns its own API on :4100 from
   `apps/api/dist/main.js`, so build first and keep :4100 free;
-  `e2e-vehicle-color`/`e2e-paint-polish*` also need `WEB_URL` (a dev web, e.g. :3100).
+  `e2e-vehicle-color`/`e2e-paint-polish*` also need `WEB_URL`
+  (defaults to `http://127.0.0.1:3000`; only set it if the dev web was moved).
   The chain does not exercise the Web-Speech mic on `/recommend`, the intro-film
   dialog/poster, `/vr/<id>`, or `/admin/trade-in` — those are covered by
   `apps/web/src/lib/speech.test.mjs` + `security-headers.test.mjs`.
@@ -103,6 +108,13 @@ Node 24, pnpm 11, TypeScript 5.9. API: NestJS 11 + Prisma 6 + PostgreSQL 16
   note `docker compose ... down -v` destroys `autonova_prod_backups` too.
   `PGPASSWORD` in the sidecar env is visible via `docker inspect`, same as the
   `db` service — acceptable for a single-host stack, keep the host locked down.
+- `.next/standalone` is only emitted when `VERCEL` is unset (`apps/web/next.config.mjs`
+  turns standalone off on Vercel). A checkout that has run the Vercel CLI carries
+  `apps/web/.env.local` with `VERCEL=1`, and Next loads it, so a plain local
+  `pnpm build` prints `[sync-standalone] … skipping` and still exits 0. The Docker
+  build is unaffected (`**/.env*` is dockerignored, so the image build never sees
+  it). To reproduce the image build locally, pass an empty value
+  (`VERCEL=""` in posix shells, `$env:VERCEL=''` in PowerShell) before building.
 - Production: Render builds the api Dockerfile and Vercel builds the storefront
   natively on push to `main`; migrations run externally against the production
   database, not in the boot path.
@@ -129,6 +141,19 @@ T2 — public product; chat stores user messages; money as BigInt VND.
   env values only bootstrap the seeded default.
 - Every admin-only endpoint checks `role === 'ADMIN'` fail-closed and is
   covered by 403 negative specs.
+- Storefront/admin UI keeps these four contracts (two are already pinned by source-grep specs
+  — the focus ring by `web-performance.test.mjs` and `role="tablist"` in `seo.test.mjs`;
+  the other two are review rules, add a spec when you touch them):
+  - Every interactive control keeps a visible keyboard focus ring:
+    `focus-visible:ring-2 focus-visible:ring-[#0066CC]` (global
+    `globals.css:82-91` baseline). A bare `outline-none` is a bug.
+  - Icon-only controls reach 44px (`min-h-11 min-w-11`); never replace a
+    `min-h-*` with a second competing `min-h-*` — remove the stale one.
+  - Controls never nest: use `<Button href>` (renders one `<a>`), never
+    `<Link><Button/></Link>` (two tab stops, duplicate announcement).
+  - Selection is exposed, not just coloured: `aria-pressed` on toggle buttons,
+    and section switchers carry `role="tablist"/"tab"/"tabpanel"` with
+    `aria-selected` + roving `tabIndex`.
 
 ## Conventions
 Conventional Commits, focused slices; DTOs validated with class-validator at
@@ -137,6 +162,8 @@ with `vi-VN` formatting; antd Table `locale.emptyText` via `TableEmpty`.
 
 ## Do not
 - Never commit `plans/`, local `AGENTS.md`/`CLAUDE.md`, `.env*`, dumps/logs.
+- `pnpm db:push` bypasses migration history: local throwaway prototyping only,
+  never against a DB that has been migrated (`db:seed`/`migrate deploy`).
 - Never widen `RAG_MIN_HYBRID_SCORE` or lower a threshold to make tests green.
 - Never bypass `sanitizeBlocks` when writing CMS content.
 - Never move the `/vr/:path*` or `/recommend` header rules above the `/:path*`
