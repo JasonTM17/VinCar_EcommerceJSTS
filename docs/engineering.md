@@ -45,8 +45,10 @@ Node 24, pnpm 11, TypeScript 5.9. API: NestJS 11 + Prisma 6 + PostgreSQL 16
   the system Chrome/Edge executable (override with
   `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH`) and requires both API and web running;
   it logs in through the real UI, completes a test-drive booking through the
-  admin UI, filters the audit explorer, checks the new admin pages and exercises
-  the storefront `/finance` and `/on-road` calculators. One at a time: `node scripts/e2e-rag.mjs`.
+  admin UI, filters the audit explorer, checks all admin routes, logs in as the
+  seller and checks every seller route, crawls the public storefront routes and
+  exercises the `/finance` and `/on-road` calculators (52 browser checks,
+  zero uncaught `pageerror`). One at a time: `node scripts/e2e-rag.mjs`.
   `e2e-rate-limit.mjs` is the exception — it spawns its own API on :4100 from
   `apps/api/dist/main.js`, so build first and keep :4100 free;
   `e2e-vehicle-color`/`e2e-paint-polish*` also need `WEB_URL` (a dev web, e.g. :3100).

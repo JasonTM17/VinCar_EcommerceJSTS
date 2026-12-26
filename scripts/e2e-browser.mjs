@@ -208,6 +208,45 @@ try {
   const hasMaskedEmail = await waitUntil(async () => (await page.locator("body").innerText()).includes("***@"), UI_TIMEOUT_MS);
   check("customer page masks customer emails in the browser", hasMaskedEmail);
 
+  // 5b. Crawl every remaining admin route as an authenticated ADMIN.
+  const errorBoundaryPattern = /Application error|Unhandled Runtime Error|This page could not be found/i;
+  async function checkRoute(targetPage, path, label, errors) {
+    const before = errors.length;
+    const response = await targetPage.goto(`${WEB}${path}`, { waitUntil: "domcontentloaded" });
+    await sleep(1200);
+    const text = await targetPage.locator("body").innerText();
+    const routeErrors = errors.slice(before);
+    const ok =
+      response?.status() === 200 &&
+      !errorBoundaryPattern.test(text.slice(0, 2000)) &&
+      routeErrors.length === 0 &&
+      text.trim().length > 80;
+    check(label, ok, `status=${response?.status()} errors=${routeErrors.join(" | ").slice(0, 160)}`);
+  }
+
+  const remainingAdminPaths = [
+    "/admin",
+    "/admin/catalog",
+    "/admin/marketing",
+    "/admin/seo",
+    "/admin/referrals",
+    "/admin/reviews",
+    "/admin/analytics",
+    "/admin/finance",
+    "/admin/finance/owner",
+    "/admin/fees",
+    "/admin/sellers",
+    "/admin/cms",
+    "/admin/assistant",
+    "/admin/feature-flags",
+    "/admin/dealers",
+    "/admin/trade-in",
+    "/admin/operations",
+  ];
+  for (const path of remainingAdminPaths) {
+    await checkRoute(page, path, `admin route ${path} renders without runtime error`, pageErrors);
+  }
+
   // 6. Storefront finance calculator performs a live simulation.
   await page.goto(`${WEB}/finance`, { waitUntil: "domcontentloaded" });
   await page.getByRole("heading", { name: /Ước Tính Vay Mua Xe Trả Góp/ }).first().waitFor({ timeout: UI_TIMEOUT_MS });
@@ -228,6 +267,62 @@ try {
   await page.getByText("TỔNG CHI PHÍ LĂN BÁNH DỰ KIẾN:").first().waitFor({ timeout: UI_TIMEOUT_MS });
   const onRoadBody = await page.locator("body").innerText();
   check("storefront on-road shows province fee catalog and calculated total", onRoadBody.includes("Lệ phí trước bạ"));
+
+  // 7b. Public storefront routes render without runtime errors (logged-out context).
+  const publicContext = await browser.newContext({ viewport: { width: 1366, height: 900 }, locale: "vi-VN" });
+  const publicPage = await publicContext.newPage();
+  publicPage.setDefaultTimeout(UI_TIMEOUT_MS);
+  publicPage.setDefaultNavigationTimeout(UI_TIMEOUT_MS);
+  const publicErrors = [];
+  publicPage.on("pageerror", (err) => publicErrors.push(err.message));
+  const publicPaths = [
+    "/",
+    "/vehicles",
+    "/vehicles/lv-sedan-s8",
+    "/cms",
+    "/cms/chinh-sach-bao-hanh",
+    "/compare",
+    "/charging",
+    "/services",
+    "/dealers",
+    "/trade-in",
+    "/service",
+    "/recommend",
+  ];
+  for (const path of publicPaths) {
+    await checkRoute(publicPage, path, `storefront route ${path} renders without runtime error`, publicErrors);
+  }
+  await publicContext.close();
+
+  // 7c. Seller portal login + every seller route renders without runtime errors.
+  const sellerContext = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: "vi-VN" });
+  const sellerPage = await sellerContext.newPage();
+  sellerPage.setDefaultTimeout(UI_TIMEOUT_MS);
+  sellerPage.setDefaultNavigationTimeout(UI_TIMEOUT_MS);
+  const sellerErrors = [];
+  sellerPage.on("pageerror", (err) => sellerErrors.push(err.message));
+  await sellerPage.goto(`${WEB}/login?next=${encodeURIComponent("/seller")}`, { waitUntil: "domcontentloaded" });
+  await sellerPage.locator("#login-email").fill("seller@autonova.local");
+  await sellerPage.locator("#login-password").fill("Seller123!");
+  await sellerPage.getByRole("button", { name: "Đăng nhập ngay" }).click();
+  await sellerPage.waitForURL((url) => url.pathname === "/seller", { timeout: UI_TIMEOUT_MS });
+  await waitUntil(
+    async () => (await sellerPage.locator("body").innerText()).includes("Trung tâm Chỉ số Bán hàng"),
+    UI_TIMEOUT_MS,
+  );
+  check("seller login via UI lands on /seller", sellerPage.url().endsWith("/seller"), sellerPage.url());
+  for (const path of [
+    "/seller",
+    "/seller/orders",
+    "/seller/inventory",
+    "/seller/payouts",
+    "/seller/service",
+    "/seller/stats",
+    "/seller/trade-in",
+  ]) {
+    await checkRoute(sellerPage, path, `seller route ${path} renders without runtime error`, sellerErrors);
+  }
+  await sellerContext.close();
 
   // 8. Mobile viewport storefront smoke.
   const mobileContext = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: "vi-VN" });
