@@ -343,18 +343,32 @@ try {
   sellerPage.setDefaultNavigationTimeout(UI_TIMEOUT_MS);
   const sellerErrors = [];
   sellerPage.on("pageerror", (err) => sellerErrors.push(err.message));
-  await sellerPage.goto(`${WEB}/login?next=${encodeURIComponent("/seller")}`, { waitUntil: "domcontentloaded" });
-  // `next dev` serves the SSR shell before the page is interactive, so the first
-  // click can land on a not-yet-hydrated form and do nothing (observed as a
-  // 90 s waitForURL timeout in CI). Click, and retry while the page is still on
-  // /login: after hydration the same click submits the form.
+  sellerPage.on("response", (res) => {
+    if (res.url().includes("/auth/login")) console.log(`INFO  seller login POST ${res.status()}`);
+  });
+  // `next dev` serves the SSR shell before the page is interactive, so a click
+  // can land on a not-yet-hydrated form and do nothing. Re-load the page with
+  // its `next` parameter on every attempt (a client-side navigation can drop the
+  // query), click, and require /seller within a bounded window. On failure print
+  // what the form actually shows so the next run is diagnosable.
   const sellerLoginButton = sellerPage.getByRole("button", { name: "Đăng nhập ngay" });
-  await sellerPage.locator("#login-email").fill("seller@autonova.local");
-  await sellerPage.locator("#login-password").fill("Seller123!");
   let sellerLoggedIn = false;
-  for (let attempt = 0; attempt < 4 && !sellerLoggedIn; attempt++) {
+  for (let attempt = 1; attempt <= 4 && !sellerLoggedIn; attempt++) {
+    await sellerPage.goto(`${WEB}/login?next=${encodeURIComponent("/seller")}`, { waitUntil: "domcontentloaded" });
+    await sellerPage.locator("#login-email").fill("seller@autonova.local");
+    await sellerPage.locator("#login-password").fill("Seller123!");
     await sellerLoginButton.click();
-    sellerLoggedIn = await waitUntil(async () => new URL(sellerPage.url()).pathname === "/seller", 10_000).catch(() => false);
+    sellerLoggedIn = await waitUntil(async () => new URL(sellerPage.url()).pathname === "/seller", 12_000).catch(() => false);
+    if (!sellerLoggedIn) {
+      const shown = await sellerPage
+        .evaluate(() => {
+          const alertEl = document.querySelector('[role="alert"]');
+          const body = document.body.innerText.replace(/\n+/g, " | ").slice(0, 220);
+          return `${alertEl?.textContent?.trim() ?? "no alert"} :: ${body}`;
+        })
+        .catch(() => "unavailable");
+      console.log(`INFO  seller login attempt ${attempt} failed at ${sellerPage.url()} :: ${shown}`);
+    }
   }
   if (!sellerLoggedIn) {
     throw new Error(`seller UI login never reached /seller (still at ${sellerPage.url()})`);
