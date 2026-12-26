@@ -344,9 +344,21 @@ try {
   const sellerErrors = [];
   sellerPage.on("pageerror", (err) => sellerErrors.push(err.message));
   await sellerPage.goto(`${WEB}/login?next=${encodeURIComponent("/seller")}`, { waitUntil: "domcontentloaded" });
+  // `next dev` serves the SSR shell before the page is interactive, so the first
+  // click can land on a not-yet-hydrated form and do nothing (observed as a
+  // 90 s waitForURL timeout in CI). Click, and retry while the page is still on
+  // /login: after hydration the same click submits the form.
+  const sellerLoginButton = sellerPage.getByRole("button", { name: "Đăng nhập ngay" });
   await sellerPage.locator("#login-email").fill("seller@autonova.local");
   await sellerPage.locator("#login-password").fill("Seller123!");
-  await sellerPage.getByRole("button", { name: "Đăng nhập ngay" }).click();
+  let sellerLoggedIn = false;
+  for (let attempt = 0; attempt < 4 && !sellerLoggedIn; attempt++) {
+    await sellerLoginButton.click();
+    sellerLoggedIn = await waitUntil(async () => new URL(sellerPage.url()).pathname === "/seller", 10_000).catch(() => false);
+  }
+  if (!sellerLoggedIn) {
+    throw new Error(`seller UI login never reached /seller (still at ${sellerPage.url()})`);
+  }
   await sellerPage.waitForURL((url) => url.pathname === "/seller", { timeout: UI_TIMEOUT_MS });
   await waitUntil(
     async () => (await sellerPage.locator("body").innerText()).includes("Trung tâm Chỉ số Bán hàng"),
