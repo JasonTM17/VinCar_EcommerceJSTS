@@ -243,7 +243,7 @@ export class RoleConsultService {
       const cleaned = stripControl(raw);
       if (cleaned) {
         const aligned = alignLlmCitations(cleaned, promptCitations);
-        if (aligned.content.length > 0) {
+        if (aligned.content.length > 0 && (aligned.citations.length > 0 || !aligned.strippedAny)) {
           return { answer: aligned.content, mode: 'llm' as const, citations: aligned.citations };
         }
       }

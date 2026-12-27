@@ -1,6 +1,9 @@
 import { Controller, ForbiddenException, Get, Header, Query, UseGuards } from '@nestjs/common';
 import { AuthGuard } from '../auth/auth.guard';
+import { Roles } from '../auth/roles.decorator';
+import { RolesGuard } from '../auth/roles.guard';
 import { CurrentUser } from '../auth/current-user.decorator';
+import { UTF8_BOM } from '../common/csv';
 import {
   buildPromotionPerformanceCsv,
   PromotionAnalyticsService,
@@ -12,7 +15,8 @@ interface AdminUser {
 }
 
 @Controller('admin')
-@UseGuards(AuthGuard)
+@UseGuards(AuthGuard, RolesGuard)
+@Roles('ADMIN')
 export class PromotionAnalyticsController {
   constructor(private readonly promotionAnalytics: PromotionAnalyticsService) {}
 
@@ -44,6 +48,6 @@ export class PromotionAnalyticsController {
     this.requireAdmin(user);
     const window = resolvePromotionAnalyticsWindow({ from, to });
     const report = await this.promotionAnalytics.performance(window);
-    return buildPromotionPerformanceCsv(report);
+    return `${UTF8_BOM}${buildPromotionPerformanceCsv(report)}`;
   }
 }

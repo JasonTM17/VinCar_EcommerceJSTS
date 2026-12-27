@@ -210,8 +210,9 @@ export class OrdersService {
    * SELLER/DEALER_MANAGER are pinned server-side, while ADMIN must name the
    * showroom explicitly. The conditional UPDATE carries both the dealer and
    * the required source status, so a replay or concurrent transition cannot
-   * write a second audit row or customer notification. Delivery intentionally
-   * touches no payment, settlement, reservation, or vehicle-unit rows.
+   * write a second audit row or customer notification. Delivery deliberately
+   * touches no payment or settlement rows; it claims the order and flips the
+   * allocated vehicle unit to SOLD so the car leaves the active fleet.
    */
   async deliver(user: { sub: string; role: string }, id: string, dealerIdQuery?: string, note?: string) {
     const scopedDealerId = await resolveDealerId(this.prisma, user, dealerIdQuery);
@@ -232,13 +233,29 @@ export class OrdersService {
       });
       if (claimed.count === 0) throw new BadRequestException('Order state changed; refresh and retry');
 
+      // The physical unit leaves the active fleet at handover. Without this the
+      // unit stays ALLOCATED forever and inventory keeps counting a car the
+      // customer already owns (and `byStatus.SOLD` never moves).
+      const reservation = await tx.inventoryReservation.findUnique({
+        where: { orderId: id },
+        select: { vehicleUnitId: true },
+      });
+      const vehicleUnitId = reservation?.vehicleUnitId ?? null;
+      if (vehicleUnitId) {
+        const sold = await tx.vehicleUnit.updateMany({
+          where: { id: vehicleUnitId, status: 'ALLOCATED' },
+          data: { status: 'SOLD' },
+        });
+        if (sold.count === 0) throw new BadRequestException('Vehicle unit is no longer ALLOCATED; cannot mark it sold');
+      }
+
       const deliveryNote = note?.trim() ? note.trim() : null;
       await this.audit.record(tx, {
         actorId: user.sub,
         action: 'ORDER_DELIVERED',
         resource: 'Order',
         resourceId: id,
-        meta: { orderId: id, dealerId: scopedDealerId, from: 'ALLOCATED', to: 'DELIVERED', note: deliveryNote },
+        meta: { orderId: id, dealerId: scopedDealerId, from: 'ALLOCATED', to: 'DELIVERED', vehicleUnitId, note: deliveryNote },
       });
       await this.notifications.notify(
         order.userId,
@@ -269,6 +286,9 @@ export class OrdersService {
    */
   async cancel(userId: string, role: string, id: string, reason?: string) {
     return this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+      // Lock the Order row first so concurrent webhook/mock captures and expiry
+      // sweeps serialize cleanly and order.payments is always fresh.
+      await tx.$queryRaw`SELECT "id" FROM "Order" WHERE "id" = ${id} FOR UPDATE`;
       const order = await tx.order.findUnique({ where: { id }, include: { payments: true } });
       if (!order) throw new NotFoundException('Order not found');
       if (order.userId !== userId && !ADMIN_ROLES.includes(role)) throw new ForbiddenException('Not your order');
@@ -293,10 +313,14 @@ export class OrdersService {
       if (paid) {
         const existing = await tx.refund.findFirst({ where: { orderId: order.id } });
         if (!existing) {
-          const refund = await tx.refund.create({
-            data: { orderId: order.id, amountVnd: paid.amountVnd, reason: reason ?? 'Customer cancellation', status: 'REQUESTED' },
-          });
-          refundVnd = refund.amountVnd;
+          try {
+            const refund = await tx.refund.create({
+              data: { orderId: order.id, amountVnd: paid.amountVnd, reason: reason ?? 'Customer cancellation', status: 'REQUESTED' },
+            });
+            refundVnd = refund.amountVnd;
+          } catch (error) {
+            if (!(error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002')) throw error;
+          }
         }
         await tx.payment.update({ where: { id: paid.id }, data: { status: 'REFUND_PENDING' } });
       }

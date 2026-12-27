@@ -457,7 +457,9 @@ describe('PromotionAnalyticsController', () => {
     const report = minimalReport();
     performance.mockResolvedValue(report);
     const csv = await controller.performanceCsv({ role: 'ADMIN' }, '2026-01-01', '2026-01-31');
-    expect(csv.startsWith('section,key,label,quotes,converted,orders,rate_bps,discount_vnd,gmv_vnd,extra\n')).toBe(true);
+    expect(
+      csv.startsWith('\uFEFFsection,key,label,quotes,converted,orders,rate_bps,discount_vnd,gmv_vnd,extra\n'),
+    ).toBe(true);
     expect(performance).toHaveBeenCalledWith(
       expect.objectContaining({
         fromIso: '2026-01-01T00:00:00.000Z',

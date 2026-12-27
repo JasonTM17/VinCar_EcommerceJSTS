@@ -9,7 +9,12 @@ function makeService(tx: Record<string, any>) {
   const audit = { record: jest.fn().mockResolvedValue(undefined) };
   const settlement = { accrueForOrder: jest.fn().mockResolvedValue(undefined), reverseForOrder: jest.fn() };
   const referrals = { qualifyForOrder: jest.fn().mockResolvedValue({ qualified: false }) };
-  const prisma = { $transaction: jest.fn(async (cb: (tx: unknown) => unknown) => cb(tx)) } as unknown as PrismaService;
+  const prisma = {
+    $transaction: jest.fn(async (cb: (tx: unknown) => unknown) => {
+      if (tx && !('$queryRaw' in tx)) tx.$queryRaw = jest.fn().mockResolvedValue([]);
+      return cb(tx);
+    }),
+  } as unknown as PrismaService;
   const svc = new PaymentsService(prisma, notifications as never, audit as never, settlement as never, referrals as never);
   return { svc, prisma, notifications, audit, settlement, referrals };
 }

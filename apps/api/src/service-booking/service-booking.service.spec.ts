@@ -239,19 +239,29 @@ describe('ServiceBookingService booking transaction', () => {
     const { service, tx, audit } = makeService();
     arrangeBookable(tx);
     tx.serviceAppointment.findUnique.mockResolvedValue({ id: 'old-booking', status: 'CANCELLED' });
-    tx.serviceAppointment.update.mockImplementation(async (args: { data: Record<string, unknown> }) => ({ id: 'old-booking', ...args.data }));
+    tx.serviceAppointment.updateMany.mockResolvedValue({ count: 1 });
+    tx.serviceAppointment.findUniqueOrThrow.mockResolvedValue({ id: 'old-booking', status: 'BOOKED' });
 
     const booking = await service.book('customer-1', bookingInput);
 
     expect(booking).toEqual(expect.objectContaining({ id: 'old-booking', status: 'BOOKED' }));
-    expect(tx.serviceAppointment.update).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: { id: 'old-booking' },
-        data: expect.objectContaining({ status: 'BOOKED', serviceType: 'MAINTENANCE', vehiclePlate: '30A-123.45' }),
-      }),
-    );
+    expect(tx.serviceAppointment.updateMany).toHaveBeenCalledWith({
+      where: { id: 'old-booking', status: 'CANCELLED' },
+      data: expect.objectContaining({ status: 'BOOKED', serviceType: 'MAINTENANCE', vehiclePlate: '30A-123.45' }),
+    });
     expect(tx.serviceAppointment.create).not.toHaveBeenCalled();
     expect(audit.record).toHaveBeenCalledWith(tx, expect.objectContaining({ action: 'SERVICE_BOOKING_BOOKED', meta: expect.objectContaining({ rebooked: true }) }));
+  });
+
+  it('aborts service reactivation when a concurrent rebook wins the CANCELLED claim', async () => {
+    const { service, tx, audit } = makeService();
+    arrangeBookable(tx);
+    tx.serviceAppointment.findUnique.mockResolvedValue({ id: 'old-booking', status: 'CANCELLED' });
+    tx.serviceAppointment.updateMany.mockResolvedValue({ count: 0 });
+
+    await expect(service.book('customer-1', bookingInput)).rejects.toThrow(SERVICE_BOOKING_ERRORS.duplicate);
+    expect(tx.serviceAppointment.findUniqueOrThrow).not.toHaveBeenCalled();
+    expect(audit.record).not.toHaveBeenCalled();
   });
 });
 
@@ -311,6 +321,60 @@ describe('ServiceBookingService cancellation', () => {
     arrangeBooking(tx, { status });
 
     await expect(service.cancel('customer-1', 'booking-1')).rejects.toThrow(SERVICE_BOOKING_ERRORS.notCancellable);
+    expect(tx.$executeRaw).not.toHaveBeenCalled();
+  });
+
+  it('lets staff cancel a booking past its start time, with a mandatory audited reason', async () => {
+    const { service, tx, audit, notifications } = makeService();
+    arrangeBooking(tx, { status: 'CONFIRMED', scheduledAt: new Date(Date.now() - 3 * 60 * 60 * 1000), dealerId: 'dealer-1', vehiclePlate: '30A-123.45' });
+    tx.serviceAppointment.updateMany.mockResolvedValue({ count: 1 });
+    tx.$executeRaw.mockResolvedValue(1);
+    tx.serviceAppointment.findUniqueOrThrow.mockResolvedValue({ id: 'booking-1', status: 'CANCELLED' });
+
+    await service.cancelByStaff({ sub: 'admin-1', role: 'ADMIN' } as never, 'booking-1', '  Đại lý đóng cửa bảo dưỡng  ' , 'dealer-1');
+
+    // No scheduledAt cut-off (unlike the customer path), the status claim still applies.
+    expect(tx.serviceAppointment.updateMany).toHaveBeenCalledWith({
+      where: { id: 'booking-1', dealerId: 'dealer-1', status: { in: ['BOOKED', 'CONFIRMED'] } },
+      data: { status: 'CANCELLED' },
+    });
+    expect(tx.$executeRaw).toHaveBeenCalledTimes(1);
+    expect(audit.record).toHaveBeenCalledWith(
+      tx,
+      expect.objectContaining({
+        actorId: 'admin-1',
+        action: 'SERVICE_BOOKING_CANCELLED_BY_STAFF',
+        meta: expect.objectContaining({ previousStatus: 'CONFIRMED', reason: 'Đại lý đóng cửa bảo dưỡng', dealerId: 'dealer-1' }),
+      }),
+    );
+    expect(notifications.notify).toHaveBeenCalledWith(
+      'customer-1',
+      'SERVICE_CANCELLED',
+      expect.any(String),
+      expect.stringContaining('Đại lý đóng cửa bảo dưỡng'),
+      '/me?tab=service',
+      tx,
+    );
+  });
+
+  it('refuses a staff cancellation without a reason and never touches the booking', async () => {
+    const { service, tx } = makeService();
+    arrangeBooking(tx, { dealerId: 'dealer-1' });
+    for (const reason of ['', '   ', 'ab']) {
+      await expect(
+        service.cancelByStaff({ sub: 'admin-1', role: 'ADMIN' } as never, 'booking-1', reason, 'dealer-1'),
+      ).rejects.toThrow(SERVICE_BOOKING_ERRORS.reasonRequired);
+    }
+    expect(tx.serviceAppointment.updateMany).not.toHaveBeenCalled();
+    expect(tx.$executeRaw).not.toHaveBeenCalled();
+  });
+
+  it('refuses staff cancellation for a terminal/in-service booking of another dealer', async () => {
+    const { service, tx } = makeService();
+    arrangeBooking(tx, { status: 'COMPLETED', dealerId: 'dealer-2' });
+    await expect(
+      service.cancelByStaff({ sub: 'admin-1', role: 'ADMIN' } as never, 'booking-1', 'Đóng cửa', 'dealer-1'),
+    ).rejects.toThrow(SERVICE_BOOKING_ERRORS.outOfScope);
     expect(tx.$executeRaw).not.toHaveBeenCalled();
   });
 

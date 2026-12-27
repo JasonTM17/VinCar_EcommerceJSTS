@@ -1,5 +1,7 @@
 import { Body, Controller, ForbiddenException, Get, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import { AuthGuard } from '../auth/auth.guard';
+import { Roles } from '../auth/roles.decorator';
+import { RolesGuard } from '../auth/roles.guard';
 import { CurrentUser } from '../auth/current-user.decorator';
 import {
   AddCampaignSpendDto,
@@ -9,13 +11,15 @@ import {
   RecordCampaignEventDto,
   UpdateBannerDto,
   UpdateBannerStatusDto,
+  UpdateCampaignDto,
   UpdateCampaignStatusDto,
   UpdateCouponStatusDto,
 } from './dto';
 import { MarketingService } from './marketing.service';
 
 @Controller()
-@UseGuards(AuthGuard)
+@UseGuards(AuthGuard, RolesGuard)
+@Roles('ADMIN')
 export class MarketingAdminController {
   constructor(private readonly marketing: MarketingService) {}
 
@@ -60,6 +64,12 @@ export class MarketingAdminController {
     return this.marketing.createCampaign(dto, user.sub);
   }
 
+  @Patch('admin/campaigns/:id')
+  updateCampaign(@CurrentUser() user: { sub: string; role: string }, @Param('id') id: string, @Body() dto: UpdateCampaignDto) {
+    this.requireAdmin(user);
+    return this.marketing.updateCampaign(id, dto, user.sub);
+  }
+
   @Patch('admin/campaigns/:id/status')
   setCampaignStatus(@CurrentUser() user: { sub: string; role: string }, @Param('id') id: string, @Body() dto: UpdateCampaignStatusDto) {
     this.requireAdmin(user);
@@ -73,9 +83,9 @@ export class MarketingAdminController {
   }
 
   @Post('admin/campaigns/:id/events')
-  recordEvents(@CurrentUser() user: { role: string }, @Param('id') id: string, @Body() dto: RecordCampaignEventDto) {
+  recordEvents(@CurrentUser() user: { sub: string; role: string }, @Param('id') id: string, @Body() dto: RecordCampaignEventDto) {
     this.requireAdmin(user);
-    return this.marketing.recordCampaignEvents(id, dto);
+    return this.marketing.recordCampaignEvents(id, dto, user.sub);
   }
 
   @Get('admin/newsletter/subscribers')

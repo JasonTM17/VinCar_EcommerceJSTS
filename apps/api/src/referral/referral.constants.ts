@@ -23,4 +23,5 @@ export const REFERRAL_ERRORS = {
   statusInvalid: 'REFERRAL_STATUS_INVALID: Trạng thái lọc giới thiệu không hợp lệ.',
   notFound: 'REFERRAL_NOT_FOUND: Không tìm thấy lượt giới thiệu.',
   notQualified: 'REFERRAL_NOT_QUALIFIED: Chỉ lượt giới thiệu đã đủ điều kiện (QUALIFIED) mới có thể đánh dấu đã thưởng.',
+  fulfilmentRefRequired: 'REFERRAL_FULFILMENT_REF_INVALID: Cần ghi mã chứng từ đã chi thưởng (3-120 ký tự).',
 } as const;

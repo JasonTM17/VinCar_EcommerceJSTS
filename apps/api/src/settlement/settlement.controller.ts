@@ -1,6 +1,8 @@
 import { Body, Controller, ForbiddenException, Get, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import { IsIn } from 'class-validator';
 import { AuthGuard } from '../auth/auth.guard';
+import { Roles } from '../auth/roles.decorator';
+import { RolesGuard } from '../auth/roles.guard';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { AdjustLedgerDto, CreateCommissionRuleDto, CreatePayoutDto, RejectPayoutDto } from './dto';
 import { SettlementService } from './settlement.service';
@@ -17,7 +19,8 @@ interface AdminUser {
 }
 
 @Controller()
-@UseGuards(AuthGuard)
+@UseGuards(AuthGuard, RolesGuard)
+@Roles('ADMIN')
 export class SettlementController {
   constructor(private readonly settlement: SettlementService) {}
 

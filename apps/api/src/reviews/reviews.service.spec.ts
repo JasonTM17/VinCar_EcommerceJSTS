@@ -49,8 +49,9 @@ function makeService() {
     $transaction: jest.fn((callback: (txArg: typeof tx) => unknown) => callback(tx)),
   } as unknown as PrismaService;
   const audit = { record: jest.fn().mockResolvedValue(undefined) };
-  const service = new ReviewsService(prisma, audit as never);
-  return { service, prisma, tx, audit };
+  const notifications = { notify: jest.fn().mockResolvedValue({}) };
+  const service = new ReviewsService(prisma, audit as never, notifications as never);
+  return { service, prisma, tx, audit, notifications };
 }
 
 async function captureError(promise: Promise<unknown>) {
@@ -557,16 +558,16 @@ describe('ReviewsService owner edit and delete isolation', () => {
 
 describe('ReviewsService admin moderation', () => {
   function arrangeModeration(tx: ReturnType<typeof makeService>['tx'], status: string, claimCount = 1) {
-    tx.vehicleReview.findUnique.mockResolvedValue({ id: REVIEW_ID, status, vehicleModelId: MODEL_ID });
+    tx.vehicleReview.findUnique.mockResolvedValue({ id: REVIEW_ID, status, vehicleModelId: MODEL_ID, userId: CUSTOMER.sub });
     tx.vehicleReview.updateMany.mockResolvedValue({ count: claimCount });
     tx.vehicleReview.findUniqueOrThrow.mockImplementation(async () => reviewRow({ status: status === 'PUBLISHED' ? 'HIDDEN' : 'PUBLISHED' }));
   }
 
   it('hides a PUBLISHED review through one conditional transition and writes REVIEW_HIDDEN audit', async () => {
-    const { service, tx, audit } = makeService();
+    const { service, tx, audit, notifications } = makeService();
     arrangeModeration(tx, 'PUBLISHED');
 
-    const result = await service.hideForAdmin(ADMIN, REVIEW_ID);
+    const result = await service.hideForAdmin(ADMIN, REVIEW_ID, '  Nội dung quảng cáo  ');
 
     expect(tx.vehicleReview.updateMany).toHaveBeenCalledWith({ where: { id: REVIEW_ID, status: 'PUBLISHED' }, data: { status: 'HIDDEN' } });
     expect(result).toEqual(expect.objectContaining({ id: REVIEW_ID, status: 'HIDDEN' }));
@@ -578,9 +579,29 @@ describe('ReviewsService admin moderation', () => {
         action: 'REVIEW_HIDDEN',
         resource: 'VehicleReview',
         resourceId: REVIEW_ID,
-        meta: { vehicleModelId: MODEL_ID, from: 'PUBLISHED', to: 'HIDDEN' },
+        meta: { vehicleModelId: MODEL_ID, from: 'PUBLISHED', to: 'HIDDEN', reason: 'Nội dung quảng cáo' },
       }),
     );
+    // The author learns why their review disappeared.
+    expect(notifications.notify).toHaveBeenCalledWith(
+      CUSTOMER.sub,
+      'REVIEW_HIDDEN',
+      expect.any(String),
+      expect.stringContaining('Nội dung quảng cáo'),
+      '/me?tab=reviews',
+      tx,
+    );
+  });
+
+  it('refuses to hide a review without an operator reason', async () => {
+    const { service, tx } = makeService();
+    arrangeModeration(tx, 'PUBLISHED');
+    for (const reason of ['', '   ', 'ab']) {
+      const error = await captureError(service.hideForAdmin(ADMIN, REVIEW_ID, reason));
+      expect(error).toBeInstanceOf(BadRequestException);
+      expect((error as Error).message).toBe(REVIEW_ERRORS.reasonRequired);
+    }
+    expect(tx.vehicleReview.updateMany).not.toHaveBeenCalled();
   });
 
   it('publishes a HIDDEN review through one conditional transition and writes REVIEW_PUBLISHED audit', async () => {
@@ -600,7 +621,7 @@ describe('ReviewsService admin moderation', () => {
   it.each(['CUSTOMER', 'SELLER', 'DEALER_MANAGER'])('fails closed for moderation role %s before querying', async (role) => {
     const { service, prisma, tx } = makeService();
 
-    const error = await captureError(service.hideForAdmin({ ...ADMIN, role }, REVIEW_ID));
+    const error = await captureError(service.hideForAdmin({ ...ADMIN, role }, REVIEW_ID, 'Lý do hợp lệ'));
 
     expect(error).toBeInstanceOf(ForbiddenException);
     expect((error as Error).message).toBe(REVIEW_ERRORS.forbidden);
@@ -615,7 +636,7 @@ describe('ReviewsService admin moderation', () => {
     const { service, tx, audit } = makeService();
     arrangeModeration(tx, status);
 
-    const error = await captureError(operation === 'hide' ? service.hideForAdmin(ADMIN, REVIEW_ID) : service.publishForAdmin(ADMIN, REVIEW_ID));
+    const error = await captureError(operation === 'hide' ? service.hideForAdmin(ADMIN, REVIEW_ID, 'Lý do hợp lệ') : service.publishForAdmin(ADMIN, REVIEW_ID));
 
     expect(error).toBeInstanceOf(ConflictException);
     expect((error as Error).message).toBe(REVIEW_ERRORS.invalidState);
@@ -627,7 +648,7 @@ describe('ReviewsService admin moderation', () => {
     const { service, tx, audit } = makeService();
     arrangeModeration(tx, 'PUBLISHED', 0);
 
-    const error = await captureError(service.hideForAdmin(ADMIN, REVIEW_ID));
+    const error = await captureError(service.hideForAdmin(ADMIN, REVIEW_ID, 'Lý do hợp lệ'));
 
     expect(error).toBeInstanceOf(ConflictException);
     expect((error as Error).message).toBe(REVIEW_ERRORS.invalidState);
@@ -639,7 +660,7 @@ describe('ReviewsService admin moderation', () => {
     const { service, tx } = makeService();
     tx.vehicleReview.findUnique.mockResolvedValue(null);
 
-    const error = await captureError(service.hideForAdmin(ADMIN, 'missing'));
+    const error = await captureError(service.hideForAdmin(ADMIN, 'missing', 'Lý do hợp lệ'));
 
     expect(error).toBeInstanceOf(NotFoundException);
     expect((error as Error).message).toBe(REVIEW_ERRORS.notFound);

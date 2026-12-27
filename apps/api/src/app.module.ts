@@ -2,7 +2,7 @@ import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { APP_GUARD } from '@nestjs/core';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
-import { PrismaService } from './prisma/prisma.service';
+import { PrismaModule } from './prisma/prisma.module';
 import { HealthController } from './health/health.controller';
 import { AuthModule } from './auth/auth.module';
 import { CatalogModule } from './catalog/catalog.module';
@@ -42,6 +42,7 @@ import { RedisThrottlerStorage } from './common/redis-throttler.storage';
 @Module({
   imports: [
     ConfigModule.forRoot({ isGlobal: true }),
+    PrismaModule,
     RedisModule,
     // Generous global ceiling; credential endpoints carry a much tighter limit.
     // Redis storage shares the counters across replicas and falls back to the
@@ -86,6 +87,6 @@ import { RedisThrottlerStorage } from './common/redis-throttler.storage';
     AdminModule,
   ],
   controllers: [HealthController],
-  providers: [PrismaService, MaintenanceService, { provide: APP_GUARD, useClass: ThrottlerGuard }],
+  providers: [MaintenanceService, { provide: APP_GUARD, useClass: ThrottlerGuard }],
 })
 export class AppModule {}

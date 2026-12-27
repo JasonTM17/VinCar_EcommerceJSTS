@@ -220,8 +220,12 @@ export class ReferralService {
    * QUALIFIED -> REWARDED manual fulfilment edge. The conditional update is
    * single-shot (a replayed/racing request gets a 400, never a second reward),
    * the audit row and both notifications commit in the same transaction.
+   * `fulfilmentRef` is the operator's proof of the off-system credit and is
+   * mandatory: it is what lets finance reconcile or reverse this promise.
    */
-  async markRewarded(actorId: string, id: string) {
+  async markRewarded(actorId: string, id: string, fulfilmentRef: string) {
+    const ref = typeof fulfilmentRef === 'string' ? fulfilmentRef.trim() : '';
+    if (ref.length < 3 || ref.length > 120) throw new BadRequestException(REFERRAL_ERRORS.fulfilmentRefRequired);
     return this.prisma.$transaction(async (tx) => {
       const existing = await tx.referral.findUnique({
         where: { id },
@@ -256,6 +260,7 @@ export class ReferralService {
           rewardPerSide: true,
           totalRewardVnd: (rewardVnd * 2n).toString(),
           rewardedAt: rewardedAt.toISOString(),
+          fulfilmentRef: ref,
         },
       });
       const reward = formatVndVi(rewardVnd);
@@ -285,6 +290,7 @@ export class ReferralService {
         status: updated.status,
         rewardVnd: updated.rewardVnd.toString(),
         rewardedAt: updated.rewardedAt,
+        fulfilmentRef: ref,
       };
     });
   }
@@ -403,11 +409,13 @@ export class ReferralService {
    * Cancellation always propagates to the referral in the same order transaction.
    * rewardVnd is retained as historical evidence of the promise amount; only a
    * non-CANCELLED operational status represents a still-fulfillable promise.
+   * A referral that was already REWARDED is flagged in the audit row: the credit
+   * was issued off-system, so finance must claw it back by hand.
    */
   async cancelForOrder(tx: Prisma.TransactionClient, orderId: string, reason?: string, actorId?: string | null) {
     const referral = await tx.referral.findUnique({
       where: { orderId },
-      select: { id: true, status: true, code: true, refereeUserId: true },
+      select: { id: true, status: true, code: true, rewardVnd: true, refereeUserId: true },
     });
     if (!referral || referral.status === 'CANCELLED') return { cancelled: false as const };
 
@@ -417,12 +425,22 @@ export class ReferralService {
     });
     if (claimed.count === 0) return { cancelled: false as const };
 
+    const wasRewarded = referral.status === 'REWARDED';
     await this.audit.record(tx, {
       actorId: actorId ?? null,
       action: 'REFERRAL_CANCELLED',
       resource: 'Referral',
       resourceId: referral.id,
-      meta: { orderId, code: referral.code, previousStatus: referral.status, reason: reason ?? null },
+      meta: {
+        orderId,
+        code: referral.code,
+        previousStatus: referral.status,
+        reason: reason ?? null,
+        // A rewarded row already paid out off-system: finance needs the amount
+        // and the explicit clawback signal, not just "cancelled".
+        rewardClawbackRequired: wasRewarded,
+        ...(wasRewarded ? { clawbackVnd: (referral.rewardVnd * 2n).toString() } : {}),
+      },
     });
     return { cancelled: true as const, referralId: referral.id };
   }

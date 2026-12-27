@@ -335,9 +335,9 @@ describe('buildServiceOpsOverview pure aggregation', () => {
     expect(boundary.summary.slotCapacity.utilizationBps).toBe(3000);
   });
 
-  it('maps allowed actions to the single legal forward edge', () => {
-    expect(allowedServiceActions('BOOKED')).toEqual(['confirm']);
-    expect(allowedServiceActions('CONFIRMED')).toEqual(['start']);
+  it('maps allowed actions to the legal forward edge plus staff cancellation', () => {
+    expect(allowedServiceActions('BOOKED')).toEqual(['confirm', 'cancel']);
+    expect(allowedServiceActions('CONFIRMED')).toEqual(['start', 'cancel']);
     expect(allowedServiceActions('IN_SERVICE')).toEqual(['complete']);
     expect(allowedServiceActions('COMPLETED')).toEqual([]);
     expect(allowedServiceActions('CANCELLED')).toEqual([]);
@@ -611,7 +611,7 @@ describe('AdminServiceOpsService queries and mutations', () => {
       slot: { date: '2026-06-16T00:00:00.000Z', startTime: '09:00' },
       createdAt: '2026-06-10T01:00:00.000Z',
       updatedAt: '2026-06-10T02:00:00.000Z',
-      allowedActions: ['confirm'],
+      allowedActions: ['confirm', 'cancel'],
     });
     expect(result.data[0]).not.toHaveProperty('customerEmail');
     expect(result.data[1].allowedActions).toEqual([]);

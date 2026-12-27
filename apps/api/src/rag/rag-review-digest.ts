@@ -147,7 +147,7 @@ export function redactQuote(text: string): string {
   return text
     .replace(/\s+/g, ' ')
     .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/giu, '[liên hệ riêng]')
-    .replace(/(?:\+84|0)(?:\s|\.|-)?\d{2,3}(?:\s|\.|-)?\d{2,3}(?:\s|\.|-)?\d{2,4}/g, '[liên hệ riêng]')
+    .replace(/(?<!\d)(?:\+84|0)(?:[1-9]\d{1,2})(?:[\s.-]?\d{2,3}){2,3}(?!\d)/g, '[liên hệ riêng]')
     .trim();
 }
 

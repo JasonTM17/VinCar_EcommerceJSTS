@@ -12,10 +12,18 @@ import { emailConfigurationProblems, emailConfigurationWarnings } from '@autonov
  * opts in explicitly via NODE_ENV=development (see .env.example).
  */
 
-const INSECURE_DEFAULTS: Record<string, string> = {
-  JWT_SECRET: 'dev-secret',
-  PAYMENT_WEBHOOK_SECRET: 'mock-secret',
+const INSECURE_DEFAULTS: Record<string, string[]> = {
+  JWT_SECRET: ['dev-secret', 'change-me-in-production'],
+  PAYMENT_WEBHOOK_SECRET: ['mock-secret', 'change-me-in-production'],
 };
+
+const PLACEHOLDER_SECRET_PATTERN = /^<.*>$/;
+const MIN_SECRET_LENGTH = 16;
+
+/** Only exact 'development' or 'test' permits dev/sandbox fallbacks. */
+export function isDevOrTestEnv(nodeEnv: string | undefined): boolean {
+  return nodeEnv === 'development' || nodeEnv === 'test';
+}
 
 export function assertRequiredEnv(
   env: NodeJS.ProcessEnv,
@@ -34,15 +42,23 @@ export function assertRequiredEnv(
   // everywhere — never a silent loss of transactional customer email.
   problems.push(...emailConfigurationProblems(env));
 
-  const insecureDefaultsAllowed = nodeEnv === 'development' || nodeEnv === 'test';
-  if (!insecureDefaultsAllowed) {
-    for (const [name, insecureDefault] of Object.entries(INSECURE_DEFAULTS)) {
+  if (!isDevOrTestEnv(nodeEnv)) {
+    for (const [name, insecureDefaults] of Object.entries(INSECURE_DEFAULTS)) {
       const value = env[name];
-      if (!value) {
+      const trimmed = value?.trim() ?? '';
+      if (!trimmed) {
         problems.push(`${name} is required outside development/test but not set (NODE_ENV=${nodeEnv ?? '<unset>'})`);
-      } else if (value === insecureDefault) {
+      } else if (insecureDefaults.includes(trimmed)) {
         problems.push(
-          `${name} must not use the insecure default value '${insecureDefault}' outside development/test (NODE_ENV=${nodeEnv ?? '<unset>'})`,
+          `${name} must not use the insecure default value '${trimmed}' outside development/test (NODE_ENV=${nodeEnv ?? '<unset>'})`,
+        );
+      } else if (PLACEHOLDER_SECRET_PATTERN.test(trimmed)) {
+        problems.push(
+          `${name} must not use a template placeholder value outside development/test (NODE_ENV=${nodeEnv ?? '<unset>'})`,
+        );
+      } else if (trimmed.length < MIN_SECRET_LENGTH) {
+        problems.push(
+          `${name} must be at least ${MIN_SECRET_LENGTH} characters outside development/test (NODE_ENV=${nodeEnv ?? '<unset>'})`,
         );
       }
     }

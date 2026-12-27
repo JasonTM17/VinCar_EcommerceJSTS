@@ -160,17 +160,27 @@ export class TradeInService {
     });
   }
 
-  listForAdmin(user: AuthUser, status?: TradeInRequestStatus, dealerId?: string) {
+  listForAdmin(user: AuthUser, status?: TradeInRequestStatus, dealerId?: string, page = 1, limit = 20) {
+    // Giữ kiểm tra quyền đồng bộ: role sai phải ném ngay, trước khi tạo promise.
     this.requireAdmin(user);
-    return this.prisma.tradeInRequest.findMany({
-      where: {
-        ...(status ? { status } : {}),
-        ...(dealerId ? { dealerId } : {}),
-      },
-      include: ADMIN_INCLUDE,
-      orderBy: { createdAt: 'desc' },
-      take: 100,
-    });
+    const pageNumber = Number.isInteger(page) && page > 0 ? page : 1;
+    const pageSize = Number.isInteger(limit) && limit > 0 ? Math.min(limit, 100) : 20;
+    const where = {
+      ...(status ? { status } : {}),
+      ...(dealerId ? { dealerId } : {}),
+    };
+    // Server-side paging: a client-side page over the newest 100 made an older
+    // SUBMITTED request invisible to every admin, forever.
+    return Promise.all([
+      this.prisma.tradeInRequest.findMany({
+        where,
+        include: ADMIN_INCLUDE,
+        orderBy: { createdAt: 'desc' },
+        skip: (pageNumber - 1) * pageSize,
+        take: pageSize,
+      }),
+      this.prisma.tradeInRequest.count({ where }),
+    ]).then(([data, total]) => ({ data, meta: { page: pageNumber, limit: pageSize, total, pages: Math.ceil(total / pageSize) } }));
   }
 
   async patchForAdmin(user: AuthUser, id: string, dto: PatchTradeInRequestDto) {

@@ -425,6 +425,6 @@ describe('OwnerFinanceController', () => {
     expect(ownerFinance.summary).toHaveBeenCalledWith({ from: FROM, to: TO, granularity: 'MONTHLY' });
     const csv = await controller.summaryCsv(admin, FROM, TO, 'MONTHLY');
     expect(typeof csv).toBe('string');
-    expect(csv.startsWith('section,key,label,status,count,amount_vnd,rate_bps,extra')).toBe(true);
+    expect(csv.startsWith('\uFEFFsection,key,label,status,count,amount_vnd,rate_bps,extra')).toBe(true);
   });
 });

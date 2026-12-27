@@ -1,6 +1,9 @@
 import { Controller, ForbiddenException, Get, Header, Query, UseGuards } from '@nestjs/common';
 import { AuthGuard } from '../auth/auth.guard';
+import { Roles } from '../auth/roles.decorator';
+import { RolesGuard } from '../auth/roles.guard';
 import { CurrentUser } from '../auth/current-user.decorator';
+import { UTF8_BOM } from '../common/csv';
 import { FinanceInsightsService, financeInsightsCsv } from './insights.service';
 
 interface AdminUser {
@@ -10,7 +13,8 @@ interface AdminUser {
 }
 
 @Controller()
-@UseGuards(AuthGuard)
+@UseGuards(AuthGuard, RolesGuard)
+@Roles('ADMIN')
 export class FinanceInsightsController {
   constructor(private readonly financeInsights: FinanceInsightsService) {}
 
@@ -31,6 +35,6 @@ export class FinanceInsightsController {
   @Header('Content-Disposition', 'attachment; filename="finance-insights.csv"')
   async insightsCsv(@CurrentUser() user: AdminUser, @Query('from') from?: string, @Query('to') to?: string) {
     this.requireAdmin(user);
-    return financeInsightsCsv(await this.financeInsights.insights({ from, to }));
+    return `${UTF8_BOM}${financeInsightsCsv(await this.financeInsights.insights({ from, to }))}`;
   }
 }

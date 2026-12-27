@@ -69,7 +69,7 @@ export type BuildServiceOpsOverviewInput = {
   todayCount: number;
 };
 
-export type ServiceOpsAllowedAction = 'confirm' | 'start' | 'complete';
+export type ServiceOpsAllowedAction = 'confirm' | 'start' | 'complete' | 'cancel';
 
 export type ServiceOpsOverviewQuery = { days: number; dealerId?: string };
 export type ServiceOpsBookingsQuery = {
@@ -318,10 +318,13 @@ export function buildServiceOpsOverview(input: BuildServiceOpsOverviewInput) {
   };
 }
 
-/** Mirrors the backend transition edges exactly: BOOKED→CONFIRMED→IN_SERVICE→COMPLETED. */
+/**
+ * Mirrors the backend transition edges exactly: BOOKED→CONFIRMED→IN_SERVICE→COMPLETED,
+ * plus staff cancellation from any non-terminal state.
+ */
 export function allowedServiceActions(status: string): ServiceOpsAllowedAction[] {
-  if (status === 'BOOKED') return ['confirm'];
-  if (status === 'CONFIRMED') return ['start'];
+  if (status === 'BOOKED') return ['confirm', 'cancel'];
+  if (status === 'CONFIRMED') return ['start', 'cancel'];
   if (status === 'IN_SERVICE') return ['complete'];
   return [];
 }
@@ -551,13 +554,27 @@ export class AdminServiceOpsService {
   }
 
   /**
+   * Platform cancellation. The dealer is resolved from the booking itself (the
+   * admin UI lists every dealer) and the reason is required by the service, so
+   * the audit trail always explains who cancelled a customer's appointment.
+   */
+  async cancel(user: AuthUser, id: string, reason: string) {
+    const booking = await this.prisma.serviceAppointment.findUnique({
+      where: { id },
+      select: { id: true, dealerId: true },
+    });
+    if (!booking) throw new NotFoundException(SERVICE_BOOKING_ERRORS.notFound);
+    return this.serviceBookings.cancelByStaff(user, id, reason, booking.dealerId);
+  }
+
+  /**
    * Resolves the booking's dealer first (404 when missing) and delegates to the
    * existing ServiceBookingService transition so the legal edge check,
    * transactional audit (SERVICE_BOOKING_*) and customer notification stay in
    * one place. ADMIN callers must name a dealer to resolveDealerId, so the
    * looked-up dealerId is forwarded explicitly.
    */
-  private async transition(user: AuthUser, id: string, action: ServiceOpsAllowedAction) {
+  private async transition(user: AuthUser, id: string, action: 'confirm' | 'start' | 'complete') {
     const booking = await this.prisma.serviceAppointment.findUnique({
       where: { id },
       select: { id: true, dealerId: true },

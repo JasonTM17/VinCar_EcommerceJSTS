@@ -10,7 +10,10 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { AuthGuard } from '../auth/auth.guard';
+import { Roles } from '../auth/roles.decorator';
+import { RolesGuard } from '../auth/roles.guard';
 import { CurrentUser } from '../auth/current-user.decorator';
+import { UTF8_BOM } from '../common/csv';
 import {
   ADMIN_TEST_DRIVE_BOOKINGS_DEFAULT_LIMIT,
   ADMIN_TEST_DRIVE_BOOKINGS_MAX_LIMIT,
@@ -100,7 +103,8 @@ export function parseAdminTestDriveLimit(raw: unknown): number {
 }
 
 @Controller()
-@UseGuards(AuthGuard)
+@UseGuards(AuthGuard, RolesGuard)
+@Roles('ADMIN')
 export class AdminTestDriveController {
   constructor(private readonly adminTestDrives: AdminTestDriveService) {}
 
@@ -172,6 +176,6 @@ export class AdminTestDriveController {
       dealerId: parseAdminTestDriveDealerId(dealerId),
       conversionWindowDays: parseAdminTestDriveConversionWindowDays(conversionWindowDays),
     });
-    return buildTestDrivePerformanceCsv(report);
+    return `${UTF8_BOM}${buildTestDrivePerformanceCsv(report)}`;
   }
 }

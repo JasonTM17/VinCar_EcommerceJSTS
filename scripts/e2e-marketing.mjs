@@ -72,7 +72,7 @@ check("newsletter subscribe is idempotent", subscribeAgain.status === 200 || sub
 const unsubscribe = await call("/marketing/newsletter/unsubscribe", { method: "POST", body: { email: newsEmail } });
 check("newsletter unsubscribe succeeds", unsubscribe.status === 200 || unsubscribe.status === 201, JSON.stringify(unsubscribe.json).slice(0, 200));
 const resubscribe = await call("/marketing/newsletter/subscribe", { method: "POST", body: { email: newsEmail, campaignCode: "tet-2026" } });
-check("newsletter resubscribe accepts a lowercase campaign code", resubscribe.status === 200 || resubscribe.status === 201 && resubscribe.json.status === "SUBSCRIBED", JSON.stringify(resubscribe.json).slice(0, 200));
+check("newsletter resubscribe accepts a lowercase campaign code", (resubscribe.status === 200 || resubscribe.status === 201) && resubscribe.json.status === "SUBSCRIBED", JSON.stringify(resubscribe.json).slice(0, 200));
 
 const track = await call("/marketing/track", { method: "POST", body: { campaignCode: "TET-2026", type: "OPENED" } });
 check("campaign track records an open", track.status === 201 || track.status === 200, JSON.stringify(track.json).slice(0, 200));
@@ -89,7 +89,7 @@ const couponCode = `E2E${String(runId).slice(-6)}`;
 const createCoupon = await call("/admin/coupons", { method: "POST", token: admin, body: { code: couponCode, name: "E2E coupon", discountType: "FIXED", discountValue: "1000000", minOrderVnd: "100000000", startsAt: new Date(Date.now() - 86_400_000).toISOString(), endsAt: new Date(Date.now() + 86_400_000).toISOString() } });
 check("admin creates a coupon", [200, 201].includes(createCoupon.status), JSON.stringify(createCoupon.json).slice(0, 200));
 const disableCoupon = await call(`/admin/coupons/${createCoupon.json.id}/status`, { method: "PATCH", token: admin, body: { status: "DISABLED" } });
-check("admin disables the coupon", [200, 200].includes(disableCoupon.status) && disableCoupon.json.status === "DISABLED", JSON.stringify(disableCoupon.json).slice(0, 200));
+check("admin disables the coupon", [200, 201].includes(disableCoupon.status) && disableCoupon.json.status === "DISABLED", JSON.stringify(disableCoupon.json).slice(0, 200));
 
 const campaignCode = `E2ECAMP${String(runId).slice(-6)}`;
 const createCampaign = await call("/admin/campaigns", { method: "POST", token: admin, body: { code: campaignCode, name: "E2E campaign", channel: "EMAIL", objective: "SALES", budgetVnd: "10000000", startsAt: new Date(Date.now() - 86_400_000).toISOString(), endsAt: new Date(Date.now() + 30 * 86_400_000).toISOString() } });

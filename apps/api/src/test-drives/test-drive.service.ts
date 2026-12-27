@@ -152,12 +152,15 @@ export class TestDriveService {
     const delivery = this.resolveDeliveryFields(input);
 
     return this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+      const dealer = await tx.dealer.findUnique({ where: { id: input.dealerId }, select: { id: true, status: true } });
+      if (!dealer || dealer.status !== 'ACTIVE') throw new BadRequestException('Dealer unavailable');
+
       const slot = await tx.testDriveSlot.findUnique({ where: { id: input.slotId } });
       if (!slot || slot.dealerId !== input.dealerId) throw new NotFoundException('Slot not found for this dealer');
       if (slot.date < this.startOfTodayUtc()) throw new ConflictException('Cannot book a past slot');
 
       const existing = await tx.testDrive.findUnique({ where: { slotId_userId: { slotId: input.slotId, userId } } });
-      if (existing?.status === 'CONFIRMED') throw new ConflictException('You already have a booking for this slot');
+      if (existing && existing.status !== 'CANCELLED') throw new ConflictException('You already have a booking for this slot');
 
       const updated = await tx.$executeRaw`
         UPDATE "TestDriveSlot"
@@ -173,9 +176,13 @@ export class TestDriveService {
       // have switched modes, so the delivery fields are rewritten — including back
       // to nulls when they rebook AT_DEALER after a cancelled AT_HOME attempt.
       if (existing) {
-        const reactivated = await tx.testDrive.update({
+        const claimed = await tx.testDrive.updateMany({
+          where: { id: existing.id, status: 'CANCELLED' },
+          data: { status: 'CONFIRMED', modelSlug: input.modelSlug, ...delivery },
+        });
+        if (claimed.count === 0) throw new ConflictException('You already have a booking for this slot');
+        const reactivated = await tx.testDrive.findUniqueOrThrow({
           where: { id: existing.id },
-          data: { status: 'CONFIRMED', ...delivery },
           include: { slot: true, dealer: true },
         });
         await this.notifications.notify(
@@ -242,6 +249,13 @@ export class TestDriveService {
       await tx.$executeRaw`
         UPDATE "TestDriveSlot" SET "booked" = "booked" - 1 WHERE "id" = ${booking.slotId} AND "booked" > 0
       `;
+      await this.audit.record(tx, {
+        actorId: userId,
+        action: 'TEST_DRIVE_CANCELLED',
+        resource: 'TestDrive',
+        resourceId: id,
+        meta: { slotId: booking.slotId, dealerId: booking.dealerId },
+      });
       return tx.testDrive.findUniqueOrThrow({ where: { id }, include: { slot: true } });
     });
   }

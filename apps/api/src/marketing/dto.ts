@@ -3,7 +3,8 @@ import { Transform } from 'class-transformer';
 
 const CODE_PATTERN = /^[A-Z0-9_-]+$/;
 /** Money always travels as a decimal string so no precision is lost in JSON; parsed to BigInt in the service. */
-const MONEY_PATTERN = /^\d+$/;
+const MONEY_PATTERN = /^\d{1,15}$/;
+const POSITIVE_MONEY_PATTERN = /^[1-9]\d{0,14}$/;
 /**
  * Banner image/link URLs are rendered straight into src/href attributes, so only a
  * relative path ("/..." but never "//...") or an absolute http(s):// URL may pass.
@@ -113,15 +114,37 @@ export class UpdateCampaignStatusDto {
   status!: 'DRAFT' | 'RUNNING' | 'PAUSED' | 'COMPLETED';
 }
 
+/** Budget and flight-window edits — the two levers the pacing console tells an operator to pull. */
+export class UpdateCampaignDto {
+  @IsOptional()
+  @IsString()
+  @Matches(MONEY_PATTERN, { message: 'budgetVnd must be a non-negative integer string' })
+  budgetVnd?: string;
+
+  @IsOptional()
+  @IsDateString({}, { message: 'startsAt must be an ISO-8601 datetime' })
+  startsAt?: string;
+
+  @IsOptional()
+  @IsDateString({}, { message: 'endsAt must be an ISO-8601 datetime' })
+  endsAt?: string;
+}
+
 export class AddCampaignSpendDto {
   @IsString()
-  @Matches(MONEY_PATTERN, { message: 'amountVnd must be a non-negative integer string' })
+  @Matches(POSITIVE_MONEY_PATTERN, { message: 'amountVnd must be a positive integer string (up to 15 digits)' })
   amountVnd!: string;
 
   /** Accepted for API compatibility; MarketingEvent has no free-text column to persist it. */
   @IsOptional()
   @IsString()
   note?: string;
+
+  /** Optional client key so a retried request cannot append a second SPEND row. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  idempotencyKey?: string;
 }
 
 export class RecordCampaignEventDto {
@@ -133,6 +156,12 @@ export class RecordCampaignEventDto {
   @Min(1)
   @Max(100000)
   count?: number;
+
+  /** Optional client key so a retried batch cannot be recorded twice. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  idempotencyKey?: string;
 }
 
 export class SubscribeNewsletterDto {

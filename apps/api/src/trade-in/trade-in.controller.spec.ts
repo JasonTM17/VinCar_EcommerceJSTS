@@ -224,7 +224,7 @@ describe('trade-in controllers forward the authenticated user and validated inpu
     const patch = { action: 'START_REVIEW' } as PatchTradeInRequestDto;
 
     await controller.list(admin, { status: 'OFFERED', dealerId: 'dealer-hcm' });
-    expect(service.listForAdmin).toHaveBeenCalledWith(admin, 'OFFERED', 'dealer-hcm');
+    expect(service.listForAdmin).toHaveBeenCalledWith(admin, 'OFFERED', 'dealer-hcm', undefined, undefined);
     await controller.patch(admin, 'trade-1', patch);
     expect(service.patchForAdmin).toHaveBeenCalledWith(admin, 'trade-1', patch);
   });

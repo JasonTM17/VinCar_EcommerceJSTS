@@ -255,6 +255,8 @@ describe('MarketingService.recordCampaignEvents', () => {
     return {
       marketingCampaign: { findUnique: jest.fn().mockResolvedValue(campaignRow) },
       marketingEvent: { create: jest.fn().mockResolvedValue({}), createMany: jest.fn().mockResolvedValue({ count: 1 }) },
+      // The audit row is written in a transaction; the mock just runs the callback.
+      $transaction: jest.fn(async (run: (tx: unknown) => Promise<unknown>) => run({})),
     };
   }
 
@@ -317,6 +319,43 @@ describe('MarketingService.recordCampaignEvents', () => {
     expect(stats.spendVnd).toBe('10');
     expect(stats.convertedValueVnd).toBe('4');
     expect(stats.sent).toBe(0);
+  });
+
+  it('makes a replayed idempotency key a no-op instead of a second batch', async () => {
+    const prisma = eventPrisma(campaign());
+    const duplicate = new Prisma.PrismaClientKnownRequestError('Unique constraint failed', {
+      code: 'P2002',
+      clientVersion: '6.19.0',
+    });
+    prisma.marketingEvent.createMany.mockRejectedValue(duplicate);
+    (prisma.marketingEvent as Record<string, unknown>).findUnique = jest.fn().mockResolvedValue({ id: 'evt-existing' });
+    const { service, audit } = makeService(prisma);
+    const result = await service.recordCampaignEvents('camp-1', {
+      type: 'SENT',
+      count: 3,
+      idempotencyKey: 'blast-1',
+    });
+    expect(result).toEqual({ recorded: 0, batched: false, duplicate: true });
+    expect(prisma.marketingEvent.createMany).toHaveBeenCalledWith({
+      data: [
+        { id: 'idem_EVENT_SENT_camp-1_blast-1:0', campaignId: 'camp-1', type: 'SENT', metadata: { idempotencyKey: 'blast-1' } },
+        { id: 'idem_EVENT_SENT_camp-1_blast-1:1', campaignId: 'camp-1', type: 'SENT', metadata: { idempotencyKey: 'blast-1' } },
+        { id: 'idem_EVENT_SENT_camp-1_blast-1:2', campaignId: 'camp-1', type: 'SENT', metadata: { idempotencyKey: 'blast-1' } },
+      ],
+    });
+    expect(audit.record).not.toHaveBeenCalled();
+  });
+
+  it('records CAMPAIGN_EVENTS_RECORDED with the calling admin as actor', async () => {
+    const prisma = eventPrisma(campaign());
+    const { service, audit } = makeService(prisma);
+    await service.recordCampaignEvents('camp-1', { type: 'CLICKED', count: 2 }, 'admin-1');
+    expect(audit.record).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+      actorId: 'admin-1',
+      action: 'CAMPAIGN_EVENTS_RECORDED',
+      resourceId: 'camp-1',
+      meta: expect.objectContaining({ type: 'CLICKED', count: 2, idempotencyKey: null }),
+    }));
   });
 });
 
@@ -1016,6 +1055,57 @@ describe('MarketingService coupon audit + normalisation', () => {
     expect(audit.record).toHaveBeenCalledWith(tx, expect.objectContaining({
       actorId: 'admin-1', action: 'CAMPAIGN_SPEND_RECORDED', resourceId: 'camp-1',
     }));
+  });
+
+  it('addCampaignSpend resolves a replayed idempotency key to the row it already wrote', async () => {
+    const existing = { id: 'idem_SPEND_camp-1_invoice-7', type: 'SPEND' };
+    const tx = {
+      marketingCampaign: { findUnique: jest.fn().mockResolvedValue({ id: 'camp-1', code: 'LAUNCH' }) },
+      marketingEvent: {
+        create: jest.fn().mockRejectedValue(
+          new Prisma.PrismaClientKnownRequestError('Unique constraint failed', { code: 'P2002', clientVersion: '6.19.0' }),
+        ),
+        findUnique: jest.fn().mockResolvedValue(existing),
+      },
+    };
+    const prisma = { $transaction: jest.fn(async (cb: (t: unknown) => unknown) => cb(tx)) };
+    const { service, audit } = makeService(prisma);
+    const result = await service.addCampaignSpend('camp-1', { amountVnd: '5000', idempotencyKey: 'invoice-7' }, 'admin-1');
+    expect(result).toBe(existing);
+    expect(tx.marketingEvent.create).toHaveBeenCalledWith({
+      data: { id: 'idem_SPEND_camp-1_invoice-7', campaignId: 'camp-1', type: 'SPEND', valueVnd: 5000n, metadata: { idempotencyKey: 'invoice-7' } },
+    });
+    expect(audit.record).not.toHaveBeenCalled();
+  });
+
+  it('updateCampaign edits the budget in one audited transaction and rejects a reversed window', async () => {
+    const existing = {
+      id: 'camp-1',
+      code: 'LAUNCH',
+      startsAt: new Date('2026-01-01T00:00:00.000Z'),
+      endsAt: new Date('2026-02-01T00:00:00.000Z'),
+    };
+    const tx = {
+      marketingCampaign: {
+        findUnique: jest.fn().mockResolvedValue(existing),
+        update: jest.fn().mockResolvedValue({ ...existing, budgetVnd: 100n }),
+      },
+    };
+    const prisma = { $transaction: jest.fn(async (cb: (t: unknown) => unknown) => cb(tx)) };
+    const { service, audit } = makeService(prisma);
+    const updated = await service.updateCampaign('camp-1', { budgetVnd: '100' }, 'admin-1');
+    expect(updated.budgetVnd).toBe(100n);
+    expect(audit.record).toHaveBeenCalledWith(tx, expect.objectContaining({
+      actorId: 'admin-1', action: 'CAMPAIGN_UPDATED', resourceId: 'camp-1',
+      meta: expect.objectContaining({ budgetVnd: '100' }),
+    }));
+
+    await expect(
+      service.updateCampaign('camp-1', { startsAt: '2026-03-01T00:00:00.000Z', endsAt: '2026-02-01T00:00:00.000Z' }, 'admin-1'),
+    ).rejects.toThrow(BadRequestException);
+
+    tx.marketingCampaign.findUnique.mockResolvedValue(null);
+    await expect(service.updateCampaign('missing', { budgetVnd: '100' }, 'admin-1')).rejects.toThrow(NotFoundException);
   });
 
   it('validateCoupon resolves a lowercase input against the uppercase canonical row', async () => {

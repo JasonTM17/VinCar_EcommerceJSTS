@@ -81,7 +81,10 @@ const ADMIN_EMAIL = process.env.SEED_ADMIN_EMAIL;
 const ADMIN_PASSWORD = process.env.SEED_ADMIN_PASSWORD;
 const CUSTOMERS = Math.min(60, Math.max(1, Number(argv.customers ?? process.env.SEED_ORDERS_CUSTOMERS ?? 20) || 20));
 const PER_CUSTOMER = Math.min(5, Math.max(1, Number(argv.perCustomer ?? process.env.SEED_ORDERS_PER_CUSTOMER ?? 3) || 3));
-const CUSTOMER_PASSWORD = process.env.SEED_CUSTOMER_PASSWORD ?? "SeedDemo123!";
+const CUSTOMER_PASSWORD = process.env.SEED_ORDERS_CUSTOMER_PASSWORD ?? process.env.SEED_CUSTOMER_PASSWORD ?? "SeedDemo123!";
+const isLocalTarget = /^https?:\/\/(localhost|127\.0\.0\.1)(:|\/|$)/i.test(API);
+const LOGIN_DELAY_MS = Number(process.env.SEED_LOGIN_DELAY_MS ?? (isLocalTarget ? 0 : 1_100));
+const sleep = (ms) => new Promise((resolvePromise) => setTimeout(resolvePromise, ms));
 const DRY = argv.dryRun || process.env.SEED_ORDERS_DRY_RUN === "true";
 
 const api = createApiClient({
@@ -191,6 +194,7 @@ async function main() {
   for (let index = 1; index <= CUSTOMERS; index++) {
     const email = `seed.customer.${String(index).padStart(2, "0")}@demo.lacviet.local`;
     const name = NAMES[(index - 1) % NAMES.length];
+    if (index > 1 && LOGIN_DELAY_MS > 0) await sleep(LOGIN_DELAY_MS);
     const session = await loginAs(email, CUSTOMER_PASSWORD);
     if (!session.token) {
       sessions.push({ email, name, token: null, have: 0 });
@@ -201,8 +205,8 @@ async function main() {
     const orders = await api("/orders", { token: session.token });
     if (!ok(orders)) {
       fail(email, `list orders ${orders.status}`);
-      sessions.push({ email, name, token: session.token, have: 0 });
-      deficits.push(0);
+      sessions.push({ email, name, token: session.token, have: null });
+      deficits.push(-1);
       continue;
     }
     const have = Array.isArray(orders.data) ? orders.data.length : 0;
@@ -248,6 +252,10 @@ async function main() {
   for (let index = 1; index <= CUSTOMERS; index++) {
     const need = deficits[index - 1];
     const customer = sessions[index - 1];
+    if (need < 0) {
+      note(`SKIP  ${customer.email} order list failed during planning`);
+      continue;
+    }
     if (need === 0) {
       counters.skippedOrders += PER_CUSTOMER;
       note(`SKIP  ${customer.email} already has ${customer.have} orders`);

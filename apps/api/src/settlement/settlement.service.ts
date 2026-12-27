@@ -62,6 +62,22 @@ function monthsBefore(date: Date, months: number): Date {
   return d;
 }
 
+export function accrualLedgerMarker(orderId: string): string {
+  return `ACCRUAL:${orderId}`;
+}
+
+export function reversalLedgerMarker(orderId: string): string {
+  return `REVERSAL:${orderId}`;
+}
+
+export function payoutLedgerMarker(payoutId: string): string {
+  return `PAYOUT:${payoutId}`;
+}
+
+function isUniqueConstraintError(error: unknown): boolean {
+  return error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002';
+}
+
 @Injectable()
 export class SettlementService {
   constructor(
@@ -114,7 +130,10 @@ export class SettlementService {
     tx: Prisma.TransactionClient,
     input: { orderId: string; dealerId: string; netAmountVnd: bigint },
   ): Promise<CommissionResult> {
-    const existing = await tx.ledgerEntry.findFirst({ where: { type: 'COMMISSION_ACCRUAL', orderId: input.orderId } });
+    const marker = accrualLedgerMarker(input.orderId);
+    const existing = await tx.ledgerEntry.findFirst({
+      where: { OR: [{ marker }, { type: 'COMMISSION_ACCRUAL', orderId: input.orderId }] },
+    });
     if (existing) {
       const order = await tx.order.findUnique({ where: { id: input.orderId } });
       return {
@@ -142,47 +161,65 @@ export class SettlementService {
     const dealerEarningVnd = input.netAmountVnd - commissionVnd;
 
     await tx.order.update({ where: { id: input.orderId }, data: { commissionRateBps, commissionVnd } });
-    await tx.ledgerEntry.create({
-      data: {
-        dealerId: input.dealerId,
-        orderId: input.orderId,
-        type: 'COMMISSION_ACCRUAL',
-        direction: 'CREDIT',
-        amountVnd: dealerEarningVnd,
-        note: `Commission accrual for order ${input.orderId}`,
-      },
-    });
+    try {
+      await tx.ledgerEntry.create({
+        data: {
+          dealerId: input.dealerId,
+          orderId: input.orderId,
+          type: 'COMMISSION_ACCRUAL',
+          direction: 'CREDIT',
+          amountVnd: dealerEarningVnd,
+          marker,
+          note: `Commission accrual for order ${input.orderId}`,
+        },
+      });
+    } catch (error) {
+      if (!isUniqueConstraintError(error)) throw error;
+      const concurrent = await tx.ledgerEntry.findFirst({ where: { marker } });
+      const latestOrder = await tx.order.findUnique({ where: { id: input.orderId } });
+      return {
+        commissionRateBps: latestOrder?.commissionRateBps ?? commissionRateBps,
+        commissionVnd: latestOrder?.commissionVnd ?? commissionVnd,
+        dealerEarningVnd: concurrent?.amountVnd ?? dealerEarningVnd,
+      };
+    }
 
     return { commissionRateBps, commissionVnd, dealerEarningVnd };
   }
 
   /**
    * Reverses a previous commission accrual with a DEBIT adjustment of the exact
-   * same amount. Idempotent via the canonical 'Reversal for order <orderId>'
-   * note; `note` is caller context only and is not persisted, so the marker the
-   * idempotency probe matches can never drift.
+   * same amount. Idempotent via the unique `REVERSAL:<orderId>` DB marker — a
+   * manual ADJUSTMENT whose free-text note matches cannot suppress a real reversal.
    */
   async reverseForOrder(tx: Prisma.TransactionClient, orderId: string, note?: string): Promise<void> {
     void note;
-    const accrual = await tx.ledgerEntry.findFirst({ where: { type: 'COMMISSION_ACCRUAL', orderId } });
+    const accrual = await tx.ledgerEntry.findFirst({
+      where: { OR: [{ marker: accrualLedgerMarker(orderId) }, { type: 'COMMISSION_ACCRUAL', orderId }] },
+    });
     if (!accrual) return;
     // Serialize with payPayout, which validates the available balance under the
     // same Dealer row lock. Without it a reversal can commit right after a
     // payout read the balance, paying out cash that was just reversed.
     await this.lockDealer(tx, accrual.dealerId);
-    const reversalNote = `Reversal for order ${orderId}`;
-    const alreadyReversed = await tx.ledgerEntry.findFirst({ where: { type: 'ADJUSTMENT', orderId, note: reversalNote } });
+    const marker = reversalLedgerMarker(orderId);
+    const alreadyReversed = await tx.ledgerEntry.findFirst({ where: { marker } });
     if (alreadyReversed) return;
-    await tx.ledgerEntry.create({
-      data: {
-        dealerId: accrual.dealerId,
-        orderId,
-        type: 'ADJUSTMENT',
-        direction: 'DEBIT',
-        amountVnd: accrual.amountVnd,
-        note: reversalNote,
-      },
-    });
+    try {
+      await tx.ledgerEntry.create({
+        data: {
+          dealerId: accrual.dealerId,
+          orderId,
+          type: 'ADJUSTMENT',
+          direction: 'DEBIT',
+          amountVnd: accrual.amountVnd,
+          marker,
+          note: `Reversal for order ${orderId}`,
+        },
+      });
+    } catch (error) {
+      if (!isUniqueConstraintError(error)) throw error;
+    }
   }
 
   /** Current ledger balance: sum(CREDIT) - sum(DEBIT). */
@@ -193,6 +230,27 @@ export class SettlementService {
 
   private async balanceOf(db: Prisma.TransactionClient, dealerId: string): Promise<bigint> {
     const groups = await db.ledgerEntry.groupBy({ by: ['direction'], where: { dealerId }, _sum: { amountVnd: true } });
+    const credit = groups.find((group) => group.direction === 'CREDIT')?._sum.amountVnd ?? 0n;
+    const debit = groups.find((group) => group.direction === 'DEBIT')?._sum.amountVnd ?? 0n;
+    return credit - debit;
+  }
+
+  /**
+   * Net earnings a dealer actually accrued inside the payout period: ledger
+   * credits minus debits, excluding PAYOUT rows (a payout debit settles an
+   * accrual, it is not an earning). A period with a clawback can be negative.
+   */
+  private async periodEarningsOf(
+    tx: Prisma.TransactionClient,
+    dealerId: string,
+    from: Date,
+    to: Date,
+  ): Promise<bigint> {
+    const groups = await tx.ledgerEntry.groupBy({
+      by: ['direction'],
+      where: { dealerId, type: { not: 'PAYOUT' }, createdAt: { gte: from, lt: to } },
+      _sum: { amountVnd: true },
+    });
     const credit = groups.find((group) => group.direction === 'CREDIT')?._sum.amountVnd ?? 0n;
     const debit = groups.find((group) => group.direction === 'DEBIT')?._sum.amountVnd ?? 0n;
     return credit - debit;
@@ -447,8 +505,18 @@ export class SettlementService {
       if (!dealer) throw new NotFoundException('Dealer not found');
       await this.lockDealer(tx, dto.dealerId);
 
-      const amountVnd = await this.availableBalanceOf(tx, dto.dealerId);
-      if (amountVnd <= 0n) throw new BadRequestException('No balance available for payout');
+      // The declared period has to describe real earnings: a payout labelled
+      // "01/2026" must not settle money accrued in another month.
+      const periodEarningsVnd = await this.periodEarningsOf(tx, dto.dealerId, periodStart, periodEnd);
+      if (periodEarningsVnd <= 0n) {
+        throw new BadRequestException(
+          'PAYOUT_PERIOD_NO_EARNINGS: Kỳ chi trả đã chọn không có phát sinh ghi có ròng nào cho đại lý. Chọn lại kỳ có hoa hồng phát sinh.',
+        );
+      }
+
+      const availableVnd = await this.availableBalanceOf(tx, dto.dealerId);
+      if (availableVnd <= 0n) throw new BadRequestException('No balance available for payout');
+      const amountVnd = availableVnd < periodEarningsVnd ? availableVnd : periodEarningsVnd;
 
       const payout = await tx.payout.create({
         data: {
@@ -466,9 +534,16 @@ export class SettlementService {
         action: 'PAYOUT_CREATED',
         resource: 'Payout',
         resourceId: payout.id,
-        meta: { dealerId: payout.dealerId, amountVnd: payout.amountVnd.toString(), periodStart: periodStart.toISOString(), periodEnd: periodEnd.toISOString() },
+        meta: {
+          dealerId: payout.dealerId,
+          amountVnd: payout.amountVnd.toString(),
+          periodEarningsVnd: periodEarningsVnd.toString(),
+          availableVnd: availableVnd.toString(),
+          periodStart: periodStart.toISOString(),
+          periodEnd: periodEnd.toISOString(),
+        },
       });
-      return payout;
+      return { ...payout, periodEarningsVnd: periodEarningsVnd.toString(), availableVnd: availableVnd.toString() };
     });
   }
 
@@ -535,6 +610,7 @@ export class SettlementService {
           type: 'PAYOUT',
           direction: 'DEBIT',
           amountVnd: payout.amountVnd,
+          marker: payoutLedgerMarker(payout.id),
           payoutId: payout.id,
           note: `Payout ${payout.id}`,
         },

@@ -113,7 +113,8 @@ function matches(row, where) {
 function apply(row, data) {
   if (data.status !== undefined) row.status = data.status;
   if (data.processedAt !== undefined) row.processedAt = data.processedAt;
-  if (data.attempts?.increment !== undefined) row.attempts += data.attempts.increment;
+  if (typeof data.attempts === 'number') row.attempts = data.attempts;
+  else if (data.attempts?.increment !== undefined) row.attempts += data.attempts.increment;
 }
 
 function createEmailSender() {
@@ -190,8 +191,16 @@ test('a permanent provider rejection is quarantined while rate-limit failures st
   const retryablePrisma = createFakePrisma([{ id: 'rate-limited', type: 'ORDER_CREATED', payload: PAYLOAD, status: 'PENDING' }]);
   const retryableSender = createEmailSender();
   retryableSender.failWith = new EmailProviderError('Resend email send failed with HTTP 429', 429);
-  await assert.rejects(() => dispatch(retryablePrisma, retryableSender), /HTTP 429/);
+  const errors = [];
+  const res = await dispatchOutbox(retryablePrisma, 100, undefined, {
+    emailSender: retryableSender,
+    onError: (id, err) => errors.push({ id, msg: err.message }),
+  });
+  assert.deepEqual(res, { pending: 1, processed: 0 });
   assert.equal(retryablePrisma.__events.get('rate-limited').status, 'PENDING');
+  assert.equal(retryablePrisma.__events.get('rate-limited').attempts, 1);
+  assert.equal(errors.length, 1);
+  assert.match(errors[0].msg, /HTTP 429/);
 });
 
 test('unknown event type is marked FAILED with attempts incremented, not processed', async () => {
@@ -268,9 +277,17 @@ test('a failed dispatch releases the claim so the event stays retryable', async 
   const prisma = createFakePrisma([{ id: 'e1', type: 'ORDER_CREATED', payload: { userId: 'u1', orderId: 'ord-1' }, status: 'PENDING' }]);
   const sender = createEmailSender();
   prisma.__failNotifications = true;
-  await assert.rejects(() => dispatch(prisma, sender), /notification insert failed/);
+  const firstErrors = [];
+  const firstResult = await dispatchOutbox(prisma, 100, undefined, {
+    emailSender: sender,
+    onError: (id, err) => firstErrors.push({ id, msg: err.message }),
+  });
+  assert.deepEqual(firstResult, { pending: 1, processed: 0 });
+  assert.equal(firstErrors.length, 1);
+  assert.match(firstErrors[0].msg, /notification insert failed/);
   const row = prisma.__events.get('e1');
   assert.equal(row.status, 'PENDING');
+  assert.equal(row.attempts, 1);
   assert.equal(row.processedAt, null);
   assert.equal(prisma.__notifications.length, 0);
   assert.equal(sender.messages.length, 1);
@@ -298,8 +315,16 @@ test('a Resend/provider failure leaves the event pending and unnotified for retr
   const sender = createEmailSender();
   sender.failWith = new Error('resend unavailable');
 
-  await assert.rejects(() => dispatch(prisma, sender), /resend unavailable/);
+  const errs = [];
+  const failResult = await dispatchOutbox(prisma, 100, undefined, {
+    emailSender: sender,
+    onError: (id, err) => errs.push({ id, msg: err.message }),
+  });
+  assert.deepEqual(failResult, { pending: 1, processed: 0 });
+  assert.equal(errs.length, 1);
+  assert.match(errs[0].msg, /resend unavailable/);
   assert.equal(prisma.__events.get('e1').status, 'PENDING');
+  assert.equal(prisma.__events.get('e1').attempts, 1);
   assert.equal(prisma.__events.get('e1').processedAt, null);
   assert.equal(prisma.__notifications.length, 0);
   assert.equal(sender.messages.length, 0);
@@ -511,4 +536,39 @@ test('password reset outbox events are email-only and never write an inbox row w
   assert.equal(sender.messages[0].to, 'khach@example.vn');
   assert.match(sender.messages[0].html, /resetToken=tok/);
   assert.equal(prisma.__notifications.length, 0);
+});
+
+test('a transient failure on the oldest event does not block healthy events behind it', async () => {
+  const prisma = createFakePrisma([
+    { id: 'e-bad', type: 'ORDER_CREATED', payload: PAYLOAD, status: 'PENDING', createdAt: new Date(1000) },
+    { id: 'e-good', type: 'ORDER_CREATED', payload: PAYLOAD, status: 'PENDING', createdAt: new Date(2000) },
+  ]);
+  const sender = {
+    messages: [],
+    send: async (msg) => {
+      if (msg.idempotencyKey.endsWith('/e-bad')) throw new EmailProviderError('HTTP 503', 503);
+      sender.messages.push(msg);
+      return { provider: 'test', providerId: 'ok' };
+    },
+  };
+
+  const result = await dispatchOutbox(prisma, 100, undefined, { emailSender: sender });
+  assert.deepEqual(result, { pending: 2, processed: 1 });
+  assert.equal(prisma.__events.get('e-bad').status, 'PENDING');
+  assert.equal(prisma.__events.get('e-bad').attempts, 1);
+  assert.equal(prisma.__events.get('e-good').status, 'PROCESSED');
+  assert.equal(sender.messages.length, 1);
+});
+
+test('transient failures are quarantined as FAILED once maxAttempts is reached', async () => {
+  const prisma = createFakePrisma([
+    { id: 'e-poison', type: 'ORDER_CREATED', payload: PAYLOAD, status: 'PENDING', attempts: 9 },
+  ]);
+  const sender = createEmailSender();
+  sender.failWith = new EmailProviderError('HTTP 500', 500);
+
+  const result = await dispatchOutbox(prisma, 100, undefined, { emailSender: sender, maxAttempts: 10 });
+  assert.deepEqual(result, { pending: 1, processed: 0 });
+  assert.equal(prisma.__events.get('e-poison').status, 'FAILED');
+  assert.equal(prisma.__events.get('e-poison').attempts, 10);
 });

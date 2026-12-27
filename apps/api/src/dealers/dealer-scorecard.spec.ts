@@ -178,7 +178,7 @@ describe('DealerScorecardController', () => {
       dealerId: undefined,
       staleDays: '60',
     });
-    expect(csv.split('\n')[0]).toBe(DEALER_SCORECARD_CSV_HEADER);
+    expect(csv.startsWith(`\uFEFF${DEALER_SCORECARD_CSV_HEADER}`)).toBe(true);
     expect(csv).toContain('1,dealer-a,Showroom A,Hồ Chí Minh,0,D,0,0,0,0,0,0,0,0,');
   });
 });

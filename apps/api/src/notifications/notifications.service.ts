@@ -1,4 +1,4 @@
-import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { dispatchOutbox, type EmailSender } from '@autonova/outbox';
 import { PrismaService } from '../prisma/prisma.service';
@@ -55,6 +55,8 @@ function normalizePagination(pageInput?: number, limitInput?: number) {
 
 @Injectable()
 export class NotificationsService {
+  private readonly logger = new Logger(NotificationsService.name);
+
   constructor(private readonly prisma: PrismaService, @Inject(EMAIL_SENDER) private readonly emailSender: EmailSender) {}
 
   /** Writes an outbox event inside the caller's transaction. */
@@ -88,7 +90,12 @@ export class NotificationsService {
 
   /** Shared with the background worker so both paths apply identical rules. */
   dispatch() {
-    return dispatchOutbox(this.prisma, 100, undefined, { emailSender: this.emailSender });
+    return dispatchOutbox(this.prisma, 100, undefined, {
+      emailSender: this.emailSender,
+      onError: (eventId, error) => {
+        this.logger.warn(`Outbox event ${eventId} failed transiently: ${error instanceof Error ? error.message : String(error)}`);
+      },
+    });
   }
 
   /** Owner-scoped inbox page with exact total and cross-page unread count. */

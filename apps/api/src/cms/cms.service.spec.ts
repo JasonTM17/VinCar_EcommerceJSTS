@@ -181,6 +181,16 @@ describe('CmsService.saveDraft', () => {
     expect(result.revision.version).toBe(3);
   });
 
+  it('rejects a stale baseVersion instead of overwriting another editor', async () => {
+    const { service, tx } = makeService();
+    tx.cmsPage.findUnique.mockResolvedValue(pageRow);
+    tx.cmsRevision.findFirst.mockResolvedValue({ id: 'r3', version: 3 });
+
+    await expect(service.saveDraft('u1', 'p1', { blocks: [hero], baseVersion: 2 })).rejects.toBeInstanceOf(ConflictException);
+    expect(tx.cmsRevision.create).not.toHaveBeenCalled();
+    expect(tx.cmsPage.update).not.toHaveBeenCalled();
+  });
+
   it('rejects an empty patch', async () => {
     const { service, tx } = makeService();
     await expect(service.saveDraft('u1', 'p1', {})).rejects.toBeInstanceOf(BadRequestException);
@@ -209,8 +219,30 @@ describe('CmsService.publish / unpublish / archive', () => {
     expect(page.status).toBe('PUBLISHED');
   });
 
-  it('unpublish requires PUBLISHED and emits an event', async () => {
-    const { service, tx, events } = makeService();
+  it('refuses to publish an ARCHIVED page until it is restored', async () => {
+    const { service, tx, audit, events } = makeService();
+    tx.cmsPage.findUnique.mockResolvedValue({ ...pageRow, status: 'ARCHIVED' });
+
+    await expect(service.publish('u1', 'p1')).rejects.toBeInstanceOf(ConflictException);
+    expect(tx.cmsPage.update).not.toHaveBeenCalled();
+    expect(audit.record).not.toHaveBeenCalled();
+    expect(events.emit).not.toHaveBeenCalled();
+  });
+
+  it('keeps the original publishedAt when an identical revision is republished', async () => {
+    const { service, tx } = makeService();
+    const firstPublishedAt = new Date('2026-02-02T00:00:00.000Z');
+    tx.cmsPage.findUnique.mockResolvedValue({ ...pageRow, status: 'PUBLISHED', publishedVersion: 3, publishedAt: firstPublishedAt });
+    tx.cmsRevision.findFirst.mockResolvedValue({ id: 'r3', version: 3 });
+    tx.cmsPage.update.mockResolvedValue({ ...pageRow, status: 'PUBLISHED', publishedVersion: 3, publishedAt: firstPublishedAt });
+
+    await service.publish('u1', 'p1');
+
+    const updateData = tx.cmsPage.update.mock.calls[0][0].data;
+    expect(updateData.publishedAt).toEqual(firstPublishedAt);
+  });
+
+  it('unpublish requires PUBLISHED and emits an event', async () => {    const { service, tx, events } = makeService();
     tx.cmsPage.findUnique.mockResolvedValue({ ...pageRow, status: 'DRAFT' });
     await expect(service.unpublish('u1', 'p1')).rejects.toBeInstanceOf(ConflictException);
     expect(events.emit).not.toHaveBeenCalled();
@@ -300,9 +332,31 @@ describe('CmsService.restore', () => {
     expect(tx.cmsPage.update).toHaveBeenCalledWith(expect.objectContaining({
       data: expect.objectContaining({ title: 'Old title', blocks: source.blocks }),
     }));
-    expect(audit.record).toHaveBeenCalledWith(tx, expect.objectContaining({ action: 'CMS_REVISION_RESTORED', meta: { restoredFromVersion: 1, newVersion: 5 } }));
+    expect(audit.record).toHaveBeenCalledWith(tx, expect.objectContaining({
+      action: 'CMS_REVISION_RESTORED',
+      meta: expect.objectContaining({ restoredFromVersion: 1, newVersion: 5, statusFrom: 'DRAFT', statusTo: 'DRAFT' }),
+    }));
     expect(events.emit).toHaveBeenCalledWith(expect.objectContaining({ action: 'restored', slug: 'home' }));
     expect(result.revision.version).toBe(5);
+  });
+
+  it('brings an archived page back as DRAFT when its revision is restored', async () => {
+    const { service, tx, audit } = makeService();
+    const source = { id: 'r1', pageId: 'p1', version: 1, title: 'Old title', blocks: [{ type: 'rich-text', text: 'old' }], note: null, createdById: null, createdAt: new Date() };
+    const archived = { ...pageRow, status: 'ARCHIVED', publishedVersion: 2, publishedAt: new Date('2026-02-02') };
+    tx.cmsPage.findUnique.mockResolvedValue(archived);
+    tx.cmsRevision.findFirst
+      .mockResolvedValueOnce(source)
+      .mockResolvedValueOnce({ id: 'r4', version: 4 });
+    tx.cmsRevision.create.mockResolvedValue({ id: 'r5', version: 5 });
+    tx.cmsPage.update.mockResolvedValue({ ...archived, status: 'DRAFT', title: 'Old title', blocks: source.blocks });
+
+    await service.restore('u1', 'p1', 'r1');
+
+    expect(tx.cmsPage.update.mock.calls[0][0].data.status).toBe('DRAFT');
+    expect(audit.record).toHaveBeenCalledWith(tx, expect.objectContaining({
+      meta: expect.objectContaining({ statusFrom: 'ARCHIVED', statusTo: 'DRAFT' }),
+    }));
   });
 
   it('preserves SEO fields when a restored revision is published', async () => {

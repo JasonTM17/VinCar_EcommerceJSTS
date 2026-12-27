@@ -36,19 +36,25 @@ describe('CmsEventsService.stream', () => {
     subscription.unsubscribe();
   });
 
-  it('forwards every lifecycle event with the payload shape intact', () => {
+  it('broadcasts only published events on the public SSE stream while internal lifecycle receives all actions', () => {
     const service = new CmsEventsService();
-    const received: MessageEvent[] = [];
-    const subscription = service.stream().subscribe((event) => received.push(event));
+    const sseReceived: MessageEvent[] = [];
+    const lifecycleReceived: CmsPageLifecycleEvent[] = [];
+    const sseSub = service.stream().subscribe((event) => sseReceived.push(event));
+    const lifecycleSub = service.lifecycle.subscribe((event) => lifecycleReceived.push(event));
 
     service.emit({ ...publishedEvent, action: 'unpublished', status: 'DRAFT' });
     service.emit({ ...publishedEvent, action: 'archived', status: 'ARCHIVED' });
+    service.emit({ ...publishedEvent, action: 'restored', status: 'DRAFT' });
+    service.emit(publishedEvent);
 
-    const forwarded = received.filter((event) => event.type === 'cms.published');
-    expect(forwarded).toHaveLength(2);
+    const forwarded = sseReceived.filter((event) => event.type === 'cms.published');
+    expect(forwarded).toHaveLength(1);
     const payload = JSON.parse(forwarded[0].data as string) as Record<string, unknown>;
-    expect(payload).toEqual(expect.objectContaining({ action: 'unpublished', pageId: 'p1', slug: 'nova-sedan', status: 'DRAFT', publishedVersion: 3 }));
-    subscription.unsubscribe();
+    expect(payload).toEqual(expect.objectContaining({ action: 'published', pageId: 'p1', slug: 'nova-sedan', status: 'PUBLISHED', publishedVersion: 3 }));
+    expect(lifecycleReceived.map((event) => event.action)).toEqual(['unpublished', 'archived', 'restored', 'published']);
+    sseSub.unsubscribe();
+    lifecycleSub.unsubscribe();
   });
 
   it('broadcasts lifecycle events through Redis and replays peer events without echo loops', () => {

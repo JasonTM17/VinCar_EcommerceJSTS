@@ -1,8 +1,10 @@
-import { Body, Controller, ForbiddenException, Get, Param, Post, Query, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, Controller, ForbiddenException, Get, Param, Post, Query, UseGuards } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { IsIn, IsOptional, IsString, MaxLength } from 'class-validator';
 import { AuditService } from '../audit/audit.service';
 import { AuthGuard } from '../auth/auth.guard';
+import { Roles } from '../auth/roles.decorator';
+import { RolesGuard } from '../auth/roles.guard';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { PrismaService } from '../prisma/prisma.service';
 import { InventoryService } from './inventory.service';
@@ -45,7 +47,8 @@ class CreateVehicleUnitDto {
 }
 
 @Controller('admin')
-@UseGuards(AuthGuard)
+@UseGuards(AuthGuard, RolesGuard)
+@Roles('ADMIN')
 export class AdminInventoryController {
   constructor(
     private readonly inventory: InventoryService,
@@ -76,15 +79,24 @@ export class AdminInventoryController {
   }
 
   @Post('inventory/release-expired')
-  releaseExpired(@CurrentUser() user: { role: string }) {
+  releaseExpired(@CurrentUser() user: { sub: string; role: string }) {
     this.requireAdmin(user);
-    return this.inventory.releaseExpired();
+    return this.inventory.releaseExpired(user.sub);
   }
 
   @Post('inventory/vehicle-units')
   createUnit(@CurrentUser() user: { sub: string; role: string }, @Body() dto: CreateVehicleUnitDto) {
     this.requireAdmin(user);
     return this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+      // A unit's trim must belong to the unit's model: the PKs are independent,
+      // so an unchecked pair would value stock from a different car's price.
+      if (dto.trimId) {
+        const trim = await tx.vehicleTrim.findUnique({ where: { id: dto.trimId }, select: { modelId: true } });
+        if (!trim) throw new BadRequestException('TRIM_NOT_FOUND: Phiên bản không tồn tại.');
+        if (trim.modelId !== dto.modelId) {
+          throw new BadRequestException('TRIM_MODEL_MISMATCH: Phiên bản không thuộc mẫu xe đã chọn.');
+        }
+      }
       const unit = await tx.vehicleUnit.create({ data: dto });
       await this.audit.record(tx, {
         actorId: user.sub,

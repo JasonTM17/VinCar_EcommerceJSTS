@@ -1,5 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
-import type { Prisma } from '@prisma/client';
+import { Prisma } from '@prisma/client';
 
 import { PrismaService } from '../prisma/prisma.service';
 
@@ -95,6 +95,7 @@ describe('SettlementService.accrueForOrder', () => {
         type: 'COMMISSION_ACCRUAL',
         direction: 'CREDIT',
         amountVnd: 900n,
+        marker: 'ACCRUAL:o1',
         note: 'Commission accrual for order o1',
       },
     });
@@ -165,9 +166,9 @@ describe('SettlementService.reverseForOrder', () => {
     const tx = {
       $queryRaw: lock,
       ledgerEntry: {
-        findFirst: jest.fn().mockImplementation(async ({ where }: { where: { type?: string; note?: string } }) => {
-          if (where.type === 'COMMISSION_ACCRUAL') return withAccrual ? accrual : null;
-          if (where.type === 'ADJUSTMENT') return withReversal ? { ...accrual, id: 'le2', type: 'ADJUSTMENT', direction: 'DEBIT' } : null;
+        findFirst: jest.fn().mockImplementation(async ({ where }: { where: { marker?: string; OR?: Array<{ marker?: string; type?: string }> } }) => {
+          if (where.OR?.some((clause) => clause.type === 'COMMISSION_ACCRUAL')) return withAccrual ? accrual : null;
+          if (where.marker === 'REVERSAL:o1') return withReversal ? { ...accrual, id: 'le2', type: 'ADJUSTMENT', direction: 'DEBIT', marker: 'REVERSAL:o1' } : null;
           return null;
         }),
         create: ledgerCreate,
@@ -204,8 +205,30 @@ describe('SettlementService.reverseForOrder', () => {
         type: 'ADJUSTMENT',
         direction: 'DEBIT',
         amountVnd: 900n,
+        marker: 'REVERSAL:o1',
         note: 'Reversal for order o1',
       },
+    });
+  });
+
+  it('ignores free-text ADJUSTMENT notes matching the reversal copy and handles P2002 marker conflicts', async () => {
+    // Build a genuine PrismaClientKnownRequestError so instanceof matches.
+    const conflict = new Prisma.PrismaClientKnownRequestError('Unique constraint failed', { code: 'P2002', clientVersion: '6.19.0' });
+    const ledgerCreate = jest.fn().mockRejectedValueOnce(conflict);
+    const findFirst = jest.fn().mockImplementation(async ({ where }: { where: { marker?: string; OR?: Array<{ type?: string }> } }) => {
+      if (where.OR) return accrual;
+      // Marker-only probe never matches manual adjustments with marker: null.
+      expect(where).toEqual({ marker: 'REVERSAL:o1' });
+      return null;
+    });
+    const tx = {
+      $queryRaw: jest.fn().mockResolvedValue([]),
+      ledgerEntry: { findFirst, create: ledgerCreate },
+    } as never as Tx;
+    const service = new SettlementService({} as unknown as PrismaService, { record: jest.fn().mockResolvedValue(undefined) } as never);
+    await expect(service.reverseForOrder(tx, 'o1')).resolves.toBeUndefined();
+    expect(ledgerCreate).toHaveBeenCalledWith({
+      data: expect.objectContaining({ marker: 'REVERSAL:o1', direction: 'DEBIT', amountVnd: 900n }),
     });
   });
 });
@@ -272,6 +295,58 @@ describe('SettlementService.createPayout', () => {
       service.createPayout({ dealerId: 'd1', periodStart: '2025-01-01', periodEnd: '2025-01-31' }),
     ).rejects.toThrow('No balance available for payout');
     expect(payoutCreate).not.toHaveBeenCalled();
+  });
+
+  it('rejects a period that contains no net earnings and names the code', async () => {
+    const { service, payoutCreate } = makePrisma(0n, 0n, []);
+    await expect(
+      service.createPayout({ dealerId: 'd1', periodStart: '2025-01-01', periodEnd: '2025-01-31' }),
+    ).rejects.toThrow('PAYOUT_PERIOD_NO_EARNINGS');
+    expect(payoutCreate).not.toHaveBeenCalled();
+  });
+
+  it('never pays out more than the period earned, even when older money is still available', async () => {
+    // Balance 1_000_000 (all of it accrued before the declared period), the
+    // declared period only accrued 300_000 => the payout settles 300_000 and
+    // the older money stays available for the payout of its own period.
+    const balanceGroupBy = jest.fn().mockResolvedValue([
+      { direction: 'CREDIT', _sum: { amountVnd: 1_000_000n } },
+      { direction: 'DEBIT', _sum: { amountVnd: 0n } },
+    ]);
+    const periodGroupBy = jest.fn().mockResolvedValue([
+      { direction: 'CREDIT', _sum: { amountVnd: 300_000n } },
+      { direction: 'DEBIT', _sum: { amountVnd: 0n } },
+    ]);
+    const payoutCreate = jest.fn().mockResolvedValue({ id: 'po1', status: 'PENDING', dealerId: 'd1', amountVnd: 300_000n });
+    const tx = {
+      $queryRaw: jest.fn().mockResolvedValue([]),
+      dealer: { findUnique: jest.fn().mockResolvedValue({ id: 'd1', name: 'Ha Noi EV' }) },
+      ledgerEntry: {
+        groupBy: jest.fn((args: { where?: { createdAt?: unknown } }) =>
+          args?.where?.createdAt ? periodGroupBy() : balanceGroupBy(),
+        ),
+      },
+      payout: {
+        aggregate: jest.fn().mockResolvedValue({ _sum: { amountVnd: null } }),
+        findMany: jest.fn().mockResolvedValue([]),
+        create: payoutCreate,
+      },
+    };
+    const prisma = { $transaction: jest.fn(async (fn: (client: unknown) => unknown) => fn(tx)) } as unknown as PrismaService;
+    const audit = { record: jest.fn().mockResolvedValue(undefined) };
+    const service = new SettlementService(prisma, audit as never);
+
+    const result = await service.createPayout({ dealerId: 'd1', periodStart: '2025-01-01', periodEnd: '2025-02-01' });
+
+    expect(payoutCreate).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ amountVnd: 300_000n }) }),
+    );
+    // Both figures travel with the payout so the period label is auditable.
+    expect(result).toEqual(expect.objectContaining({ periodEarningsVnd: '300000', availableVnd: '1000000' }));
+    expect(audit.record).toHaveBeenCalledWith(
+      tx,
+      expect.objectContaining({ meta: expect.objectContaining({ periodEarningsVnd: '300000', availableVnd: '1000000' }) }),
+    );
   });
 
   it('caps the payout at the aggregated reserved sum and rejects once the balance is fully reserved', async () => {
@@ -380,7 +455,7 @@ describe('SettlementService payout transition claims', () => {
     await service.payPayout('admin-1', 'po1');
 
     expect(ledgerCreate).toHaveBeenCalledWith({
-      data: { dealerId: 'd1', type: 'PAYOUT', direction: 'DEBIT', amountVnd: 500_000n, payoutId: 'po1', note: 'Payout po1' },
+      data: { dealerId: 'd1', type: 'PAYOUT', direction: 'DEBIT', amountVnd: 500_000n, marker: 'PAYOUT:po1', payoutId: 'po1', note: 'Payout po1' },
     });
   });
 

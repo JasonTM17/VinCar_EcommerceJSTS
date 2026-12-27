@@ -6,9 +6,13 @@ export type { EmailSender, EmailLogSink, EmailSendResult, TransactionalEmailMess
 export { DisabledEmailSender, EmailProviderError, NoopEmailSender, ResendEmailSender, createEmailSenderFromEnv, emailConfigurationProblems, emailConfigurationWarnings, parseEmailEnabled } from './email';
 export { renderTransactionalEmail } from './email-templates';
 export type { RenderedTransactionalEmail } from './email-templates';
+export { releaseExpiredReservations } from './inventory-expiry';
+export type { ReleaseExpiredHooks, ReleaseExpiredOptions, ReleaseExpiredResult } from './inventory-expiry';
 
-type OutboxEvent = { id: string; type: string; payload: unknown };
+type OutboxEvent = { id: string; type: string; payload: unknown; attempts?: number };
 type Payload = Record<string, unknown>;
+
+const DEFAULT_MAX_ATTEMPTS = 10;
 
 export interface DispatchOutboxOptions {
   /**
@@ -17,6 +21,10 @@ export interface DispatchOutboxOptions {
    * dropping customer-facing email in production.
    */
   emailSender?: EmailSender;
+  /** Maximum transient retry attempts before quarantining an event as FAILED. */
+  maxAttempts?: number;
+  /** Optional observer called when a transient failure releases an event for retry or quarantines it. */
+  onError?: (eventId: string, error: unknown) => void;
 }
 
 const TITLES: Record<string, (payload: Payload) => { title: string; body: string }> = {
@@ -68,6 +76,9 @@ type DeliveryChannel = 'inbox' | 'email';
 /** Payload/address contract violations can never succeed by retrying the same event. */
 class PermanentOutboxError extends Error {}
 
+/** Wiring bug: email-capable event reached dispatchOutbox without an EmailSender. */
+class MissingEmailSenderError extends Error {}
+
 function isPermanentFailure(error: unknown): boolean {
   if (error instanceof PermanentOutboxError) return true;
   // Provider validation/idempotency-conflict responses will not change by
@@ -99,7 +110,7 @@ async function sendEventEmail(prisma: PrismaClient, event: OutboxEvent, payload:
     if (required) throw new PermanentOutboxError(`No transactional email template exists for outbox event type ${event.type}`);
     return;
   }
-  if (!emailSender) throw new Error('dispatchOutbox requires an EmailSender for email-capable events');
+  if (!emailSender) throw new MissingEmailSenderError('dispatchOutbox requires an EmailSender for email-capable events');
 
   const userId = typeof payload.userId === 'string' && payload.userId.trim() ? payload.userId : null;
   if (!userId) throw new PermanentOutboxError(`Outbox event ${event.id} cannot be emailed without payload.userId`);
@@ -184,6 +195,13 @@ export async function dispatchOutbox(
       }
       processed += 1;
     } catch (error) {
+      if (error instanceof MissingEmailSenderError) {
+        // Programming/wiring error: fail loudly instead of quarantining valid events.
+        await prisma.outboxEvent
+          .updateMany({ where: { id: event.id, status: 'PROCESSING' }, data: { status: 'PENDING', processedAt: null } })
+          .catch(() => undefined);
+        throw error;
+      }
       if (isPermanentFailure(error)) {
         // Bad channel metadata, a missing template/recipient, or a permanent
         // provider rejection can never be fixed by re-sending the same payload. Quarantine the poison
@@ -191,12 +209,24 @@ export async function dispatchOutbox(
         await prisma.outboxEvent.update({ where: { id: event.id }, data: { status: 'FAILED', attempts: { increment: 1 }, processedAt: null } });
         continue;
       }
+      const maxAttempts = options.maxAttempts ?? DEFAULT_MAX_ATTEMPTS;
+      const nextAttempts = (event.attempts ?? 0) + 1;
+      options.onError?.(event.id, error);
+      if (nextAttempts >= maxAttempts) {
+        // Quarantine repeatedly failing transient events so they never stall
+        // the queue forever.
+        await prisma.outboxEvent
+          .update({ where: { id: event.id }, data: { status: 'FAILED', attempts: nextAttempts, processedAt: null } })
+          .catch(() => undefined);
+        continue;
+      }
       // Release the claim (best effort) so transient provider/database failures
-      // go back to PENDING and are retried.
+      // go back to PENDING with incremented attempts, and continue processing
+      // later events instead of head-of-line blocking the whole batch.
       await prisma.outboxEvent
-        .updateMany({ where: { id: event.id, status: 'PROCESSING' }, data: { status: 'PENDING', processedAt: null } })
+        .updateMany({ where: { id: event.id, status: 'PROCESSING' }, data: { status: 'PENDING', attempts: nextAttempts, processedAt: null } })
         .catch(() => undefined);
-      throw error;
+      continue;
     }
   }
   return { pending: events.length, processed };

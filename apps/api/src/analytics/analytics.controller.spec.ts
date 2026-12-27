@@ -74,7 +74,9 @@ describe('AnalyticsController', () => {
       },
     ]);
     const csv = await controller.exportOrders({ role: 'ADMIN' }, 'DEPOSIT_PAID');
-    const lines = csv.split('\n');
+    // Excel vi-VN needs the UTF-8 BOM in front of the header row.
+    expect(csv.startsWith('\uFEFF')).toBe(true);
+    const lines = csv.replace(/^\uFEFF/, '').split('\n');
     expect(lines[0]).toBe('order_id,status,amount_vnd,deposit_vnd,dealer_id,created_at');
     expect(lines[1]).toBe('o1,DEPOSIT_PAID,900000000,90000000,d1,2026-01-02T00:00:00.000Z');
     expect(exportOrders).toHaveBeenCalledWith('DEPOSIT_PAID');

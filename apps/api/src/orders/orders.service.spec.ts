@@ -187,7 +187,12 @@ describe('OrdersService', () => {
         couponRedemption: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
         marketingEvent: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
       };
-      const prisma = { $transaction: jest.fn(async (cb: (tx: unknown) => unknown) => cb(tx)) };
+      const prisma = {
+        $transaction: jest.fn(async (cb: (tx: unknown) => unknown) => {
+          (tx as Record<string, unknown>).$queryRaw = jest.fn().mockResolvedValue([]);
+          return cb(tx);
+        }),
+      };
       const service = makeService(prisma);
       await expect(service.cancel('u1', 'CUSTOMER', 'ord-1')).rejects.toThrow(BadRequestException);
       expect(tx.order.updateMany).toHaveBeenCalledWith({ where: { id: 'ord-1', status: 'PENDING_DEPOSIT' }, data: { status: 'CANCELLED' } });
@@ -196,7 +201,12 @@ describe('OrdersService', () => {
 
     it('blocks non-owners and non-admin roles', async () => {
       const tx = { order: { findUnique: jest.fn().mockResolvedValue({ id: 'ord-1', userId: 'u1', status: 'PENDING_DEPOSIT', payments: [] }) } };
-      const prisma = { $transaction: jest.fn(async (cb: (tx: unknown) => unknown) => cb(tx)) };
+      const prisma = {
+        $transaction: jest.fn(async (cb: (tx: unknown) => unknown) => {
+          (tx as Record<string, unknown>).$queryRaw = jest.fn().mockResolvedValue([]);
+          return cb(tx);
+        }),
+      };
       const service = makeService(prisma);
       await expect(service.cancel('intruder', 'CUSTOMER', 'ord-1')).rejects.toThrow('Not your order');
     });
@@ -213,7 +223,12 @@ describe('OrdersService', () => {
         couponRedemption: { deleteMany: jest.fn().mockResolvedValue({ count: 1 }) },
         marketingEvent: { deleteMany: jest.fn().mockResolvedValue({ count: 1 }) },
       };
-      const prisma = { $transaction: jest.fn(async (cb: (tx: unknown) => unknown) => cb(tx)) };
+      const prisma = {
+        $transaction: jest.fn(async (cb: (tx: unknown) => unknown) => {
+          (tx as Record<string, unknown>).$queryRaw = jest.fn().mockResolvedValue([]);
+          return cb(tx);
+        }),
+      };
       const { service, notifications, referrals } = makeServiceWithDeps(prisma);
       await service.cancel('u1', 'CUSTOMER', 'ord-1');
       // A cancelled order must not burn coupon usage limits, keep a
@@ -243,7 +258,12 @@ describe('OrdersService', () => {
     }
 
     function makeCancelService(tx: unknown) {
-      const prisma = { $transaction: jest.fn(async (cb: (tx2: unknown) => unknown) => cb(tx)) };
+      const prisma = {
+        $transaction: jest.fn(async (cb: (tx2: unknown) => unknown) => {
+          (tx as Record<string, unknown>).$queryRaw = jest.fn().mockResolvedValue([]);
+          return cb(tx);
+        }),
+      };
       return makeService(prisma);
     }
 
@@ -298,14 +318,23 @@ describe('OrdersService', () => {
 
     type DeliveryOrder = typeof allocatedOrder | null;
 
-    function arrangeDelivery(options: { order?: DeliveryOrder; claimCount?: number; userRecord?: unknown } = {}) {
+    function arrangeDelivery(options: {
+      order?: DeliveryOrder;
+      claimCount?: number;
+      userRecord?: unknown;
+      unitId?: string | null;
+      unitCount?: number;
+    } = {}) {
       const order = options.order === undefined ? allocatedOrder : options.order;
+      const unitId = options.unitId === undefined ? 'unit-1' : options.unitId;
       const tx = {
         order: {
           findUnique: jest.fn().mockResolvedValue(order),
           updateMany: jest.fn().mockResolvedValue({ count: options.claimCount ?? 1 }),
           findUniqueOrThrow: jest.fn().mockResolvedValue({ id: 'ord-1', status: 'DELIVERED' }),
         },
+        inventoryReservation: { findUnique: jest.fn().mockResolvedValue(unitId ? { vehicleUnitId: unitId } : null) },
+        vehicleUnit: { updateMany: jest.fn().mockResolvedValue({ count: options.unitCount ?? 1 }) },
       };
       const prisma = {
         user: { findUnique: jest.fn().mockResolvedValue(options.userRecord === undefined ? { dealerId: 'dealer-1' } : options.userRecord) },
@@ -327,6 +356,11 @@ describe('OrdersService', () => {
         where: { id: 'ord-1', dealerId: 'dealer-1', status: 'ALLOCATED' },
         data: { status: 'DELIVERED' },
       });
+      // The car leaves the active fleet at handover.
+      expect(tx.vehicleUnit.updateMany).toHaveBeenCalledWith({
+        where: { id: 'unit-1', status: 'ALLOCATED' },
+        data: { status: 'SOLD' },
+      });
       expect(audit.record).toHaveBeenCalledWith(tx, {
         actorId: seller.sub,
         action: 'ORDER_DELIVERED',
@@ -337,6 +371,7 @@ describe('OrdersService', () => {
           dealerId: 'dealer-1',
           from: 'ALLOCATED',
           to: 'DELIVERED',
+          vehicleUnitId: 'unit-1',
           note: 'Khách đã kiểm tra và nhận xe',
         },
       });
@@ -349,6 +384,30 @@ describe('OrdersService', () => {
         tx,
       );
       expect(updated).toEqual({ id: 'ord-1', status: 'DELIVERED' });
+    });
+
+    it('refuses to deliver when the physical unit is no longer ALLOCATED, leaving no audit row', async () => {
+      const { service, tx, audit, notifications } = arrangeDelivery({ unitCount: 0 });
+
+      await expect(service.deliver(seller, 'ord-1')).rejects.toThrow('Vehicle unit is no longer ALLOCATED');
+      expect(tx.vehicleUnit.updateMany).toHaveBeenCalledWith({
+        where: { id: 'unit-1', status: 'ALLOCATED' },
+        data: { status: 'SOLD' },
+      });
+      expect(audit.record).not.toHaveBeenCalled();
+      expect(notifications.notify).not.toHaveBeenCalled();
+    });
+
+    it('delivers a preorder with no linked unit without touching inventory', async () => {
+      const { service, tx, audit } = arrangeDelivery({ unitId: null });
+
+      await service.deliver(seller, 'ord-1');
+
+      expect(tx.vehicleUnit.updateMany).not.toHaveBeenCalled();
+      expect(audit.record).toHaveBeenCalledWith(tx, expect.objectContaining({
+        action: 'ORDER_DELIVERED',
+        meta: expect.objectContaining({ vehicleUnitId: null }),
+      }));
     });
 
     it('lets ADMIN deliver through the same edge only when the explicit dealer scope matches', async () => {
@@ -523,7 +582,12 @@ describe('OrdersService', () => {
         couponRedemption: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
         marketingEvent: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
       };
-      const prisma = { $transaction: jest.fn(async (cb: (tx2: unknown) => unknown) => cb(tx)) };
+      const prisma = {
+        $transaction: jest.fn(async (cb: (tx2: unknown) => unknown) => {
+          (tx as Record<string, unknown>).$queryRaw = jest.fn().mockResolvedValue([]);
+          return cb(tx);
+        }),
+      };
       const { service, audit } = makeServiceWithDeps(prisma);
       await service.cancel('u1', 'CUSTOMER', 'ord-credit', 'Đổi ý');
       expect(tx.tradeInRequest.updateMany).toHaveBeenCalledWith({ where: { id: 'trade-1', appliedOrderId: 'ord-credit' }, data: { appliedOrderId: null, appliedAt: null } });

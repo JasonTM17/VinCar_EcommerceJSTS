@@ -1,5 +1,7 @@
 import { Controller, ForbiddenException, Get, UseGuards } from '@nestjs/common';
 import { AuthGuard } from '../auth/auth.guard';
+import { Roles } from '../auth/roles.decorator';
+import { RolesGuard } from '../auth/roles.guard';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { SeoService } from './seo.service';
 
@@ -10,7 +12,8 @@ interface AdminUser {
 }
 
 @Controller()
-@UseGuards(AuthGuard)
+@UseGuards(AuthGuard, RolesGuard)
+@Roles('ADMIN')
 export class SeoController {
   constructor(private readonly seo: SeoService) {}
 

@@ -144,11 +144,17 @@ export class CmsService {
     return this.prisma.$transaction(async (tx) => {
       const page = await tx.cmsPage.findUnique({ where: { id } });
       if (!page) throw new NotFoundException('Page not found');
+      const latestVersion = await nextRevisionVersion(tx, id);
+      if (dto.baseVersion !== undefined && dto.baseVersion !== latestVersion) {
+        throw new ConflictException(
+          `CMS_VERSION_CONFLICT: Trang đã được người khác lưu ở phiên bản v${latestVersion}; hãy tải lại trước khi lưu tiếp.`,
+        );
+      }
       const nextBlocks = (blocks ?? page.blocks) as Prisma.InputJsonValue;
       const nextTitle = title ?? page.title;
       const nextSeoTitle = dto.seoTitle === undefined ? page.seoTitle : sanitizeSeoText(dto.seoTitle, 'seoTitle');
       const nextSeoDescription = dto.seoDescription === undefined ? page.seoDescription : sanitizeSeoText(dto.seoDescription, 'seoDescription');
-      const version = (await nextRevisionVersion(tx, id)) + 1;
+      const version = latestVersion + 1;
       let revision;
       try {
         revision = await tx.cmsRevision.create({
@@ -180,11 +186,18 @@ export class CmsService {
     const page = await this.prisma.$transaction(async (tx) => {
       const existing = await tx.cmsPage.findUnique({ where: { id } });
       if (!existing) throw new NotFoundException('Page not found');
+      if (existing.status === 'ARCHIVED') {
+        throw new ConflictException('Archived pages must be restored before publishing');
+      }
       const latest = await tx.cmsRevision.findFirst({ where: { pageId: id }, orderBy: { version: 'desc' } });
       if (!latest) throw new ConflictException('Page has no revision to publish');
+      // Republishing the revision that is already live must not re-date the
+      // article (datePublished would claim it is brand new).
+      const publishedAt =
+        existing.publishedVersion === latest.version && existing.publishedAt ? existing.publishedAt : new Date();
       const updated = await tx.cmsPage.update({
         where: { id },
-        data: { status: 'PUBLISHED', publishedVersion: latest.version, publishedAt: new Date(), updatedById: actorId ?? null },
+        data: { status: 'PUBLISHED', publishedVersion: latest.version, publishedAt, updatedById: actorId ?? null },
       });
       await this.audit.record(tx, {
         actorId: actorId ?? null,
@@ -274,14 +287,23 @@ export class CmsService {
       });
       const updated = await tx.cmsPage.update({
         where: { id },
-        data: { title: source.title, blocks: source.blocks as unknown as Prisma.InputJsonValue, seoTitle: source.seoTitle, seoDescription: source.seoDescription, updatedById: actorId ?? null },
+        data: {
+          title: source.title,
+          blocks: source.blocks as unknown as Prisma.InputJsonValue,
+          seoTitle: source.seoTitle,
+          seoDescription: source.seoDescription,
+          // Restoring an archived page brings it back as a DRAFT: its content
+          // is usable again, but nothing goes public until an explicit publish.
+          ...(page.status === 'ARCHIVED' ? { status: 'DRAFT' } : {}),
+          updatedById: actorId ?? null,
+        },
       });
       await this.audit.record(tx, {
         actorId: actorId ?? null,
         action: 'CMS_REVISION_RESTORED',
         resource: 'CmsPage',
         resourceId: id,
-        meta: { restoredFromVersion: source.version, newVersion: version },
+        meta: { restoredFromVersion: source.version, newVersion: version, statusFrom: page.status, statusTo: updated.status },
       });
       return { page: updated, revision };
     });

@@ -34,6 +34,7 @@ export const SERVICE_BOOKING_ERRORS = {
   cancelTooLate: 'SERVICE_BOOKING_CANCEL_TOO_LATE: Không thể hủy khi đã đến hoặc qua giờ bảo dưỡng.',
   notCancellable: 'SERVICE_BOOKING_NOT_CANCELLABLE: Lịch bảo dưỡng hiện không thể hủy.',
   transitionIllegal: 'SERVICE_BOOKING_TRANSITION_ILLEGAL: Trạng thái lịch bảo dưỡng không cho phép thao tác này.',
+  reasonRequired: 'SERVICE_BOOKING_REASON_REQUIRED: Cần ghi lý do huỷ lịch (tối thiểu 3 ký tự).',
   outOfScope: 'SERVICE_BOOKING_OUT_OF_SCOPE: Lịch bảo dưỡng không thuộc đại lý được phân quyền.',
 } as const;
 
@@ -137,9 +138,13 @@ export class ServiceBookingService {
       };
 
       if (existing) {
-        const reactivated = await tx.serviceAppointment.update({
-          where: { id: existing.id },
+        const claimed = await tx.serviceAppointment.updateMany({
+          where: { id: existing.id, status: 'CANCELLED' },
           data: bookingData,
+        });
+        if (claimed.count === 0) throw new ConflictException(SERVICE_BOOKING_ERRORS.duplicate);
+        const reactivated = await tx.serviceAppointment.findUniqueOrThrow({
+          where: { id: existing.id },
           include: { slot: true, dealer: true },
         });
         await this.audit.record(tx, {
@@ -247,6 +252,68 @@ export class ServiceBookingService {
 
   complete(user: AuthUser, id: string, dealerIdQuery?: string) {
     return this.transition(user, id, 'IN_SERVICE', 'COMPLETED', 'SERVICE_BOOKING_COMPLETED', dealerIdQuery);
+  }
+
+  /**
+   * Staff cancellation (dealer closed, slot unusable, unreachable customer).
+   * Unlike the customer path there is no "too late" cut-off — the appointment is
+   * still BOOKED/CONFIRMED, so the slot seat has to be released no matter when
+   * staff notice — but the reason is mandatory and the row is audited with the
+   * previous status so the operations trail explains the loss.
+   */
+  async cancelByStaff(user: AuthUser, id: string, reason: string, dealerIdQuery?: string) {
+    const trimmed = typeof reason === 'string' ? reason.trim() : '';
+    if (trimmed.length < 3) throw new BadRequestException(SERVICE_BOOKING_ERRORS.reasonRequired);
+    const scopedDealerId = await resolveDealerId(this.prisma, user, dealerIdQuery);
+    return this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+      const booking = await tx.serviceAppointment.findUnique({
+        where: { id },
+        select: { id: true, dealerId: true, status: true, userId: true, vehiclePlate: true, slotId: true, scheduledAt: true },
+      });
+      if (!booking) throw new NotFoundException(SERVICE_BOOKING_ERRORS.notFound);
+      if (booking.dealerId !== scopedDealerId) throw new ForbiddenException(SERVICE_BOOKING_ERRORS.outOfScope);
+
+      const claimed = await tx.serviceAppointment.updateMany({
+        where: { id, dealerId: scopedDealerId, status: { in: CANCELLABLE_STATUSES } },
+        data: { status: 'CANCELLED' },
+      });
+      if (claimed.count === 0) throw new ConflictException(SERVICE_BOOKING_ERRORS.notCancellable);
+
+      // Release the seat exactly once; the double-guard keeps a repeated or
+      // concurrent claim from pushing the counter below zero.
+      await tx.$executeRaw`
+        UPDATE "DealerServiceSlot" SET "booked" = "booked" - 1 WHERE "id" = ${booking.slotId} AND "booked" > 0
+      `;
+      await this.audit.record(tx, {
+        actorId: user.sub,
+        action: 'SERVICE_BOOKING_CANCELLED_BY_STAFF',
+        resource: 'ServiceAppointment',
+        resourceId: id,
+        meta: {
+          dealerId: scopedDealerId,
+          userId: booking.userId,
+          previousStatus: booking.status,
+          scheduledAt: booking.scheduledAt.toISOString(),
+          reason: trimmed,
+        },
+      });
+      await this.notifications.notify(
+        booking.userId,
+        'SERVICE_CANCELLED',
+        'Lịch bảo dưỡng đã bị huỷ',
+        `Lịch bảo dưỡng xe ${booking.vehiclePlate} đã bị đại lý huỷ. Lý do: ${trimmed}.`,
+        '/me?tab=service',
+        tx,
+      );
+      return tx.serviceAppointment.findUniqueOrThrow({
+        where: { id },
+        include: {
+          slot: { select: { date: true, startTime: true } },
+          user: { select: { id: true, name: true } },
+          dealer: true,
+        },
+      });
+    });
   }
 
   /**

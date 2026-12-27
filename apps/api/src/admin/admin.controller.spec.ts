@@ -8,6 +8,7 @@ import { AdminController } from './admin.controller';
 
 function makeController() {
   const orderFindMany = jest.fn().mockResolvedValue([]);
+  const orderCount = jest.fn().mockResolvedValue(0);
   const orderFindUnique = jest.fn();
   const slotCreate = jest.fn().mockResolvedValue({});
   const refundFindMany = jest.fn().mockResolvedValue([]);
@@ -35,7 +36,7 @@ function makeController() {
   };
   const transaction = jest.fn((cb: (client: unknown) => unknown) => cb(tx));
   const prisma = {
-    order: { findMany: orderFindMany },
+    order: { findMany: orderFindMany, count: orderCount },
     testDriveSlot: { create: slotCreate },
     refund: { findMany: refundFindMany },
     user: { findUnique: userFindUnique, findMany: userFindMany, create: userCreate },
@@ -52,6 +53,7 @@ function makeController() {
     controller,
     mocks: {
       orderFindMany,
+      orderCount,
       orderFindUnique,
       slotCreate,
       refundFindMany,
@@ -82,10 +84,21 @@ describe('AdminController roles', () => {
       await expect(controller.orders(user)).rejects.toBeInstanceOf(ForbiddenException);
       await expect(controller.listRefunds(user)).rejects.toBeInstanceOf(ForbiddenException);
       await expect(controller.listSellers(user)).rejects.toBeInstanceOf(ForbiddenException);
+      await expect(
+        controller.createSlot(user, { dealerId: 'd1', date: '2026-03-01', startTime: '09:00', capacity: 2 }),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+      await expect(
+        controller.createSeller(user, { email: 's@example.com', password: 'Password123!', name: 'Seller', dealerId: 'd1' }),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+      await expect(controller.approveRefund(user, 'r1', {})).rejects.toBeInstanceOf(ForbiddenException);
+      await expect(controller.rejectRefund(user, 'r1', {})).rejects.toBeInstanceOf(ForbiddenException);
     }
     expect(mocks.orderFindMany).not.toHaveBeenCalled();
     expect(mocks.refundFindMany).not.toHaveBeenCalled();
     expect(mocks.userFindMany).not.toHaveBeenCalled();
+    expect(mocks.slotCreate).not.toHaveBeenCalled();
+    expect(mocks.userCreate).not.toHaveBeenCalled();
+    expect(mocks.refundUpdateMany).not.toHaveBeenCalled();
   });
 });
 
@@ -132,6 +145,19 @@ describe('AdminController dealer scoping', () => {
     );
     await controller.orders(ADMIN, '-5', 'not-a-number');
     expect(mocks.orderFindMany).toHaveBeenLastCalledWith(expect.objectContaining({ skip: 0, take: 100 }));
+  });
+
+  it('summarises the order count for the same scope the list uses', async () => {
+    const { controller, mocks } = makeController();
+    mocks.orderCount.mockResolvedValue(5_221);
+    const adminSummary = await controller.ordersSummary(ADMIN);
+    expect(mocks.orderCount).toHaveBeenCalledWith({ where: {} });
+    expect(adminSummary).toEqual({ total: 5_221, scoped: false });
+
+    mocks.userFindUnique.mockResolvedValue({ dealerId: 'dealer-hcm' });
+    const managerSummary = await controller.ordersSummary(MANAGER);
+    expect(mocks.orderCount).toHaveBeenLastCalledWith({ where: { dealerId: 'dealer-hcm' } });
+    expect(managerSummary).toEqual({ total: 5_221, scoped: true });
   });
 
   it('a DEALER_MANAGER only sees orders of their own dealer', async () => {

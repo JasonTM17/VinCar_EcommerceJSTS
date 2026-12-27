@@ -5,6 +5,7 @@ import {
   IsArray,
   IsIn,
   IsInt,
+  IsOptional,
   IsString,
   IsUrl,
   Matches,
@@ -164,6 +165,20 @@ export class ListTradeInRequestsQueryDto {
   @MinLength(1)
   @MaxLength(64)
   dealerId?: string;
+
+  /** 1-based page; the admin queue is paged so requests older than the newest 100 stay reachable. */
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  page?: number;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(100)
+  limit?: number;
 }
 
 export class TradeInDealerScopeQueryDto {

@@ -218,8 +218,8 @@ describe('reviews controllers forward the authenticated user and validated input
     } as unknown as ReviewsService;
     const controller = new AdminReviewsController(service);
 
-    await controller.hide(admin, 'review-1');
-    expect(service.hideForAdmin).toHaveBeenCalledWith(admin, 'review-1');
+    await controller.hide(admin, 'review-1', { reason: 'Nội dung quảng cáo' });
+    expect(service.hideForAdmin).toHaveBeenCalledWith(admin, 'review-1', 'Nội dung quảng cáo');
     await controller.publish(admin, 'review-1');
     expect(service.publishForAdmin).toHaveBeenCalledWith(admin, 'review-1');
   });

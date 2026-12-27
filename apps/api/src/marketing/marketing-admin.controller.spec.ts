@@ -8,6 +8,7 @@ import {
   RecordCampaignEventDto,
   UpdateBannerDto,
   UpdateBannerStatusDto,
+  UpdateCampaignDto,
   UpdateCampaignStatusDto,
   UpdateCouponStatusDto,
 } from './dto';
@@ -24,6 +25,7 @@ describe('MarketingAdminController', () => {
     listCampaigns: jest.fn(),
     campaignStats: jest.fn(),
     createCampaign: jest.fn(),
+    updateCampaign: jest.fn(),
     setCampaignStatus: jest.fn(),
     addCampaignSpend: jest.fn(),
     recordCampaignEvents: jest.fn(),
@@ -52,6 +54,7 @@ describe('MarketingAdminController', () => {
     ['listCampaigns', 'listCampaigns', (user) => controller.listCampaigns(user)],
     ['campaignStats', 'campaignStats', (user) => controller.campaignStats(user, 'c1')],
     ['createCampaign', 'createCampaign', (user) => controller.createCampaign(user, dto as CreateCampaignDto)],
+    ['updateCampaign', 'updateCampaign', (user) => controller.updateCampaign(user, 'c1', dto as UpdateCampaignDto)],
     ['setCampaignStatus', 'setCampaignStatus', (user) => controller.setCampaignStatus(user, 'c1', dto as UpdateCampaignStatusDto)],
     ['addSpend', 'addCampaignSpend', (user) => controller.addSpend(user, 'c1', dto as AddCampaignSpendDto)],
     ['recordEvents', 'recordCampaignEvents', (user) => controller.recordEvents(user, 'c1', dto as RecordCampaignEventDto)],

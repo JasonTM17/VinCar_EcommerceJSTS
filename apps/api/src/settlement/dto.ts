@@ -50,7 +50,7 @@ export class AdjustLedgerDto {
 
   /** Money arrives ONLY as a decimal string; a JSON number would lose precision. */
   @IsString()
-  @Matches(/^\d+$/, { message: 'amountVnd must be a non-negative integer string' })
+  @Matches(/^[1-9]\d{0,14}$/, { message: 'amountVnd must be a positive integer string (up to 15 digits)' })
   amountVnd!: string;
 
   @IsString()

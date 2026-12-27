@@ -1,8 +1,10 @@
-import { Body, Controller, Delete, ForbiddenException, Get, NotFoundException, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Delete, ForbiddenException, Get, NotFoundException, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import { IsIn, IsInt, IsOptional, IsString, Matches, Min } from 'class-validator';
 import { Prisma } from '@prisma/client';
 import { AuditService } from '../audit/audit.service';
 import { AuthGuard } from '../auth/auth.guard';
+import { Roles } from '../auth/roles.decorator';
+import { RolesGuard } from '../auth/roles.guard';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { PrismaService } from '../prisma/prisma.service';
 import { AdminCatalogService } from './admin-catalog.service';
@@ -63,10 +65,12 @@ export class CreateTrimDto {
   basePriceVnd!: string;
 
   @IsInt()
+  @Min(1)
   rangeKm!: number;
 
   @IsOptional()
   @IsString()
+  @Matches(/^\d{1,8}(\.\d{1,2})?$/, { message: 'batteryKwh must be a valid decimal string' })
   batteryKwh?: string;
 }
 
@@ -75,6 +79,7 @@ export class CreateColorDto {
   name!: string;
 
   @IsString()
+  @Matches(/^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/, { message: 'hex must be a #RGB or #RRGGBB color code' })
   hex!: string;
 
   @IsString()
@@ -95,6 +100,38 @@ export class CreateOptionDto {
   category?: TrimOptionCategory;
 }
 
+export class UpdateTrimDto {
+  @IsOptional()
+  @IsString()
+  name?: string;
+
+  @IsOptional()
+  @IsString()
+  @Matches(MONEY_PATTERN, { message: 'basePriceVnd must be a non-negative integer string' })
+  basePriceVnd?: string;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  rangeKm?: number;
+}
+
+export class UpdateColorDto {
+  @IsOptional()
+  @IsString()
+  name?: string;
+
+  @IsOptional()
+  @IsString()
+  @Matches(/^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/, { message: 'hex must be a #RGB or #RRGGBB color code' })
+  hex?: string;
+
+  @IsOptional()
+  @IsString()
+  @Matches(MONEY_PATTERN, { message: 'surchargeVnd must be a non-negative integer string' })
+  surchargeVnd?: string;
+}
+
 export class UpdateOptionDto {
   @IsOptional()
   @IsString()
@@ -111,7 +148,8 @@ export class UpdateOptionDto {
 }
 
 @Controller('admin/catalog')
-@UseGuards(AuthGuard)
+@UseGuards(AuthGuard, RolesGuard)
+@Roles('ADMIN')
 export class AdminCatalogController {
   constructor(
     private readonly prisma: PrismaService,
@@ -268,6 +306,81 @@ export class AdminCatalogController {
         meta: { trimId: id, name: option.name, priceVnd: option.priceVnd.toString(), category: option.category },
       });
       return option;
+    });
+  }
+
+  /**
+   * Price editing for an existing trim: without it a mistyped base price is
+   * permanent (the name unique key blocks re-creating the row).
+   */
+  @Patch('trims/:id')
+  updateTrim(@CurrentUser() user: { sub: string; role: string }, @Param('id') id: string, @Body() dto: UpdateTrimDto) {
+    this.requireAdmin(user);
+    if (dto.name === undefined && dto.basePriceVnd === undefined && dto.rangeKm === undefined) {
+      throw new BadRequestException('CATALOG_TRIM_NOTHING_TO_UPDATE: Không có trường nào để cập nhật.');
+    }
+    return this.prisma.$transaction(async (tx) => {
+      const existing = await tx.vehicleTrim.findUnique({ where: { id }, select: { id: true, name: true, basePriceVnd: true, rangeKm: true } });
+      if (!existing) throw new NotFoundException('TRIM_NOT_FOUND: Phiên bản không tồn tại.');
+      const trim = await tx.vehicleTrim.update({
+        where: { id },
+        data: {
+          ...(dto.name !== undefined ? { name: dto.name } : {}),
+          ...(dto.basePriceVnd !== undefined ? { basePriceVnd: BigInt(dto.basePriceVnd) } : {}),
+          ...(dto.rangeKm !== undefined ? { rangeKm: dto.rangeKm } : {}),
+        },
+      });
+      await this.audit.record(tx, {
+        actorId: user.sub,
+        action: 'CATALOG_TRIM_UPDATED',
+        resource: 'VehicleTrim',
+        resourceId: trim.id,
+        meta: {
+          modelId: trim.modelId,
+          changes: {
+            name: { from: existing.name, to: trim.name },
+            basePriceVnd: { from: existing.basePriceVnd.toString(), to: trim.basePriceVnd.toString() },
+            rangeKm: { from: existing.rangeKm, to: trim.rangeKm },
+          },
+        },
+      });
+      return trim;
+    });
+  }
+
+  /** Surcharge/hex editing for an existing exterior colour. */
+  @Patch('colors/:id')
+  updateColor(@CurrentUser() user: { sub: string; role: string }, @Param('id') id: string, @Body() dto: UpdateColorDto) {
+    this.requireAdmin(user);
+    if (dto.name === undefined && dto.hex === undefined && dto.surchargeVnd === undefined) {
+      throw new BadRequestException('CATALOG_COLOR_NOTHING_TO_UPDATE: Không có trường nào để cập nhật.');
+    }
+    return this.prisma.$transaction(async (tx) => {
+      const existing = await tx.exteriorColor.findUnique({ where: { id }, select: { id: true, name: true, hex: true, surchargeVnd: true } });
+      if (!existing) throw new NotFoundException('COLOR_NOT_FOUND: Màu xe không tồn tại.');
+      const color = await tx.exteriorColor.update({
+        where: { id },
+        data: {
+          ...(dto.name !== undefined ? { name: dto.name } : {}),
+          ...(dto.hex !== undefined ? { hex: dto.hex } : {}),
+          ...(dto.surchargeVnd !== undefined ? { surchargeVnd: BigInt(dto.surchargeVnd) } : {}),
+        },
+      });
+      await this.audit.record(tx, {
+        actorId: user.sub,
+        action: 'CATALOG_COLOR_UPDATED',
+        resource: 'ExteriorColor',
+        resourceId: color.id,
+        meta: {
+          trimId: color.trimId,
+          changes: {
+            name: { from: existing.name, to: color.name },
+            hex: { from: existing.hex, to: color.hex },
+            surchargeVnd: { from: existing.surchargeVnd.toString(), to: color.surchargeVnd.toString() },
+          },
+        },
+      });
+      return color;
     });
   }
 

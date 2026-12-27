@@ -1,6 +1,9 @@
 import { Controller, ForbiddenException, Get, Header, Query, UseGuards } from '@nestjs/common';
 import { AuthGuard } from '../auth/auth.guard';
+import { Roles } from '../auth/roles.decorator';
+import { RolesGuard } from '../auth/roles.guard';
 import { CurrentUser } from '../auth/current-user.decorator';
+import { UTF8_BOM, csvLine } from '../common/csv';
 import { SettlementStatsService } from './stats.service';
 
 interface AdminUser {
@@ -10,7 +13,8 @@ interface AdminUser {
 }
 
 @Controller()
-@UseGuards(AuthGuard)
+@UseGuards(AuthGuard, RolesGuard)
+@Roles('ADMIN')
 export class SettlementStatsController {
   constructor(private readonly settlementStats: SettlementStatsService) {}
 
@@ -39,10 +43,19 @@ export class SettlementStatsController {
   async financeCsv(@CurrentUser() user: AdminUser, @Query('from') from?: string, @Query('to') to?: string) {
     this.requireAdmin(user);
     const rows = await this.settlementStats.financeMonthly({ from, to });
-    const header =
-      'month,orders,gmv_vnd,net_revenue_vnd,coupon_discount_vnd,commission_vnd,deposits_collected_vnd,refunds_vnd';
+    const header = csvLine([
+      'month',
+      'orders',
+      'gmv_vnd',
+      'net_revenue_vnd',
+      'coupon_discount_vnd',
+      'commission_vnd',
+      'deposits_collected_vnd',
+      'refunds_vnd',
+      'partial',
+    ]);
     const lines = rows.map((row) =>
-      [
+      csvLine([
         row.month,
         row.orders,
         row.gmvVnd,
@@ -51,8 +64,10 @@ export class SettlementStatsController {
         row.commissionVnd,
         row.depositsCollectedVnd,
         row.refundsVnd,
-      ].join(','),
+        row.partial ? 'partial' : 'full',
+      ]),
     );
-    return [header, ...lines].join('\n');
+    // BOM để Excel vi-VN đọc đúng dấu; nội dung vẫn là CSV chuẩn RFC 4180.
+    return `${UTF8_BOM}${[header, ...lines].join('\n')}`;
   }
 }

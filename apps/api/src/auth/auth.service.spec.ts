@@ -163,24 +163,49 @@ describe('AuthService', () => {
     }
   });
 
-  it('never returns the reset token in production responses while still queueing the email', async () => {
-    const originalNodeEnv = process.env.NODE_ENV;
-    process.env.NODE_ENV = 'production';
-    try {
-      findUnique.mockResolvedValue(storedUser);
+  it('normalizes email casing and whitespace across register, login, and forgotPassword', async () => {
+    findUnique.mockResolvedValueOnce(null);
+    bcryptMock.hash.mockResolvedValueOnce('$2a$12$newhash');
+    create.mockResolvedValueOnce({ ...storedUser, passwordHash: '$2a$12$newhash' });
 
-      const result = await service.forgotPassword('ann@example.com');
+    await service.register('  Ann@Example.COM  ', 'plaintext-password', 'Ann');
+    expect(findUnique).toHaveBeenCalledWith({ where: { email: 'ann@example.com' } });
+    expect(create).toHaveBeenCalledWith({
+      data: { email: 'ann@example.com', passwordHash: '$2a$12$newhash', name: 'Ann' },
+    });
 
-      expect(result).toEqual({ message: expect.any(String) });
-      expect((result as { resetToken?: string }).resetToken).toBeUndefined();
-      expect(outboxCreate).toHaveBeenCalledWith(
-        expect.objectContaining({ data: expect.objectContaining({ type: 'PASSWORD_RESET' }) }),
-      );
-    } finally {
-      if (originalNodeEnv === undefined) delete process.env.NODE_ENV;
-      else process.env.NODE_ENV = originalNodeEnv;
-    }
+    findUnique.mockResolvedValueOnce(storedUser);
+    bcryptMock.compare.mockResolvedValueOnce(true);
+    await service.login('  ANN@EXAMPLE.COM ', 'correct-password');
+    expect(findUnique).toHaveBeenLastCalledWith({ where: { email: 'ann@example.com' } });
+
+    findUnique.mockResolvedValueOnce(null);
+    await service.forgotPassword('  ANN@EXAMPLE.COM ');
+    expect(findUnique).toHaveBeenLastCalledWith({ where: { email: 'ann@example.com' } });
   });
+
+  it.each(['production', 'staging', undefined] as const)(
+    'never returns the reset token when NODE_ENV is %s while still queueing the email',
+    async (nodeEnv) => {
+      const originalNodeEnv = process.env.NODE_ENV;
+      if (nodeEnv === undefined) delete process.env.NODE_ENV;
+      else process.env.NODE_ENV = nodeEnv;
+      try {
+        findUnique.mockResolvedValue(storedUser);
+
+        const result = await service.forgotPassword('ann@example.com');
+
+        expect(result).toEqual({ message: expect.any(String) });
+        expect((result as { resetToken?: string }).resetToken).toBeUndefined();
+        expect(outboxCreate).toHaveBeenCalledWith(
+          expect.objectContaining({ data: expect.objectContaining({ type: 'PASSWORD_RESET' }) }),
+        );
+      } finally {
+        if (originalNodeEnv === undefined) delete process.env.NODE_ENV;
+        else process.env.NODE_ENV = originalNodeEnv;
+      }
+    },
+  );
 
   it('resets the password, revokes existing tokens, and rejects stale reset tokens', async () => {
     verify.mockReturnValueOnce({
@@ -219,6 +244,21 @@ describe('AuthService', () => {
     });
     await expect(service.resetPassword('expired-token', 'new-password-123')).rejects.toBeInstanceOf(BadRequestException);
     expect(update).not.toHaveBeenCalled();
+  });
+
+  it('me returns the DB role for the guarded user without any password field', async () => {
+    findUnique.mockResolvedValue({ id: 'user-1', email: 'ann@example.com', name: 'Ann', role: 'ADMIN', dealerId: null });
+    await expect(service.me('user-1')).resolves.toEqual({
+      id: 'user-1',
+      email: 'ann@example.com',
+      name: 'Ann',
+      role: 'ADMIN',
+      dealerId: null,
+    });
+    expect(findUnique).toHaveBeenCalledWith({
+      where: { id: 'user-1' },
+      select: { id: true, email: true, name: true, role: true, dealerId: true },
+    });
   });
 
   it('logout increments tokenVersion so every previously issued token is rejected', async () => {

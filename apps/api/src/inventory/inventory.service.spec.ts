@@ -9,7 +9,10 @@ function makeService(expired: unknown[], tx: Record<string, any>) {
   const prisma = {
     inventoryReservation: { findMany: reservationFindMany, count: reservationCount },
     vehicleUnit: { findMany: vehicleUnitFindMany },
-    $transaction: jest.fn(async (cb: (tx: unknown) => unknown) => cb(tx)),
+    $transaction: jest.fn(async (cb: (tx: unknown) => unknown) => {
+      if (tx && !('$queryRaw' in tx)) tx.$queryRaw = jest.fn().mockResolvedValue([]);
+      return cb(tx);
+    }),
   } as unknown as PrismaService;
   const referrals = { cancelForOrder: jest.fn().mockResolvedValue({ cancelled: false }) };
   const notifications = { notify: jest.fn().mockResolvedValue({}), publishEmail: jest.fn().mockResolvedValue(undefined) };
@@ -72,6 +75,28 @@ describe('InventoryService.releaseExpired race guard', () => {
         meta: expect.objectContaining({ tradeInCreditReleased: true, tradeInCreditVnd: '150000000' }),
       }),
     }));
+  });
+
+  it('threads an admin actorId through expiry audits and referral cancellation', async () => {
+    const creditReservation = {
+      ...reservation,
+      order: { userId: 'u1', tradeInRequestId: 'trade-1', tradeInCreditVnd: 150_000_000n },
+    };
+    const tx = {
+      order: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+      tradeInRequest: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+      couponRedemption: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
+      marketingEvent: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
+      auditLog: { create: jest.fn().mockResolvedValue({}) },
+      $executeRaw: jest.fn().mockResolvedValue(1),
+    };
+    const { service, audit, referrals } = makeService([creditReservation], tx);
+
+    await service.releaseExpired('admin-1');
+
+    expect(referrals.cancelForOrder).toHaveBeenCalledWith(tx, 'ord-1', 'Deposit reservation expired', 'admin-1');
+    expect(audit.record).toHaveBeenCalledWith(tx, expect.objectContaining({ actorId: 'admin-1', action: 'TRADE_IN_CREDIT_RELEASED' }));
+    expect(tx.auditLog.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ actorId: 'admin-1', action: 'ORDER_CANCELLED' }) }));
   });
 
   it('does not touch the reservation or unit when the order already moved on (e.g. paid concurrently)', async () => {
@@ -218,6 +243,48 @@ describe('InventoryService.allocate race guard', () => {
     const tx = allocateTx('IN_STOCK', 0);
     const { service, audit } = makeAllocateService(tx);
     await expect(service.allocate('ord-1', 'unit-1', 'admin-1')).rejects.toThrow('Unit state changed');
+    expect(audit.record).not.toHaveBeenCalled();
+  });
+
+  it('releases the previously held unit back to IN_STOCK when allocating a different unit', async () => {
+    const tx = allocateTx('IN_STOCK', 1, { id: 'res-1', status: 'HELD', vehicleUnitId: 'unit-old' });
+    const { service } = makeAllocateService(tx);
+
+    await service.allocate('ord-1', 'unit-1', 'admin-1');
+
+    expect(tx.$executeRaw).toHaveBeenCalledTimes(2);
+    const releaseSql = tx.$executeRaw.mock.calls[1][0].join('');
+    expect(releaseSql).toContain("SET \"status\" = 'IN_STOCK'");
+    expect(tx.$executeRaw.mock.calls[1]).toContain('unit-old');
+    expect(tx.inventoryReservation.update).toHaveBeenCalledWith({
+      where: { id: 'res-1' },
+      data: { status: 'CONVERTED', vehicleUnitId: 'unit-1' },
+    });
+  });
+
+  it('rejects allocating a physical unit whose model does not match the ordered trim', async () => {
+    const tx = {
+      order: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: 'ord-1',
+          userId: 'u1',
+          dealerId: 'dealer-1',
+          status: 'DEPOSIT_PAID',
+          reservation: null,
+          quote: { config: { trimId: 'trim-1' } },
+        }),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+        findUniqueOrThrow: jest.fn(),
+      },
+      vehicleUnit: { findUnique: jest.fn().mockResolvedValue({ id: 'unit-1', dealerId: 'dealer-1', modelId: 'model-wrong', status: 'IN_STOCK' }) },
+      vehicleTrim: { findUnique: jest.fn().mockResolvedValue({ modelId: 'model-expected' }) },
+      inventoryReservation: { update: jest.fn(), create: jest.fn() },
+      $executeRaw: jest.fn(),
+    };
+    const { service, audit } = makeAllocateService(tx);
+
+    await expect(service.allocate('ord-1', 'unit-1', 'admin-1')).rejects.toThrow('Unit model does not match');
+    expect(tx.$executeRaw).not.toHaveBeenCalled();
     expect(audit.record).not.toHaveBeenCalled();
   });
 });

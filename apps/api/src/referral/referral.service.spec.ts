@@ -244,7 +244,26 @@ describe('ReferralService qualification and cancellation', () => {
     });
     expect(audit.record).toHaveBeenCalledWith(tx, expect.objectContaining({
       action: 'REFERRAL_CANCELLED',
-      meta: expect.objectContaining({ previousStatus: 'QUALIFIED', reason: 'Khách hủy đơn' }),
+      meta: expect.objectContaining({ previousStatus: 'QUALIFIED', reason: 'Khách hủy đơn', rewardClawbackRequired: false }),
+    }));
+  });
+
+  it('flags a clawback when a already-rewarded referral is cancelled by the order', async () => {
+    // The credit left the system by hand, so cancelling the order must not just
+    // say "CANCELLED": finance needs the two-sided amount to reverse.
+    const tx = {
+      referral: {
+        findUnique: jest.fn().mockResolvedValue({ id: 'ref-1', status: 'REWARDED', code: 'LV-ABC123', rewardVnd: 5_000_000n, refereeUserId: 'referee-1' }),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      },
+    };
+    const { service, audit } = makeService({});
+
+    await service.cancelForOrder(tx as never, 'ord-1', 'Khách hủy đơn');
+
+    expect(audit.record).toHaveBeenCalledWith(tx, expect.objectContaining({
+      action: 'REFERRAL_CANCELLED',
+      meta: expect.objectContaining({ previousStatus: 'REWARDED', rewardClawbackRequired: true, clawbackVnd: '10000000' }),
     }));
   });
 });
@@ -383,7 +402,7 @@ describe('ReferralService admin operations', () => {
     const prisma = { $transaction: jest.fn(async (cb: (t: unknown) => unknown) => cb(tx)) };
     const { service, audit, notifications } = makeService(prisma);
 
-    const result = await service.markRewarded('admin-1', 'ref-1');
+    const result = await service.markRewarded('admin-1', 'ref-1', 'TXN-2026-0001');
 
     expect(result).toEqual({
       id: 'ref-1',
@@ -391,6 +410,7 @@ describe('ReferralService admin operations', () => {
       status: 'REWARDED',
       rewardVnd: '5000000',
       rewardedAt: new Date('2026-12-10T00:00:00.000Z'),
+      fulfilmentRef: 'TXN-2026-0001',
     });
     expect(tx.referral.updateMany).toHaveBeenCalledWith({
       where: { id: 'ref-1', status: 'QUALIFIED' },
@@ -403,12 +423,20 @@ describe('ReferralService admin operations', () => {
         action: 'REFERRAL_REWARDED',
         resource: 'Referral',
         resourceId: 'ref-1',
-        meta: expect.objectContaining({ rewardVnd: '5000000', totalRewardVnd: '10000000' }),
+        // The transaction reference is what finance reconciles the credit against.
+        meta: expect.objectContaining({ rewardVnd: '5000000', totalRewardVnd: '10000000', fulfilmentRef: 'TXN-2026-0001' }),
       }),
     );
     expect(notifications.notify).toHaveBeenCalledTimes(2);
     expect(notifications.notify).toHaveBeenCalledWith('u1', 'REFERRAL_REWARDED', expect.any(String), expect.stringContaining('LV-ABC123'), '/me?tab=referral', tx);
     expect(notifications.notify).toHaveBeenCalledWith('u2', 'REFERRAL_REWARDED', expect.any(String), expect.stringContaining('LV-ABC123'), '/me?tab=referral', tx);
+  });
+
+  it('refuses a reward without a usable fulfilment reference', async () => {
+    const { service } = makeService({ $transaction: jest.fn() });
+    for (const ref of ['', '   ', 'ab']) {
+      await expect(service.markRewarded('admin-1', 'ref-1', ref)).rejects.toThrow('REFERRAL_FULFILMENT_REF_INVALID');
+    }
   });
 
   it('rejects missing, non-qualified and racing reward transitions without writing audit rows', async () => {
@@ -428,13 +456,13 @@ describe('ReferralService admin operations', () => {
     };
 
     const missing = makeTxService(null);
-    await expect(missing.service.markRewarded('admin-1', 'nope')).rejects.toThrow(NotFoundException);
+    await expect(missing.service.markRewarded('admin-1', 'nope', 'TXN-1')).rejects.toThrow(NotFoundException);
 
     const rewarded = makeTxService({ id: 'ref-1', status: 'REWARDED', rewardVnd: 5_000_000n });
-    await expect(rewarded.service.markRewarded('admin-1', 'ref-1')).rejects.toThrow(BadRequestException);
+    await expect(rewarded.service.markRewarded('admin-1', 'ref-1', 'TXN-1')).rejects.toThrow(BadRequestException);
 
     const racing = makeTxService({ id: 'ref-1', status: 'QUALIFIED', rewardVnd: 5_000_000n }, 0);
-    await expect(racing.service.markRewarded('admin-1', 'ref-1')).rejects.toThrow(BadRequestException);
+    await expect(racing.service.markRewarded('admin-1', 'ref-1', 'TXN-1')).rejects.toThrow(BadRequestException);
 
     expect(missing.audit.record).not.toHaveBeenCalled();
     expect(rewarded.audit.record).not.toHaveBeenCalled();

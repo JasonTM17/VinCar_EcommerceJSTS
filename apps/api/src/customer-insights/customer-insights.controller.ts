@@ -1,6 +1,9 @@
 import { Controller, ForbiddenException, Get, Header, Query, UseGuards } from '@nestjs/common';
 import { AuthGuard } from '../auth/auth.guard';
+import { Roles } from '../auth/roles.decorator';
+import { RolesGuard } from '../auth/roles.guard';
 import { CurrentUser } from '../auth/current-user.decorator';
+import { UTF8_BOM } from '../common/csv';
 import {
   buildCustomerInsightsCsv,
   CustomerInsightsService,
@@ -14,7 +17,8 @@ interface SignedInUser {
 }
 
 @Controller()
-@UseGuards(AuthGuard)
+@UseGuards(AuthGuard, RolesGuard)
+@Roles('ADMIN')
 export class CustomerInsightsController {
   constructor(private readonly customerInsights: CustomerInsightsService) {}
 
@@ -62,6 +66,6 @@ export class CustomerInsightsController {
     this.requireAdmin(user);
     const params = parseInsightsQuery({ days, months, at });
     const report = await this.customerInsights.insights(params);
-    return buildCustomerInsightsCsv(report);
+    return `${UTF8_BOM}${buildCustomerInsightsCsv(report)}`;
   }
 }

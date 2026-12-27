@@ -1,5 +1,18 @@
-import { BadRequestException, Controller, ForbiddenException, Get, Param, Patch, Query, UseGuards } from '@nestjs/common';
+import {
+  BadRequestException,
+  Body,
+  Controller,
+  ForbiddenException,
+  Get,
+  Param,
+  Patch,
+  Query,
+  UseGuards,
+} from '@nestjs/common';
+import { IsString, MaxLength, MinLength } from 'class-validator';
 import { AuthGuard } from '../auth/auth.guard';
+import { Roles } from '../auth/roles.decorator';
+import { RolesGuard } from '../auth/roles.guard';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { SERVICE_APPOINTMENT_STATUSES, type ServiceAppointmentStatus } from './dto';
 import type { AuthUser } from './service-booking.service';
@@ -18,6 +31,14 @@ const DEALER_ID_ERROR = 'dealerId must be a string of at most 64 characters';
 const STATUS_ERROR = `status must be one of: ${SERVICE_APPOINTMENT_STATUSES.join(', ')}`;
 const PAGE_ERROR = `page must be an integer between 1 and ${SERVICE_OPS_MAX_PAGE}`;
 const LIMIT_ERROR = `limit must be an integer between 1 and ${SERVICE_OPS_BOOKINGS_MAX_LIMIT}`;
+
+/** Staff cancellation always carries the operator's reason (3-200 chars). */
+export class CancelServiceBookingDto {
+  @IsString()
+  @MinLength(3)
+  @MaxLength(200)
+  reason!: string;
+}
 
 export function parseServiceOpsDays(raw: unknown): number {
   if (raw === undefined) return SERVICE_OPS_DEFAULT_DAYS;
@@ -72,7 +93,8 @@ export function parseServiceOpsLimit(raw: unknown): number {
 }
 
 @Controller('admin')
-@UseGuards(AuthGuard)
+@UseGuards(AuthGuard, RolesGuard)
+@Roles('ADMIN')
 export class AdminServiceOpsController {
   constructor(private readonly ops: AdminServiceOpsService) {}
 
@@ -124,5 +146,12 @@ export class AdminServiceOpsController {
   complete(@CurrentUser() user: AuthUser, @Param('id') id: string) {
     this.requireAdmin(user);
     return this.ops.complete(user, id);
+  }
+
+  /** Cancels any BOOKED/CONFIRMED appointment, releases the slot seat and notifies the customer. */
+  @Patch('service-bookings/:id/cancel')
+  cancel(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body() dto: CancelServiceBookingDto) {
+    this.requireAdmin(user);
+    return this.ops.cancel(user, id, dto.reason);
   }
 }

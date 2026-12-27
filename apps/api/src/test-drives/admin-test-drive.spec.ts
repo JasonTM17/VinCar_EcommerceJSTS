@@ -1285,8 +1285,8 @@ describe('AdminTestDriveController auth, validation and forwarding', () => {
       dealerId: 'dealer-1',
       conversionWindowDays: 60,
     });
-    expect(csv).toBe(buildTestDrivePerformanceCsv(report));
-    expect(csv.split('\n')[0]).toBe(
+    expect(csv).toBe(`\uFEFF${buildTestDrivePerformanceCsv(report)}`);
+    expect(csv.replace(/^\uFEFF/, '').split('\n')[0]).toBe(
       'section,key,label,total,confirmed,completed,cancelled,rate_bps,gmv_vnd,extra',
     );
   });

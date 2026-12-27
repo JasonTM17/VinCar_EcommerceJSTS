@@ -7,14 +7,20 @@ describe('AuditService audit explorer', () => {
   function makeService(overrides: { total?: number; actionGroups?: unknown[]; resourceGroups?: unknown[]; rows?: unknown[] } = {}) {
     const findMany = jest.fn().mockResolvedValue(overrides.rows ?? []);
     const count = jest.fn().mockResolvedValue(overrides.total ?? 0);
+    const createMock = jest.fn().mockResolvedValue({});
     const groupBy = jest.fn().mockImplementation((args: { by: string[] }) => {
       if (args.by[0] === 'action') {
         return Promise.resolve(overrides.actionGroups ?? [{ action: 'ORDER_CREATED', _count: { _all: 3 } }]);
       }
       return Promise.resolve(overrides.resourceGroups ?? [{ resource: 'Order', _count: { _all: 2 } }]);
     });
-    const prisma = { auditLog: { findMany, count, groupBy } } as unknown as PrismaService;
-    return { service: new AuditService(prisma), findMany, count, groupBy };
+    const prisma = {
+      auditLog: { findMany, count, groupBy, create: createMock },
+      $transaction: jest.fn(async (callback: (client: unknown) => unknown) =>
+        callback({ auditLog: { findMany, count, groupBy, create: createMock } }),
+      ),
+    } as unknown as PrismaService;
+    return { service: new AuditService(prisma), findMany, count, groupBy, createMock };
   }
 
   it('returns paginated rows, meta and facets with safe defaults', async () => {
@@ -127,6 +133,27 @@ describe('AuditService audit explorer', () => {
     expect(lines[1].endsWith('"')).toBe(true);
   });
 
+  it('audits the PII-bearing export itself with the filters and row count', async () => {
+    const rows = [{ id: 'log-1', actorId: 'admin-1', action: 'ORDER_CREATED', resource: 'Order', resourceId: 'ord-1', meta: {}, createdAt: new Date('2026-01-02T03:04:05.000Z') }];
+    const { service, createMock } = makeService({ rows });
+
+    await service.exportCsv({ action: 'ORDER_CREATED' }, 'admin-9');
+
+    expect(createMock).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        actorId: 'admin-9',
+        action: 'AUDIT_LOG_EXPORTED',
+        resource: 'AuditLog',
+        meta: expect.objectContaining({
+          filters: expect.objectContaining({ action: 'ORDER_CREATED' }),
+          rows: 1,
+          truncated: false,
+          maxRows: AUDIT_CSV_MAX_ROWS,
+        }),
+      }),
+    });
+  });
+
   it('escapes quotes, commas, newlines and formula prefixes in the pure CSV writer', () => {
     const csv = auditLogsCsv([
       {
@@ -167,6 +194,7 @@ describe('AuditController', () => {
     await controller.list(user, query);
     await controller.exportCsv(user, query);
     expect(search).toHaveBeenCalledWith(query);
-    expect(exportCsv).toHaveBeenCalledWith(query);
+    // The exporting admin is forwarded so the service can write the access row.
+    expect(exportCsv).toHaveBeenCalledWith(query, 'admin-1');
   });
 });

@@ -87,17 +87,23 @@ const ADMIN_EMAIL = process.env.SEED_ADMIN_EMAIL;
 const ADMIN_PASSWORD = process.env.SEED_ADMIN_PASSWORD;
 const DEMO_PASSWORD = process.env.SEED_CUSTOMER_PASSWORD ?? "Customer123!";
 const SEED_CUSTOMER_PASSWORD = process.env.SEED_ORDERS_CUSTOMER_PASSWORD ?? "SeedDemo123!";
-const DELAY_MS = Number.isFinite(argv.delay) && argv.delay >= 0 ? argv.delay : Number(process.env.SEED_REVIEW_DELAY_MS ?? 250) || 250;
+const parsedDelay = Number(process.env.SEED_REVIEW_DELAY_MS ?? 250);
+const DELAY_MS = Number.isFinite(argv.delay) && argv.delay >= 0 ? argv.delay : Number.isFinite(parsedDelay) && parsedDelay >= 0 ? parsedDelay : 250;
 /** `/auth/login` has its own 60 requests/minute bucket; one login per second
  * cannot trip it even when a run refreshes every reviewer. */
 const LOGIN_DELAY_MS = Math.max(DELAY_MS, 1_100);
-const MIN_BODY = Number.isFinite(argv.minBody) && argv.minBody >= 0 ? argv.minBody : Number(process.env.SEED_REVIEW_MIN_BODY ?? 600) || 600;
+const parsedMinBody = Number(process.env.SEED_REVIEW_MIN_BODY ?? 600);
+const MIN_BODY = Number.isFinite(argv.minBody) && argv.minBody >= 0 ? argv.minBody : Number.isFinite(parsedMinBody) && parsedMinBody >= 0 ? parsedMinBody : 600;
 const WRITE_LIMIT = Number.isFinite(argv.limit) && argv.limit > 0 ? argv.limit : Infinity;
 const ELIGIBLE_STATUSES = new Set(["DEPOSIT_PAID", "ALLOCATED", "DELIVERED"]);
 const ORDERS_PAGE = 100;
 const REVIEWS_PAGE = 50;
 
-const api = createApiClient({ baseUrl: API });
+const api = createApiClient({
+  baseUrl: API,
+  timeoutMs: Number(process.env.SEED_HTTP_TIMEOUT_MS ?? 45_000),
+  retries: Number(process.env.SEED_HTTP_RETRIES ?? 3),
+});
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 
 const counters = {
@@ -200,17 +206,19 @@ async function loadPairs(token, models, trims) {
 async function loadExistingReviews(token) {
   const byPair = new Map();
   let total = 0;
-  for (let page = 1; page <= 80; page += 1) {
-    const response = await api(`/admin/reviews?page=${page}&limit=${REVIEWS_PAGE}&status=PUBLISHED`, { token });
-    if (!ok(response)) throw new Error(`reviews page=${page} -> ${response.status}`);
-    const rows = response.data?.data ?? [];
-    total = response.data?.meta?.total ?? total;
-    for (const row of rows) {
-      const key = `${row.reviewer?.email}|${row.vehicleModel?.id}`;
-      byPair.set(key, { id: row.id, rating: row.rating, body: row.body, title: row.title });
+  for (const status of ["PUBLISHED", "HIDDEN"]) {
+    for (let page = 1; page <= 80; page += 1) {
+      const response = await api(`/admin/reviews?page=${page}&limit=${REVIEWS_PAGE}&status=${status}`, { token });
+      if (!ok(response)) throw new Error(`reviews status=${status} page=${page} -> ${response.status}`);
+      const rows = response.data?.data ?? [];
+      if (status === "PUBLISHED") total = response.data?.meta?.total ?? total;
+      for (const row of rows) {
+        const key = `${row.reviewer?.email}|${row.vehicleModel?.id}`;
+        byPair.set(key, { id: row.id, rating: row.rating, body: row.body, title: row.title, status });
+      }
+      if (rows.length < REVIEWS_PAGE) break;
+      await sleep(Math.min(DELAY_MS, 150));
     }
-    if (rows.length < REVIEWS_PAGE) break;
-    await sleep(Math.min(DELAY_MS, 150));
   }
   return { byPair, total };
 }
@@ -325,6 +333,10 @@ async function main() {
   const adminToken = ok(login) ? login.data?.token : null;
   if (!adminToken) {
     console.error(`admin login failed: ${login.status} ${String(login.data?.message ?? "").slice(0, 100)}`);
+    process.exit(1);
+  }
+  if (login.data?.user?.role !== "ADMIN") {
+    console.error(`admin login role is ${login.data?.user?.role}, ADMIN required`);
     process.exit(1);
   }
 

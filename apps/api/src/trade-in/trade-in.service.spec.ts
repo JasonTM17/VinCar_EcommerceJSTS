@@ -36,7 +36,7 @@ function makeService() {
   };
   const prisma = {
     user: { findUnique: jest.fn() },
-    tradeInRequest: { findMany: jest.fn().mockResolvedValue([]) },
+    tradeInRequest: { findMany: jest.fn().mockResolvedValue([]), count: jest.fn().mockResolvedValue(0) },
     $transaction: jest.fn((callback: (txArg: typeof tx) => unknown) => callback(tx)),
   } as unknown as PrismaService;
   const audit = { record: jest.fn().mockResolvedValue(undefined) };
@@ -288,13 +288,25 @@ describe('TradeInService customer offer acceptance', () => {
 describe('TradeInService admin and seller list scoping', () => {
   it('lists admin requests platform-wide with optional status/dealer filters and no password-bearing user relation', async () => {
     const { service, prisma } = makeService();
-    await service.listForAdmin(ADMIN, 'OFFERED', 'dealer-1');
+    (prisma.tradeInRequest.count as jest.Mock).mockResolvedValue(41);
+    const result = await service.listForAdmin(ADMIN, 'OFFERED', 'dealer-1', 2, 20);
 
     const args = (prisma.tradeInRequest.findMany as jest.Mock).mock.calls[0][0];
     expect(args.where).toEqual({ status: 'OFFERED', dealerId: 'dealer-1' });
-    expect(args.take).toBe(100);
+    expect(args.take).toBe(20);
+    expect(args.skip).toBe(20);
     expect(args.include.user).toEqual({ select: { id: true, email: true, name: true } });
     expect(JSON.stringify(args.include.user)).not.toContain('passwordHash');
+    expect(result.meta).toEqual({ page: 2, limit: 20, total: 41, pages: 3 });
+  });
+
+  it('bounds untrusted page/limit inputs and defaults to the newest 20', async () => {
+    const { service, prisma } = makeService();
+    await service.listForAdmin(ADMIN, undefined, undefined, -3, 10_000);
+
+    const args = (prisma.tradeInRequest.findMany as jest.Mock).mock.calls[0][0];
+    expect(args.skip).toBe(0);
+    expect(args.take).toBe(100);
   });
 
   it.each(['CUSTOMER', 'SELLER', 'DEALER_MANAGER'])('fails closed for admin list role %s before querying', (role) => {

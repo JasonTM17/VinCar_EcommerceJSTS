@@ -261,7 +261,7 @@ export class AssistantService {
       const content = stripControlCharacters(raw).trim().slice(0, MAX_CONSULT_ANSWER_CHARS);
       if (content.length > 0) {
         const aligned = alignLlmCitations(content, promptCitations);
-        if (aligned.content.length > 0) {
+        if (aligned.content.length > 0 && (aligned.citations.length > 0 || !aligned.strippedAny)) {
           return { content: aligned.content, citations: aligned.citations, mode: 'llm' as const };
         }
       }
@@ -282,7 +282,13 @@ function extractiveConsult(
   knowledge: readonly RankedChunk[],
   order: ReadonlyMap<string, number>,
 ): string {
-  const vnd = (value: string) => `${Number(value).toLocaleString('vi-VN')} ₫`;
+  const vnd = (value: string) => {
+    try {
+      return `${BigInt(value).toLocaleString('vi-VN')} ₫`;
+    } catch {
+      return `${value} ₫`;
+    }
+  };
   const lines: string[] = [];
   lines.push(
     `Nhận định ${snapshot.windowDays} ngày gần nhất: ${snapshot.orderCount} đơn (gross ${vnd(snapshot.grossValueVnd)}, tiền cọc ${vnd(snapshot.depositValueVnd)}), ${snapshot.testDriveBookings} lịch lái thử, ${snapshot.chatMessages} tin nhắn tư vấn.`,

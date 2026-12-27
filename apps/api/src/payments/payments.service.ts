@@ -2,6 +2,7 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { NotificationsService } from '../notifications/notifications.service';
+import { isDevOrTestEnv } from '../common/env';
 import { formatVndVi } from '../notifications/notification-copy';
 import { AuditService } from '../audit/audit.service';
 import { SettlementService } from '../settlement/settlement.service';
@@ -57,7 +58,7 @@ export class PaymentsService {
    * disable it explicitly unless they are still running the sandbox provider.
    */
   async completeMockPayment(userId: string, paymentId: string) {
-    if (process.env.NODE_ENV === 'production' && process.env.MOCK_PAYMENTS_ENABLED !== 'true') {
+    if (!isDevOrTestEnv(process.env.NODE_ENV) && process.env.MOCK_PAYMENTS_ENABLED !== 'true') {
       throw new NotFoundException(MOCK_PAYMENTS_DISABLED_RESPONSE);
     }
 
@@ -65,6 +66,8 @@ export class PaymentsService {
       const payment = await tx.payment.findUnique({ where: { id: paymentId }, include: { order: true } });
       if (!payment) throw new NotFoundException('Payment not found');
       if (payment.order.userId !== userId) throw new ForbiddenException('Not your payment');
+      // Serialize with order cancel, expiry, and webhook capture on the Order row.
+      await tx.$queryRaw`SELECT "id" FROM "Order" WHERE "id" = ${payment.orderId} FOR UPDATE`;
 
       if (payment.status === 'SUCCEEDED' && payment.order.status === 'DEPOSIT_PAID') {
         return { ok: true, alreadyPaid: true, paymentId: payment.id, orderId: payment.orderId, orderStatus: 'DEPOSIT_PAID' };
@@ -87,9 +90,7 @@ export class PaymentsService {
           if (refundClaim.count > 0) {
             const existingRefund = await tx.refund.findFirst({ where: { orderId: current.orderId } });
             if (!existingRefund) {
-              await tx.refund.create({
-                data: { orderId: current.orderId, amountVnd: current.amountVnd, reason: 'Captured after order cancellation', status: 'REQUESTED' },
-              });
+              await this.createRefundIdempotent(tx, current.orderId, current.amountVnd, 'Captured after order cancellation');
             }
             // The capture is real money movement even when it lands after
             // cancellation: record the same provider-style audit event the
@@ -185,6 +186,8 @@ export class PaymentsService {
         if (dup) return { duplicate: true };
         const payment = await tx.payment.findUnique({ where: { id: evt.paymentId }, include: { order: true } });
         if (!payment) throw new BadRequestException('Payment not found');
+        // Serialize with order cancel, expiry, and mock capture on the Order row.
+        await tx.$queryRaw`SELECT "id" FROM "Order" WHERE "id" = ${payment.orderId} FOR UPDATE`;
         // True only when THIS event captured the deposit (first-time claim);
         // provider replays with a new event id must not re-notify. depositPaid is
         // narrower still: the customer ORDER_DEPOSIT_PAID inbox row is written
@@ -202,11 +205,11 @@ export class PaymentsService {
             data: { status: 'SUCCEEDED' },
           });
           if (claimed.count > 0) {
-            succeeded = true;
             // Only a still-pending order may move to DEPOSIT_PAID; a cancelled order
             // must never be resurrected by a late provider event.
             const transitioned = await tx.order.updateMany({ where: { id: payment.orderId, status: 'PENDING_DEPOSIT' }, data: { status: 'DEPOSIT_PAID' } });
             if (transitioned.count > 0) {
+              succeeded = true;
               depositPaid = true;
               // Revenue realization point (webhook path): accrue commission and
               // credit the dealer ledger. Idempotent, so provider replays are safe.
@@ -219,6 +222,26 @@ export class PaymentsService {
               // row that is still PENDING, and late captures on cancelled orders
               // never reach this branch because the order transition failed.
               await this.referrals.qualifyForOrder(tx, payment.orderId);
+            } else {
+              // Belt-and-suspenders: if the order transitioned away from
+              // PENDING_DEPOSIT concurrently, never leave a SUCCEEDED payment on
+              // a cancelled order without routing the capture to refund review.
+              await tx.payment.updateMany({
+                where: { id: payment.id, status: 'SUCCEEDED' },
+                data: { status: 'REFUND_PENDING' },
+              });
+              const existingRefund = await tx.refund.findFirst({ where: { orderId: payment.orderId } });
+              if (!existingRefund) {
+                await this.createRefundIdempotent(tx, payment.orderId, payment.amountVnd, 'Captured after order cancellation');
+              }
+              await this.notifications.publish(tx, 'REFUND_REQUESTED', { userId: payment.order.userId, orderId: payment.orderId, amountVnd: evt.amountVnd });
+              await this.audit.record(tx, {
+                actorId: null,
+                action: 'REFUND_REQUESTED',
+                resource: 'Payment',
+                resourceId: payment.id,
+                meta: { providerEventId: evt.id, amountVnd: evt.amountVnd, orderId: payment.orderId, reason: 'late capture on a cancelled order' },
+              });
             }
           } else if (payment.status === 'CREATED') {
             // The order moved on (e.g. cancelled) while the provider held the
@@ -236,9 +259,7 @@ export class PaymentsService {
             if (refundClaim.count > 0) {
             const existingRefund = await tx.refund.findFirst({ where: { orderId: payment.orderId } });
             if (!existingRefund) {
-              await tx.refund.create({
-                data: { orderId: payment.orderId, amountVnd: payment.amountVnd, reason: 'Captured after order cancellation', status: 'REQUESTED' },
-              });
+              await this.createRefundIdempotent(tx, payment.orderId, payment.amountVnd, 'Captured after order cancellation');
             }
             await this.notifications.publish(tx, 'REFUND_REQUESTED', { userId: payment.order.userId, orderId: payment.orderId, amountVnd: evt.amountVnd });
             await this.audit.record(tx, {
@@ -289,6 +310,30 @@ export class PaymentsService {
       }
       throw error;
     }
+  }
+
+  private async createRefundIdempotent(
+    tx: Prisma.TransactionClient,
+    orderId: string,
+    amountVnd: bigint,
+    reason: string,
+  ): Promise<void> {
+    try {
+      await tx.refund.create({ data: { orderId, amountVnd, reason, status: 'REQUESTED' } });
+    } catch (error) {
+      if (this.isRefundOrderUniqueConflict(error)) return;
+      throw error;
+    }
+  }
+
+  private isRefundOrderUniqueConflict(error: unknown): boolean {
+    if (!error || typeof error !== 'object') return false;
+    const candidate = error as { code?: unknown; meta?: { target?: unknown }; message?: unknown };
+    if (candidate.code !== 'P2002') return false;
+    const target = candidate.meta?.target;
+    const targetText = Array.isArray(target) ? target.join(',') : typeof target === 'string' ? target : '';
+    const message = typeof candidate.message === 'string' ? candidate.message : '';
+    return targetText.includes('orderId') || message.includes('orderId');
   }
 
   private isProviderEventUniqueConflict(error: unknown): boolean {

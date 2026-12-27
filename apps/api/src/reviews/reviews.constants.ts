@@ -24,4 +24,5 @@ export const REVIEW_ERRORS = {
   bodyInvalid: `REVIEW_BODY_INVALID: Nội dung đánh giá phải từ 1 đến ${REVIEW_BODY_MAX_LENGTH} ký tự.`,
   paginationInvalid: `REVIEW_PAGINATION_INVALID: Tham số phân trang không hợp lệ (trang tối thiểu 1, tối đa ${REVIEW_MAX_PAGE_SIZE} mục mỗi trang).`,
   statusFilterInvalid: 'REVIEW_STATUS_FILTER_INVALID: Bộ lọc trạng thái chỉ chấp nhận PUBLISHED hoặc HIDDEN.',
+  reasonRequired: 'REVIEW_REASON_REQUIRED: Cần ghi lý do ẩn đánh giá (tối thiểu 3 ký tự) để thông báo cho người viết.',
 } as const;

@@ -47,13 +47,22 @@ async function sweepE2eRagPages() {
 }
 
 let e2ePageId = null;
+const initialFlags = {
+  RAG_CHAT_ENABLED: true,
+  RAG_ADMIN_ASSISTANT_ENABLED: true,
+};
 
 try {
   // 1. Feature flags are admin-only surfaces.
   const flagsForbidden = await call("/admin/feature-flags", { token: customer });
   check("customer cannot list feature flags", flagsForbidden.status === 403, String(flagsForbidden.status));
   const flags = await call("/admin/feature-flags", { token: admin });
-  const flagKeys = Array.isArray(flags.json) ? flags.json.map((flag) => flag.key) : [];
+  const flagList = Array.isArray(flags.json) ? flags.json : [];
+  for (const key of Object.keys(initialFlags)) {
+    const found = flagList.find((flag) => flag.key === key);
+    if (found && typeof found.enabled === "boolean") initialFlags[key] = found.enabled;
+  }
+  const flagKeys = flagList.map((flag) => flag.key);
   check(
     "admin lists both RAG feature flags",
     flags.status === 200 && flagKeys.includes("RAG_CHAT_ENABLED") && flagKeys.includes("RAG_ADMIN_ASSISTANT_ENABLED"),
@@ -202,14 +211,14 @@ try {
   const badConsult = await call("/admin/assistant/consult", { method: "POST", token: admin, body: { question: "   " } });
   check("blank consult question is rejected", badConsult.status === 400, String(badConsult.status));
 } finally {
-  // Leave both flags in the seeded OFF state and the knowledge base clean
-  // (the e2e page unpublished) even when a check above failed.
+  // Restore initial flag states and keep the knowledge base clean (e2e page
+  // unpublished) even when a check above failed.
   if (e2ePageId) {
     try { await call(`/admin/cms/pages/${e2ePageId}/unpublish`, { method: "POST", token: admin }); } catch { /* best effort */ }
   }
   try { await sweepE2eRagPages(); } catch { /* best effort */ }
-  try { await setFlag("RAG_CHAT_ENABLED", false); } catch { /* best effort */ }
-  try { await setFlag("RAG_ADMIN_ASSISTANT_ENABLED", false); } catch { /* best effort */ }
+  try { await setFlag("RAG_CHAT_ENABLED", initialFlags.RAG_CHAT_ENABLED); } catch { /* best effort */ }
+  try { await setFlag("RAG_ADMIN_ASSISTANT_ENABLED", initialFlags.RAG_ADMIN_ASSISTANT_ENABLED); } catch { /* best effort */ }
 }
 
 console.log(`RESULT: ${pass} passed, ${fail} failed`);

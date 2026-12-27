@@ -58,6 +58,7 @@ describe('TestDriveService list caps', () => {
 
 describe('TestDriveService transactional flows', () => {
   const tx = {
+    dealer: { findUnique: jest.fn() },
     testDriveSlot: { findUnique: jest.fn() },
     testDrive: {
       findUnique: jest.fn(),
@@ -82,6 +83,7 @@ describe('TestDriveService transactional flows', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    tx.dealer.findUnique.mockResolvedValue({ id: 'dealer-1', status: 'ACTIVE' });
   });
 
   it('books a slot stamped at UTC midnight today', async () => {
@@ -148,12 +150,51 @@ describe('TestDriveService transactional flows', () => {
 
     expect(tx.testDrive.updateMany).toHaveBeenCalledWith({ where: { id: 'b1', status: 'CONFIRMED' }, data: { status: 'CANCELLED' } });
     expect(tx.$executeRaw).toHaveBeenCalledTimes(1);
+    expect((audit as unknown as { record: jest.Mock }).record).toHaveBeenCalledWith(tx, {
+      actorId: 'u1',
+      action: 'TEST_DRIVE_CANCELLED',
+      resource: 'TestDrive',
+      resourceId: 'b1',
+      meta: { slotId: 'slot-1', dealerId: undefined },
+    });
     expect(cancelled).toEqual(expect.objectContaining({ id: 'b1', status: 'CANCELLED' }));
+  });
+
+  it('rejects booking at an inactive or missing dealer before touching slot capacity', async () => {
+    tx.dealer.findUnique.mockResolvedValueOnce({ id: 'dealer-1', status: 'INACTIVE' });
+
+    await expect(service.book('u1', { dealerId: 'dealer-1', slotId: 'slot-1', modelSlug: 'nova-gt' })).rejects.toThrow('Dealer unavailable');
+    expect(tx.testDriveSlot.findUnique).not.toHaveBeenCalled();
+    expect(tx.$executeRaw).not.toHaveBeenCalled();
+  });
+
+  it.each(['CONFIRMED', 'COMPLETED', 'NO_SHOW'])('rejects rebooking over non-cancelled status %s', async (status) => {
+    tx.testDriveSlot.findUnique.mockResolvedValue({ id: 'slot-1', dealerId: 'dealer-1', date: startOfTodayUtc() });
+    tx.testDrive.findUnique.mockResolvedValue({ id: 'b1', userId: 'u1', slotId: 'slot-1', status });
+
+    await expect(service.book('u1', { dealerId: 'dealer-1', slotId: 'slot-1', modelSlug: 'nova-gt' })).rejects.toThrow(
+      'You already have a booking for this slot',
+    );
+    expect(tx.$executeRaw).not.toHaveBeenCalled();
+    expect(tx.testDrive.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('aborts reactivation with conflict when a concurrent rebook wins the CANCELLED claim', async () => {
+    tx.testDriveSlot.findUnique.mockResolvedValue({ id: 'slot-1', dealerId: 'dealer-1', date: startOfTodayUtc() });
+    tx.testDrive.findUnique.mockResolvedValue({ id: 'b1', userId: 'u1', slotId: 'slot-1', status: 'CANCELLED' });
+    tx.$executeRaw.mockResolvedValue(1);
+    tx.testDrive.updateMany.mockResolvedValue({ count: 0 });
+
+    await expect(service.book('u1', { dealerId: 'dealer-1', slotId: 'slot-1', modelSlug: 'nova-gt' })).rejects.toThrow(
+      'You already have a booking for this slot',
+    );
+    expect(tx.testDrive.findUniqueOrThrow).not.toHaveBeenCalled();
   });
 });
 
 describe('TestDriveService home delivery validation matrix', () => {
   const tx = {
+    dealer: { findUnique: jest.fn() },
     testDriveSlot: { findUnique: jest.fn() },
     testDrive: {
       findUnique: jest.fn(),
@@ -186,6 +227,7 @@ describe('TestDriveService home delivery validation matrix', () => {
   };
 
   function arrangeBookableSlot() {
+    tx.dealer.findUnique.mockResolvedValue({ id: 'dealer-1', status: 'ACTIVE' });
     tx.testDriveSlot.findUnique.mockResolvedValue({ id: 'slot-1', dealerId: 'dealer-1', date: startOfTodayUtc() });
     tx.testDrive.findUnique.mockResolvedValue(null);
     tx.$executeRaw.mockResolvedValue(1);
@@ -193,6 +235,7 @@ describe('TestDriveService home delivery validation matrix', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    tx.dealer.findUnique.mockResolvedValue({ id: 'dealer-1', status: 'ACTIVE' });
   });
 
   it('rejects AT_HOME without a street address with the machine-prefixed code and never opens a transaction', async () => {
@@ -316,7 +359,8 @@ describe('TestDriveService home delivery validation matrix', () => {
   it('rewrites the delivery fields when reactivating a cancelled booking', async () => {
     arrangeBookableSlot();
     tx.testDrive.findUnique.mockResolvedValue({ id: 'b-old', userId: 'u1', slotId: 'slot-1', status: 'CANCELLED' });
-    tx.testDrive.update.mockResolvedValue({
+    tx.testDrive.updateMany.mockResolvedValue({ count: 1 });
+    tx.testDrive.findUniqueOrThrow.mockResolvedValue({
       id: 'b-old',
       status: 'CONFIRMED',
       modelSlug: 'nova-gt',
@@ -326,25 +370,25 @@ describe('TestDriveService home delivery validation matrix', () => {
 
     await service.book('u1', homeInput);
 
-    expect(tx.testDrive.update).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: { id: 'b-old' },
-        data: expect.objectContaining({
-          status: 'CONFIRMED',
-          deliveryMode: 'AT_HOME',
-          homeAddress: 'Số 12 ngõ 34 đường Láng',
-          homeWard: 'Phường Láng Thượng',
-          homeDistrict: 'Quận Đống Đa',
-          homeCity: 'Hà Nội',
-        }),
+    expect(tx.testDrive.updateMany).toHaveBeenCalledWith({
+      where: { id: 'b-old', status: 'CANCELLED' },
+      data: expect.objectContaining({
+        status: 'CONFIRMED',
+        modelSlug: 'nova-gt',
+        deliveryMode: 'AT_HOME',
+        homeAddress: 'Số 12 ngõ 34 đường Láng',
+        homeWard: 'Phường Láng Thượng',
+        homeDistrict: 'Quận Đống Đa',
+        homeCity: 'Hà Nội',
       }),
-    );
+    });
   });
 
   it('clears a previously stored home address when the customer rebooks AT_DEALER', async () => {
     arrangeBookableSlot();
     tx.testDrive.findUnique.mockResolvedValue({ id: 'b-old', userId: 'u1', slotId: 'slot-1', status: 'CANCELLED' });
-    tx.testDrive.update.mockResolvedValue({
+    tx.testDrive.updateMany.mockResolvedValue({ count: 1 });
+    tx.testDrive.findUniqueOrThrow.mockResolvedValue({
       id: 'b-old',
       status: 'CONFIRMED',
       modelSlug: 'nova-gt',
@@ -354,17 +398,17 @@ describe('TestDriveService home delivery validation matrix', () => {
 
     await service.book('u1', baseInput);
 
-    expect(tx.testDrive.update).toHaveBeenCalledWith(
-      expect.objectContaining({
-        data: expect.objectContaining({
-          status: 'CONFIRMED',
-          deliveryMode: 'AT_DEALER',
-          homeAddress: null,
-          homeWard: null,
-          homeDistrict: null,
-          homeCity: null,
-        }),
+    expect(tx.testDrive.updateMany).toHaveBeenCalledWith({
+      where: { id: 'b-old', status: 'CANCELLED' },
+      data: expect.objectContaining({
+        status: 'CONFIRMED',
+        modelSlug: 'nova-gt',
+        deliveryMode: 'AT_DEALER',
+        homeAddress: null,
+        homeWard: null,
+        homeDistrict: null,
+        homeCity: null,
       }),
-    );
+    });
   });
 });

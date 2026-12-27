@@ -92,6 +92,41 @@ describe('assertRequiredEnv', () => {
     ).not.toThrow();
   });
 
+  it('rejects template placeholders and short secrets outside development/test', () => {
+    expect(() =>
+      assertRequiredEnv(
+        {
+          DATABASE_URL: 'postgres://user:pass@db:5432/autonova',
+          JWT_SECRET: 'change-me-in-production',
+          PAYMENT_WEBHOOK_SECRET: 'another-real-random-secret',
+        },
+        'production',
+      ),
+    ).toThrow(/change-me-in-production/);
+
+    expect(() =>
+      assertRequiredEnv(
+        {
+          DATABASE_URL: 'postgres://user:pass@db:5432/autonova',
+          JWT_SECRET: '<strong-random-secret>',
+          PAYMENT_WEBHOOK_SECRET: 'another-real-random-secret',
+        },
+        'production',
+      ),
+    ).toThrow(/template placeholder/);
+
+    expect(() =>
+      assertRequiredEnv(
+        {
+          DATABASE_URL: 'postgres://user:pass@db:5432/autonova',
+          JWT_SECRET: 'too-short',
+          PAYMENT_WEBHOOK_SECRET: 'another-real-random-secret',
+        },
+        'staging',
+      ),
+    ).toThrow(/at least 16 characters/);
+  });
+
   it('fails fast when EMAIL_ENABLED=true is missing its provider configuration, even in development', () => {
     expect(() =>
       assertRequiredEnv(

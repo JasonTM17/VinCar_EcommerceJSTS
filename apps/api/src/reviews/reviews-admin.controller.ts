@@ -1,11 +1,24 @@
-import { Controller, Get, Param, Patch, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Param, Patch, Query, UseGuards } from '@nestjs/common';
+import { IsString, MaxLength, MinLength } from 'class-validator';
 import { AuthGuard } from '../auth/auth.guard';
+import { Roles } from '../auth/roles.decorator';
+import { RolesGuard } from '../auth/roles.guard';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { ListAdminReviewsQueryDto } from './dto';
+import { REVIEW_ERRORS } from './reviews.constants';
 import { ReviewsService, type AuthUser } from './reviews.service';
 
+/** Hiding a review is only allowed with an operator reason (3-200 characters). */
+export class HideReviewDto {
+  @IsString()
+  @MinLength(3, { message: REVIEW_ERRORS.reasonRequired })
+  @MaxLength(200, { message: REVIEW_ERRORS.reasonRequired })
+  reason!: string;
+}
+
 @Controller('admin/reviews')
-@UseGuards(AuthGuard)
+@UseGuards(AuthGuard, RolesGuard)
+@Roles('ADMIN')
 export class AdminReviewsController {
   constructor(private readonly reviews: ReviewsService) {}
 
@@ -21,8 +34,8 @@ export class AdminReviewsController {
   }
 
   @Patch(':id/hide')
-  hide(@CurrentUser() user: AuthUser, @Param('id') id: string) {
-    return this.reviews.hideForAdmin(user, id);
+  hide(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body() dto: HideReviewDto) {
+    return this.reviews.hideForAdmin(user, id, dto.reason);
   }
 
   @Patch(':id/publish')

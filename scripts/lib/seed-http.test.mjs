@@ -54,3 +54,23 @@ test("sends the bearer token and JSON body", async () => {
   assert.equal(captured.init.headers.authorization, "Bearer t0");
   assert.equal(captured.init.body, '{"a":1}');
 });
+
+test("honors numeric Retry-After header on HTTP 429 responses (clamped 1..65s)", async () => {
+  const slept = [];
+  let calls = 0;
+  const fetchImpl = async () => {
+    calls += 1;
+    if (calls === 1) {
+      return {
+        status: 429,
+        headers: { get: (name) => (name.toLowerCase() === "retry-after" ? "12" : null) },
+        text: async () => JSON.stringify({ message: "Too Many Requests" }),
+      };
+    }
+    return fakeResponse(200, { ok: true });
+  };
+  const api = createApiClient({ baseUrl: "https://api.test/v1", retries: 2, fetchImpl, sleep: async (ms) => slept.push(ms) });
+  const result = await api("/auth/login", { method: "POST", body: {} });
+  assert.equal(result.status, 200);
+  assert.deepEqual(slept, [12_000]);
+});

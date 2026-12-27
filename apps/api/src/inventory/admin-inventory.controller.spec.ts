@@ -16,9 +16,10 @@ describe('AdminInventoryController', () => {
   const inventoryHealth = jest.fn().mockResolvedValue({ summary: {} });
   const inventory = { allocate, listUnits, listReservations, releaseExpired, inventoryHealth } as unknown as InventoryService;
   const vehicleUnitCreate = jest.fn();
+  const vehicleTrimFindUnique = jest.fn();
   // The transaction client the controller's mutations must run against: the audit
   // row is only atomic when it is recorded through this same client object.
-  const tx = { vehicleUnit: { create: vehicleUnitCreate } };
+  const tx = { vehicleUnit: { create: vehicleUnitCreate }, vehicleTrim: { findUnique: vehicleTrimFindUnique } };
   const transaction = jest.fn(async (cb: (client: unknown) => unknown) => cb(tx));
   const prisma = { vehicleUnit: { create: vehicleUnitCreate }, $transaction: transaction } as unknown as PrismaService;
   const audit = { record: jest.fn().mockResolvedValue(undefined) };
@@ -27,6 +28,7 @@ describe('AdminInventoryController', () => {
   beforeEach(() => {
     allocate.mockClear().mockResolvedValue({});
     vehicleUnitCreate.mockClear();
+    vehicleTrimFindUnique.mockReset().mockResolvedValue({ modelId: 'model-1' });
     transaction.mockClear();
     audit.record.mockClear();
   });
@@ -69,6 +71,18 @@ describe('AdminInventoryController', () => {
     );
   });
 
+  it('rejects a trim that belongs to a different model before creating the unit', async () => {
+    vehicleTrimFindUnique.mockResolvedValue({ modelId: 'model-other' });
+    await expect(
+      controller.createUnit(
+        { sub: 'admin-1', role: 'ADMIN' },
+        { dealerId: 'dealer-1', modelId: 'model-1', trimId: 'trim-other', vin: 'VIN-Y' },
+      ),
+    ).rejects.toThrow('TRIM_MODEL_MISMATCH');
+    expect(vehicleUnitCreate).not.toHaveBeenCalled();
+    expect(audit.record).not.toHaveBeenCalled();
+  });
+
   it('exposes inventory health for ADMIN only and forwards the validated query', async () => {
     for (const role of ['CUSTOMER', 'SELLER', 'DEALER_MANAGER']) {
       expect(() => controller.health({ role }, {})).toThrow(ForbiddenException);
@@ -84,8 +98,19 @@ describe('AdminInventoryController', () => {
   it('denies non-ADMIN roles on createUnit and never audits', () => {
     for (const role of ['CUSTOMER', 'SELLER', 'DEALER_MANAGER']) {
       expect(() => controller.createUnit({ sub: 'x', role }, { dealerId: 'dealer-1', modelId: 'model-1' })).toThrow(ForbiddenException);
+      expect(() => controller.units({ role })).toThrow(ForbiddenException);
+      expect(() => controller.reservations({ role })).toThrow(ForbiddenException);
+      expect(() => controller.releaseExpired({ sub: 'x', role })).toThrow(ForbiddenException);
     }
     expect(vehicleUnitCreate).not.toHaveBeenCalled();
+    expect(listUnits).not.toHaveBeenCalled();
+    expect(listReservations).not.toHaveBeenCalled();
+    expect(releaseExpired).not.toHaveBeenCalled();
     expect(audit.record).not.toHaveBeenCalled();
+  });
+
+  it('forwards the admin actor to releaseExpired', () => {
+    controller.releaseExpired({ sub: 'admin-1', role: 'ADMIN' });
+    expect(releaseExpired).toHaveBeenCalledWith('admin-1');
   });
 });

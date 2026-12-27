@@ -328,7 +328,7 @@ export class FinanceInsightsService {
         _sum: { offerVnd: true },
       }),
       this.prisma.order.aggregate({
-        where: { createdAt, tradeInCreditVnd: { gt: 0n } },
+        where: { createdAt, status: { not: 'CANCELLED' }, tradeInCreditVnd: { gt: 0n } },
         _count: { _all: true },
         _sum: { tradeInCreditVnd: true },
       }),

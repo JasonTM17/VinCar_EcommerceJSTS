@@ -148,11 +148,19 @@ export class PricingService {
     if (errors.length > 0 || !config) throw new BadRequestException(errors.join('; '));
 
     const now = new Date();
+    const modelCategory = config.trim.model.category;
     const rules = await this.prisma.onRoadFeeRule.findMany({
       where: {
         province: input.province,
         AND: [
-          { OR: [{ category: config.trim.model.category }, { category: 'ALL' }] },
+          // Category rules are stored upper-cased by the admin API while model
+          // categories keep the catalog's own casing, so compare insensitively.
+          {
+            OR: [
+              { category: { equals: modelCategory, mode: 'insensitive' } },
+              { category: { equals: 'ALL', mode: 'insensitive' } },
+            ],
+          },
           { effectiveFrom: { lte: now } },
           { OR: [{ effectiveTo: null }, { effectiveTo: { gt: now } }] },
         ],
@@ -160,11 +168,26 @@ export class PricingService {
     });
     if (rules.length === 0) throw new BadRequestException(`No fee rules configured for province "${input.province}"`);
 
-    const fees = rules.reduce<Record<string, bigint>>((acc, rule) => {
-      acc[rule.feeType] = (acc[rule.feeType] ?? 0n) + rule.amountVnd;
+    // One winner per feeType: a model-specific rule replaces the province-wide
+    // ALL rule instead of stacking on top of it (10M + 12M would overcharge).
+    const specificByType = new Map<string, (typeof rules)[number]>();
+    const allByType = new Map<string, (typeof rules)[number]>();
+    for (const rule of rules) {
+      const bucket = (rule.category ?? 'ALL').toUpperCase() === 'ALL' ? allByType : specificByType;
+      const current = bucket.get(rule.feeType);
+      const from = rule.effectiveFrom ? rule.effectiveFrom.getTime() : -Infinity;
+      if (!current || from > current.effectiveFrom.getTime()) bucket.set(rule.feeType, rule);
+    }
+    const winnerRules = [
+      ...specificByType.values(),
+      ...[...allByType.values()].filter((rule) => !specificByType.has(rule.feeType)),
+    ];
+
+    const fees = winnerRules.reduce<Record<string, bigint>>((acc, rule) => {
+      acc[rule.feeType] = rule.amountVnd;
       return acc;
     }, {});
-    const feeLines = rules
+    const feeLines = winnerRules
       .map((rule) => ({
         feeType: rule.feeType,
         category: rule.category ?? 'ALL',
@@ -228,7 +251,7 @@ export class PricingService {
         plateFeeVnd: (fees.PLATE ?? 0n).toString(),
         otherFeesVnd: (fees.OTHER ?? 0n).toString(),
         totalFeeVnd: totalFeeVnd.toString(),
-        ruleCount: rules.length,
+        ruleCount: winnerRules.length,
         lines: feeLines,
       },
       // Every selected option is an explicit invoice-style line in the breakdown,
@@ -256,6 +279,7 @@ export class PricingService {
     const now = new Date();
     const rules = await this.prisma.onRoadFeeRule.findMany({
       where: {
+        category: 'ALL',
         effectiveFrom: { lte: now },
         OR: [{ effectiveTo: null }, { effectiveTo: { gt: now } }],
       },

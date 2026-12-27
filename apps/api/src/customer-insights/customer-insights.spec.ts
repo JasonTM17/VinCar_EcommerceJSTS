@@ -476,7 +476,7 @@ describe('CustomerInsightsController', () => {
     const { controller, insights } = setup();
     insights.mockResolvedValue(report);
     const csv = await controller.insightsCsv({ role: 'ADMIN' }, '180', '6', NOW.toISOString());
-    expect(csv.startsWith(`${CUSTOMER_INSIGHTS_CSV_HEADER}\n`)).toBe(true);
+    expect(csv.startsWith(`\uFEFF${CUSTOMER_INSIGHTS_CSV_HEADER}\n`)).toBe(true);
     expect(csv).toContain('window,window,2025-12-17T12:00:00.000Z..2026-06-15T12:00:00.000Z');
     expect(csv).toContain('HIGH_AT_RISK_RATE');
     expect(csv).not.toContain('nguyenvana@example.com');

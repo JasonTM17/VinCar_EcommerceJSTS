@@ -20,6 +20,7 @@ function pageRow(overrides: Record<string, unknown> = {}) {
     ],
     publishedAt: new Date('2026-02-01T00:00:00.000Z'),
     updatedAt: new Date('2026-02-02T00:00:00.000Z'),
+    publishedVersion: 1,
     ...overrides,
   };
 }
@@ -39,8 +40,17 @@ function vehicleRow(overrides: Record<string, unknown> = {}) {
 }
 
 function makePrisma(pages: unknown[] = [], vehicles: unknown[] = []) {
+  // The audit joins each published page to the revision that is actually live.
+  const revisions = (pages as Array<Record<string, unknown>>).map((page) => ({
+    pageId: page.id,
+    title: page.title,
+    blocks: page.blocks,
+    seoTitle: (page.seoTitle as string | null) ?? null,
+    seoDescription: (page.seoDescription as string | null) ?? null,
+  }));
   return {
     cmsPage: { findMany: jest.fn().mockResolvedValue(pages) },
+    cmsRevision: { findMany: jest.fn().mockResolvedValue(revisions) },
     vehicleModel: { findMany: jest.fn().mockResolvedValue(vehicles) },
   } as unknown as PrismaService;
 }
@@ -135,6 +145,41 @@ describe('SeoService.audit', () => {
     expect(result.issueCounts.critical).toBe(2);
     expect(result.issueCounts.total).toBe(result.issueCounts.critical + result.issueCounts.warning + result.issueCounts.info);
     expect(result.issueCounts.total).toBeGreaterThan(0);
+  });
+
+  it('audits the published revision in the database, not the newer draft working copy', async () => {
+    // The working copy is a short, SEO-empty draft; the live revision is complete.
+    const page = pageRow({
+      id: 'p-live',
+      title: 'Bản nháp mới chưa xuất bản',
+      seoTitle: null,
+      seoDescription: null,
+      blocks: [{ type: 'hero', description: 'ngắn', image: '' }],
+      publishedVersion: 2,
+    });
+    const liveRevision = {
+      pageId: 'p-live',
+      title: 'Trang tốt',
+      seoTitle: 'Tiêu đề SEO tốt cho trang',
+      seoDescription: DESCRIPTION_OK,
+      blocks: pageRow().blocks,
+    };
+    const prisma = {
+      cmsPage: { findMany: jest.fn().mockResolvedValue([page]) },
+      cmsRevision: { findMany: jest.fn().mockResolvedValue([liveRevision]) },
+      vehicleModel: { findMany: jest.fn().mockResolvedValue([]) },
+    } as unknown as PrismaService;
+    const service = new SeoService(prisma);
+    const result = await service.audit();
+
+    expect(prisma.cmsRevision.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { OR: [{ pageId: 'p-live', version: 2 }] },
+      }),
+    );
+    expect(result.pages[0]?.title).toBe('Trang tốt');
+    expect(result.pages[0]?.score).toBe(100);
+    expect(result.pages[0]?.issues).toEqual([]);
   });
 
   it('flags duplicate SEO titles and descriptions across published CMS pages', async () => {

@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 
 import { Observable, Subject, interval, merge, of } from 'rxjs';
 
-import { map } from 'rxjs/operators';
+import { filter, map } from 'rxjs/operators';
 import { RedisService } from '../common/redis.service';
 
 export interface CmsPageLifecycleEvent {
@@ -78,7 +78,12 @@ export class CmsEventsService implements OnModuleInit, OnModuleDestroy {
   stream(): Observable<MessageEvent> {
     return merge(
       of<MessageEvent>({ type: 'ready', data: JSON.stringify({ type: 'ready' }) }),
-      this.subject.pipe(map((event): MessageEvent => ({ type: 'cms.published', data: JSON.stringify(event) }))),
+      // Public SSE stream only broadcasts published events so draft/archived
+      // slugs never leak; internal RAG indexing subscribes to `lifecycle`.
+      this.subject.pipe(
+        filter((event) => event.action === 'published'),
+        map((event): MessageEvent => ({ type: 'cms.published', data: JSON.stringify(event) })),
+      ),
       interval(HEARTBEAT_MS).pipe(map((): MessageEvent => ({ type: 'heartbeat', data: ': ping' }))),
     );
   }

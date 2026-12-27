@@ -47,7 +47,15 @@ export function createApiClient({
       }
 
       if (RETRY_STATUS.has(response.status) && attempt < retries) {
-        await sleep(2_000 * (attempt + 1));
+        let delayMs = 2_000 * (attempt + 1);
+        if (response.status === 429) {
+          const retryAfter = response.headers?.get?.("retry-after");
+          const seconds = retryAfter !== null && retryAfter !== undefined ? Number.parseInt(String(retryAfter), 10) : NaN;
+          if (Number.isFinite(seconds) && seconds > 0) {
+            delayMs = Math.max(1_000, Math.min(65_000, seconds * 1_000));
+          }
+        }
+        await sleep(delayMs);
         continue;
       }
       return { status: response.status, data };

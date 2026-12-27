@@ -1,6 +1,9 @@
 import { Controller, ForbiddenException, Get, Header, Query, UseGuards } from '@nestjs/common';
 import { AuthGuard } from '../auth/auth.guard';
+import { Roles } from '../auth/roles.decorator';
+import { RolesGuard } from '../auth/roles.guard';
 import { CurrentUser } from '../auth/current-user.decorator';
+import { UTF8_BOM } from '../common/csv';
 import { AuditLogQueryDto } from './audit.dto';
 import { AuditService } from './audit.service';
 
@@ -11,7 +14,8 @@ interface AdminUser {
 }
 
 @Controller('admin/audit-logs')
-@UseGuards(AuthGuard)
+@UseGuards(AuthGuard, RolesGuard)
+@Roles('ADMIN')
 export class AuditController {
   constructor(private readonly audit: AuditService) {}
 
@@ -30,6 +34,6 @@ export class AuditController {
   @Header('Content-Disposition', 'attachment; filename="audit-logs.csv"')
   exportCsv(@CurrentUser() user: AdminUser, @Query() query: AuditLogQueryDto) {
     this.requireAdmin(user);
-    return this.audit.exportCsv(query);
+    return this.audit.exportCsv(query, user.sub).then((csv) => `${UTF8_BOM}${csv}`);
   }
 }

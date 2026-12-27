@@ -939,7 +939,7 @@ export class OwnerFinanceService {
     const format = granularity === 'DAILY' ? 'YYYY-MM-DD' : 'YYYY-MM';
     return this.prisma.$queryRaw<OrderSeriesRow[]>`
       SELECT
-        to_char(date_trunc(${unit}, "createdAt" AT TIME ZONE 'UTC'), ${format}) AS bucket,
+        to_char(date_trunc(${unit}, "createdAt"), ${format}) AS bucket,
         COUNT(*)::int AS orders,
         SUM("amountVnd")::bigint AS "gmvVnd",
         SUM("amountVnd" - "discountVnd")::bigint AS "netRevenueVnd",
@@ -957,7 +957,7 @@ export class OwnerFinanceService {
     const format = granularity === 'DAILY' ? 'YYYY-MM-DD' : 'YYYY-MM';
     return this.prisma.$queryRaw<MoneySeriesRow[]>`
       SELECT
-        to_char(date_trunc(${unit}, "createdAt" AT TIME ZONE 'UTC'), ${format}) AS bucket,
+        to_char(date_trunc(${unit}, "createdAt"), ${format}) AS bucket,
         SUM("valueVnd")::bigint AS "totalVnd"
       FROM "MarketingEvent"
       WHERE "createdAt" >= ${from} AND "createdAt" < ${to} AND "type" = 'SPEND'
@@ -971,7 +971,7 @@ export class OwnerFinanceService {
     const format = granularity === 'DAILY' ? 'YYYY-MM-DD' : 'YYYY-MM';
     return this.prisma.$queryRaw<ReferralSeriesRow[]>`
       SELECT
-        to_char(date_trunc(${unit}, "qualifiedAt" AT TIME ZONE 'UTC'), ${format}) AS bucket,
+        to_char(date_trunc(${unit}, "qualifiedAt"), ${format}) AS bucket,
         (SUM("rewardVnd") * 2)::bigint AS "costVnd"
       FROM "Referral"
       WHERE "qualifiedAt" >= ${from} AND "qualifiedAt" < ${to} AND "status" IN ('QUALIFIED', 'REWARDED')
@@ -985,7 +985,7 @@ export class OwnerFinanceService {
     const format = granularity === 'DAILY' ? 'YYYY-MM-DD' : 'YYYY-MM';
     return this.prisma.$queryRaw<MoneySeriesRow[]>`
       SELECT
-        to_char(date_trunc(${unit}, "createdAt" AT TIME ZONE 'UTC'), ${format}) AS bucket,
+        to_char(date_trunc(${unit}, "createdAt"), ${format}) AS bucket,
         SUM("amountVnd")::bigint AS "totalVnd"
       FROM "Payment"
       WHERE "createdAt" >= ${from} AND "createdAt" < ${to} AND "status" = 'SUCCEEDED'
@@ -999,7 +999,7 @@ export class OwnerFinanceService {
     const format = granularity === 'DAILY' ? 'YYYY-MM-DD' : 'YYYY-MM';
     return this.prisma.$queryRaw<MoneySeriesRow[]>`
       SELECT
-        to_char(date_trunc(${unit}, "createdAt" AT TIME ZONE 'UTC'), ${format}) AS bucket,
+        to_char(date_trunc(${unit}, "createdAt"), ${format}) AS bucket,
         SUM("amountVnd")::bigint AS "totalVnd"
       FROM "Refund"
       WHERE "createdAt" >= ${from} AND "createdAt" < ${to} AND "status" = 'PROCESSED'
@@ -1013,7 +1013,7 @@ export class OwnerFinanceService {
     const format = granularity === 'DAILY' ? 'YYYY-MM-DD' : 'YYYY-MM';
     return this.prisma.$queryRaw<MoneySeriesRow[]>`
       SELECT
-        to_char(date_trunc(${unit}, "createdAt" AT TIME ZONE 'UTC'), ${format}) AS bucket,
+        to_char(date_trunc(${unit}, "createdAt"), ${format}) AS bucket,
         SUM("amountVnd")::bigint AS "totalVnd"
       FROM "LedgerEntry"
       WHERE "createdAt" >= ${from} AND "createdAt" < ${to} AND "type" = 'PAYOUT' AND "direction" = 'DEBIT'

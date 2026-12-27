@@ -1,6 +1,8 @@
 import { Controller, ForbiddenException, Get, UseGuards } from '@nestjs/common';
 import { AuthGuard } from '../auth/auth.guard';
 import { CurrentUser } from '../auth/current-user.decorator';
+import { Roles } from '../auth/roles.decorator';
+import { assertRole, RolesGuard } from '../auth/roles.guard';
 import { PrismaService } from '../prisma/prisma.service';
 
 /**
@@ -13,8 +15,8 @@ import { PrismaService } from '../prisma/prisma.service';
 export class BatteryRentalController {
   constructor(private readonly prisma: PrismaService) {}
 
-  private requireAdmin(user: { role: string }) {
-    if (user.role !== 'ADMIN') throw new ForbiddenException('Admin only');
+  private requireAdmin(user: { role?: string } | null | undefined) {
+    assertRole(user, 'ADMIN');
   }
 
   @Get('battery-rental/plans')
@@ -27,7 +29,8 @@ export class BatteryRentalController {
   }
 
   @Get('admin/battery-rental/plans')
-  @UseGuards(AuthGuard)
+  @UseGuards(AuthGuard, RolesGuard)
+  @Roles('ADMIN')
   listAll(@CurrentUser() user: { role: string }) {
     this.requireAdmin(user);
     return this.prisma.batteryRentalPlan.findMany({ orderBy: { createdAt: 'desc' }, take: 100 });

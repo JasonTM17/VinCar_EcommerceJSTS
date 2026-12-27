@@ -1,6 +1,9 @@
 import { Controller, ForbiddenException, Get, Header, Query, UseGuards } from '@nestjs/common';
 import { AuthGuard } from '../auth/auth.guard';
+import { Roles } from '../auth/roles.decorator';
+import { RolesGuard } from '../auth/roles.guard';
 import { CurrentUser } from '../auth/current-user.decorator';
+import { UTF8_BOM } from '../common/csv';
 import {
   buildMarketingPacingCsv,
   MarketingPacingService,
@@ -17,7 +20,8 @@ interface SignedInUser {
  * Fail-closed role check runs before any query or parameter parsing.
  */
 @Controller()
-@UseGuards(AuthGuard)
+@UseGuards(AuthGuard, RolesGuard)
+@Roles('ADMIN')
 export class MarketingPacingController {
   constructor(private readonly pacingService: MarketingPacingService) {}
 
@@ -39,6 +43,6 @@ export class MarketingPacingController {
     this.requireAdmin(user);
     const asOf = resolveAsOf(at);
     const report = await this.pacingService.pacing(asOf);
-    return buildMarketingPacingCsv(report);
+    return `${UTF8_BOM}${buildMarketingPacingCsv(report)}`;
   }
 }

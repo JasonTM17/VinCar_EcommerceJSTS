@@ -425,27 +425,35 @@ describe('computeMarketingPacing — lifecycle and pacing statuses', () => {
     expect(scheduledOver.row.pacingStatus).toBe('OVER_BUDGET');
   });
 
-  it('guards divide-by-zero for zero budget and zero-duration flights', () => {
+  it('treats a zero budget as "unbudgeted" instead of a hard zero ceiling', () => {
     const zeroBudgetZeroSpend = single({ budgetVnd: 0n });
     expect(zeroBudgetZeroSpend.row.spendProgressBps).toBe(0);
     expect(zeroBudgetZeroSpend.row.expectedSpendVnd).toBe('0');
-    expect(zeroBudgetZeroSpend.row.pacingGapBps).toBe(-5000);
+    // Không có ngân sách thì không có nhịp để lệch.
+    expect(zeroBudgetZeroSpend.row.pacingGapBps).toBe(0);
     expect(zeroBudgetZeroSpend.row.pacingStatus).toBe('NO_SPEND');
     expect(zeroBudgetZeroSpend.row.projectedSpendVnd).toBe('0');
     expect(zeroBudgetZeroSpend.row.roas).toBeNull();
     expect(zeroBudgetZeroSpend.row.projectedRoas).toBeNull();
     expect(zeroBudgetZeroSpend.row.remainingBudgetVnd).toBe('0');
+    expect(zeroBudgetZeroSpend.row.budgeted).toBe(false);
 
+    // Chi 1.000 ₫ với ngân sách 0 là chiến dịch chưa đặt ngân sách, không phải
+    // vượt trần: không có OVER_BUDGET, không có overrun bịa ra.
     const zeroBudgetWithSpend = single({ budgetVnd: 0n }, { groups: [g('c1', 'SPEND', 1, 1000n)] });
-    expect(zeroBudgetWithSpend.row.spendProgressBps).toBe(10000);
+    expect(zeroBudgetWithSpend.row.spendProgressBps).toBe(0);
     expect(zeroBudgetWithSpend.row.expectedSpendVnd).toBe('0');
     expect(zeroBudgetWithSpend.row.pacingDeltaVnd).toBe('1000');
-    expect(zeroBudgetWithSpend.row.pacingGapBps).toBe(5000);
-    expect(zeroBudgetWithSpend.row.pacingStatus).toBe('OVER_BUDGET');
+    expect(zeroBudgetWithSpend.row.pacingGapBps).toBe(0);
+    expect(zeroBudgetWithSpend.row.pacingStatus).toBe('ON_TRACK');
     expect(zeroBudgetWithSpend.row.projectedSpendVnd).toBe('2000');
-    expect(zeroBudgetWithSpend.row.projectedOverrunVnd).toBe('2000');
+    expect(zeroBudgetWithSpend.row.projectedOverrunVnd).toBe('0');
     expect(zeroBudgetWithSpend.row.projectedRemainingVnd).toBe('0');
     expect(zeroBudgetWithSpend.row.roas).toBe(0);
+    expect(zeroBudgetWithSpend.row.budgeted).toBe(false);
+    // LOW_ROAS vẫn là tín hiệu thật (đã chi mà chưa quy đổi); điều không được
+    // xảy ra là OVER_BUDGET từ một trần 0 đồng.
+    expect(zeroBudgetWithSpend.report.alerts.map((alert) => alert.code)).toEqual(['LOW_ROAS']);
 
     const zeroDuration = single(
       {

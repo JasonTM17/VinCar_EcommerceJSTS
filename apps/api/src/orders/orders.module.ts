@@ -6,7 +6,6 @@ import { AuditModule } from '../audit/audit.module';
 import { MarketingModule } from '../marketing/marketing.module';
 import { SettlementModule } from '../settlement/settlement.module';
 import { ReferralModule } from '../referral/referral.module';
-import { PrismaService } from '../prisma/prisma.service';
 import { OrderLifecycleController } from './order-lifecycle.controller';
 import { OrdersController } from './orders.controller';
 import { OrdersService } from './orders.service';
@@ -14,6 +13,6 @@ import { OrdersService } from './orders.service';
 @Module({
   imports: [AuthModule, NotificationsModule, InventoryModule, AuditModule, MarketingModule, SettlementModule, ReferralModule],
   controllers: [OrdersController, OrderLifecycleController],
-  providers: [OrdersService, PrismaService],
+  providers: [OrdersService],
 })
 export class OrdersModule {}

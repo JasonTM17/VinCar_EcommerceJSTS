@@ -53,6 +53,12 @@ function makePrisma(options: {
       findUnique: jest.fn(async ({ where }: { where: { pageId_version: { pageId: string; version: number } } }) =>
         options.revisions?.get(`${where.pageId_version.pageId}:${where.pageId_version.version}`),
       ),
+      findMany: jest.fn(async ({ where }: { where: { OR: Array<{ pageId: string; version: number }> } }) =>
+        where.OR.flatMap(({ pageId, version }) => {
+          const rev = options.revisions?.get(`${pageId}:${version}`);
+          return rev ? [{ pageId, version, ...rev }] : [];
+        }),
+      ),
     },
     vehicleModel: {
       findMany: jest.fn(async () => {
@@ -344,5 +350,32 @@ describe('RagIndexService', () => {
       chunkCap: 5_000,
       lastSyncedAt: new Date('2026-11-30T00:00:00Z'),
     });
+  });
+
+  it('batches CMS revision reads in loadDrafts and drops malformed stored embeddings on cache load', async () => {
+    const { service, raw, storedChunks } = makeService({
+      cmsPages: [
+        { id: 'p1', slug: 'page-1', publishedVersion: 1 },
+        { id: 'p2', slug: 'page-2', publishedVersion: 2 },
+      ],
+      revisions: new Map([
+        ['p1:1', { title: 'Trang 1', blocks: [{ type: 'rich_text', markdown: 'Nội dung bảo hành pin' }] }],
+        ['p2:2', { title: 'Trang 2', blocks: [{ type: 'rich_text', markdown: 'Nội dung trạm sạc nhanh' }] }],
+      ]),
+      vehicles: [],
+    });
+
+    await service.reindex();
+    expect(raw.cmsRevision.findMany).toHaveBeenCalledTimes(1);
+    expect(raw.cmsRevision.findUnique).not.toHaveBeenCalled();
+
+    // Inject a malformed vector and force cache reload.
+    storedChunks[0].embedding = [1, 2, 3];
+    raw.cmsPage.findMany.mockClear();
+    const warnSpy = jest.spyOn((service as unknown as { logger: { warn: (msg: string) => void } }).logger, 'warn').mockImplementation(() => undefined);
+    await service.reindex();
+    await service.retrieve('bảo hành pin');
+    expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('malformed RAG chunk embedding'));
+    warnSpy.mockRestore();
   });
 });

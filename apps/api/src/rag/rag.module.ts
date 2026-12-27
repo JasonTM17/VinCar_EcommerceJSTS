@@ -2,7 +2,6 @@ import { Module } from '@nestjs/common';
 import { AuditModule } from '../audit/audit.module';
 import { AuthModule } from '../auth/auth.module';
 import { CmsModule } from '../cms/cms.module';
-import { PrismaService } from '../prisma/prisma.service';
 
 import { PublicFeatureFlagsController } from './public-flags.controller';
 import { SellingModule } from '../selling/selling.module';
@@ -20,7 +19,7 @@ import { RoleConsultService } from './role-consult.service';
 @Module({
   imports: [AuthModule, AuditModule, CmsModule, SellingModule],
   controllers: [AdminFeatureFlagsController, AdminRagController, AdminAssistantController, RoleConsultController, PublicFeatureFlagsController],
-  providers: [FeatureFlagService, RagIndexService, RagLlmClient, RagAnswerService, AssistantService, RoleConsultService, PrismaService],
+  providers: [FeatureFlagService, RagIndexService, RagLlmClient, RagAnswerService, AssistantService, RoleConsultService],
   exports: [RagAnswerService, RagIndexService, FeatureFlagService],
 })
 export class RagModule {}

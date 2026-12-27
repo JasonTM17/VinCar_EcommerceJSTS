@@ -2,14 +2,12 @@ import { Injectable, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
 
 /**
- * Every feature module provides its own PrismaService (Nest DI is module
- * scoped), so the app holds one client per module. Without a per-client cap
- * the default pool (based on host CPU count) multiplies across modules and can
- * exhaust Postgres `max_connections` under concurrent reports. A small default
- * pool per client keeps the total bounded; deployments can tune it with
+ * Shared singleton Prisma client exported by the global PrismaModule. One
+ * bounded pool per API process keeps Postgres `max_connections` predictable
+ * during concurrent reports and long E2E runs; deployments can tune it with
  * PRISMA_CONNECTION_LIMIT or an explicit `connection_limit` in DATABASE_URL.
  */
-export const DEFAULT_PRISMA_CONNECTION_LIMIT = 2;
+export const DEFAULT_PRISMA_CONNECTION_LIMIT = 10;
 
 export function withPrismaConnectionLimit(
   databaseUrl: string | undefined,

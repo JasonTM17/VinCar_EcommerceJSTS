@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException, Injectable, UnauthorizedExcepti
 import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcryptjs';
 import { PrismaService } from '../prisma/prisma.service';
+import { isDevOrTestEnv } from '../common/env';
 // Precomputed bcrypt hash (12 rounds, the same cost factor as registered
 // passwords) of a random plaintext that is not recorded anywhere. The login
 // path compares against it when the email is unknown so both rejection paths
@@ -15,22 +16,38 @@ const DEFAULT_WEB_ORIGIN = 'https://lacviet-ev.vercel.app';
 @Injectable()
 export class AuthService {
   constructor(private readonly prisma: PrismaService, private readonly jwt: JwtService) {}
+
+  /**
+   * Fresh identity for the admin shell: role comes from the database row the
+   * guard already re-read, never from a client-editable localStorage value.
+   */
+  async me(userId: string) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { id: true, email: true, name: true, role: true, dealerId: true },
+    });
+    if (!user) throw new UnauthorizedException('AUTH_USER_NOT_FOUND: Tài khoản không còn tồn tại.');
+    return user;
+  }
   async register(email: string, password: string, name: string) {
-    const exists = await this.prisma.user.findUnique({ where: { email } });
+    const normalizedEmail = email.trim().toLowerCase();
+    const exists = await this.prisma.user.findUnique({ where: { email: normalizedEmail } });
     if (exists) throw new ConflictException('Email already registered');
     const hash = await bcrypt.hash(password, 12);
-    const user = await this.prisma.user.create({ data: { email, passwordHash: hash, name } });
+    const user = await this.prisma.user.create({ data: { email: normalizedEmail, passwordHash: hash, name } });
     return { user: { id: user.id, email: user.email, name: user.name, role: user.role }, token: this.sign(user) };
   }
   async login(email: string, password: string) {
-    const user = await this.prisma.user.findUnique({ where: { email } });
+    const normalizedEmail = email.trim().toLowerCase();
+    const user = await this.prisma.user.findUnique({ where: { email: normalizedEmail } });
     const passwordMatches = await bcrypt.compare(password, user ? user.passwordHash : DUMMY_HASH);
     if (!user || !passwordMatches) throw new UnauthorizedException('Invalid credentials');
     return { user: { id: user.id, email: user.email, name: user.name, role: user.role }, token: this.sign(user) };
   }
 
   async forgotPassword(email: string) {
-    const user = await this.prisma.user.findUnique({ where: { email } });
+    const normalizedEmail = email.trim().toLowerCase();
+    const user = await this.prisma.user.findUnique({ where: { email: normalizedEmail } });
     if (!user) {
       return { message: FORGOT_PASSWORD_MESSAGE };
     }
@@ -57,7 +74,7 @@ export class AuthService {
     });
     return {
       message: FORGOT_PASSWORD_MESSAGE,
-      ...(process.env.NODE_ENV !== 'production' ? { resetToken } : {}),
+      ...(isDevOrTestEnv(process.env.NODE_ENV) ? { resetToken } : {}),
     };
   }
 

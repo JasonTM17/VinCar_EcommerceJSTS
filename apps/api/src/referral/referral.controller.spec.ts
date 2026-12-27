@@ -37,7 +37,7 @@ describe('AdminReferralController', () => {
     const controller = new AdminReferralController(referrals as never);
     for (const user of [customer, manager]) {
       expect(() => controller.list(user, 'QUALIFIED', '1', '10')).toThrow(ForbiddenException);
-      expect(() => controller.reward(user, 'ref-1')).toThrow(ForbiddenException);
+      expect(() => controller.reward(user, 'ref-1', { fulfilmentRef: 'TXN-1' })).toThrow(ForbiddenException);
     }
     expect(referrals.adminList).not.toHaveBeenCalled();
     expect(referrals.markRewarded).not.toHaveBeenCalled();
@@ -51,7 +51,7 @@ describe('AdminReferralController', () => {
     const controller = new AdminReferralController(referrals as never);
     await controller.list(admin, 'QUALIFIED', '2', '10');
     expect(referrals.adminList).toHaveBeenCalledWith({ status: 'QUALIFIED', page: '2', limit: '10' });
-    await controller.reward(admin, 'ref-1');
-    expect(referrals.markRewarded).toHaveBeenCalledWith('admin-1', 'ref-1');
+    await controller.reward(admin, 'ref-1', { fulfilmentRef: 'TXN-2026-0001' });
+    expect(referrals.markRewarded).toHaveBeenCalledWith('admin-1', 'ref-1', 'TXN-2026-0001');
   });
 });

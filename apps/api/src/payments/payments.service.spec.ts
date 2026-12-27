@@ -6,7 +6,12 @@ function makeService(tx: Record<string, any>) {
   const audit = { record: jest.fn().mockResolvedValue(undefined) };
   const settlement = { accrueForOrder: jest.fn().mockResolvedValue(undefined), reverseForOrder: jest.fn() };
   const referrals = { qualifyForOrder: jest.fn().mockResolvedValue({ qualified: false }) };
-  const prisma = { $transaction: jest.fn(async (cb: (tx: unknown) => unknown) => cb(tx)) };
+  const prisma = {
+    $transaction: jest.fn(async (cb: (tx: unknown) => unknown) => {
+      if (tx && !('$queryRaw' in tx)) tx.$queryRaw = jest.fn().mockResolvedValue([]);
+      return cb(tx);
+    }),
+  };
   const svc = new PaymentsService(prisma as never, notifications as never, audit as never, settlement as never, referrals as never);
   return { svc, notifications, audit, settlement, referrals, prisma };
 }
@@ -46,28 +51,67 @@ describe('PaymentsService', () => {
     }
   });
 
-  it('keeps the production-disabled mock payment contract explicit and stable', async () => {
-    const originalNodeEnv = process.env.NODE_ENV;
-    const originalMockPaymentsEnabled = process.env.MOCK_PAYMENTS_ENABLED;
-    process.env.NODE_ENV = 'production';
-    process.env.MOCK_PAYMENTS_ENABLED = 'false';
-    try {
-      const { svc: service, prisma } = makeService({});
-      const error = await service.completeMockPayment('u1', 'pay-1').catch((caught: unknown) => caught);
-      expect(error).toBeInstanceOf(NotFoundException);
-      expect((error as NotFoundException).getResponse()).toEqual({
-        statusCode: 404,
-        error: 'Not Found',
-        code: 'PAYMENT_NOT_AVAILABLE',
-        message: 'Mock payments are disabled',
-      });
-      expect(prisma.$transaction).not.toHaveBeenCalled();
-    } finally {
-      if (originalNodeEnv === undefined) delete process.env.NODE_ENV;
-      else process.env.NODE_ENV = originalNodeEnv;
-      if (originalMockPaymentsEnabled === undefined) delete process.env.MOCK_PAYMENTS_ENABLED;
-      else process.env.MOCK_PAYMENTS_ENABLED = originalMockPaymentsEnabled;
-    }
+  it.each(['production', 'staging', undefined] as const)(
+    'keeps mock payments disabled when NODE_ENV is %s and MOCK_PAYMENTS_ENABLED is not true',
+    async (nodeEnv) => {
+      const originalNodeEnv = process.env.NODE_ENV;
+      const originalMockPaymentsEnabled = process.env.MOCK_PAYMENTS_ENABLED;
+      if (nodeEnv === undefined) delete process.env.NODE_ENV;
+      else process.env.NODE_ENV = nodeEnv;
+      process.env.MOCK_PAYMENTS_ENABLED = 'false';
+      try {
+        const { svc: service, prisma } = makeService({});
+        const error = await service.completeMockPayment('u1', 'pay-1').catch((caught: unknown) => caught);
+        expect(error).toBeInstanceOf(NotFoundException);
+        expect((error as NotFoundException).getResponse()).toEqual({
+          statusCode: 404,
+          error: 'Not Found',
+          code: 'PAYMENT_NOT_AVAILABLE',
+          message: 'Mock payments are disabled',
+        });
+        expect(prisma.$transaction).not.toHaveBeenCalled();
+      } finally {
+        if (originalNodeEnv === undefined) delete process.env.NODE_ENV;
+        else process.env.NODE_ENV = originalNodeEnv;
+        if (originalMockPaymentsEnabled === undefined) delete process.env.MOCK_PAYMENTS_ENABLED;
+        else process.env.MOCK_PAYMENTS_ENABLED = originalMockPaymentsEnabled;
+      }
+    },
+  );
+
+  it('routes webhook capture to refund review if order transitioned away after payment claim', async () => {
+    const evt = { id: 'evt-late-belt', type: 'payment.succeeded', paymentId: 'pay-1', amountVnd: '100000' };
+    const body = JSON.stringify(evt);
+    const payment = {
+      id: 'pay-1',
+      orderId: 'ord-1',
+      amountVnd: 100000n,
+      status: 'CREATED',
+      order: { id: 'ord-1', userId: 'u1', status: 'PENDING_DEPOSIT', dealerId: 'dealer-1', amountVnd: 1000000n, discountVnd: 0n },
+    };
+    const tx = {
+      paymentEvent: { findUnique: jest.fn().mockResolvedValue(null), create: jest.fn().mockResolvedValue({}) },
+      payment: {
+        findUnique: jest.fn().mockResolvedValue(payment),
+        updateMany: jest.fn().mockResolvedValueOnce({ count: 1 }).mockResolvedValueOnce({ count: 1 }),
+      },
+      order: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
+      refund: { findFirst: jest.fn().mockResolvedValue(null), create: jest.fn().mockResolvedValue({}) },
+    };
+    const { svc: service, settlement: settlementMock, notifications, audit } = makeService(tx);
+
+    await expect(service.handleWebhook(body, service.sign(body))).resolves.toEqual({ ok: true });
+    expect(tx.payment.updateMany).toHaveBeenNthCalledWith(2, {
+      where: { id: 'pay-1', status: 'SUCCEEDED' },
+      data: { status: 'REFUND_PENDING' },
+    });
+    expect(tx.refund.create).toHaveBeenCalledWith({
+      data: { orderId: 'ord-1', amountVnd: 100000n, reason: 'Captured after order cancellation', status: 'REQUESTED' },
+    });
+    expect(settlementMock.accrueForOrder).not.toHaveBeenCalled();
+    expect(notifications.publish).toHaveBeenCalledWith(tx, 'REFUND_REQUESTED', expect.objectContaining({ orderId: 'ord-1' }));
+    expect(audit.record).toHaveBeenCalledWith(tx, expect.objectContaining({ action: 'REFUND_REQUESTED' }));
+    expect(audit.record).not.toHaveBeenCalledWith(tx, expect.objectContaining({ action: 'PAYMENT_SUCCEEDED' }));
   });
 
   it('mock checkout claims payment and order atomically before accruing settlement', async () => {
@@ -237,6 +281,35 @@ describe('PaymentsService', () => {
     expect(tx.refund.create).not.toHaveBeenCalled();
     expect(notifications.publish).not.toHaveBeenCalled();
     expect(audit.record).not.toHaveBeenCalled();
+  });
+
+  it('swallows a P2002 unique conflict on Refund.orderId idempotently during late capture', async () => {
+    const evt = { id: 'evt-refund-p2002', type: 'payment.succeeded', paymentId: 'pay-1', amountVnd: '100000' };
+    const body = JSON.stringify(evt);
+    const payment = {
+      id: 'pay-1',
+      orderId: 'ord-1',
+      amountVnd: 100000n,
+      status: 'CREATED',
+      order: { id: 'ord-1', userId: 'u1', status: 'CANCELLED', dealerId: 'dealer-1', amountVnd: 1000000n, discountVnd: 0n },
+    };
+    const refundConflict = Object.assign(new Error('Unique constraint failed'), {
+      code: 'P2002',
+      meta: { target: ['orderId'] },
+    });
+    const tx = {
+      paymentEvent: { findUnique: jest.fn().mockResolvedValue(null), create: jest.fn().mockResolvedValue({}) },
+      payment: {
+        findUnique: jest.fn().mockResolvedValue(payment),
+        updateMany: jest.fn().mockResolvedValueOnce({ count: 0 }).mockResolvedValueOnce({ count: 1 }),
+      },
+      order: { updateMany: jest.fn() },
+      refund: { findFirst: jest.fn().mockResolvedValue(null), create: jest.fn().mockRejectedValue(refundConflict) },
+    };
+    const { svc: service } = makeService(tx);
+
+    await expect(service.handleWebhook(body, service.sign(body))).resolves.toEqual({ ok: true });
+    expect(tx.refund.create).toHaveBeenCalledTimes(1);
   });
 
   it('rejects an invalid webhook signature with 401 before opening a transaction', async () => {

@@ -1,4 +1,4 @@
-import { Injectable, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import type { Subscription } from 'rxjs';
 import { CHAT_EXCLUDED_MODEL_SLUGS } from '../chat/chat.constants';
@@ -15,7 +15,7 @@ import {
 import { embedText } from './rag-embedding';
 import { buildDf, rankChunks, type RankableChunk, type RankedChunk } from './rag-rank';
 import { reviewDigestParagraphs, reviewDigestTitle, type ReviewFacts } from './rag-review-digest';
-import { RAG_REINDEX_TTL_MS, RAG_TOP_K } from './rag.constants';
+import { RAG_EMBEDDING_DIMS, RAG_REINDEX_TTL_MS, RAG_TOP_K } from './rag.constants';
 
 /** Hard ceiling on cached chunks: a runaway index degrades retrieval quality,
  * never process memory or chat latency beyond this bound. */
@@ -79,6 +79,7 @@ interface DocDraft {
  */
 @Injectable()
 export class RagIndexService implements OnModuleInit, OnModuleDestroy {
+  private readonly logger = new Logger(RagIndexService.name);
   private cache: RankableChunk[] | null = null;
   /** In-flight cache read shared by concurrent retrievals (single-flight). */
   private cacheLoad: Promise<RankableChunk[]> | null = null;
@@ -289,20 +290,22 @@ export class RagIndexService implements OnModuleInit, OnModuleDestroy {
       list.push({ rating: review.rating, body: review.body, createdAt: review.createdAt });
       reviewsByModel.set(review.vehicleModelId, list);
     }
-    const revisions = await Promise.all(
-      pages.map((page) =>
-        page.publishedVersion === null
-          ? Promise.resolve(null)
-          : this.prisma.cmsRevision.findUnique({
-              where: { pageId_version: { pageId: page.id, version: page.publishedVersion } },
-              select: { title: true, blocks: true },
-            }),
-      ),
-    );
+    const revisionKeys = pages
+      .filter((page): page is typeof page & { publishedVersion: number } => page.publishedVersion !== null)
+      .map((page) => ({ pageId: page.id, version: page.publishedVersion }));
+    const revisionRows =
+      revisionKeys.length === 0
+        ? []
+        : await this.prisma.cmsRevision.findMany({
+            where: { OR: revisionKeys },
+            select: { pageId: true, version: true, title: true, blocks: true },
+          });
+    const revisionMap = new Map(revisionRows.map((rev) => [`${rev.pageId}:${rev.version}`, rev]));
     const drafts: DocDraft[] = [];
-    pages.forEach((page, index) => {
-      const revision = revisions[index];
-      if (!revision) return;
+    for (const page of pages) {
+      if (page.publishedVersion === null) continue;
+      const revision = revisionMap.get(`${page.id}:${page.publishedVersion}`);
+      if (!revision) continue;
       drafts.push({
         sourceType: 'cms',
         sourceKey: page.slug,
@@ -310,7 +313,7 @@ export class RagIndexService implements OnModuleInit, OnModuleDestroy {
         href: `${CMS_HREF_PREFIX}${page.slug}`,
         paragraphs: cmsBlockParagraphs(revision.blocks as unknown as CmsBlock[]),
       });
-    });
+    }
     for (const vehicle of vehicles) {
       drafts.push({
         sourceType: 'vehicle',
@@ -428,16 +431,28 @@ export class RagIndexService implements OnModuleInit, OnModuleDestroy {
       // A writer landed mid-read; re-read rather than install a stale cache.
       return this.readCache(attempt + 1);
     }
-    this.cache = rows.map((row) => ({
-      documentId: row.documentId,
-      ordinal: row.ordinal,
-      content: row.content,
-      embedding: Array.isArray(row.embedding) ? (row.embedding as number[]) : [],
-      sourceType: row.document.sourceType,
-      sourceKey: row.document.sourceKey,
-      title: row.document.title,
-      href: row.document.href,
-    }));
+    let malformedEmbeddings = 0;
+    this.cache = rows.map((row) => {
+      const raw = row.embedding;
+      const valid =
+        Array.isArray(raw) &&
+        raw.length === RAG_EMBEDDING_DIMS &&
+        raw.every((entry): entry is number => typeof entry === 'number' && Number.isFinite(entry));
+      if (!valid) malformedEmbeddings += 1;
+      return {
+        documentId: row.documentId,
+        ordinal: row.ordinal,
+        content: row.content,
+        embedding: valid ? (raw as number[]) : [],
+        sourceType: row.document.sourceType,
+        sourceKey: row.document.sourceKey,
+        title: row.document.title,
+        href: row.document.href,
+      };
+    });
+    if (malformedEmbeddings > 0) {
+      this.logger.warn(`Ignored ${malformedEmbeddings} malformed RAG chunk embedding(s) while warming cache`);
+    }
     this.df = buildDf(this.cache);
     return this.cache;
   }

@@ -7,7 +7,7 @@ const killed = [];
 for (const line of list.split(/\r?\n/)) {
   if (!/dist[\\/]main\.js/.test(line)) continue;
   const cells = line.trim().split(',');
-  const pid = cells[cells.length - 1].replace(/"/g, '');
+  const pid = cells[0].replace(/"/g, '');
   if (!/^\d+$/.test(pid)) continue;
   try {
     execSync(`taskkill /F /PID ${pid}`, { stdio: 'inherit' });

@@ -1,4 +1,4 @@
-import { Body, Controller, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Post, UseGuards } from '@nestjs/common';
 import { IsEmail, IsString, MaxLength, MinLength } from 'class-validator';
 import { Throttle } from '@nestjs/throttler';
 import { AuthGuard } from './auth.guard';
@@ -49,7 +49,13 @@ export class ResetPasswordDto {
   newPassword!: string;
 }
 
-const AUTH_RATE_LIMIT = Number(process.env.AUTH_RATE_LIMIT ?? 60);
+function parseAuthRateLimit(raw: string | undefined): number {
+  const parsed = Number.parseInt(raw ?? '', 10);
+  if (!Number.isSafeInteger(parsed) || parsed < 1) return 60;
+  return Math.min(parsed, 600);
+}
+
+const AUTH_RATE_LIMIT = parseAuthRateLimit(process.env.AUTH_RATE_LIMIT);
 
 @Controller('auth')
 @Throttle({ default: { limit: AUTH_RATE_LIMIT, ttl: 60_000 } })
@@ -61,4 +67,7 @@ export class AuthController {
   @Post('forgot-password') forgotPassword(@Body() dto: ForgotPasswordDto) { return this.auth.forgotPassword(dto.email); }
   @Post('reset-password') resetPassword(@Body() dto: ResetPasswordDto) { return this.auth.resetPassword(dto.token, dto.newPassword); }
   @Post('logout') @UseGuards(AuthGuard) logout(@CurrentUser() user: { sub: string }) { return this.auth.logout(user.sub); }
+
+  /** Server-verified identity (role/dealer from DB) for the admin shell gate. */
+  @Get('me') @UseGuards(AuthGuard) me(@CurrentUser() user: { sub: string }) { return this.auth.me(user.sub); }
 }

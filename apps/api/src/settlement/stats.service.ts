@@ -89,6 +89,8 @@ export interface SettlementStatsSeriesPoint {
   depositsVnd: string;
   refundsVnd: string;
   couponDiscountVnd: string;
+  /** true when the window covers only part of this calendar month. */
+  partial: boolean;
 }
 
 export interface SettlementStatsFunnel {
@@ -106,6 +108,7 @@ export interface SettlementStatsDealerRow {
   netRevenueVnd: string;
   commissionVnd: string;
   takeRateBps: number;
+  /** Whole-ledger balance (credit - debit): NOT window-scoped like the columns above. */
   balanceVnd: string;
 }
 
@@ -130,6 +133,8 @@ export interface FinanceCsvRow {
   commissionVnd: string;
   depositsCollectedVnd: string;
   refundsVnd: string;
+  /** true when the requested window covers only part of this month (month-over-month comparisons must exclude it). */
+  partial: boolean;
 }
 
 /** Money leaves the API only as a decimal string; a JSON number would lose precision. */
@@ -357,6 +362,7 @@ export class SettlementStatsService {
         depositsVnd: toStr(bucket.depositsVnd),
         refundsVnd: toStr(bucket.refundsVnd),
         couponDiscountVnd: toStr(bucket.couponDiscountVnd),
+        partial: granularity === 'MONTHLY' ? isPartialMonthWindow(bucket.bucket, from, to) : false,
       })),
       funnel: {
         pendingValueVnd: toStr(funnelByStatus.get('PENDING_DEPOSIT') ?? 0n),
@@ -428,24 +434,23 @@ export class SettlementStatsService {
       commissionVnd: toStr(bucket.commissionVnd),
       depositsCollectedVnd: toStr(bucket.depositsVnd),
       refundsVnd: toStr(bucket.refundsVnd),
+      partial: isPartialMonthWindow(bucket.bucket, from, to),
     }));
   }
 
   /**
-   * Per-bucket non-cancelled order aggregation for the series. The bucketing
-   * cannot be expressed in the Prisma query API, so date_trunc does it in
-   * Postgres over the UTC wall clock — "AT TIME ZONE 'UTC'" makes the keys
-   * independent of the server session timezone, matching the old
-   * createdAt.toISOString().slice() keys exactly (YYYY-MM-DD daily, YYYY-MM
-   * monthly). The unit and the format are server-side constants bound as
-   * parameters, never interpolated.
+   * Per-bucket non-cancelled order aggregation for the series. Prisma stores
+   * DateTime columns as TIMESTAMP(3) (UTC wall clock without time zone), so
+   * date_trunc runs directly on the column — adding AT TIME ZONE 'UTC' would
+   * cast to timestamptz and shift buckets into the DB session timezone.
+   * The unit and format are server-side constants bound as parameters.
    */
   private orderSeriesRows(from: Date, to: Date, granularity: Granularity): Promise<OrderBucketRow[]> {
     const unit = granularity === 'DAILY' ? 'day' : 'month';
     const format = granularity === 'DAILY' ? 'YYYY-MM-DD' : 'YYYY-MM';
     return this.prisma.$queryRaw<OrderBucketRow[]>`
       SELECT
-        to_char(date_trunc(${unit}, "createdAt" AT TIME ZONE 'UTC'), ${format}) AS bucket,
+        to_char(date_trunc(${unit}, "createdAt"), ${format}) AS bucket,
         COUNT(*)::int AS orders,
         SUM("amountVnd")::bigint AS "gmvVnd",
         SUM("amountVnd" - "discountVnd")::bigint AS "netRevenueVnd",
@@ -464,7 +469,7 @@ export class SettlementStatsService {
     const format = granularity === 'DAILY' ? 'YYYY-MM-DD' : 'YYYY-MM';
     return this.prisma.$queryRaw<MoneyBucketRow[]>`
       SELECT
-        to_char(date_trunc(${unit}, "createdAt" AT TIME ZONE 'UTC'), ${format}) AS bucket,
+        to_char(date_trunc(${unit}, "createdAt"), ${format}) AS bucket,
         SUM("amountVnd")::bigint AS "totalVnd"
       FROM "Payment"
       WHERE "createdAt" >= ${from} AND "createdAt" < ${to} AND "status" = 'SUCCEEDED'
@@ -479,7 +484,7 @@ export class SettlementStatsService {
     const format = granularity === 'DAILY' ? 'YYYY-MM-DD' : 'YYYY-MM';
     return this.prisma.$queryRaw<MoneyBucketRow[]>`
       SELECT
-        to_char(date_trunc(${unit}, "createdAt" AT TIME ZONE 'UTC'), ${format}) AS bucket,
+        to_char(date_trunc(${unit}, "createdAt"), ${format}) AS bucket,
         SUM("amountVnd")::bigint AS "totalVnd"
       FROM "Refund"
       WHERE "createdAt" >= ${from} AND "createdAt" < ${to} AND "status" = 'PROCESSED'
@@ -539,4 +544,18 @@ export class SettlementStatsService {
     }
     return buckets;
   }
+}
+
+/**
+ * A 'YYYY-MM' bucket is partial when the requested window starts after the
+ * month's first instant or ends before its next month. Partial months are still
+ * reported (operators need current-month numbers) but flagged so a month-over-
+ * month comparison never treats a half month as a full one.
+ */
+function isPartialMonthWindow(bucket: string, from: Date, to: Date): boolean {
+  const monthStart = Date.parse(`${bucket}-01T00:00:00.000Z`);
+  if (Number.isNaN(monthStart)) return false;
+  const start = new Date(monthStart);
+  const nextMonthStart = Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + 1, 1);
+  return from.getTime() > monthStart || to.getTime() < nextMonthStart;
 }

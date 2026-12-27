@@ -26,6 +26,10 @@ export class PromotionsService {
     const startsAt = new Date(dto.startsAt);
     const endsAt = new Date(dto.endsAt);
     if (endsAt <= startsAt) throw new BadRequestException('endsAt must be after startsAt');
+    const discountValue = BigInt(dto.discountValue);
+    if (dto.discountType === 'PERCENTAGE' && discountValue > 10_000n) {
+      throw new BadRequestException('Percentage discount must not exceed 10000 basis points (100%)');
+    }
     try {
       return await this.prisma.$transaction(async (tx) => {
         const promotion = await tx.promotion.create({
@@ -34,7 +38,7 @@ export class PromotionsService {
             name: dto.name,
             description: dto.description,
             discountType: dto.discountType,
-            discountValue: BigInt(dto.discountValue),
+            discountValue,
             maxDiscountVnd: dto.maxDiscountVnd === undefined ? null : BigInt(dto.maxDiscountVnd),
             minVehiclePriceVnd: BigInt(dto.minVehiclePriceVnd),
             startsAt,
@@ -96,6 +100,11 @@ export class PromotionsService {
         const startsAt = dto.startsAt !== undefined ? new Date(dto.startsAt) : existing.startsAt;
         const endsAt = dto.endsAt !== undefined ? new Date(dto.endsAt) : existing.endsAt;
         if (endsAt <= startsAt) throw new BadRequestException(PROMOTION_ERRORS.windowInvalid);
+        const effectiveType = dto.discountType ?? existing.discountType;
+        const effectiveValue = dto.discountValue !== undefined ? BigInt(dto.discountValue) : existing.discountValue;
+        if (effectiveType === 'PERCENTAGE' && effectiveValue > 10_000n) {
+          throw new BadRequestException('Percentage discount must not exceed 10000 basis points (100%)');
+        }
 
         if (dto.modelIds !== undefined && dto.modelIds.length > 0) {
           const knownModels = await tx.vehicleModel.count({ where: { id: { in: dto.modelIds } } });
@@ -259,7 +268,6 @@ export class PromotionsService {
         status: 'ACTIVE',
         startsAt: { lte: now },
         endsAt: { gte: now },
-        ...(input.code ? { code: input.code } : {}),
         OR: [{ models: { some: { modelId: input.modelId } } }, { models: { none: {} } }],
       },
       include: { excludedTrims: true },
@@ -282,7 +290,9 @@ export class PromotionsService {
       .sort((a, b) => (b.discountVnd > a.discountVnd ? 1 : b.discountVnd < a.discountVnd ? -1 : 0));
 
     if (input.code && !eligible.some((entry) => entry.promotion.code === input.code)) {
-      const exists = candidates.find((promotion) => promotion.code === input.code);
+      const exists =
+        candidates.find((promotion) => promotion.code === input.code) ??
+        (await this.prisma.promotion.findUnique({ where: { code: input.code } }));
       if (!exists) throw new BadRequestException(`Unknown promotion code "${input.code}"`);
       if (exists.status !== 'ACTIVE') throw new BadRequestException(`Promotion "${input.code}" is not active`);
       if (exists.startsAt > now || exists.endsAt < now) throw new BadRequestException(`Promotion "${input.code}" is not within its validity window`);

@@ -1,6 +1,9 @@
 import { Controller, ForbiddenException, Get, Header, Query, UseGuards } from '@nestjs/common';
 import { AuthGuard } from '../auth/auth.guard';
+import { Roles } from '../auth/roles.decorator';
+import { RolesGuard } from '../auth/roles.guard';
 import { CurrentUser } from '../auth/current-user.decorator';
+import { UTF8_BOM } from '../common/csv';
 import { OwnerFinanceService, ownerFinanceCsv } from './owner-finance.service';
 
 interface AdminUser {
@@ -10,7 +13,8 @@ interface AdminUser {
 }
 
 @Controller()
-@UseGuards(AuthGuard)
+@UseGuards(AuthGuard, RolesGuard)
+@Roles('ADMIN')
 export class OwnerFinanceController {
   constructor(private readonly ownerFinance: OwnerFinanceService) {}
 
@@ -41,6 +45,7 @@ export class OwnerFinanceController {
     @Query('granularity') granularity?: string,
   ) {
     this.requireAdmin(user);
-    return ownerFinanceCsv(await this.ownerFinance.summary({ from, to, granularity }));
+    // Excel vi-VN cần BOM để không lỗi dấu; nội dung CSV do service escape.
+    return `${UTF8_BOM}${ownerFinanceCsv(await this.ownerFinance.summary({ from, to, granularity }))}`;
   }
 }

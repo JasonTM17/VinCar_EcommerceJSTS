@@ -1,6 +1,9 @@
-import { Controller, ForbiddenException, Get, Param, Post, Query, UseGuards } from '@nestjs/common';
+import { Controller, Body, ForbiddenException, Get, Param, Post, Query, UseGuards } from '@nestjs/common';
 import { AuthGuard } from '../auth/auth.guard';
+import { Roles } from '../auth/roles.decorator';
+import { RolesGuard } from '../auth/roles.guard';
 import { CurrentUser } from '../auth/current-user.decorator';
+import { MarkReferralRewardedDto } from './dto';
 import { ReferralService } from './referral.service';
 
 interface AdminUser {
@@ -10,7 +13,8 @@ interface AdminUser {
 }
 
 @Controller('admin/referrals')
-@UseGuards(AuthGuard)
+@UseGuards(AuthGuard, RolesGuard)
+@Roles('ADMIN')
 export class AdminReferralController {
   constructor(private readonly referrals: ReferralService) {}
 
@@ -32,8 +36,8 @@ export class AdminReferralController {
 
   /** Manual fulfilment edge: QUALIFIED -> REWARDED (single-shot, audited, notified). */
   @Post(':id/reward')
-  reward(@CurrentUser() user: AdminUser, @Param('id') id: string) {
+  reward(@CurrentUser() user: AdminUser, @Param('id') id: string, @Body() dto: MarkReferralRewardedDto) {
     this.requireAdmin(user);
-    return this.referrals.markRewarded(user.sub, id);
+    return this.referrals.markRewarded(user.sub, id, dto.fulfilmentRef);
   }
 }

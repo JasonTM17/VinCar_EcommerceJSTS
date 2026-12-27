@@ -63,10 +63,73 @@ describe('AdminCatalogController', () => {
     });
   });
 
+  it('updates an existing trim price/range and audits the before/after snapshot', async () => {
+    const trimFindUnique = jest.fn().mockResolvedValue({ id: 't1', name: 'Plus', basePriceVnd: 900_000_000n, rangeKm: 420 });
+    const trimUpdate = jest.fn().mockResolvedValue({ id: 't1', modelId: 'm1', name: 'Plus', basePriceVnd: 950_000_000n, rangeKm: 460 });
+    (txApi as unknown as { vehicleTrim: Record<string, jest.Mock> }).vehicleTrim = { create: trimCreate, findUnique: trimFindUnique, update: trimUpdate };
+
+    await controller.updateTrim({ sub: 'admin-1', role: 'ADMIN' }, 't1', { basePriceVnd: '950000000', rangeKm: 460 });
+
+    expect(trimFindUnique).toHaveBeenCalledWith({
+      where: { id: 't1' },
+      select: { id: true, name: true, basePriceVnd: true, rangeKm: true },
+    });
+    expect(trimUpdate).toHaveBeenCalledWith({
+      where: { id: 't1' },
+      data: { basePriceVnd: 950_000_000n, rangeKm: 460 },
+    });
+    expect(audit.record).toHaveBeenCalledWith(
+      txApi,
+      expect.objectContaining({
+        actorId: 'admin-1',
+        action: 'CATALOG_TRIM_UPDATED',
+        resource: 'VehicleTrim',
+        resourceId: 't1',
+        meta: expect.objectContaining({
+          modelId: 'm1',
+          changes: expect.objectContaining({
+            basePriceVnd: { from: '900000000', to: '950000000' },
+            rangeKm: { from: 420, to: 460 },
+          }),
+        }),
+      }),
+    );
+  });
+
+  it('updates a colour surcharge/hex and audits the before/after snapshot', async () => {
+    const colorFindUnique = jest.fn().mockResolvedValue({ id: 'c1', name: 'Đỏ', hex: '#f00', surchargeVnd: 5_000_000n });
+    const colorUpdate = jest.fn().mockResolvedValue({ id: 'c1', trimId: 't1', name: 'Đỏ', hex: '#ff0000', surchargeVnd: 0n });
+    (txApi as unknown as { exteriorColor: Record<string, jest.Mock> }).exteriorColor = { create: colorCreate, findUnique: colorFindUnique, update: colorUpdate };
+
+    await controller.updateColor({ sub: 'admin-1', role: 'ADMIN' }, 'c1', { hex: '#ff0000', surchargeVnd: '0' });
+
+    expect(colorUpdate).toHaveBeenCalledWith({ where: { id: 'c1' }, data: { hex: '#ff0000', surchargeVnd: 0n } });
+    expect(audit.record).toHaveBeenCalledWith(
+      txApi,
+      expect.objectContaining({
+        action: 'CATALOG_COLOR_UPDATED',
+        resource: 'ExteriorColor',
+        meta: expect.objectContaining({ trimId: 't1', changes: expect.objectContaining({ surchargeVnd: { from: '5000000', to: '0' } }) }),
+      }),
+    );
+  });
+
+  it('rejects an empty trim/colour patch and a missing target before writing anything', async () => {
+    expect(() => controller.updateTrim({ sub: 'admin-1', role: 'ADMIN' }, 't1', {})).toThrow('CATALOG_TRIM_NOTHING_TO_UPDATE');
+    expect(() => controller.updateColor({ sub: 'admin-1', role: 'ADMIN' }, 'c1', {})).toThrow('CATALOG_COLOR_NOTHING_TO_UPDATE');
+
+    const trimFindUnique = jest.fn().mockResolvedValue(null);
+    (txApi as unknown as { vehicleTrim: Record<string, jest.Mock> }).vehicleTrim = { create: trimCreate, findUnique: trimFindUnique, update: jest.fn() };
+    await expect(controller.updateTrim({ sub: 'admin-1', role: 'ADMIN' }, 'missing', { name: 'X' })).rejects.toThrow('TRIM_NOT_FOUND');
+    expect(audit.record).not.toHaveBeenCalled();
+  });
+
   it('denies non-ADMIN roles on every mutation and writes nothing', () => {
     for (const role of ['CUSTOMER', 'SELLER', 'DEALER_MANAGER']) {
       expect(() => controller.createModel({ sub: 'x', role }, modelDto)).toThrow(ForbiddenException);
       expect(() => controller.updateModel({ sub: 'x', role }, 'm1', { name: 'x' })).toThrow(ForbiddenException);
+      expect(() => controller.updateTrim({ sub: 'x', role }, 't1', { basePriceVnd: '1' })).toThrow(ForbiddenException);
+      expect(() => controller.updateColor({ sub: 'x', role }, 'c1', { surchargeVnd: '1' })).toThrow(ForbiddenException);
       expect(() => controller.createTrim({ sub: 'x', role }, 'm1', { name: 't', basePriceVnd: '1', rangeKm: 400 })).toThrow(ForbiddenException);
       expect(() => controller.createColor({ sub: 'x', role }, 't1', { name: 'Đỏ', hex: '#f00', surchargeVnd: '0' })).toThrow(ForbiddenException);
       expect(() => controller.createOption({ sub: 'x', role }, 't1', { name: 'Sunroof', priceVnd: '0' })).toThrow(ForbiddenException);

@@ -81,6 +81,8 @@ export interface MarketingPacingCampaign {
   projectedRoas: number | null;
   projectedRemainingVnd: string;
   pacingStatus: PacingStatus;
+  /** false khi budgetVnd = 0: chiến dịch chưa đặt ngân sách, không có trần để vượt. */
+  budgeted: boolean;
 }
 
 export interface MarketingPacingAlert {
@@ -398,6 +400,9 @@ export function computeMarketingPacing(input: PacingComputationInput): Marketing
     const spend = valueOf('SPEND');
     const attributed = valueOf('CONVERTED');
     const budget = campaign.budgetVnd;
+    // budgetVnd = 0 nghĩa là "chưa đặt ngân sách", không phải trần 0 đồng: nếu
+    // coi là trần thì mọi khoản chi đầu tiên sẽ biến chiến dịch thành CRITICAL.
+    const hasBudget = budget > 0n;
 
     const startsAtMs = campaign.startsAt.getTime();
     const endsAtMs = campaign.endsAt.getTime();
@@ -415,34 +420,34 @@ export function computeMarketingPacing(input: PacingComputationInput): Marketing
           ? Number(BPS_SCALE)
           : 0;
 
-    const spendProgressBps =
-      budget > 0n
-        ? Number((spend * BPS_SCALE) / budget)
-        : spend > 0n
-          ? Number(BPS_SCALE)
-          : 0;
+    const spendProgressBps = hasBudget
+      ? Number((spend * BPS_SCALE) / budget)
+      : 0;
 
     const expectedSpendVnd =
-      totalDurationMs > 0 ? (budget * BigInt(elapsedMs)) / BigInt(totalDurationMs) : 0n;
+      hasBudget && totalDurationMs > 0 ? (budget * BigInt(elapsedMs)) / BigInt(totalDurationMs) : 0n;
     const pacingDeltaVnd = spend - expectedSpendVnd;
-    const pacingGapBps = spendProgressBps - timeProgressBps;
+    // Không có ngân sách thì không có nhịp để lệch: mọi so sánh "% ngân sách"
+    // đều là bịa, nên giữ 0 thay vì 100% khi đã phát sinh chi.
+    const pacingGapBps = hasBudget ? spendProgressBps - timeProgressBps : 0;
 
     let projectedSpendVnd: bigint;
     if (lifecycle === 'ENDED') projectedSpendVnd = spend;
     else if (elapsedMs <= 0 || totalDurationMs <= 0) projectedSpendVnd = 0n;
     else projectedSpendVnd = (spend * BigInt(totalDurationMs)) / BigInt(elapsedMs);
 
-    const projectedOverrunVnd = projectedSpendVnd > budget ? projectedSpendVnd - budget : 0n;
+    const projectedOverrunVnd = hasBudget && projectedSpendVnd > budget ? projectedSpendVnd - budget : 0n;
     const projectedRoas = projectedSpendVnd > 0n ? roasOf(attributed, projectedSpendVnd) : null;
     const remainingBudgetVnd = budget > spend ? budget - spend : 0n;
     const projectedRemainingVnd = remainingBudgetVnd;
     const roas = roasOf(attributed, spend);
 
     let pacingStatus: PacingStatus;
-    if (spend > budget) pacingStatus = 'OVER_BUDGET';
+    if (hasBudget && spend > budget) pacingStatus = 'OVER_BUDGET';
     else if (lifecycle === 'SCHEDULED') pacingStatus = 'SCHEDULED';
     else if (lifecycle === 'ENDED') pacingStatus = 'ENDED';
     else if (spend === 0n && timeProgressBps >= NO_SPEND_TIME_BPS) pacingStatus = 'NO_SPEND';
+    else if (!hasBudget) pacingStatus = 'ON_TRACK';
     else if (pacingGapBps >= OVER_PACING_GAP_BPS) pacingStatus = 'OVER_PACING';
     else if (pacingGapBps <= UNDER_PACING_GAP_BPS && timeProgressBps >= UNDER_PACING_TIME_BPS) {
       pacingStatus = 'UNDER_PACING';
@@ -481,6 +486,7 @@ export function computeMarketingPacing(input: PacingComputationInput): Marketing
       projectedRoas,
       projectedRemainingVnd: projectedRemainingVnd.toString(),
       pacingStatus,
+      budgeted: hasBudget,
     };
 
     results.push(result);
@@ -524,7 +530,7 @@ export function computeMarketingPacing(input: PacingComputationInput): Marketing
       roas,
     };
 
-    if (spend > budget) {
+    if (hasBudget && spend > budget) {
       alerts.push({
         ...alertBase,
         code: 'OVER_BUDGET',

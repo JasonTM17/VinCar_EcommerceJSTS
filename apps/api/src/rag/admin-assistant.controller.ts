@@ -1,6 +1,8 @@
 import { Body, Controller, ForbiddenException, Get, NotFoundException, Post, ServiceUnavailableException, UseGuards } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { AuthGuard } from '../auth/auth.guard';
+import { Roles } from '../auth/roles.decorator';
+import { RolesGuard } from '../auth/roles.guard';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { ASSISTANT_CONSULT_RATE_LIMIT, RAG_ASSISTANT_FLAG } from './rag.constants';
 import { ConsultQuestionDto } from './rag.dto';
@@ -14,7 +16,8 @@ import { FeatureFlagService } from './feature-flag.service';
  * disabled state is consistent instead of half-live.
  */
 @Controller('admin/assistant')
-@UseGuards(AuthGuard)
+@UseGuards(AuthGuard, RolesGuard)
+@Roles('ADMIN')
 export class AdminAssistantController {
   constructor(
     private readonly assistant: AssistantService,

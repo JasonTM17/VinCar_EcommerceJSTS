@@ -5,6 +5,8 @@ import * as bcrypt from 'bcryptjs';
 import { Prisma } from '@prisma/client';
 import { AuthGuard } from '../auth/auth.guard';
 import { CurrentUser } from '../auth/current-user.decorator';
+import { Roles } from '../auth/roles.decorator';
+import { assertRole, RolesGuard } from '../auth/roles.guard';
 import { AuditService } from '../audit/audit.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -47,7 +49,8 @@ class RefundReviewDto {
 }
 
 @Controller('admin')
-@UseGuards(AuthGuard)
+@UseGuards(AuthGuard, RolesGuard)
+@Roles('ADMIN', 'DEALER_MANAGER')
 export class AdminController {
   constructor(
     private readonly prisma: PrismaService,
@@ -55,8 +58,8 @@ export class AdminController {
     private readonly notifications: NotificationsService,
   ) {}
 
-  private requireAdmin(user: any) {
-    if (!['ADMIN', 'DEALER_MANAGER'].includes(user.role)) throw new ForbiddenException('Admin only');
+  private requireAdmin(user: { role?: string } | null | undefined) {
+    assertRole(user, 'ADMIN', 'DEALER_MANAGER');
   }
 
   /**
@@ -68,6 +71,21 @@ export class AdminController {
     if (user.role !== 'DEALER_MANAGER') return { scoped: false, dealerId: '' };
     const me = await this.prisma.user.findUnique({ where: { id: user.sub }, select: { dealerId: true } });
     return { scoped: true, dealerId: me?.dealerId ?? '__unbound_dealer__' };
+  }
+
+  /**
+   * Lightweight count for the same scope as `orders`: the hub needs to show
+   * "đang xem 100/N" and offer load-more instead of pretending the newest 100
+   * rows are the whole order book.
+   */
+  @Get('orders/summary')
+  async ordersSummary(@CurrentUser() user: any) {
+    this.requireAdmin(user);
+    const scope = await this.dealerScope(user);
+    const total = await this.prisma.order.count({
+      where: scope.scoped ? { dealerId: scope.dealerId } : {},
+    });
+    return { total, scoped: scope.scoped };
   }
 
   @Get('orders')

@@ -1,4 +1,5 @@
 import type { CallHandler, ExecutionContext } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { lastValueFrom, of } from 'rxjs';
 import { BigIntInterceptor, convertBigInts } from './bigint.interceptor';
 
@@ -35,12 +36,22 @@ describe('convertBigInts', () => {
     });
   });
 
-  it('leaves Date instances untouched instead of flattening them to plain objects', () => {
+  it('leaves Date and binary buffers untouched instead of flattening them', () => {
     const createdAt = new Date('2026-12-26T00:00:00.000Z');
-    const converted = convertBigInts({ createdAt, amountVnd: 5n }) as Record<string, unknown>;
+    const bytes = new Uint8Array([1, 2, 3]);
+    const converted = convertBigInts({ createdAt, bytes, amountVnd: 5n }) as Record<string, unknown>;
     expect(converted.createdAt).toBe(createdAt);
     expect(converted.createdAt).toBeInstanceOf(Date);
+    expect(converted.bytes).toBe(bytes);
     expect(converted.amountVnd).toBe('5');
+  });
+
+  it('serializes Prisma.Decimal instances as exact decimal strings', () => {
+    const batteryKwh = new Prisma.Decimal('75.3');
+    expect(convertBigInts({ batteryKwh, nested: [new Prisma.Decimal('100.25')] })).toEqual({
+      batteryKwh: '75.3',
+      nested: ['100.25'],
+    });
   });
 
   it('passes primitives and nullish values through unchanged', () => {

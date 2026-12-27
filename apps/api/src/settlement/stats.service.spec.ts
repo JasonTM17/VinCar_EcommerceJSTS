@@ -96,6 +96,7 @@ const ZERO_POINT = {
   depositsVnd: '0',
   refundsVnd: '0',
   couponDiscountVnd: '0',
+  partial: false,
 };
 
 describe('SettlementStatsService.stats totals math', () => {
@@ -212,6 +213,7 @@ describe('SettlementStatsService.stats totals math', () => {
       depositsVnd: '0',
       refundsVnd: '0',
       couponDiscountVnd: '0',
+      partial: false,
     });
     expect(result.series.find((point) => point.bucket === '2025-01-06')).toEqual({
       bucket: '2025-01-06',
@@ -222,6 +224,7 @@ describe('SettlementStatsService.stats totals math', () => {
       depositsVnd: '900000',
       refundsVnd: '0',
       couponDiscountVnd: '0',
+      partial: false,
     });
     // The report is built server-side: aggregates over the non-CANCELLED window
     // for the totals, GROUP BYs for the funnel and the dealer rows, raw
@@ -353,9 +356,9 @@ describe('SettlementStatsService.stats series', () => {
 
     expect(result.series).toEqual([
       { bucket: '2025-01-01', ...ZERO_POINT },
-      { bucket: '2025-01-02', orders: 1, gmvVnd: '1000', netRevenueVnd: '1000', commissionVnd: '0', depositsVnd: '0', refundsVnd: '0', couponDiscountVnd: '0' },
-      { bucket: '2025-01-03', orders: 0, gmvVnd: '0', netRevenueVnd: '0', commissionVnd: '0', depositsVnd: '400', refundsVnd: '0', couponDiscountVnd: '0' },
-      { bucket: '2025-01-04', orders: 0, gmvVnd: '0', netRevenueVnd: '0', commissionVnd: '0', depositsVnd: '0', refundsVnd: '100', couponDiscountVnd: '0' },
+      { bucket: '2025-01-02', orders: 1, gmvVnd: '1000', netRevenueVnd: '1000', commissionVnd: '0', depositsVnd: '0', refundsVnd: '0', couponDiscountVnd: '0', partial: false },
+      { bucket: '2025-01-03', orders: 0, gmvVnd: '0', netRevenueVnd: '0', commissionVnd: '0', depositsVnd: '400', refundsVnd: '0', couponDiscountVnd: '0', partial: false },
+      { bucket: '2025-01-04', orders: 0, gmvVnd: '0', netRevenueVnd: '0', commissionVnd: '0', depositsVnd: '0', refundsVnd: '100', couponDiscountVnd: '0', partial: false },
     ]);
   });
 
@@ -373,10 +376,10 @@ describe('SettlementStatsService.stats series', () => {
     const result = await service.stats({ from: '2025-01-15T00:00:00.000Z', to: '2025-04-20T00:00:00.000Z', granularity: 'MONTHLY' });
 
     expect(result.series).toEqual([
-      { bucket: '2025-01', ...ZERO_POINT },
-      { bucket: '2025-02', orders: 1, gmvVnd: '2000', netRevenueVnd: '2000', commissionVnd: '100', depositsVnd: '900', refundsVnd: '0', couponDiscountVnd: '0' },
-      { bucket: '2025-03', orders: 0, gmvVnd: '0', netRevenueVnd: '0', commissionVnd: '0', depositsVnd: '0', refundsVnd: '300', couponDiscountVnd: '0' },
-      { bucket: '2025-04', orders: 1, gmvVnd: '3000', netRevenueVnd: '2500', commissionVnd: '0', depositsVnd: '0', refundsVnd: '0', couponDiscountVnd: '500' },
+      { bucket: '2025-01', ...ZERO_POINT, partial: true },
+      { bucket: '2025-02', orders: 1, gmvVnd: '2000', netRevenueVnd: '2000', commissionVnd: '100', depositsVnd: '900', refundsVnd: '0', couponDiscountVnd: '0', partial: false },
+      { bucket: '2025-03', orders: 0, gmvVnd: '0', netRevenueVnd: '0', commissionVnd: '0', depositsVnd: '0', refundsVnd: '300', couponDiscountVnd: '0', partial: false },
+      { bucket: '2025-04', orders: 1, gmvVnd: '3000', netRevenueVnd: '2500', commissionVnd: '0', depositsVnd: '0', refundsVnd: '0', couponDiscountVnd: '500', partial: true },
     ]);
     expect(result.granularity).toBe('MONTHLY');
   });
@@ -461,15 +464,25 @@ describe('SettlementStatsService.financeMonthly (finance.csv rows)', () => {
     const rows = await service.financeMonthly({ from: '2025-01-01T00:00:00.000Z', to: '2025-04-01T00:00:00.000Z' });
 
     expect(rows).toEqual([
-      { month: '2025-01', orders: 1, gmvVnd: '1000000', netRevenueVnd: '900000', couponDiscountVnd: '100000', commissionVnd: '90000', depositsCollectedVnd: '900000', refundsVnd: '0' },
-      { month: '2025-02', orders: 1, gmvVnd: '500000', netRevenueVnd: '500000', couponDiscountVnd: '0', commissionVnd: '45000', depositsCollectedVnd: '0', refundsVnd: '50000' },
-      { month: '2025-03', orders: 0, gmvVnd: '0', netRevenueVnd: '0', couponDiscountVnd: '0', commissionVnd: '0', depositsCollectedVnd: '0', refundsVnd: '0' },
+      { month: '2025-01', orders: 1, gmvVnd: '1000000', netRevenueVnd: '900000', couponDiscountVnd: '100000', commissionVnd: '90000', depositsCollectedVnd: '900000', refundsVnd: '0', partial: false },
+      { month: '2025-02', orders: 1, gmvVnd: '500000', netRevenueVnd: '500000', couponDiscountVnd: '0', commissionVnd: '45000', depositsCollectedVnd: '0', refundsVnd: '50000', partial: false },
+      { month: '2025-03', orders: 0, gmvVnd: '0', netRevenueVnd: '0', couponDiscountVnd: '0', commissionVnd: '0', depositsCollectedVnd: '0', refundsVnd: '0', partial: false },
     ]);
     // The CSV rows come from the date_trunc aggregation — no row slice exists.
     expect((prisma.order as never as Record<string, unknown>).findMany).toBeUndefined();
     expect((prisma.payment as never as Record<string, unknown>).findMany).toBeUndefined();
     expect((prisma.refund as never as Record<string, unknown>).findMany).toBeUndefined();
     expect(prisma.$queryRaw).toHaveBeenCalledTimes(3);
+  });
+
+  it('flags the first and last month as partial when the window cuts a calendar month', async () => {
+    const service = new SettlementStatsService(makePrisma({}));
+    const rows = await service.financeMonthly({ from: '2025-01-15T00:00:00.000Z', to: '2025-03-15T00:00:00.000Z' });
+    expect(rows.map((row) => [row.month, row.partial])).toEqual([
+      ['2025-01', true],
+      ['2025-02', false],
+      ['2025-03', true],
+    ]);
   });
 
   it('carries mocked sums representing more than 10 000 rows in full, months zero-filled ascending', async () => {
@@ -501,6 +514,7 @@ describe('SettlementStatsService.financeMonthly (finance.csv rows)', () => {
       commissionVnd: '1080000000',
       depositsCollectedVnd: '100000000000',
       refundsVnd: '0',
+      partial: false,
     });
     // February had no rows at all: explicit zeros, not a missing line.
     expect(rows[1]).toEqual({
@@ -512,6 +526,7 @@ describe('SettlementStatsService.financeMonthly (finance.csv rows)', () => {
       commissionVnd: '0',
       depositsCollectedVnd: '0',
       refundsVnd: '0',
+      partial: false,
     });
     expect(rows[2]).toEqual({
       month: '2025-03',
@@ -522,6 +537,7 @@ describe('SettlementStatsService.financeMonthly (finance.csv rows)', () => {
       commissionVnd: '1350000000',
       depositsCollectedVnd: '130000000000',
       refundsVnd: '4000000000',
+      partial: false,
     });
   });
 });
@@ -541,9 +557,9 @@ describe('SettlementStats module and controller wiring', () => {
     const csv = await controller.financeCsv(ADMIN, '2025-01-01T00:00:00.000Z', '2025-03-01T00:00:00.000Z');
 
     expect(csv).toBe(
-      'month,orders,gmv_vnd,net_revenue_vnd,coupon_discount_vnd,commission_vnd,deposits_collected_vnd,refunds_vnd\n' +
-        '2025-01,1,1000000,900000,100000,90000,900000,0\n' +
-        '2025-02,0,0,0,0,0,0,0',
+      '\uFEFFmonth,orders,gmv_vnd,net_revenue_vnd,coupon_discount_vnd,commission_vnd,deposits_collected_vnd,refunds_vnd,partial\n' +
+        '2025-01,1,1000000,900000,100000,90000,900000,0,full\n' +
+        '2025-02,0,0,0,0,0,0,0,full',
     );
   });
 

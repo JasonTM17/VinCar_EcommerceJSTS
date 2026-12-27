@@ -40,6 +40,9 @@ model User {
   savedVehicles    SavedVehicle[]
   vehicleReviews   VehicleReview[]
   notifications    Notification[]
+
+  @@index([role, createdAt])
+  @@index([dealerId])
 }
 
 model Brand {
@@ -226,6 +229,8 @@ model TestDrive {
   @@unique([slotId, userId])
   @@index([userId, createdAt])
   @@index([dealerId, status])
+  @@index([createdAt])
+  @@index([status, createdAt])
 }
 
 /// One service capacity bucket at a dealer. Like test-drive slots, `date` is
@@ -271,6 +276,8 @@ model ServiceAppointment {
   @@index([userId, createdAt])
   @@index([dealerId, status, scheduledAt])
   @@index([dealerId, scheduledAt])
+  @@index([scheduledAt])
+  @@index([status, scheduledAt])
 }
 
 /// Customer trade-in valuation request ("xe cũ đổi xe mới"). An ACCEPTED
@@ -326,6 +333,7 @@ model Quote {
 
   @@index([userId, createdAt])
   @@index([status, expiresAt])
+  @@index([createdAt])
 }
 
 model Order {
@@ -369,6 +377,7 @@ model Order {
   @@index([dealerId, createdAt])
   @@index([campaignCode, createdAt])
   @@index([tradeInRequestId])
+  @@index([quoteId])
   /// Pure createdAt ranges power the finance reports, and `status: { not }`
   /// cannot use the status-prefixed index.
   @@index([createdAt])
@@ -404,6 +413,7 @@ model Referral {
   @@index([referrerUserId, status, createdAt])
   @@index([code, createdAt])
   @@index([status, createdAt])
+  @@index([status, qualifiedAt])
 }
 
 /// A physical car at a dealer. VIN is optional until a unit is actually allocated.
@@ -421,6 +431,7 @@ model VehicleUnit {
   reservations  InventoryReservation[]
 
   @@index([dealerId, modelId, status])
+  @@index([status, createdAt])
 }
 
 model InventoryReservation {
@@ -438,14 +449,14 @@ model InventoryReservation {
 
 model Refund {
   id        String   @id @default(cuid())
-  orderId    String
-  order      Order    @relation(fields: [orderId], references: [id])
+  orderId   String   @unique
+  order     Order    @relation(fields: [orderId], references: [id])
   amountVnd BigInt
   reason    String?
   status    String   @default("REQUESTED")
   createdAt DateTime @default(now())
 
-  @@index([orderId])
+  @@index([orderId, status])
   @@index([status, createdAt])
   @@index([createdAt])
 }
@@ -462,6 +473,7 @@ model Payment {
   events     PaymentEvent[]
 
   @@index([orderId])
+  @@index([orderId, status])
   @@index([status, createdAt])
 }
 
@@ -748,6 +760,7 @@ model MarketingEvent {
   @@index([campaignId, type, createdAt])
   /// Cross-campaign type aggregates (marketing overview) have no campaignId prefix.
   @@index([type, createdAt])
+  @@index([orderId, type])
 }
 
 model NewsletterSubscriber {
@@ -803,6 +816,10 @@ model LedgerEntry {
   type      String   // COMMISSION_ACCRUAL | PAYOUT | ADJUSTMENT
   direction String   // CREDIT | DEBIT
   amountVnd BigInt
+  /// Deterministic idempotency key for system postings:
+  /// ACCRUAL:<orderId>, REVERSAL:<orderId>, PAYOUT:<payoutId>.
+  /// Manual adjustments keep null so free-text notes can never block a real reversal.
+  marker    String?  @unique
   note      String?
   payoutId  String?  @unique
   payout    Payout?  @relation(fields: [payoutId], references: [id])

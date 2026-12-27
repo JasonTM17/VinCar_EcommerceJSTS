@@ -93,7 +93,12 @@ describe('PromotionsController', () => {
     controller.listActive('m1');
     expect(findMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: expect.objectContaining({ models: { some: { modelId: 'm1', model: { status: 'PUBLISHED' } } } }),
+        where: expect.objectContaining({
+          OR: [
+            { models: { some: { modelId: 'm1', model: { status: 'PUBLISHED' } } } },
+            { models: { none: {} } },
+          ],
+        }),
         select: expect.objectContaining({ id: true, code: true, discountType: true, endsAt: true }),
       }),
     );

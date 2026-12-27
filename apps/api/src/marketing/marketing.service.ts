@@ -36,6 +36,15 @@ function isUniqueViolation(error: unknown): boolean {
   return error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002';
 }
 
+/**
+ * Deterministic MarketingEvent id derived from an admin idempotency key: a
+ * retried write hits the same primary key instead of appending a duplicate
+ * SPEND/funnel row, and the database is the arbiter (no race window).
+ */
+function idempotentEventId(campaignId: string, key: string, kind: string): string {
+  return `idem_${kind}_${campaignId}_${key}`;
+}
+
 export interface CampaignStats {
   sent: number;
   opened: number;
@@ -559,6 +568,45 @@ export class MarketingService {
     }
   }
 
+  /**
+   * Edits the two planning levers an operator actually pulls after a pacing
+   * alert: the budget and the flight window. Status has its own endpoint.
+   */
+  async updateCampaign(
+    id: string,
+    dto: { budgetVnd?: string; startsAt?: string; endsAt?: string },
+    actorId?: string,
+  ) {
+    return this.prisma.$transaction(async (tx) => {
+      const existing = await tx.marketingCampaign.findUnique({ where: { id } });
+      if (!existing) throw new NotFoundException('Campaign not found');
+      const startsAt = dto.startsAt ? new Date(dto.startsAt) : existing.startsAt;
+      const endsAt = dto.endsAt ? new Date(dto.endsAt) : existing.endsAt;
+      if (Number.isNaN(startsAt.getTime()) || Number.isNaN(endsAt.getTime()) || startsAt >= endsAt) {
+        throw new BadRequestException('Campaign endsAt must be after startsAt');
+      }
+      const data: Prisma.MarketingCampaignUpdateInput = {};
+      if (dto.budgetVnd !== undefined) data.budgetVnd = BigInt(dto.budgetVnd);
+      if (dto.startsAt !== undefined) data.startsAt = startsAt;
+      if (dto.endsAt !== undefined) data.endsAt = endsAt;
+      if (Object.keys(data).length === 0) throw new BadRequestException('No campaign fields to update');
+      const campaign = await tx.marketingCampaign.update({ where: { id }, data });
+      await this.audit.record(tx, {
+        actorId: actorId ?? null,
+        action: 'CAMPAIGN_UPDATED',
+        resource: 'MarketingCampaign',
+        resourceId: campaign.id,
+        meta: {
+          code: campaign.code,
+          budgetVnd: dto.budgetVnd ?? null,
+          startsAt: dto.startsAt ?? null,
+          endsAt: dto.endsAt ?? null,
+        },
+      });
+      return campaign;
+    });
+  }
+
   async setCampaignStatus(id: string, status: 'DRAFT' | 'RUNNING' | 'PAUSED' | 'COMPLETED', actorId?: string) {
     return this.prisma.$transaction(async (tx) => {
       const existing = await tx.marketingCampaign.findUnique({ where: { id } });
@@ -577,24 +625,41 @@ export class MarketingService {
 
   /**
    * Records campaign spend as an immutable SPEND event so budget burn stays
-   * derivable from the event log. `note` is accepted for API compatibility but
-   * not persisted: MarketingEvent has no free-text column.
+   * derivable from the event log. With `idempotencyKey`, a retried request
+   * resolves to the row it already wrote instead of appending a second SPEND
+   * event — the row id is derived from the key so the DB enforces it.
    */
-  async addCampaignSpend(id: string, dto: { amountVnd: string; note?: string }, actorId?: string) {
+  async addCampaignSpend(id: string, dto: { amountVnd: string; note?: string; idempotencyKey?: string }, actorId?: string) {
     return this.prisma.$transaction(async (tx) => {
       const campaign = await tx.marketingCampaign.findUnique({ where: { id } });
       if (!campaign) throw new NotFoundException('Campaign not found');
-      const event = await tx.marketingEvent.create({
-        data: { campaignId: campaign.id, type: 'SPEND', valueVnd: BigInt(dto.amountVnd) },
-      });
-      await this.audit.record(tx, {
-        actorId: actorId ?? null,
-        action: 'CAMPAIGN_SPEND_RECORDED',
-        resource: 'MarketingCampaign',
-        resourceId: campaign.id,
-        meta: { code: campaign.code, amountVnd: dto.amountVnd, eventId: event.id },
-      });
-      return event;
+      const key = dto.idempotencyKey?.trim();
+      const eventId = key ? idempotentEventId(campaign.id, key, 'SPEND') : undefined;
+      try {
+        const event = await tx.marketingEvent.create({
+          data: {
+            ...(eventId ? { id: eventId } : {}),
+            campaignId: campaign.id,
+            type: 'SPEND',
+            valueVnd: BigInt(dto.amountVnd),
+            ...(key ? { metadata: { idempotencyKey: key } } : {}),
+          },
+        });
+        await this.audit.record(tx, {
+          actorId: actorId ?? null,
+          action: 'CAMPAIGN_SPEND_RECORDED',
+          resource: 'MarketingCampaign',
+          resourceId: campaign.id,
+          meta: { code: campaign.code, amountVnd: dto.amountVnd, eventId: event.id },
+        });
+        return event;
+      } catch (error) {
+        if (!eventId || !isUniqueViolation(error)) throw error;
+        const existing = await tx.marketingEvent.findUnique({ where: { id: eventId } });
+        if (!existing) throw error;
+        // Replay: same key already recorded this spend. No second row, no audit.
+        return existing;
+      }
     });
   }
 
@@ -602,21 +667,60 @@ export class MarketingService {
    * Records funnel events for a campaign. Counts of 50 or fewer become real
    * rows (per-event timestamps survive); anything larger collapses into ONE row
    * carrying the count in `metadata.batchCount` with valueVnd kept at 0 — see
-   * the counting contract on buildCampaignStats.
+   * the counting contract on buildCampaignStats. An optional idempotencyKey
+   * makes a retried batch a no-op; the audit row records who ingested it.
    */
-  async recordCampaignEvents(id: string, dto: { type: 'SENT' | 'OPENED' | 'CLICKED' | 'SUBSCRIBED'; count?: number }) {
+  async recordCampaignEvents(
+    id: string,
+    dto: { type: 'SENT' | 'OPENED' | 'CLICKED' | 'SUBSCRIBED'; count?: number; idempotencyKey?: string },
+    actorId?: string,
+  ) {
     const campaign = await this.ensureCampaign(id);
     const count = dto.count ?? 1;
-    if (count <= 50) {
-      await this.prisma.marketingEvent.createMany({
-        data: Array.from({ length: count }, () => ({ campaignId: campaign.id, type: dto.type })),
-      });
-    } else {
-      await this.prisma.marketingEvent.create({
-        data: { campaignId: campaign.id, type: dto.type, valueVnd: 0n, metadata: { batchCount: count } },
-      });
+    const key = dto.idempotencyKey?.trim();
+    const batched = count > 50;
+    const prefix = key ? idempotentEventId(campaign.id, key, `EVENT_${dto.type}`) : null;
+    const metadata = {
+      ...(batched ? { batchCount: count } : {}),
+      ...(key ? { idempotencyKey: key } : {}),
+    };
+    try {
+      if (batched) {
+        await this.prisma.marketingEvent.create({
+          data: {
+            ...(prefix ? { id: prefix } : {}),
+            campaignId: campaign.id,
+            type: dto.type,
+            valueVnd: 0n,
+            metadata,
+          },
+        });
+      } else {
+        await this.prisma.marketingEvent.createMany({
+          data: Array.from({ length: count }, (_, index) => ({
+            ...(prefix ? { id: `${prefix}:${index}` } : {}),
+            campaignId: campaign.id,
+            type: dto.type,
+            ...(key ? { metadata } : {}),
+          })),
+        });
+      }
+    } catch (error) {
+      if (!prefix || !isUniqueViolation(error)) throw error;
+      const existing = await this.prisma.marketingEvent.findUnique({ where: { id: batched ? prefix : `${prefix}:0` } });
+      if (!existing) throw error;
+      return { recorded: 0, batched, duplicate: true };
     }
-    return { recorded: count, batched: count > 50 };
+    await this.prisma.$transaction(async (tx) => {
+      await this.audit.record(tx, {
+        actorId: actorId ?? null,
+        action: 'CAMPAIGN_EVENTS_RECORDED',
+        resource: 'MarketingCampaign',
+        resourceId: campaign.id,
+        meta: { code: campaign.code, type: dto.type, count, batched, idempotencyKey: key ?? null },
+      });
+    });
+    return { recorded: count, batched };
   }
 
   private async ensureCampaign(id: string) {
@@ -834,7 +938,9 @@ export class MarketingService {
         this.prisma.coupon.count({ where: { status: 'ACTIVE', startsAt: { lte: now }, endsAt: { gte: now } } }),
         this.prisma.couponRedemption.count(),
         this.prisma.couponRedemption.aggregate({ _sum: { discountVnd: true } }),
-        this.prisma.marketingCampaign.count({ where: { status: 'RUNNING' } }),
+        this.prisma.marketingCampaign.count({
+          where: { status: 'RUNNING', startsAt: { lte: now }, endsAt: { gte: now } },
+        }),
         this.prisma.marketingEvent.aggregate({ where: { type: 'SPEND' }, _sum: { valueVnd: true } }),
         this.prisma.marketingEvent.aggregate({ where: { type: 'CONVERTED' }, _sum: { valueVnd: true } }),
         this.prisma.newsletterSubscriber.count({ where: { status: 'SUBSCRIBED' } }),
@@ -842,8 +948,12 @@ export class MarketingService {
       ]);
 
     const withStats = await this.attachCampaignStats(campaigns);
+    // "Đang chạy" theo cùng định nghĩa với bộ điều phối nhịp: trạng thái RUNNING
+    // chỉ có nghĩa khi cửa sổ startsAt..endsAt còn bao quanh thời điểm hiện tại.
+    const runningNow = (row: { status: string; startsAt: Date; endsAt: Date }) =>
+      row.status === 'RUNNING' && row.startsAt.getTime() <= now.getTime() && row.endsAt.getTime() >= now.getTime();
     const topCampaigns = withStats
-      .sort((a, b) => (a.status === 'RUNNING' ? 0 : 1) - (b.status === 'RUNNING' ? 0 : 1) || b.createdAt.getTime() - a.createdAt.getTime())
+      .sort((a, b) => (runningNow(a) ? 0 : 1) - (runningNow(b) ? 0 : 1) || b.createdAt.getTime() - a.createdAt.getTime())
       .slice(0, 5);
 
     return {

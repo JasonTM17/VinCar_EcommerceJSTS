@@ -1,11 +1,14 @@
 import { Body, Controller, ForbiddenException, Get, Param, Patch, UseGuards } from '@nestjs/common';
 import { AuthGuard } from '../auth/auth.guard';
+import { Roles } from '../auth/roles.decorator';
+import { RolesGuard } from '../auth/roles.guard';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { UpdateFlagDto } from './rag.dto';
 import { FeatureFlagService } from './feature-flag.service';
 
 @Controller('admin/feature-flags')
-@UseGuards(AuthGuard)
+@UseGuards(AuthGuard, RolesGuard)
+@Roles('ADMIN')
 export class AdminFeatureFlagsController {
   constructor(private readonly flags: FeatureFlagService) {}
 

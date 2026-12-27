@@ -52,9 +52,12 @@ describe('rag review digest', () => {
     expect(analysis.frictions.map((aspect) => aspect.key)).toContain('price');
   });
 
-  it('redacts direct contact details from quotes', () => {
+  it('redacts direct contact details from quotes without mangling VND prices', () => {
     expect(redactQuote('Liên hệ 0912 345 678 hoặc minh.an@example.com để hỏi thêm')).toBe(
       'Liên hệ [liên hệ riêng] hoặc [liên hệ riêng] để hỏi thêm',
+    );
+    expect(redactQuote('Giá lăn bánh 1.000.000.000 đ, bản thấp hơn 700000000 đ')).toBe(
+      'Giá lăn bánh 1.000.000.000 đ, bản thấp hơn 700000000 đ',
     );
     expect(redactQuote('Xe   chạy\nêm và ổn định')).toBe('Xe chạy êm và ổn định');
   });

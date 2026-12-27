@@ -223,7 +223,7 @@ export class SeoService {
    * returns per-entity and overall 0-100 scores. No customer data is touched.
    */
   async audit(): Promise<SeoAuditResult> {
-    const [cmsPages, vehicles] = await Promise.all([
+    const [rawCmsPages, vehicles] = await Promise.all([
       this.prisma.cmsPage.findMany({
         where: { status: 'PUBLISHED', publishedVersion: { not: null } },
         select: {
@@ -233,6 +233,7 @@ export class SeoService {
           seoTitle: true,
           seoDescription: true,
           blocks: true,
+          publishedVersion: true,
           publishedAt: true,
           updatedAt: true,
         },
@@ -261,6 +262,32 @@ export class SeoService {
         take: 200,
       }),
     ]);
+
+    // The audit must describe what is live: the immutable published revision,
+    // not the mutable working copy that a later draft may have overwritten.
+    const publishedRevisions =
+      rawCmsPages.length === 0
+        ? []
+        : await this.prisma.cmsRevision.findMany({
+            where: {
+              OR: rawCmsPages.map((page) => ({ pageId: page.id, version: page.publishedVersion as number })),
+            },
+            select: { pageId: true, title: true, blocks: true, seoTitle: true, seoDescription: true },
+          });
+    const revisionByPage = new Map(publishedRevisions.map((revision) => [revision.pageId, revision]));
+    const cmsPages = rawCmsPages.flatMap((page) => {
+      const revision = revisionByPage.get(page.id);
+      if (!revision) return [];
+      return [
+        {
+          ...page,
+          title: revision.title,
+          blocks: revision.blocks,
+          seoTitle: revision.seoTitle,
+          seoDescription: revision.seoDescription,
+        },
+      ];
+    });
 
     const titleCounts = new Map<string, number>();
     const descriptionCounts = new Map<string, number>();

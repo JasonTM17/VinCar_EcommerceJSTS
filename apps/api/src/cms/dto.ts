@@ -1,4 +1,4 @@
-import { ArrayMaxSize, IsArray, IsOptional, IsString, Matches, MaxLength, MinLength } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsInt, IsOptional, IsString, Matches, MaxLength, Min, MinLength } from 'class-validator';
 
 import { CMS_LIMITS, SLUG_PATTERN } from './sanitizer';
 
@@ -56,4 +56,14 @@ export class SaveDraftDto {
   @IsString()
   @MaxLength(CMS_LIMITS.note)
   note?: string;
+
+  /**
+   * Optimistic-concurrency precondition: the revision version this editor
+   * loaded. A mismatch means someone else saved in between → 409 instead of
+   * silently overwriting their blocks with a stale copy.
+   */
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  baseVersion?: number;
 }

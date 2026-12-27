@@ -1,6 +1,9 @@
 import { BadRequestException, Controller, ForbiddenException, Get, Header, Query, UseGuards } from '@nestjs/common';
 import { AuthGuard } from '../auth/auth.guard';
+import { Roles } from '../auth/roles.decorator';
+import { RolesGuard } from '../auth/roles.guard';
 import { CurrentUser } from '../auth/current-user.decorator';
+import { UTF8_BOM, csvLine } from '../common/csv';
 import { AnalyticsService } from './analytics.service';
 
 export const SERIES_DEFAULT_DAYS = 30;
@@ -14,7 +17,8 @@ export function parseSeriesDays(raw: string | undefined): number {
 }
 
 @Controller('admin')
-@UseGuards(AuthGuard)
+@UseGuards(AuthGuard, RolesGuard)
+@Roles('ADMIN')
 export class AnalyticsController {
   constructor(private readonly analytics: AnalyticsService) {}
 
@@ -50,10 +54,11 @@ export class AnalyticsController {
     if (status && !/^[A-Z_]{3,40}$/.test(status)) throw new BadRequestException('Invalid status filter');
 
     const orders = await this.analytics.exportOrders(status);
-    const header = 'order_id,status,amount_vnd,deposit_vnd,dealer_id,created_at';
+    const header = csvLine(['order_id', 'status', 'amount_vnd', 'deposit_vnd', 'dealer_id', 'created_at']);
     const rows = orders.map((order) =>
-      [order.id, order.status, order.amountVnd.toString(), order.depositVnd.toString(), order.dealerId, order.createdAt.toISOString()].join(','),
+      csvLine([order.id, order.status, order.amountVnd.toString(), order.depositVnd.toString(), order.dealerId, order.createdAt.toISOString()]),
     );
-    return [header, ...rows].join('\n');
+    // BOM so Excel vi-VN reads the file as UTF-8 instead of mojibake.
+    return `${UTF8_BOM}${[header, ...rows].join('\n')}`;
   }
 }

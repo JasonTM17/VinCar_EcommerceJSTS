@@ -1,6 +1,8 @@
 import { Body, Controller, ForbiddenException, Get, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
 
 import { AuthGuard } from '../auth/auth.guard';
+import { Roles } from '../auth/roles.decorator';
+import { RolesGuard } from '../auth/roles.guard';
 
 import { CurrentUser } from '../auth/current-user.decorator';
 
@@ -9,7 +11,8 @@ import { CmsService } from './cms.service';
 import { CreatePageDto, SaveDraftDto } from './dto';
 
 @Controller('admin/cms')
-@UseGuards(AuthGuard)
+@UseGuards(AuthGuard, RolesGuard)
+@Roles('ADMIN')
 export class CmsAdminController {
   constructor(private readonly cms: CmsService) {}
 

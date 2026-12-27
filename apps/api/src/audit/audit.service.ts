@@ -207,19 +207,46 @@ export class AuditService {
     };
   }
 
-  /** Bounded CSV export of the same server-side audit filters. */
-  async exportCsv(input: AuditLogQueryInput = {}): Promise<string> {
+  /**
+   * Bounded CSV export of the same server-side audit filters. When an actor is
+   * supplied the export is itself audited (filters, row count, truncation): the
+   * file carries actor ids and arbitrary meta, i.e. personal data, so who pulled
+   * which slice has to be answerable later.
+   */
+  async exportCsv(input: AuditLogQueryInput = {}, actorId?: string | null): Promise<string> {
     const { baseWhere, action, resource } = parseFilters(input);
     const where: Prisma.AuditLogWhereInput = {
       ...baseWhere,
       ...(action ? { action } : {}),
       ...(resource ? { resource } : {}),
     };
-    const rows = await this.prisma.auditLog.findMany({
-      where,
-      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-      take: AUDIT_CSV_MAX_ROWS,
+    return this.prisma.$transaction(async (tx) => {
+      const rows = await tx.auditLog.findMany({
+        where,
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        take: AUDIT_CSV_MAX_ROWS,
+      });
+      if (actorId !== undefined) {
+        await this.record(tx, {
+          actorId: actorId ?? null,
+          action: 'AUDIT_LOG_EXPORTED',
+          resource: 'AuditLog',
+          meta: {
+            filters: {
+              q: input.q ?? null,
+              action: action ?? null,
+              resource: resource ?? null,
+              actorId: input.actorId ?? null,
+              from: input.from ?? null,
+              to: input.to ?? null,
+            },
+            rows: rows.length,
+            truncated: rows.length >= AUDIT_CSV_MAX_ROWS,
+            maxRows: AUDIT_CSV_MAX_ROWS,
+          },
+        });
+      }
+      return auditLogsCsv(rows);
     });
-    return auditLogsCsv(rows);
   }
 }

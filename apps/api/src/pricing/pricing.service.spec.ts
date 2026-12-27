@@ -600,3 +600,34 @@ describe('PricingService.onRoad battery rental (thuê pin)', () => {
     expect(result.breakdown.onRoadTotalVnd).toBe('738350000');
   });
 });
+
+describe("PricingService.onRoad fee precedence", () => {
+  beforeEach(() => {
+    jest.mocked(calculateQuote).mockReturnValue(BREAKDOWN);
+  });
+
+  it("charges one winner per fee type: a model rule replaces ALL instead of stacking", async () => {
+    const { service, prisma } = makeService();
+    (prisma.onRoadFeeRule.findMany as jest.Mock).mockResolvedValue([
+      { feeType: "REGISTRATION", category: "ALL", amountVnd: 10_000_000n, effectiveFrom: new Date("2026-01-01T00:00:00.000Z") },
+      { feeType: "REGISTRATION", category: "SUV", amountVnd: 12_000_000n, effectiveFrom: new Date("2026-02-01T00:00:00.000Z") },
+      { feeType: "PLATE", category: "ALL", amountVnd: 20_000_000n, effectiveFrom: new Date("2026-01-01T00:00:00.000Z") },
+    ]);
+    const result = await simulate(service);
+
+    expect(result.fees.registrationFeeVnd).toBe("12000000");
+    expect(result.fees.plateFeeVnd).toBe("20000000");
+    expect(result.fees.ruleCount).toBe(2);
+    expect(result.fees.lines).toEqual([
+      { feeType: "PLATE", category: "ALL", amountVnd: "20000000" },
+      { feeType: "REGISTRATION", category: "SUV", amountVnd: "12000000" },
+    ]);
+  });
+
+  it("keeps the ALL rule when no model-specific rule exists", async () => {
+    const { service } = makeService();
+    const result = await simulate(service);
+    expect(result.fees.registrationFeeVnd).toBe("0");
+    expect(result.fees.ruleCount).toBe(3);
+  });
+});

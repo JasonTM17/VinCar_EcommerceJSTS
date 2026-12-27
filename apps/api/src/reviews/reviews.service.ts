@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException, ForbiddenException, Injectable,
 import { Prisma } from '@prisma/client';
 import { analyzeReviewPsychology, reviewDigestParagraphs } from '../rag/rag-review-digest';
 import { AuditService } from '../audit/audit.service';
+import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { maskReferralDisplayName } from '../referral/referral.service';
 import type { CreateReviewDto, UpdateReviewDto } from './dto';
@@ -16,6 +17,9 @@ import {
   REVIEW_OWNED_MAX_ITEMS,
   REVIEW_TITLE_MAX_LENGTH,
 } from './reviews.constants';
+
+/** Review-row budget for the psychology report; hitting it flips `truncated`. */
+const PSYCHOLOGY_REVIEW_CAP = 3_000;
 
 export interface AuthUser {
   sub: string;
@@ -221,6 +225,7 @@ export class ReviewsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly notifications: NotificationsService,
   ) {}
 
   /**
@@ -431,7 +436,7 @@ export class ReviewsService {
         vehicleModel: { select: { id: true, name: true, slug: true, category: true } },
       },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-      take: 3_000,
+      take: PSYCHOLOGY_REVIEW_CAP,
     });
 
     const byModel = new Map<string, { model: { id: string; name: string; slug: string; category: string | null }; reviews: Array<{ rating: number; body: string; createdAt: Date }> }>();
@@ -460,6 +465,10 @@ export class ReviewsService {
     );
     return {
       generatedAt: new Date().toISOString(),
+      // Mọi con số dưới đây chỉ tính trên `rows`; nếu chạm trần thì phải nói ra
+      // thay vì để mẫu xe cũ biến mất khỏi báo cáo một cách im lặng.
+      reviewCap: PSYCHOLOGY_REVIEW_CAP,
+      truncated: rows.length >= PSYCHOLOGY_REVIEW_CAP,
       totals: { models: models.length, reviews: platform.count, averageRating: platform.averageRating, distribution: platform.distribution },
       aspects: platform.aspects,
       strengths: platform.strengths,
@@ -468,20 +477,27 @@ export class ReviewsService {
     };
   }
 
-  hideForAdmin(user: AuthUser, id: string) {
-    return this.moderateForAdmin(user, id, 'HIDE');
+  hideForAdmin(user: AuthUser, id: string, reason: string) {
+    return this.moderateForAdmin(user, id, 'HIDE', reason);
   }
 
   publishForAdmin(user: AuthUser, id: string) {
     return this.moderateForAdmin(user, id, 'PUBLISH');
   }
 
-  private async moderateForAdmin(user: AuthUser, id: string, action: 'HIDE' | 'PUBLISH') {
+  /**
+   * Moderation edge. Hiding a member's review requires an operator reason: the
+   * reason is audited and sent to the author, so a review can never vanish
+   * without the person who wrote it learning why.
+   */
+  private async moderateForAdmin(user: AuthUser, id: string, action: 'HIDE' | 'PUBLISH', reason?: string) {
     this.requireAdmin(user);
+    const trimmedReason = typeof reason === 'string' ? reason.trim() : '';
+    if (action === 'HIDE' && trimmedReason.length < 3) throw new BadRequestException(REVIEW_ERRORS.reasonRequired);
     return this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
       const existing = await tx.vehicleReview.findUnique({
         where: { id },
-        select: { id: true, status: true, vehicleModelId: true },
+        select: { id: true, status: true, vehicleModelId: true, userId: true },
       });
       if (!existing) throw new NotFoundException(REVIEW_ERRORS.notFound);
 
@@ -506,8 +522,23 @@ export class ReviewsService {
         action: action === 'HIDE' ? 'REVIEW_HIDDEN' : 'REVIEW_PUBLISHED',
         resource: 'VehicleReview',
         resourceId: id,
-        meta: { vehicleModelId: existing.vehicleModelId, from, to },
+        meta: {
+          vehicleModelId: existing.vehicleModelId,
+          from,
+          to,
+          ...(action === 'HIDE' ? { reason: trimmedReason } : {}),
+        },
       });
+      if (action === 'HIDE') {
+        await this.notifications.notify(
+          existing.userId,
+          'REVIEW_HIDDEN',
+          'Đánh giá của bạn đã được ẩn',
+          `Đánh giá của bạn đã được ẩn khỏi trang mẫu xe. Lý do: ${trimmedReason}.`,
+          '/me?tab=reviews',
+          tx,
+        );
+      }
       return serializeOwnedReview(updated);
     });
   }

@@ -6,7 +6,8 @@
     "dev": "ts-node src/main.ts",
     "start": "node dist/main.js",
     "build": "tsc -p tsconfig.json",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "node --test src/*.test.mjs"
   },
   "dependencies": {
     "@autonova/outbox": "workspace:*",
