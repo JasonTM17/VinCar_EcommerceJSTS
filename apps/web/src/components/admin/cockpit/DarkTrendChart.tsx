@@ -17,6 +17,8 @@ export type TrendSeriesValue = {
 export type TrendBucket = {
   bucket: string;
   values: TrendSeriesValue[];
+  /** The window covers only part of this calendar bucket (e.g. half a month). */
+  partial?: boolean;
 };
 
 export type DarkTrendChartProps = {
@@ -170,7 +172,10 @@ export function DarkTrendChart({ data, height = 280 }: DarkTrendChartProps) {
         </div>
         {activeIdx !== null ? (
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-white/10 bg-[#010f1f]/90 px-3 py-1.5 text-[11px] text-[#d4e4fa] shadow-lg shadow-black/20">
-            <span className="font-semibold text-[#8a919e]">{bucketText(buckets[activeIdx]?.bucket ?? "")}:</span>
+            <span className="font-semibold text-[#8a919e]">
+              {bucketText(buckets[activeIdx]?.bucket ?? "")}
+              {buckets[activeIdx]?.partial ? " (một phần)" : ""}:
+            </span>
             {series.map((s) => (
               <span key={s.label} className="inline-flex items-center gap-1">
                 <span className="h-2 w-2 rounded-full" style={{ backgroundColor: s.color }} />
@@ -244,6 +249,7 @@ export function DarkTrendChart({ data, height = 280 }: DarkTrendChartProps) {
         {xLabels.map((idx) => (
           <text key={`x-${idx}`} x={round2(xFor(idx))} y={viewHeight - 8} textAnchor="middle" fill="#8a919e" fontSize="10" fontWeight="600">
             {bucketText(buckets[idx]?.bucket ?? "")}
+            {buckets[idx]?.partial ? "*" : ""}
           </text>
         ))}
         {buckets.map((b, idx) => {
@@ -261,6 +267,9 @@ export function DarkTrendChart({ data, height = 280 }: DarkTrendChartProps) {
           );
         })}
       </svg>
+      {buckets.some((b) => b.partial) ? (
+        <p className="mt-1 text-[11px] text-[#8a919e]">* Kỳ lọc chỉ phủ một phần tháng.</p>
+      ) : null}
     </div>
   );
 }

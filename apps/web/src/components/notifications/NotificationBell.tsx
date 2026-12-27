@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Bell, BellOff, Loader2 } from "lucide-react";
 import { apiFetch } from "@/lib/api";
+import { isSafeInternalPath } from "@/lib/formatters";
 import { apiErrorMessageVi } from "@/lib/api-error-vi";
 import {
   formatNotificationTimeVi,
@@ -26,7 +27,7 @@ type BellData = {
  * text so a malformed row can never smuggle an external or scripted target.
  */
 function isInternalHref(href: string | null | undefined): href is string {
-  return typeof href === "string" && href.startsWith("/");
+  return isSafeInternalPath(href);
 }
 
 /**

@@ -6,6 +6,7 @@ import type { TableProps } from "antd";
 import { SyncOutlined } from "@ant-design/icons";
 import { apiFetch } from "@/lib/api";
 import { apiErrorMessageVi } from "@/lib/api-error-vi";
+import { invalidateFeatureFlags } from "@/lib/feature-flags";
 import { STORAGE_KEYS } from "@/lib/storage-keys";
 import { TableEmpty } from "@/components/admin/antd/TableEmpty";
 
@@ -37,6 +38,7 @@ export default function AdminFeatureFlagsPage() {
   const { message } = App.useApp();
   const [flags, setFlags] = useState<FeatureFlag[]>([]);
   const [status, setStatus] = useState<RagStatus | null>(null);
+  const [statusError, setStatusError] = useState("");
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState("");
   const [toggling, setToggling] = useState<string | null>(null);
@@ -44,18 +46,27 @@ export default function AdminFeatureFlagsPage() {
 
   const load = useCallback(async () => {
     setError("");
-    try {
-      const [rows, rag] = await Promise.all([
-        apiFetch<FeatureFlag[]>("/admin/feature-flags", { token: token() }),
-        apiFetch<RagStatus>("/admin/rag/status", { token: token() }),
-      ]);
-      setFlags(Array.isArray(rows) ? rows : []);
-      setStatus(rag);
-    } catch (e) {
-      setError(apiErrorMessageVi(e));
-    } finally {
-      setLoaded(true);
+    // Hai nguồn độc lập: chỉ mục lỗi không được khoá luôn bảng cờ — đây chính
+    // là màn hình dùng để tắt RAG_CHAT_ENABLED khi truy xuất có sự cố.
+    const [rowsResult, ragResult] = await Promise.allSettled([
+      apiFetch<FeatureFlag[]>("/admin/feature-flags", { token: token() }),
+      apiFetch<RagStatus>("/admin/rag/status", { token: token() }),
+    ]);
+    const failures: string[] = [];
+    if (rowsResult.status === "fulfilled") {
+      setFlags(Array.isArray(rowsResult.value) ? rowsResult.value : []);
+    } else {
+      failures.push("cờ tính năng");
     }
+    if (ragResult.status === "fulfilled") {
+      setStatus(ragResult.value);
+      setStatusError("");
+    } else {
+      failures.push("trạng thái chỉ mục");
+      setStatusError(apiErrorMessageVi(ragResult.reason));
+    }
+    if (failures.length > 0) setError(`Không tải được: ${failures.join(", ")}.`);
+    setLoaded(true);
   }, []);
 
   useEffect(() => {
@@ -76,6 +87,7 @@ export default function AdminFeatureFlagsPage() {
         body: JSON.stringify({ enabled }),
       });
       // Refetch so enabled/updatedAt always match what the server actually stored.
+      invalidateFeatureFlags();
       await load();
       void message.success(`${flag.key} → ${enabled ? "Đang bật" : "Đã tắt"}`);
     } catch (e) {
@@ -155,6 +167,8 @@ export default function AdminFeatureFlagsPage() {
               Đồng bộ gần nhất: {formatDate(status.lastSyncedAt)}
             </Typography.Text>
           </Space>
+        ) : statusError ? (
+          <Typography.Text type="secondary">Không tải được trạng thái chỉ mục: {statusError}</Typography.Text>
         ) : (
           <Typography.Text type="secondary">Đang tải trạng thái chỉ mục…</Typography.Text>
         )}

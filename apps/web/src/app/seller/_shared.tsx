@@ -543,9 +543,8 @@ export function SellerHeader() {
             </span>
             <Button
               type="text"
-              size="small"
               aria-label="Đăng xuất"
-              style={{ color: "#e2e8f0" }}
+              style={{ color: "#e2e8f0", minWidth: 44, minHeight: 44 }}
               icon={<LogoutOutlined />}
               onClick={() => {
                 logout();

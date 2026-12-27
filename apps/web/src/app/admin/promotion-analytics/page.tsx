@@ -82,7 +82,16 @@ const token = () => localStorage.getItem(STORAGE_KEYS.token);
 function defaultRange(): { from: string; to: string } {
   const to = new Date();
   const from = new Date(to.getTime() - 30 * 86_400_000);
-  return { from: from.toISOString().slice(0, 10), to: to.toISOString().slice(0, 10) };
+  // Ngày theo giờ địa phương: toISOString() là UTC nên ở UTC+7 trước 07:00 sẽ
+  // lùi mất một ngày và bỏ sót số liệu hôm nay.
+  return { from: formatDateInput(from), to: formatDateInput(to) };
+}
+
+function formatDateInput(date: Date): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
 }
 
 const isDateInput = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value);
@@ -212,6 +221,16 @@ export default function AdminPromotionAnalyticsPage() {
   }, [report, statusFilter]);
   const coupons = useMemo(() => (Array.isArray(report?.coupons) ? report!.coupons : []), [report]);
   const alerts = useMemo(() => (Array.isArray(report?.alerts) ? report!.alerts : []), [report]);
+  // Cảnh báo "mã chưa được dùng" lặp lại một lần cho mỗi mã; gộp thành một khối
+  // để 18 mã không đẩy toàn bộ phân tích xuống dưới màn hình.
+  const unusedCouponAlerts = useMemo(
+    () => alerts.filter((alert) => alert.code === "COUPON_ZERO_REDEMPTIONS"),
+    [alerts],
+  );
+  const otherAlerts = useMemo(
+    () => alerts.filter((alert) => alert.code !== "COUPON_ZERO_REDEMPTIONS"),
+    [alerts],
+  );
   const definitions = report?.definitions ?? {};
 
   const couponRedemptions = coupons.reduce((sum, row) => sum + Number(row.redemptions ?? 0), 0);
@@ -312,12 +331,6 @@ export default function AdminPromotionAnalyticsPage() {
       render: (value: string) => <StatusDotChip status={value} label={COUPON_STATUS_LABEL[value] ?? value} />,
     },
     { title: "Lượt đổi", dataIndex: "redemptions", align: "right", render: (value: number) => formatCount(value) },
-    {
-      title: "Đã huỷ",
-      dataIndex: "cancelledRedemptions",
-      align: "right",
-      render: (value: number) => formatCount(value),
-    },
     {
       title: "Giảm giá",
       dataIndex: "discountVnd",
@@ -425,7 +438,18 @@ export default function AdminPromotionAnalyticsPage() {
           {alerts.length > 0 && (
             <Card title="Cảnh báo & lưu ý">
               <div className="space-y-3">
-                {alerts.map((alert, index) => {
+                {unusedCouponAlerts.length > 0 && (
+                  <Alert
+                    type="info"
+                    showIcon
+                    title="Mã giảm giá chưa được sử dụng"
+                    description={`${formatCount(unusedCouponAlerts.length)} mã đang bật nhưng chưa có lượt đổi trong kỳ: ${unusedCouponAlerts
+                      .slice(0, 12)
+                      .map((alert) => alert.couponCode ?? alert.subject)
+                      .join(", ")}${unusedCouponAlerts.length > 12 ? ` và ${formatCount(unusedCouponAlerts.length - 12)} mã khác` : ""}.`}
+                  />
+                )}
+                {otherAlerts.map((alert, index) => {
                   const copy = alertCopy(alert);
                   return <Alert key={`${alert.code}-${alert.subject}-${index}`} type={copy.type} showIcon title={copy.title} description={copy.detail} />;
                 })}

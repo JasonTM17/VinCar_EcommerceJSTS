@@ -4,9 +4,9 @@ import type { ReactNode } from "react";
 import { ArrowDown, ArrowUp, Trash2 } from "lucide-react";
 import type { CmsBlock, CmsCtaLink } from "@/lib/cms";
 
-const input = "w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-[#003F87] focus:ring-2 focus:ring-[#003F87]/10";
+const input = "w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-[#003F87] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC]";
 const textarea = `${input} min-h-24 resize-y`;
-const smallButton = "rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs font-bold text-slate-600 hover:bg-slate-50 disabled:opacity-35";
+const smallButton = "inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg border border-slate-300 text-xs font-bold text-slate-600 hover:bg-slate-50 disabled:opacity-35";
 
 const BLOCK_TYPE_LABELS: Record<CmsBlock["type"], string> = {
   hero: "Khối mở đầu",

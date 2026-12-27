@@ -1,6 +1,6 @@
 "use client";
 
-import { use, useEffect, useState } from "react";
+import { use, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AlertCircle, Building2, CheckCircle2, Home, Loader2, UserCheck } from "lucide-react";
 import { apiFetch, type Vehicle } from "@/lib/api";
@@ -26,6 +26,13 @@ const TEST_DRIVE_STATUS_LABEL: Record<string, string> = {
   COMPLETED: "Đã hoàn thành",
 };
 
+function formatLocalIsoDate(date: Date): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
 export default function TestDrive({
   searchParams,
 }: {
@@ -33,11 +40,13 @@ export default function TestDrive({
 }) {
   const sp = searchParams ? use(searchParams) : {};
   const router = useRouter();
+  const todayIso = useMemo(() => formatLocalIsoDate(new Date()), []);
   const [dealers, setDealers] = useState<Dealer[]>([]);
   const [dealerId, setDealerId] = useState("");
   const [date, setDate] = useState(() => {
-    const d = new Date(Date.now() + 24 * 60 * 60 * 1000);
-    return d.toISOString().split("T")[0];
+    const d = new Date();
+    d.setDate(d.getDate() + 1);
+    return formatLocalIsoDate(d);
   });
   const [slots, setSlots] = useState<Slot[]>([]);
   const [slotId, setSlotId] = useState("");
@@ -90,22 +99,26 @@ export default function TestDrive({
       .finally(() => setVehiclesLoading(false));
   }
 
-  function loadSlots() {
+  function loadSlots(signal?: AbortSignal) {
     if (!dealerId) return;
     setSlotsError(false);
     setSlotsLoading(true);
     const query = date ? `&date=${date}` : "";
-    apiFetch<Slot[]>(`/test-drive-slots?dealerId=${dealerId}${query}`)
+    apiFetch<Slot[]>(`/test-drive-slots?dealerId=${dealerId}${query}`, { signal })
       .then((data) => {
+        if (signal?.aborted) return;
         setSlots(data);
-        setSlotId(data[0]?.id ?? "");
+        setSlotId(data.find((s) => s.booked < s.capacity)?.id ?? "");
       })
       .catch(() => {
+        if (signal?.aborted) return;
         setSlots([]);
         setSlotId("");
         setSlotsError(true);
       })
-      .finally(() => setSlotsLoading(false));
+      .finally(() => {
+        if (!signal?.aborted) setSlotsLoading(false);
+      });
   }
 
   useEffect(() => {
@@ -115,7 +128,9 @@ export default function TestDrive({
   }, [sp?.dealerId, sp?.model]);
 
   useEffect(() => {
-    loadSlots();
+    const controller = new AbortController();
+    loadSlots(controller.signal);
+    return () => controller.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dealerId, date]);
 
@@ -430,6 +445,7 @@ export default function TestDrive({
                 type="date"
                 id="test-drive-date"
                 value={date}
+                min={todayIso}
                 onChange={(e) => setDate(e.target.value)}
                 className="w-full bg-slate-50 border border-slate-300 rounded-xl px-4 py-2 text-xs text-slate-800 font-semibold focus:border-[#0066CC] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-1"
               />
@@ -442,7 +458,7 @@ export default function TestDrive({
                   <p className="text-xs text-red-700 font-semibold">Không tải được khung giờ, vui lòng thử lại.</p>
                   <button
                     type="button"
-                    onClick={loadSlots}
+                    onClick={() => loadSlots()}
                     className="px-4 py-1.5 rounded-full bg-slate-950 hover:bg-[#0066CC] text-white text-[11px] font-semibold transition-colors cursor-pointer"
                   >
                     Thử lại

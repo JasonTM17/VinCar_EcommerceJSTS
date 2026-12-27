@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Alert, App, Button, Card, Popconfirm, Segmented, Skeleton, Space, Table, Typography } from "antd";
+import { Alert, App, Button, Card, Form, Input, Modal, Segmented, Skeleton, Space, Table, Typography } from "antd";
 import type { TableProps } from "antd";
 import { apiFetch } from "@/lib/api";
 import { apiErrorMessageVi } from "@/lib/api-error-vi";
@@ -68,6 +68,8 @@ export default function AdminReferralsPage() {
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState("");
   const [busyId, setBusyId] = useState("");
+  const [rewardRow, setRewardRow] = useState<ReferralRow | null>(null);
+  const [rewardRef, setRewardRef] = useState("");
 
   const load = useCallback(async () => {
     setError("");
@@ -88,12 +90,18 @@ export default function AdminReferralsPage() {
     void load();
   }, [load]);
 
-  async function confirmRewarded(row: ReferralRow) {
+  async function confirmRewarded(row: ReferralRow, fulfilmentRef: string) {
     setBusyId(row.id);
     setError("");
     try {
-      await apiFetch(`/admin/referrals/${row.id}/reward`, { method: "POST", token: token() });
+      await apiFetch(`/admin/referrals/${row.id}/reward`, {
+        method: "POST",
+        token: token(),
+        body: JSON.stringify({ fulfilmentRef: fulfilmentRef.trim() }),
+      });
       void message.success(`Đã xác nhận thưởng cho mã ${row.code}.`);
+      setRewardRow(null);
+      setRewardRef("");
       await load();
     } catch (e) {
       const msg = apiErrorMessageVi(e);
@@ -180,18 +188,18 @@ export default function AdminReferralsPage() {
       width: 190,
       render: (_, row) =>
         row.status === "QUALIFIED" ? (
-          <Popconfirm
-            title={`Xác nhận đã thưởng mã ${row.code}?`}
-            description={`Ghi nhận xử lý thủ công ${formatVnd(row.rewardVnd)} mỗi bên (tổng 2 phía ${formatVnd(row.rewardTotalVnd)}).`}
-            okText="Xác nhận"
-            cancelText="Hủy"
-            disabled={!!busyId}
-            onConfirm={() => void confirmRewarded(row)}
+          <Button
+            size="small"
+            type="primary"
+            loading={busyId === row.id}
+            disabled={!!busyId && busyId !== row.id}
+            onClick={() => {
+              setRewardRow(row);
+              setRewardRef("");
+            }}
           >
-            <Button size="small" type="primary" loading={busyId === row.id} disabled={!!busyId && busyId !== row.id}>
-              Xác nhận đã thưởng
-            </Button>
-          </Popconfirm>
+            Xác nhận đã thưởng
+          </Button>
         ) : (
           "—"
         ),
@@ -323,6 +331,39 @@ export default function AdminReferralsPage() {
           <TableEmpty title="Không tải được dữ liệu giới thiệu" hint="Nhấn “Thử lại” ở thông báo lỗi phía trên." />
         </Card>
       )}
+
+      <Modal
+        open={!!rewardRow}
+        title={rewardRow ? `Xác nhận đã thưởng mã ${rewardRow.code}` : "Xác nhận đã thưởng"}
+        okText="Xác nhận"
+        cancelText="Hủy"
+        confirmLoading={!!busyId}
+        okButtonProps={{ disabled: rewardRef.trim().length < 3 }}
+        onOk={() => rewardRow && void confirmRewarded(rewardRow, rewardRef)}
+        onCancel={() => {
+          setRewardRow(null);
+          setRewardRef("");
+        }}
+      >
+        {rewardRow ? (
+          <>
+            <Typography.Paragraph type="secondary" style={{ fontSize: 12 }}>
+              Ghi nhận {formatVnd(rewardRow.rewardVnd)} mỗi bên (tổng 2 phía {formatVnd(rewardRow.rewardTotalVnd)}).
+            </Typography.Paragraph>
+            <Form layout="vertical">
+              <Form.Item label="Mã chứng từ chi thưởng" style={{ marginBottom: 0 }}>
+                <Input
+                  aria-label="Mã chứng từ chi thưởng"
+                  value={rewardRef}
+                  maxLength={120}
+                  placeholder="Vd: TXN-2026-0001"
+                  onChange={(event) => setRewardRef(event.target.value)}
+                />
+              </Form.Item>
+            </Form>
+          </>
+        ) : null}
+      </Modal>
     </div>
   );
 }

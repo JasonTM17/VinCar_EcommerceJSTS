@@ -265,11 +265,13 @@ function ComparePanel({ vehicles, initialSlugs }: { vehicles: CatalogVehicle[]; 
             className="w-full min-w-0 max-w-full rounded-xl border border-slate-200 px-3 py-2 text-sm"
           >
             <option value="">Chọn xe</option>
-            {cards.map((card) => (
-              <option key={card.slug} value={card.slug}>
-                {card.name}
-              </option>
-            ))}
+            {cards
+              .filter((card) => !slugs.some((s, i) => i !== index && s === card.slug))
+              .map((card) => (
+                <option key={card.slug} value={card.slug}>
+                  {card.name}
+                </option>
+              ))}
           </select>
         ))}
       </div>
@@ -419,20 +421,25 @@ function TestDrivePanel({ vehicles, modelSlug }: { vehicles: CatalogVehicle[]; m
 
   useEffect(() => {
     if (!dealer) return;
-    let cancelled = false;
+    const controller = new AbortController();
+    setSlotId("");
     setSlotsLoading(true);
-    apiFetch<SlotRow[]>(`/test-drive-slots?dealerId=${encodeURIComponent(dealer)}`)
+    apiFetch<SlotRow[]>(`/test-drive-slots?dealerId=${encodeURIComponent(dealer)}`, { signal: controller.signal })
       .then((rows) => {
-        if (!cancelled) setSlots(rows);
+        if (controller.signal.aborted) return;
+        setSlots(rows);
+        setSlotId(rows.find((row) => row.booked < row.capacity)?.id ?? "");
       })
       .catch(() => {
-        if (!cancelled) setSlots([]);
+        if (controller.signal.aborted) return;
+        setSlots([]);
+        setSlotId("");
       })
       .finally(() => {
-        if (!cancelled) setSlotsLoading(false);
+        if (!controller.signal.aborted) setSlotsLoading(false);
       });
     return () => {
-      cancelled = true;
+      controller.abort();
     };
   }, [dealer]);
 
@@ -466,7 +473,14 @@ function TestDrivePanel({ vehicles, modelSlug }: { vehicles: CatalogVehicle[]; m
         void submit();
       }}
     >
-      <select value={dealer} onChange={(event) => setDealerId(event.target.value)} aria-label="Showroom lái thử" className="w-full min-w-0 max-w-full rounded-xl border px-3 py-2">
+      <select
+        value={dealer}
+        onChange={(event) => {
+          setDealerId(event.target.value);
+          setSlotId("");
+        }}
+        aria-label="Showroom lái thử" className="w-full min-w-0 max-w-full rounded-xl border px-3 py-2"
+      >
         {dealers.map((item) => (
           <option key={item.id} value={item.id}>
             {item.name}
@@ -484,11 +498,15 @@ function TestDrivePanel({ vehicles, modelSlug }: { vehicles: CatalogVehicle[]; m
         <option value="">
           {slotsLoading ? "Đang tải khung giờ..." : slots.length === 0 ? "Không còn khung giờ trống" : "Khung giờ"}
         </option>
-        {slots.map((slot) => (
-          <option key={slot.id} value={slot.id}>
-            {new Date(slot.date).toLocaleDateString("vi-VN")} · {slot.startTime}
-          </option>
-        ))}
+        {slots.map((slot) => {
+          const full = slot.booked >= slot.capacity;
+          return (
+            <option key={slot.id} value={slot.id} disabled={full}>
+              {new Date(slot.date).toLocaleDateString("vi-VN")} · {slot.startTime}
+              {full ? " (Hết chỗ)" : ""}
+            </option>
+          );
+        })}
       </select>
       <div className="flex flex-wrap items-center gap-3">
         {isLoggedIn ? (
@@ -593,7 +611,13 @@ function TechPanel({ techId }: { techId: string | null }) {
     <div className="space-y-4">
       <div className="flex flex-wrap gap-2">
         {TECHNOLOGIES.map((item) => (
-          <button key={item.id} type="button" onClick={() => setId(item.id)} className={item.id === tech.id ? "rounded-full bg-slate-950 px-3 py-1.5 text-xs text-white" : "rounded-full border px-3 py-1.5 text-xs"}>
+          <button
+            key={item.id}
+            type="button"
+            aria-pressed={item.id === tech.id}
+            onClick={() => setId(item.id)}
+            className={item.id === tech.id ? "rounded-full bg-slate-950 px-3 py-1.5 text-xs text-white" : "rounded-full border px-3 py-1.5 text-xs"}
+          >
             {item.label}
           </button>
         ))}

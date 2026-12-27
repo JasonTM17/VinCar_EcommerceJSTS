@@ -181,7 +181,7 @@ export function ReviewEditForm({
           maxLength={REVIEW_TITLE_MAX_LENGTH}
           aria-describedby={`${baseId}-title-count`}
           onChange={(event) => setTitle(event.target.value)}
-          className="mt-2 w-full rounded-2xl border border-black/10 bg-[#FAFAFA] px-4 py-3 text-sm outline-none transition focus:border-[#D01828] focus:ring-2 focus:ring-[#D01828]/15"
+          className="mt-2 w-full rounded-2xl border border-black/10 bg-[#FAFAFA] px-4 py-3 text-sm transition focus:border-[#D01828] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC]"
         />
       </div>
 
@@ -212,7 +212,7 @@ export function ReviewEditForm({
           }}
           rows={6}
           required
-          className="mt-2 w-full resize-y rounded-2xl border border-black/10 bg-[#FAFAFA] px-4 py-3 text-sm leading-relaxed outline-none transition focus:border-[#D01828] focus:ring-2 focus:ring-[#D01828]/15"
+          className="mt-2 w-full resize-y rounded-2xl border border-black/10 bg-[#FAFAFA] px-4 py-3 text-sm leading-relaxed transition focus:border-[#D01828] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC]"
         />
         {fieldErrors.body ? (
           <p id={`${baseId}-body-error`} role="alert" className="mt-2 text-xs font-semibold text-red-700">

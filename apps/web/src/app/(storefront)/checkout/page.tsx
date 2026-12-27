@@ -628,7 +628,7 @@ export default function Checkout() {
               </>
             )}
 
-            {BigInt(orderSuccess.discountVnd ?? discountVnd) > 0n && (
+            {(toBigIntOrNull(orderSuccess.discountVnd ?? discountVnd) ?? 0n) > 0n && (
               <div className="flex justify-between border-b border-slate-200 pb-2 text-emerald-700">
                 <span>Ưu đãi mã giảm giá ({couponResult?.code}):</span>
                 <strong>-{formatVND(orderSuccess.discountVnd ?? discountVnd)}</strong>

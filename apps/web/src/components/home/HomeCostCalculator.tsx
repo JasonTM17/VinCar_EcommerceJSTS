@@ -68,24 +68,28 @@ export function HomeCostCalculator() {
       setPaymentLabel(formatVND(0));
       return;
     }
-    let cancelled = false;
-    apiFetch<{ monthlyPaymentVnd: string }>("/finance/simulate", {
-      method: "POST",
-      body: JSON.stringify({
-        principalVnd: loanVnd.toString(),
-        annualRateBps: 750,
-        termMonths: years * 12,
-        method: "EQUAL_PAYMENT",
-      }),
-    })
-      .then((result) => {
-        if (!cancelled) setPaymentLabel(installmentLabel(result));
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      apiFetch<{ monthlyPaymentVnd: string }>("/finance/simulate", {
+        method: "POST",
+        signal: controller.signal,
+        body: JSON.stringify({
+          principalVnd: loanVnd.toString(),
+          annualRateBps: 750,
+          termMonths: years * 12,
+          method: "EQUAL_PAYMENT",
+        }),
       })
-      .catch(() => {
-        if (!cancelled) setPaymentLabel("Chưa có số trả góp");
-      });
+        .then((result) => {
+          if (!controller.signal.aborted) setPaymentLabel(installmentLabel(result));
+        })
+        .catch(() => {
+          if (!controller.signal.aborted) setPaymentLabel("Chưa có số trả góp");
+        });
+    }, 250);
     return () => {
-      cancelled = true;
+      window.clearTimeout(timer);
+      controller.abort();
     };
   }, [loanVnd, years, effectivePrice, priceError]);
 

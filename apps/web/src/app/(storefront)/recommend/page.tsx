@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Mic, MicOff } from "lucide-react";
 import { apiFetch, type RecommendationReasonCode, type VehicleRecommendationResponse } from "@/lib/api";
 import { getCarImage } from "@/lib/car-assets";
+import { formatVND } from "@/lib/formatters";
 import { useVoiceInput } from "@/lib/speech";
 import { powertrainLabelVi } from "@/lib/storefront-ui";
 
@@ -129,7 +130,7 @@ export default function RecommendPage() {
             rows={4}
             required
             placeholder="Ví dụ: Tôi cần một chiếc xe SUV điện 5 chỗ cho gia đình, thường xuyên đi lại giữa Hà Nội và Hải Phòng, ngân sách khoảng 800 - 900 triệu..."
-            className="w-full resize-y rounded-xl border border-slate-300 bg-slate-50 px-4 py-3 text-xs sm:text-sm leading-6 text-slate-800 outline-none transition focus:border-[#003F87] focus:ring-2 focus:ring-[#003F87]/15"
+            className="w-full resize-y rounded-xl border border-slate-300 bg-slate-50 px-4 py-3 text-xs sm:text-sm leading-6 text-slate-800 transition focus:border-[#003F87] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC]"
           />
           <div className="mt-2 flex flex-wrap justify-between gap-2 text-[11px] text-slate-500">
             <span>
@@ -284,7 +285,7 @@ export default function RecommendPage() {
 }
 
 function formatVnd(value: string): string {
-  return `${new Intl.NumberFormat("vi-VN").format(BigInt(value))} ₫`;
+  return formatVND(value);
 }
 
 function messageFor(cause: unknown): string {

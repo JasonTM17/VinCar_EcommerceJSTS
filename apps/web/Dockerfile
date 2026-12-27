@@ -46,9 +46,9 @@ RUN addgroup -S app && adduser -S app -G app
 # sync-standalone.mjs step also copies .next/static and public/ into the
 # standalone tree, so those must NOT be copied again here: Docker layers
 # keep both copies even though the files overlap, doubling ~80MB of assets.
-COPY --from=build /app/apps/web/.next/standalone ./
+COPY --from=build --chown=app:app /app/apps/web/.next/standalone ./
 USER app
 EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s \
-  CMD wget -qO- http://127.0.0.1:3000/ || exit 1
+  CMD wget -qO /dev/null http://127.0.0.1:3000/ || exit 1
 CMD ["node", "apps/web/server.js"]

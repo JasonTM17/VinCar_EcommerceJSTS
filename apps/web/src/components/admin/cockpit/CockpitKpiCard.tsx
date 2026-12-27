@@ -139,8 +139,8 @@ export function CockpitKpiCard({
   return (
     <div className="admin-glass-card rounded-xl p-5">
       <div className="flex items-start justify-between gap-3">
-        <span className="text-[12px] font-medium leading-4 tracking-[0.02em] text-[#c0c7d4]">{title}</span>
-        {deltaPct !== undefined ? <DeltaTrendPill deltaPct={deltaPct} /> : meta ? <span className="shrink-0 text-[11px] font-medium leading-[14px] text-[#c0c7d4]">{meta}</span> : null}
+        <span className="min-w-0 text-[12px] font-medium leading-4 tracking-[0.02em] text-[#c0c7d4]">{title}</span>
+        {deltaPct !== undefined ? <DeltaTrendPill deltaPct={deltaPct} /> : meta ? <span className="min-w-0 max-w-[55%] break-words text-right text-[11px] font-medium leading-[14px] text-[#c0c7d4]">{meta}</span> : null}
       </div>
       <div className="mt-3 min-h-10">
         <div className="admin-kpi-value">{value}</div>

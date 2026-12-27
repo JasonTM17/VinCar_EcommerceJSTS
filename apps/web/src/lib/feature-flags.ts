@@ -11,6 +11,11 @@ import { apiFetch } from "@/lib/api";
  */
 let flagsPromise: Promise<Record<string, boolean>> | null = null;
 
+/** Drops the cached snapshot so the next gate re-reads the server (used after an admin toggle). */
+export function invalidateFeatureFlags(): void {
+  flagsPromise = null;
+}
+
 export function loadFeatureFlags(): Promise<Record<string, boolean>> {
   if (!flagsPromise) {
     flagsPromise = apiFetch<Array<{ key: string; enabled: boolean }>>("/feature-flags")

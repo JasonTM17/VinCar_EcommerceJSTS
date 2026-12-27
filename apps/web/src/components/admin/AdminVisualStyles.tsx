@@ -183,7 +183,10 @@ const ADMIN_COMMAND_CSS = `
   font-weight: 600;
   color: var(--admin-on-surface);
   font-variant-numeric: lining-nums tabular-nums;
-  white-space: nowrap;
+  /* Tiền Việt dài hơn bề ngang thẻ ở 6 cột: cho phép xuống dòng thay vì tràn
+     sang thẻ bên cạnh. Số vẫn giữ nhóm chữ số, chỉ ngắt khi thật sự cần. */
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 /* antd composition layer — tokens in Providers.tsx set the base theme; these

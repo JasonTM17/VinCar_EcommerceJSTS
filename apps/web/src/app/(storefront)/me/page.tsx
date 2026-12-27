@@ -1851,7 +1851,7 @@ export default function CustomerPortalPage() {
                   </div>
 
                   <p className="mt-4 text-[11px] leading-relaxed text-slate-500">
-                    Thưởng là credit và được chi trả thủ công sau khi đơn của người được giới thiệu đủ điều kiện; không phải khoản chuyển tiền tức thì.
+                    Thưởng là tín dụng ưu đãi và được chi trả thủ công sau khi đơn của người được giới thiệu đủ điều kiện; không phải khoản chuyển tiền tức thì.
                   </p>
                 </section>
 
@@ -2318,7 +2318,7 @@ export default function CustomerPortalPage() {
                 value={cancelReason}
                 onChange={(e) => setCancelReason(e.target.value)}
                 placeholder="Ví dụ: Đổi phiên bản hoặc màu xe"
-                className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs focus:border-[#0066CC] outline-none"
+                className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs focus:border-[#0066CC] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC]"
               />
             </div>
           }

@@ -164,6 +164,35 @@ test("structurally ApiError-shaped objects are mapped even without instanceof", 
   assertNoServerWordsLeaked(output, "Vehicle not found");
 });
 
+test("a Nest '<CODE>: text' prefix resolves to code-specific Vietnamese copy", () => {
+  // HttpException bodies carry the machine code as a prefix, with no `code`
+  // field: the mapping still has to find it without echoing the wording.
+  const serverMessage = "ONROAD_FEE_RULE_OVERLAP: the requested window overlaps another rule";
+  const err = new ApiError(400, "Bad Request", { statusCode: 400, error: "Bad Request", message: serverMessage });
+  assert.equal(
+    apiErrorMessageVi(err),
+    "Khoảng áp dụng trùng với một quy tắc phí khác cùng loại. Sửa khoảng ngày rồi thử lại.",
+  );
+  assertNoServerWordsLeaked(apiErrorMessageVi(err), serverMessage);
+});
+
+test("code-specific copy works for a conflict the generic 409 would hide", () => {
+  const serverMessage = "CMS_VERSION_CONFLICT: page saved by another editor, reload before saving";
+  const err = new ApiError(409, "Conflict", { statusCode: 409, message: serverMessage });
+  assert.equal(
+    apiErrorMessageVi(err),
+    "Trang đã được người khác lưu ở phiên bản mới hơn. Tải lại trang trước khi lưu tiếp.",
+  );
+  assertNoServerWordsLeaked(apiErrorMessageVi(err), serverMessage);
+});
+
+test("an unknown machine code falls back to the status copy, never to the message", () => {
+  const serverMessage = "SOMETHING_NEW_APPEARED: distinctive english words here";
+  const err = new ApiError(400, "Bad Request", { message: serverMessage });
+  assert.equal(apiErrorMessageVi(err), "Thông tin gửi lên chưa hợp lệ. Vui lòng kiểm tra lại rồi thử lại.");
+  assertNoServerWordsLeaked(apiErrorMessageVi(err), serverMessage);
+});
+
 test("a plain object with a numeric status but no ApiError name is NOT treated as an API error", () => {
   const output = apiErrorMessageVi({ status: 500, message: "weird object" });
   assert.equal(output, "Có lỗi xảy ra khi xử lý yêu cầu. Vui lòng thử lại sau.");

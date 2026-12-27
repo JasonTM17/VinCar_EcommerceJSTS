@@ -80,7 +80,6 @@ export async function generateMetadata({ params }: PageParams): Promise<Metadata
 
   // Extract the first available image from blocks for social sharing:
   // hero block image → first image block → site-wide OG image fallback.
-  const SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000").replace(/\/+$/, "");
   const imageBlock = page.blocks.find((b) => b.type === "image") as { url?: string; alt?: string } | undefined;
   const ogImageSrc = heroBlock?.image ?? imageBlock?.url ?? null;
   const ogImageUrl = absoluteUrl(ogImageSrc, SITE_URL);

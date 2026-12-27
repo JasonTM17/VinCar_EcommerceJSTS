@@ -64,6 +64,14 @@ export default function AdminCatalog() {
   const [showModelModal, setShowModelModal] = useState(false);
   const [showTrimModal, setShowTrimModal] = useState(false);
   const [trimFeatureModal, setTrimFeatureModal] = useState<{ trim: Trim; modelName: string } | null>(null);
+  const [editTrim, setEditTrim] = useState<{ trim: Trim; modelName: string } | null>(null);
+  const [editTrimName, setEditTrimName] = useState("");
+  const [editTrimPrice, setEditTrimPrice] = useState("");
+  const [editTrimRange, setEditTrimRange] = useState("0");
+  const [editColor, setEditColor] = useState<{ color: TrimColor; trimId: string } | null>(null);
+  const [editColorName, setEditColorName] = useState("");
+  const [editColorHex, setEditColorHex] = useState("#003F87");
+  const [editColorSurcharge, setEditColorSurcharge] = useState("0");
 
   // Create model form
   const [brandId, setBrandId] = useState("");
@@ -157,6 +165,75 @@ export default function AdminCatalog() {
       setTrimName("");
       setBatteryKwh("");
       setShowTrimModal(false);
+      await load();
+    } catch (e) {
+      void message.error(apiErrorMessageVi(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function openTrimEditor(trim: Trim, modelName: string) {
+    setEditTrim({ trim, modelName });
+    setEditTrimName(trim.name);
+    setEditTrimPrice(String(trim.basePriceVnd));
+    setEditTrimRange(String(trim.rangeKm));
+  }
+
+  async function saveTrimEditor() {
+    if (!editTrim) return;
+    if (!editTrimName.trim() || !editTrimPrice.trim()) {
+      void message.error("Vui lòng nhập tên phiên bản và giá niêm yết.");
+      return;
+    }
+    setBusy(true);
+    try {
+      await apiFetch(`/admin/catalog/trims/${editTrim.trim.id}`, {
+        method: "PATCH",
+        token: token(),
+        body: JSON.stringify({
+          name: editTrimName.trim(),
+          basePriceVnd: editTrimPrice.trim(),
+          rangeKm: Number(editTrimRange),
+        }),
+      });
+      void message.success(`Đã cập nhật phiên bản ${editTrimName.trim()}.`);
+      setEditTrim(null);
+      await load();
+    } catch (e) {
+      void message.error(apiErrorMessageVi(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function openColorEditor(color: TrimColor, trimId: string) {
+    setEditColor({ color, trimId });
+    setEditColorName(color.name);
+    setEditColorHex(color.hex);
+    setEditColorSurcharge(String(color.surchargeVnd));
+  }
+
+  async function saveColorEditor() {
+    if (!editColor) return;
+    if (!editColorName.trim()) {
+      void message.error("Vui lòng nhập tên màu.");
+      return;
+    }
+    setBusy(true);
+    try {
+      await apiFetch(`/admin/catalog/colors/${editColor.color.id}`, {
+        method: "PATCH",
+        token: token(),
+        body: JSON.stringify({
+          name: editColorName.trim(),
+          hex: editColorHex,
+          surchargeVnd: editColorSurcharge.trim() || "0",
+        }),
+      });
+      void message.success(`Đã cập nhật màu ${editColorName.trim()}.`);
+      setEditColor(null);
+      setTrimFeatureModal(null);
       await load();
     } catch (e) {
       void message.error(apiErrorMessageVi(e));
@@ -286,6 +363,9 @@ export default function AdminCatalog() {
                 >
                   Màu / Phụ kiện
                 </Button>
+                <Button size="small" onClick={() => openTrimEditor(t, m.name)}>
+                  Sửa giá
+                </Button>
               </div>
             ))}
           </div>
@@ -321,6 +401,8 @@ export default function AdminCatalog() {
       ),
     },
   ];
+
+  const modalTrim = trimFeatureModal?.trim ?? null;
 
   return (
     <div className="space-y-6">
@@ -450,6 +532,29 @@ export default function AdminCatalog() {
       </Modal>
 
       <Modal
+        open={!!editTrim}
+        title={editTrim ? `Sửa phiên bản · ${editTrim.modelName}` : "Sửa phiên bản"}
+        okText="Lưu thay đổi"
+        cancelText="Hủy"
+        confirmLoading={busy}
+        onOk={() => void saveTrimEditor()}
+        onCancel={() => setEditTrim(null)}
+        width={560}
+      >
+        <Form layout="vertical" className="grid gap-x-4 sm:grid-cols-2">
+          <Form.Item label="Tên phiên bản" className="sm:col-span-2">
+            <Input aria-label="Tên phiên bản cần sửa" value={editTrimName} onChange={(e) => setEditTrimName(e.target.value)} />
+          </Form.Item>
+          <Form.Item label="Giá niêm yết (₫)">
+            <Input aria-label="Giá niêm yết cần sửa" type="number" min={0} value={editTrimPrice} onChange={(e) => setEditTrimPrice(e.target.value)} />
+          </Form.Item>
+          <Form.Item label="Tầm di chuyển (km)">
+            <Input aria-label="Tầm di chuyển cần sửa" type="number" min={1} value={editTrimRange} onChange={(e) => setEditTrimRange(e.target.value)} />
+          </Form.Item>
+        </Form>
+      </Modal>
+
+      <Modal
         open={!!trimFeatureModal}
         title={trimFeatureModal ? `Thêm màu sơn & phụ kiện · ${trimFeatureModal.modelName} (${trimFeatureModal.trim.name})` : ""}
         footer={null}
@@ -487,7 +592,50 @@ export default function AdminCatalog() {
               Lưu gói phụ kiện
             </Button>
           </Card>
+
+          <Card size="small" title="Màu ngoại thất hiện có">
+            {!modalTrim || modalTrim.colors.length === 0 ? (
+              <Typography.Text type="secondary">Chưa có màu nào.</Typography.Text>
+            ) : (
+              <div className="space-y-1.5">
+                {modalTrim.colors.map((color) => (
+                  <div key={color.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-white/5 px-2.5 py-1.5 text-xs">
+                    <span>
+                      <span className="font-semibold">{color.name}</span>
+                      <span className="ml-2 text-[#8a919e]">+{vnd(color.surchargeVnd)}</span>
+                    </span>
+                    <Button size="small" onClick={() => openColorEditor(color, modalTrim.id)}>
+                      Sửa
+                    </Button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </Card>
         </div>
+      </Modal>
+
+      <Modal
+        open={!!editColor}
+        title={editColor ? `Sửa màu · ${editColor.color.name}` : "Sửa màu"}
+        okText="Lưu thay đổi"
+        cancelText="Hủy"
+        confirmLoading={busy}
+        onOk={() => void saveColorEditor()}
+        onCancel={() => setEditColor(null)}
+        width={520}
+      >
+        <Form layout="vertical" className="grid gap-x-4 sm:grid-cols-2">
+          <Form.Item label="Tên màu">
+            <Input aria-label="Tên màu cần sửa" value={editColorName} onChange={(e) => setEditColorName(e.target.value)} />
+          </Form.Item>
+          <Form.Item label="Mã màu HEX">
+            <Input aria-label="Mã màu cần sửa" type="color" value={editColorHex} onChange={(e) => setEditColorHex(e.target.value)} />
+          </Form.Item>
+          <Form.Item label="Phụ phí (₫)" className="sm:col-span-2">
+            <Input aria-label="Phụ phí màu cần sửa" type="number" min={0} value={editColorSurcharge} onChange={(e) => setEditColorSurcharge(e.target.value)} />
+          </Form.Item>
+        </Form>
       </Modal>
     </div>
   );

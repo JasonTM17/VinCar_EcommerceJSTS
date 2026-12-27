@@ -34,6 +34,28 @@ const STATUS_MESSAGES: Readonly<Record<number, string>> = {
 
 const ERROR_CODE_MESSAGES: Readonly<Record<string, string>> = {
   PAYMENT_NOT_AVAILABLE: "Thanh toán mô phỏng chưa khả dụng trên môi trường này.",
+  // Pricing rules: a generic 400 hides which rule the operator actually broke.
+  ONROAD_FEE_RULE_OVERLAP: "Khoảng áp dụng trùng với một quy tắc phí khác cùng loại. Sửa khoảng ngày rồi thử lại.",
+  ONROAD_FEE_RULE_DUPLICATE: "Đã có quy tắc phí cho loại này ở phạm vi đã chọn.",
+  // Catalog editing.
+  CMS_VERSION_CONFLICT: "Trang đã được người khác lưu ở phiên bản mới hơn. Tải lại trang trước khi lưu tiếp.",
+  TRIM_MODEL_MISMATCH: "Phiên bản không thuộc mẫu xe đã chọn. Chọn lại mẫu xe hoặc phiên bản khác.",
+  TRIM_NOT_FOUND: "Phiên bản xe không còn tồn tại. Tải lại trang rồi thử lại.",
+  COLOR_NOT_FOUND: "Màu xe không còn tồn tại. Tải lại trang rồi thử lại.",
+  TRIM_OPTION_NOT_FOUND: "Tùy chọn không còn tồn tại. Tải lại trang rồi thử lại.",
+  CATALOG_TRIM_NOTHING_TO_UPDATE: "Chưa có thay đổi nào để lưu.",
+  CATALOG_COLOR_NOTHING_TO_UPDATE: "Chưa có thay đổi nào để lưu.",
+  CATALOG_TRIM_NAME_TAKEN: "Tên phiên bản này đã tồn tại trong mẫu xe.",
+  // Settlement.
+  PAYOUT_PERIOD_NO_EARNINGS: "Kỳ chi trả đã chọn chưa có hoa hồng phát sinh. Chọn kỳ khác rồi thử lại.",
+  // Session identity.
+  AUTH_USER_NOT_FOUND: "Tài khoản không còn tồn tại. Vui lòng đăng nhập lại.",
+  // Customer-side service bookings.
+  SERVICE_SLOT_FULL: "Khung giờ này đã kín chỗ. Chọn khung giờ khác.",
+  SERVICE_SLOT_PAST: "Khung giờ đã chọn đã trôi qua. Chọn khung giờ khác.",
+  SERVICE_SLOT_DATE_INVALID: "Ngày hẹn không hợp lệ. Chọn lại ngày.",
+  SERVICE_BOOKING_CANCEL_TOO_LATE: "Đã quá mốc được phép huỷ lịch hẹn này. Vui lòng liên hệ đại lý.",
+  REVIEW_NOT_ELIGIBLE: "Chỉ khách đã nhận xe mới được đánh giá mẫu xe này.",
 };
 
 /**
@@ -63,9 +85,30 @@ function apiStatusOf(err: unknown): number | null {
 function apiErrorCodeOf(err: unknown): string | null {
   if (!err || typeof err !== "object") return null;
   const details = (err as { details?: unknown }).details;
-  if (!details || typeof details !== "object") return null;
-  const code = (details as { code?: unknown }).code;
-  return typeof code === "string" && code.trim().length > 0 ? code : null;
+  if (details && typeof details === "object") {
+    const code = (details as { code?: unknown }).code;
+    if (typeof code === "string" && code.trim().length > 0) return code.trim();
+    // Nest's HttpException carries the code as a "<CODE>: <text>" prefix inside
+    // the message field (e.g. "ONROAD_FEE_RULE_OVERLAP: ..."), so the machine
+    // code is still recoverable without reading the server's wording. Only the
+    // leading token is taken; the rest is never rendered.
+    const message = (details as { message?: unknown }).message;
+    const fromBody = typeof message === "string" ? leadingCodeOf(message) : null;
+    if (fromBody) return fromBody;
+  }
+  // Structurally shaped errors (and the "API <status>: <message>" envelope)
+  // still expose the same prefix.
+  const ownMessage = (err as { message?: unknown }).message;
+  if (typeof ownMessage === "string") {
+    return leadingCodeOf(ownMessage.replace(/^API\s+\d{3}\s*:\s*/, ""));
+  }
+  return null;
+}
+
+/** Leading machine-code token of a server message, or null when there is none. */
+function leadingCodeOf(text: string): string | null {
+  const match = /^([A-Z][A-Z0-9_]{4,})\s*:/.exec(text.trim());
+  return match ? match[1] : null;
 }
 
 function isTimeoutMessage(message: string): boolean {

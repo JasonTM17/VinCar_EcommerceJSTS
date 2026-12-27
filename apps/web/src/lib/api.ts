@@ -123,6 +123,9 @@ export function createApiFetch(baseUrl: string = DEFAULT_API, options: CreateApi
         signal,
       });
       if (!res.ok) throw await toApiError(res);
+      if (res.status === 204 || res.headers.get("content-length") === "0") {
+        return undefined as T;
+      }
       return (await res.json()) as T;
     } catch (err) {
       if (timedOut()) throw new Error(`API timeout after ${effectiveTimeoutMs}ms`);

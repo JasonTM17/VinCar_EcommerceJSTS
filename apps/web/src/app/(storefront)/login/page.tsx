@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Eye, EyeOff } from "lucide-react";
@@ -9,6 +9,7 @@ import { apiErrorMessageVi } from "@/lib/api-error-vi";
 import { BRAND_MARK_IMAGE } from "@/lib/car-assets";
 import { STORAGE_KEYS } from "@/lib/storage-keys";
 import { notifyAuthChanged } from "@/hooks/useAuth";
+import { isSafeInternalPath } from "@/lib/formatters";
 
 export default function Login() {
   const router = useRouter();
@@ -33,6 +34,13 @@ export default function Login() {
   const [msg, setMsg] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const redirectTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (redirectTimerRef.current !== null) window.clearTimeout(redirectTimerRef.current);
+    };
+  }, []);
 
   async function submit(e?: React.FormEvent) {
     if (e) e.preventDefault();
@@ -93,9 +101,9 @@ export default function Login() {
           ? `Đăng nhập thành công! Xin chào ${res.user.name}`
           : `Đăng ký thành công! Chào mừng ${res.user.name} đến với Lạc Việt EV`,
       );
-      setTimeout(() => {
+      redirectTimerRef.current = window.setTimeout(() => {
         const next = new URLSearchParams(window.location.search).get("next");
-        router.push(next?.startsWith("/") && !next.startsWith("//") ? next : "/");
+        router.push(isSafeInternalPath(next) ? next : "/");
       }, 450);
     } catch (err) {
       // Status-keyed Vietnamese copy only — the raw server message stays in
@@ -247,7 +255,7 @@ export default function Login() {
                   onChange={(e) => setPassword(e.target.value)}
                   required
                   minLength={mode === "register" || mode === "reset" ? 8 : undefined}
-                  className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-2.5 pr-10 focus:border-[#0066CC] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-1"
+                  className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-2.5 pr-14 focus:border-[#0066CC] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-1"
                   placeholder="••••••••"
                 />
                 <button

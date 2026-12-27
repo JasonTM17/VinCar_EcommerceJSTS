@@ -67,6 +67,53 @@ export default function AdminCmsEditor({ params }: { params: Promise<{ id: strin
     }
   }
 
+  /**
+   * Publishing must never ship the last saved revision while the screen shows
+   * newer unsaved edits: a dirty form is saved first, then published.
+   */
+  async function publish() {
+    if (!page) return;
+    const dirty = isDirty();
+    setBusy("publish");
+    setError("");
+    try {
+      if (dirty) {
+        await apiFetch(`/admin/cms/pages/${id}`, {
+          method: "PATCH",
+          token: token(),
+          body: JSON.stringify({
+            title,
+            blocks,
+            seoTitle: seoTitle || null,
+            seoDescription: seoDescription || null,
+            note: note || undefined,
+            baseVersion: latestVersion ?? undefined,
+          }),
+        });
+      }
+      await apiFetch(`/admin/cms/pages/${id}/publish`, { method: "POST", token: token() });
+      void message.success(dirty ? "Đã lưu bản nháp và xuất bản trang." : "Đã xuất bản trang.");
+      setNote("");
+      await load();
+    } catch (e) {
+      const msg = apiErrorMessageVi(e);
+      setError(msg);
+      void message.error(msg);
+    } finally {
+      setBusy("");
+    }
+  }
+
+  const isDirty = () => {
+    if (!page) return false;
+    return (
+      title !== page.title ||
+      seoTitle !== (page.seoTitle ?? "") ||
+      seoDescription !== (page.seoDescription ?? "") ||
+      JSON.stringify(blocks) !== JSON.stringify(page.blocks)
+    );
+  };
+
   if (!page) {
     return error ? (
       <Alert type="error" showIcon title={error} />
@@ -84,6 +131,8 @@ export default function AdminCmsEditor({ params }: { params: Promise<{ id: strin
     (richTextBlock && richTextBlock.type === "rich-text" ? richTextBlock.text.slice(0, 160) : "") ||
     "Thêm mô tả SEO để kiểm soát nội dung hiển thị trên Google.";
   const serp = serpPreview({ title: seoTitle || title, description: seoDescription || fallbackDescription });
+  const dirty = isDirty();
+  const latestVersion = page.revisions[0]?.version ?? null;
 
   return (
     <div className="space-y-6">
@@ -153,7 +202,7 @@ export default function AdminCmsEditor({ params }: { params: Promise<{ id: strin
                   </span>
                 </div>
               </div>
-              <Form.Item label="Ghi chú phiên bản (revision)" style={{ marginBottom: 0 }}>
+              <Form.Item label="Ghi chú phiên bản" style={{ marginBottom: 0 }}>
                 <Input aria-label="Ghi chú phiên bản" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Nội dung thay đổi ở lần lưu này" />
               </Form.Item>
             </Form>
@@ -183,6 +232,7 @@ export default function AdminCmsEditor({ params }: { params: Promise<{ id: strin
                       seoTitle: seoTitle || null,
                       seoDescription: seoDescription || null,
                       note: note || undefined,
+                      baseVersion: latestVersion ?? undefined,
                     },
                     "Đã lưu bản nháp mới.",
                   )
@@ -193,10 +243,10 @@ export default function AdminCmsEditor({ params }: { params: Promise<{ id: strin
               <Button
                 icon={<CloudUploadOutlined />}
                 loading={busy === "publish"}
-                disabled={!!busy}
-                onClick={() => void action("publish", `/admin/cms/pages/${id}/publish`, "POST", undefined, "Đã xuất bản trang.")}
+                disabled={!!busy || page.status === "ARCHIVED"}
+                onClick={() => void publish()}
               >
-                Xuất bản
+                {dirty ? "Lưu & xuất bản" : "Xuất bản"}
               </Button>
               <Button
                 loading={busy === "unpublish"}
@@ -222,6 +272,15 @@ export default function AdminCmsEditor({ params }: { params: Promise<{ id: strin
 
             <Descriptions size="small" column={1} className="mt-4">
               <Descriptions.Item label="Bản đã xuất bản">{page.publishedVersion ? `v${page.publishedVersion}` : "—"}</Descriptions.Item>
+              <Descriptions.Item label="Bản nháp">
+                {dirty
+                  ? "Có thay đổi chưa lưu"
+                  : latestVersion
+                    ? page.status === "PUBLISHED" && latestVersion > (page.publishedVersion ?? 0)
+                      ? `v${latestVersion} chưa xuất bản`
+                      : `v${latestVersion}`
+                    : "—"}
+              </Descriptions.Item>
               <Descriptions.Item label="Xuất bản lúc">
                 {page.publishedAt ? new Date(page.publishedAt).toLocaleString("vi-VN") : "—"}
               </Descriptions.Item>

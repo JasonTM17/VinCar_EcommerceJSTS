@@ -39,6 +39,34 @@ export function formatKm(km: number | string): string {
   return `${formatNumber(km)} km`;
 }
 
+/**
+ * Parses an integer VND string/number/bigint safely without throwing.
+ * Rejects decimal strings, scientific notation, and non-finite numbers.
+ */
+export function toBigIntOrNull(value: unknown): bigint | null {
+  if (typeof value === "bigint") return value;
+  if (typeof value === "number") return Number.isSafeInteger(value) ? BigInt(value) : null;
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (!/^-?\d+$/.test(trimmed)) return null;
+    try {
+      return BigInt(trimmed);
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+export function toBigIntOrZero(value: unknown): bigint {
+  return toBigIntOrNull(value) ?? 0n;
+}
+
+/** Accepts only root-relative internal paths; rejects protocol-relative (`//`) and backslash (`/\`) targets. */
+export function isSafeInternalPath(href: string | null | undefined): href is string {
+  return typeof href === "string" && href.startsWith("/") && !href.startsWith("//") && !href.startsWith("/\\");
+}
+
 export function formatPercent(rate: number): string {
   return `${rate.toFixed(1)}%`;
 }

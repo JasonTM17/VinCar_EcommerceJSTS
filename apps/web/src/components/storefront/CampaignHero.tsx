@@ -106,7 +106,6 @@ export function CampaignHero() {
             tabIndex={index === active ? 0 : -1}
             onClick={() => setActive(index)}
             onKeyDown={(event) => onTabKeyDown(event, index)}
-            aria-current={index === active ? "true" : undefined}
             className={`shrink-0 rounded-full px-3 py-1.5 text-xs font-semibold ${index === active ? "bg-white text-slate-950" : "bg-black/40 text-white"}`}
           >
             {campaign.tabLabel}

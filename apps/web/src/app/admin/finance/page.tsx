@@ -155,6 +155,7 @@ type SettlementStats = {
     depositsVnd: string;
     refundsVnd: string;
     couponDiscountVnd: string;
+    partial?: boolean;
   }>;
   funnel: {
     pendingValueVnd: string;
@@ -286,6 +287,7 @@ export default function AdminFinance() {
       );
       setRevenue(report);
     } catch (e) {
+      setRevenue(null);
       setError(apiErrorMessageVi(e));
     } finally {
       setRevenueLoaded(true);
@@ -331,6 +333,7 @@ export default function AdminFinance() {
       const list = await apiFetch<CommissionRule[]>("/admin/commission-rules", { token: token() });
       setRules(Array.isArray(list) ? list : []);
     } catch (e) {
+      setRules([]);
       setError(apiErrorMessageVi(e));
     } finally {
       setRulesLoaded(true);
@@ -344,6 +347,7 @@ export default function AdminFinance() {
       const list = await apiFetch<Payout[]>(`/admin/payouts${query}`, { token: token() });
       setPayouts(Array.isArray(list) ? list : []);
     } catch (e) {
+      setPayouts([]);
       setError(apiErrorMessageVi(e));
     } finally {
       setPayoutsLoaded(true);
@@ -357,6 +361,7 @@ export default function AdminFinance() {
       const list = await apiFetch<LedgerEntry[]>(`/admin/ledger${query}`, { token: token() });
       setLedger(Array.isArray(list) ? list : []);
     } catch (e) {
+      setLedger([]);
       setError(apiErrorMessageVi(e));
     } finally {
       setLedgerLoaded(true);
@@ -489,7 +494,7 @@ export default function AdminFinance() {
     setError("");
     setNotice("");
     try {
-      await apiFetch("/admin/payouts", {
+      const created = await apiFetch<{ amountVnd?: string | number; periodEarningsVnd?: string }>("/admin/payouts", {
         method: "POST",
         token: token(),
         body: JSON.stringify({
@@ -499,7 +504,13 @@ export default function AdminFinance() {
           ...(payoutNote.trim() ? { note: payoutNote.trim() } : {}),
         }),
       });
-      setNotice("Đã tạo yêu cầu thanh toán.");
+      // The API answers with the period's net earnings next to the reserved
+      // amount, so the operator sees exactly what the label covers.
+      setNotice(
+        `Đã tạo yêu cầu thanh toán ${vnd(created.amountVnd)}` +
+          (created.periodEarningsVnd !== undefined ? ` · kỳ phát sinh ${vnd(created.periodEarningsVnd)}` : "") +
+          ".",
+      );
       setPayoutDealerId("");
       setPayoutFrom("");
       setPayoutTo("");
@@ -637,6 +648,7 @@ export default function AdminFinance() {
   const statsSeries = Array.isArray(rawStatsSeries) ? rawStatsSeries : [];
   const statsTrendData = statsSeries.map((row) => ({
     bucket: row.bucket,
+    partial: Boolean(row.partial),
     values: [
       { label: "Giá trị giao dịch", value: Number(row.gmvVnd ?? 0), color: "#3b9dff" },
       { label: "Doanh thu thuần", value: Number(row.netRevenueVnd ?? 0), color: "#22d3ee" },
@@ -687,7 +699,7 @@ export default function AdminFinance() {
       dataIndex: "takeRateBps",
       render: (value: number) => (Number(value ?? 0) / 100).toLocaleString("vi-VN", { maximumFractionDigits: 2 }) + "%",
     },
-    { title: "Số dư", dataIndex: "balanceVnd", render: (value: string) => vnd(value) },
+    { title: "Số dư hiện tại", dataIndex: "balanceVnd", render: (value: string) => vnd(value) },
   ];
 
   const revenueMonthColumns: TableProps<RevenueMonth>["columns"] = [
@@ -905,11 +917,7 @@ export default function AdminFinance() {
         status="403"
         title="Không có quyền truy cập"
         subTitle="Trang tài chính & thanh toán tổng hợp chỉ dành cho Quản trị viên (ADMIN)."
-        extra={
-          <Link href="/admin">
-            <Button type="primary">Quay lại Bảng điều hành</Button>
-          </Link>
-        }
+        extra={<Button type="primary" href="/admin">Quay lại Bảng điều hành</Button>}
       />
     );
   }
@@ -952,7 +960,19 @@ export default function AdminFinance() {
             <Segmented
               aria-label="Chế độ hiển thị"
               value={granularity}
-              onChange={(value) => setGranularity(value as StatsGranularity)}
+              onChange={(value) => {
+                const next = value as StatsGranularity;
+                if (next === "DAILY") {
+                  // API chặn DAILY trên 92 ngày; co khoảng trước khi gọi để lần
+                  // chuyển chế độ không bao giờ là một lỗi 400.
+                  const spanDays = (Date.parse(to) - Date.parse(from)) / 86_400_000;
+                  if (spanDays > 91) {
+                    setFrom(new Date(Date.parse(to) - 29 * 86_400_000).toISOString().slice(0, 10));
+                    setNotice("Đã thu khoảng thời gian về 30 ngày để xem theo ngày.");
+                  }
+                }
+                setGranularity(next);
+              }}
               options={[
                 { label: "THEO THÁNG", value: "MONTHLY" },
                 { label: "THEO NGÀY", value: "DAILY" },
@@ -1055,6 +1075,9 @@ export default function AdminFinance() {
               }}
               columns={statsDealerColumns}
               dataSource={statsDealers}
+              footer={() => (
+                <span className="text-[11px] text-[#8a919e]">Số dư tính trên toàn bộ sổ cái của đại lý, không giới hạn kỳ lọc.</span>
+              )}
             />
           </>
         ) : (
@@ -1205,7 +1228,11 @@ export default function AdminFinance() {
         title="Thanh toán đại lý"
         extra={
           <Typography.Text type="secondary">
-            {payoutsLoaded ? `${payouts.length} đợt chi trả` : "Đang tải dữ liệu…"}
+            {payoutsLoaded
+              ? payouts.length >= 200
+                ? "200 đợt gần nhất (còn bản ghi cũ hơn)"
+                : `${payouts.length} đợt chi trả`
+              : "Đang tải dữ liệu…"}
           </Typography.Text>
         }
       >
@@ -1386,7 +1413,11 @@ export default function AdminFinance() {
         extra={
           <Space wrap>
             <Typography.Text type="secondary">
-              {ledgerLoaded ? `${ledger.length} bút toán` : "Đang tải dữ liệu…"}
+              {ledgerLoaded
+                ? ledger.length >= 200
+                  ? "200 bút toán gần nhất (còn bản ghi cũ hơn)"
+                  : `${ledger.length} bút toán`
+                : "Đang tải dữ liệu…"}
             </Typography.Text>
             <Select
               aria-label="Đại lý"

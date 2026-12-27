@@ -15,9 +15,10 @@ import {
   TriangleAlert,
   X,
 } from "lucide-react";
-import { useAuth } from "@/hooks/useAuth";
+import { notifyAuthChanged, useAuth } from "@/hooks/useAuth";
 import { apiFetch, ApiError } from "@/lib/api";
 import { apiErrorMessageVi } from "@/lib/api-error-vi";
+import { STORAGE_KEYS } from "@/lib/storage-keys";
 import { ADMIN_NAV_GROUPS, ADMIN_NAV_ITEMS, type AdminNavItem } from "./admin-nav";
 import { AdminVisualStyles } from "./AdminVisualStyles";
 
@@ -54,6 +55,29 @@ function normalizeSearchText(value: string) {
     .trim();
 }
 
+/**
+ * Từ vựng người vận hành thật sự gõ: thuật ngữ tiếng Anh của tính năng mà nhãn
+ * tiếng Việt không chứa. Đường dẫn cũng được đưa vào chuỗi tìm nên "audit log",
+ * "feature flag", "seo" đều tới đúng trang.
+ */
+const NAV_SEARCH_ALIASES: Record<string, string> = {
+  "/admin/audit": "audit log nhat ky he thong lich su thao tac",
+  "/admin/feature-flags": "feature flag co tinh nang bat tat rag",
+  "/admin/cms": "cms noi dung bai viet trang",
+  "/admin/seo": "seo toi uu tim kiem meta sitemap",
+  "/admin/catalog": "catalog danh muc xe phien ban mau sac gia",
+  "/admin/inventory": "inventory kho ton xe vin cap phat",
+  "/admin/reviews": "review danh gia kiem duyet tam ly khach hang",
+  "/admin/assistant": "assistant tro ly ai rag hoi dap",
+  "/admin/promotion-analytics": "promotion khuyen mai ma giam gia hieu qua",
+  "/admin/marketing-pacing": "pacing ngan sach nhip chi tieu",
+};
+
+function navSearchText(item: AdminNavItem): string {
+  const hrefText = item.href.replace(/[/_-]+/g, " ");
+  return normalizeSearchText(`${item.label} ${hrefText} ${NAV_SEARCH_ALIASES[item.href] ?? ""}`);
+}
+
 function FullscreenAdminState({ children }: { children: ReactNode }) {
   return (
     <main className="admin-command admin-ambient-mesh flex min-h-screen items-center justify-center bg-[#051424] px-4 text-[#d4e4fa]">
@@ -88,6 +112,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
   const router = useRouter();
   const { user, token, loading, logout } = useAuth();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [isDesktop, setIsDesktop] = useState(false);
   const [navQuery, setNavQuery] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
@@ -96,23 +121,50 @@ export function AdminShell({ children }: { children: ReactNode }) {
   const sidebarRef = useRef<HTMLElement>(null);
   const mobileMenuButtonRef = useRef<HTMLButtonElement>(null);
   const mobileDialogTitleId = useId();
+  const pathnameRef = useRef(pathname);
+  pathnameRef.current = pathname;
   // Fail-closed: the shell renders only after the server confirms the token
   // belongs to an admin role. localStorage alone is never trusted.
   const [verifyState, setVerifyState] = useState<"checking" | "ok" | "forbidden" | "error">("checking");
   const [probeError, setProbeError] = useState("");
+  const [serverRole, setServerRole] = useState<string | null>(null);
+  const verifyAbortRef = useRef<AbortController | null>(null);
 
   const verifyAdmin = useCallback(async () => {
     if (!token) return;
+    verifyAbortRef.current?.abort();
+    const controller = new AbortController();
+    verifyAbortRef.current = controller;
     setVerifyState("checking");
     setProbeError("");
     try {
-      // GET /admin/orders is guarded server-side (ADMIN | DEALER_MANAGER only),
-      // so a 2xx here is the authoritative role confirmation.
-      await apiFetch("/admin/orders", { token });
+      // GET /auth/me returns the role the guard just re-read from the database,
+      // so nav visibility and the dashboard branch can never come from a
+      // client-editable localStorage value.
+      const me = await apiFetch<{ id: string; email: string; name: string; role: string; dealerId: string | null }>(
+        "/auth/me",
+        { token, signal: controller.signal },
+      );
+      if (controller.signal.aborted) return;
+      if (!["ADMIN", "DEALER_MANAGER"].includes(me.role)) {
+        setVerifyState("forbidden");
+        return;
+      }
+      setServerRole(me.role);
+      // Cache the confirmed identity; the dashboard reads it before its role branch.
+      try {
+        localStorage.setItem(STORAGE_KEYS.user, JSON.stringify({ id: me.id, email: me.email, name: me.name, role: me.role, dealerId: me.dealerId }));
+        // Tell useAuth to re-read storage now, so no component keeps branching on
+        // the role value that was in localStorage before this verification.
+        notifyAuthChanged();
+      } catch {
+        // Storage may be unavailable; nav still uses the in-memory server role.
+      }
       setVerifyState("ok");
     } catch (err) {
+      if (controller.signal.aborted) return;
       if (err instanceof ApiError && err.status === 401) {
-        router.replace(`/login?next=${encodeURIComponent(pathname)}`);
+        router.replace(`/login?next=${encodeURIComponent(pathnameRef.current)}`);
         return;
       }
       if (err instanceof ApiError && err.status === 403) {
@@ -123,16 +175,19 @@ export function AdminShell({ children }: { children: ReactNode }) {
       setProbeError(apiErrorMessageVi(err));
       setVerifyState("error");
     }
-  }, [token, router, pathname]);
+  }, [token, router]);
 
   useEffect(() => {
     if (!loading && !token) {
-      router.replace(`/login?next=${encodeURIComponent(pathname)}`);
+      router.replace(`/login?next=${encodeURIComponent(pathnameRef.current)}`);
     }
-  }, [loading, token, router, pathname]);
+  }, [loading, token, router]);
 
   useEffect(() => {
     if (!loading && token) void verifyAdmin();
+    return () => {
+      verifyAbortRef.current?.abort();
+    };
   }, [loading, token, verifyAdmin]);
 
   useEffect(() => {
@@ -229,15 +284,25 @@ export function AdminShell({ children }: { children: ReactNode }) {
     };
   }, [mobileOpen]);
 
+  // Track the lg breakpoint so the closed mobile drawer can be `inert`:
+  // otherwise it stays in the tab order while visibly translated off-screen.
+  useEffect(() => {
+    const query = window.matchMedia("(min-width: 1024px)");
+    const sync = () => setIsDesktop(query.matches);
+    sync();
+    query.addEventListener("change", sync);
+    return () => query.removeEventListener("change", sync);
+  }, []);
+
   const visibleNavItems = useMemo(
-    () => ADMIN_NAV_ITEMS.filter((item) => !item.roles || (user?.role ? item.roles.includes(user.role) : false)),
-    [user?.role],
+    () => ADMIN_NAV_ITEMS.filter((item) => !item.roles || (serverRole ?? user?.role ? item.roles.includes((serverRole ?? user?.role) as string) : false)),
+    [serverRole, user?.role],
   );
 
   const normalizedQuery = normalizeSearchText(navQuery);
   const filteredNavItems = useMemo(() => {
     if (!normalizedQuery) return visibleNavItems;
-    return visibleNavItems.filter((item) => normalizeSearchText(item.label).includes(normalizedQuery));
+    return visibleNavItems.filter((item) => navSearchText(item).includes(normalizedQuery));
   }, [visibleNavItems, normalizedQuery]);
 
   const navSections = useMemo(() => groupNavItems(filteredNavItems), [filteredNavItems]);
@@ -398,6 +463,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
         aria-labelledby={mobileOpen ? mobileDialogTitleId : undefined}
         aria-label="Điều hướng quản trị"
         tabIndex={mobileOpen ? -1 : undefined}
+        inert={!isDesktop && !mobileOpen}
         className={`fixed left-0 top-0 z-40 flex h-screen w-60 flex-col border-r border-[#404752]/20 bg-[#0d1c2d]/80 px-4 py-6 backdrop-blur-md transition-transform duration-200 ${
           mobileOpen ? "translate-x-0" : "-translate-x-full"
         } lg:translate-x-0`}
@@ -409,7 +475,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
             </span>
             <span className="min-w-0">
               <span id={mobileDialogTitleId} className="block truncate text-[18px] font-semibold leading-6 tracking-[-0.01em] text-[#d4e4fa]">Lạc Việt EV</span>
-              <span className="block text-[11px] font-medium leading-[14px] tracking-[0.04em] text-[#c0c7d4]">Admin Portal</span>
+              <span className="block text-[11px] font-medium leading-[14px] tracking-[0.04em] text-[#c0c7d4]">Cổng quản trị</span>
             </span>
           </Link>
           <button

@@ -1,9 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { STORAGE_KEYS } from "@/lib/storage-keys";
-import { apiFetch } from "@/lib/api";
+import { apiFetch, ApiError } from "@/lib/api";
 import { apiErrorMessageVi } from "@/lib/api-error-vi";
 
 type Citation = { title: string; href?: string | null };
@@ -32,10 +32,19 @@ export function RoleConsultPanel({
   const [citations, setCitations] = useState<Citation[]>([]);
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
+  const [cooldownSeconds, setCooldownSeconds] = useState(0);
+
+  // Rate-limited answers: a 429 starts a short client-side cooldown so a burst
+  // of clicks cannot keep hammering the same throttled endpoint.
+  useEffect(() => {
+    if (cooldownSeconds <= 0) return undefined;
+    const timer = setTimeout(() => setCooldownSeconds((seconds) => seconds - 1), 1000);
+    return () => clearTimeout(timer);
+  }, [cooldownSeconds]);
 
   async function ask(text: string) {
     const trimmed = text.trim();
-    if (!trimmed || pending) return;
+    if (!trimmed || pending || cooldownSeconds > 0) return;
     setPending(true);
     setError("");
     try {
@@ -53,6 +62,7 @@ export function RoleConsultPanel({
     } catch (err) {
       setAnswer("");
       setCitations([]);
+      if (err instanceof ApiError && err.status === 429) setCooldownSeconds(30);
       setError(apiErrorMessageVi(err));
     } finally {
       setPending(false);
@@ -68,7 +78,7 @@ export function RoleConsultPanel({
           <button
             key={prompt}
             type="button"
-            disabled={pending}
+            disabled={pending || cooldownSeconds > 0}
             onClick={() => void ask(prompt)}
             className="rounded-full border border-slate-200 px-3 py-1.5 text-xs font-semibold text-[#003F87] hover:border-[#003F87] disabled:opacity-50"
           >
@@ -96,10 +106,10 @@ export function RoleConsultPanel({
         />
         <button
           type="submit"
-          disabled={pending || question.trim().length === 0}
+          disabled={pending || cooldownSeconds > 0 || question.trim().length === 0}
           className="rounded-xl bg-[#003F87] px-4 text-xs font-bold text-white disabled:opacity-40"
         >
-          {pending ? "Đang soạn" : "Hỏi"}
+          {pending ? "Đang soạn" : cooldownSeconds > 0 ? `Thử lại sau ${cooldownSeconds}s` : "Hỏi"}
         </button>
       </form>
       {error && (
@@ -112,12 +122,23 @@ export function RoleConsultPanel({
         <div role="list" aria-label="Nguồn tham chiếu" className="mt-3 flex flex-wrap gap-1.5">
           {citations.map((citation, index) =>
             citation.href && citation.href.startsWith("/") ? (
-              <Link key={`${citation.href}-${index}`} href={citation.href} className="rounded-full border border-slate-200 px-2.5 py-1 text-[11px] font-semibold text-slate-600">
-                [{index + 1}] {citation.title}
+              <Link
+                key={`${citation.href}-${index}`}
+                href={citation.href}
+                title={citation.title}
+                className="inline-flex max-w-full items-center gap-1 rounded-full border border-slate-200 px-2.5 py-1 text-[11px] font-semibold text-slate-600 hover:border-[#003F87]"
+              >
+                <span className="shrink-0 tabular-nums">[{index + 1}]</span>
+                <span className="truncate">{citation.title}</span>
               </Link>
             ) : (
-              <span key={`${citation.title}-${index}`} className="rounded-full border border-slate-200 px-2.5 py-1 text-[11px] font-semibold text-slate-600">
-                [{index + 1}] {citation.title}
+              <span
+                key={`${citation.title}-${index}`}
+                title={citation.title}
+                className="inline-flex max-w-full items-center gap-1 rounded-full border border-slate-200 px-2.5 py-1 text-[11px] font-semibold text-slate-600"
+              >
+                <span className="shrink-0 tabular-nums">[{index + 1}]</span>
+                <span className="truncate">{citation.title}</span>
               </span>
             ),
           )}

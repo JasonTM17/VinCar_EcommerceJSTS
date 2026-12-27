@@ -66,12 +66,12 @@ export default async function CmsHubPage() {
         <div className="text-center py-20 bg-white rounded-3xl border border-red-200 mt-8">
           <FileText className="w-10 h-10 text-red-300 mx-auto" />
           <p className="mt-2 text-sm font-semibold text-slate-700">Không tải được danh sách bài viết, vui lòng thử lại.</p>
-          <Link
+          <a
             href="/cms"
             className="mt-4 inline-block rounded-full bg-slate-950 hover:bg-[#0066CC] px-6 py-2.5 text-xs font-semibold text-white shadow-sm transition-colors"
           >
             Thử lại
-          </Link>
+          </a>
         </div>
       ) : pages.length === 0 ? (
         <div className="text-center py-20 bg-white rounded-3xl border border-slate-200 mt-8">

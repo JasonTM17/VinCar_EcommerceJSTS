@@ -1,12 +1,12 @@
 "use client";
 
-import { useMemo, useState, useEffect, use } from "react";
+import { useMemo, useRef, useState, useEffect, use } from "react";
 import Link from "next/link";
 import { Loader2, ChevronDown, ChevronUp } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { apiErrorMessageVi } from "@/lib/api-error-vi";
 import { loanPrincipalVnd } from "@/lib/commerce";
-import { formatVND } from "@/lib/formatters";
+import { formatVND, toBigIntOrZero } from "@/lib/formatters";
 import { amortizationScheduleCsv } from "@/lib/financing";
 import { TcoComparison } from "@/components/finance/TcoComparison";
 import { BatteryBreakEven } from "@/components/finance/BatteryBreakEven";
@@ -69,6 +69,8 @@ export default function Finance({
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [showFullSchedule, setShowFullSchedule] = useState(false);
+  const simAbortRef = useRef<AbortController | null>(null);
+  const simSeqRef = useRef(0);
 
   useEffect(() => {
     if (sp?.price) {
@@ -79,11 +81,15 @@ export default function Finance({
 
   const priceText = Number.isSafeInteger(price) && price > 0 ? String(price) : "";
   const principalText = loanPrincipalVnd(priceText, downPercent);
-  const principal = principalText ? BigInt(principalText) : 0n;
-  const downAmount = priceText && principalText ? (BigInt(priceText) - principal).toString() : "0";
+  const principal = toBigIntOrZero(principalText);
+  const downAmount = priceText && principalText ? (toBigIntOrZero(priceText) - principal).toString() : "0";
   const canSubmit = principal > 0n && months > 0 && rate >= 0;
 
   async function simulate() {
+    simAbortRef.current?.abort();
+    const controller = new AbortController();
+    simAbortRef.current = controller;
+    const seq = ++simSeqRef.current;
     setLoading(true);
     setError("");
     const extraValue = Number(extraMonthly.trim() || "0");
@@ -111,6 +117,7 @@ export default function Finance({
     try {
       const data = await apiFetch<FinanceResult>("/finance/simulate", {
         method: "POST",
+        signal: controller.signal,
         body: JSON.stringify({
           principalVnd: principal.toString(),
           annualRateBps: Math.round(rate * 100),
@@ -122,26 +129,34 @@ export default function Finance({
           earlyRepaymentFeeBps: Math.round(feeValue * 100),
         }),
       });
+      if (controller.signal.aborted || seq !== simSeqRef.current) return;
       setResult(data);
     } catch (e) {
+      if (controller.signal.aborted || seq !== simSeqRef.current) return;
       setError(apiErrorMessageVi(e));
       setResult(null);
     } finally {
-      setLoading(false);
+      if (!controller.signal.aborted && seq === simSeqRef.current) setLoading(false);
     }
   }
 
   // Auto calculate on mount or param changes (debounced, and skip invalid/empty inputs)
   useEffect(() => {
     if (!canSubmit) {
+      simAbortRef.current?.abort();
+      simSeqRef.current += 1;
       setResult(null);
+      setLoading(false);
       setError("Vui lòng nhập giá xe hợp lệ (lớn hơn 0 ₫) để tính lịch trả nợ.");
       return;
     }
     const timer = setTimeout(() => {
-      simulate();
+      void simulate();
     }, 200);
-    return () => clearTimeout(timer);
+    return () => {
+      clearTimeout(timer);
+      simAbortRef.current?.abort();
+    };
   }, [price, downPercent, rate, months, method, extraMonthly, lumpSum, lumpSumMonth, earlyFeePercent]);
 
   const preview = useMemo(() => {
@@ -160,11 +175,11 @@ export default function Finance({
     const csv = amortizationScheduleCsv(
       result.schedule.map((row) => ({
         month: row.month,
-        paymentVnd: BigInt(row.paymentVnd),
-        principalVnd: BigInt(row.principalVnd),
-        interestVnd: BigInt(row.interestVnd),
-        balanceAfterVnd: BigInt(row.balanceAfterVnd),
-        feeVnd: BigInt(row.feeVnd ?? "0"),
+        paymentVnd: toBigIntOrZero(row.paymentVnd),
+        principalVnd: toBigIntOrZero(row.principalVnd),
+        interestVnd: toBigIntOrZero(row.interestVnd),
+        balanceAfterVnd: toBigIntOrZero(row.balanceAfterVnd),
+        feeVnd: toBigIntOrZero(row.feeVnd ?? "0"),
       })),
     );
     const blob = new Blob([`\uFEFF${csv}`], { type: "text/csv;charset=utf-8" });
@@ -622,7 +637,7 @@ export default function Finance({
       {/* Affordability / DTI check */}
       <section className="mt-8">
         <AffordabilityCheck
-          monthlyPaymentVnd={result ? BigInt(contractMonthlyPayment || "0") : null}
+          monthlyPaymentVnd={result ? toBigIntOrZero(contractMonthlyPayment) : null}
           annualRatePercent={rate}
           termMonths={months}
         />
@@ -631,8 +646,8 @@ export default function Finance({
       {/* TCO Comparison — EV vs Gasoline */}
       <section className="mt-12">
         <TcoComparison
-          evPriceVnd={principal > 0n ? BigInt(priceText || "0") : 548_000_000n}
-          financingInterestVnd={result ? BigInt(result.totalInterestVnd) : 0n}
+          evPriceVnd={principal > 0n ? toBigIntOrZero(priceText) : 548_000_000n}
+          financingInterestVnd={result ? toBigIntOrZero(result.totalInterestVnd) : 0n}
         />
       </section>
 

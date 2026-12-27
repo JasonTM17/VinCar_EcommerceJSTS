@@ -2,7 +2,7 @@ import Link from "next/link";
 import type { CmsBlock, CmsCtaLink } from "@/lib/cms";
 import type { Vehicle, VehicleTrim } from "@/lib/api";
 import { getCarImage, getDisplayVehicleName } from "@/lib/car-assets";
-import { formatVND } from "@/lib/formatters";
+import { formatVND, isSafeInternalPath } from "@/lib/formatters";
 
 /** Lowest trim base price as bigint, or null when the model has no usable trim price. */
 function lowestTrimPriceVnd(trims: VehicleTrim[]): bigint | null {
@@ -22,8 +22,12 @@ function CmsLink({ cta, primary = false }: { cta: CmsCtaLink; primary?: boolean 
   const className = primary
     ? "inline-flex min-h-11 items-center rounded-full bg-[#0066CC] px-6 text-xs font-semibold uppercase tracking-[0.14em] text-white hover:bg-[#0052A3] transition-colors"
     : "inline-flex min-h-11 items-center rounded-full border border-slate-300 bg-white px-6 text-xs font-semibold uppercase tracking-[0.14em] text-[#0B0B0C] hover:border-[#0066CC] hover:text-[#0066CC] transition-colors";
-  if (cta.href.startsWith("/")) return <Link href={cta.href} className={className}>{cta.label}</Link>;
-  return <a href={cta.href} className={className} rel="noopener noreferrer">{cta.label}</a>;
+  // /recommend requires a document load so Permissions-Policy: microphone=(self) applies.
+  const needsHardNav = cta.href === "/recommend" || cta.href.startsWith("/recommend?");
+  if (isSafeInternalPath(cta.href) && !needsHardNav) {
+    return <Link href={cta.href} className={className}>{cta.label}</Link>;
+  }
+  return <a href={cta.href} className={className} rel={isSafeInternalPath(cta.href) ? undefined : "noopener noreferrer"}>{cta.label}</a>;
 }
 
 function CmsImage({ src, alt, className, eager = false }: { src: string; alt: string; className: string; eager?: boolean }) {
@@ -31,13 +35,14 @@ function CmsImage({ src, alt, className, eager = false }: { src: string; alt: st
   return <img src={src} alt={alt} className={className} loading={eager ? "eager" : "lazy"} decoding={eager ? "sync" : "async"} />;
 }
 
-function HeroBlock({ block }: { block: Extract<CmsBlock, { type: "hero" }> }) {
+function HeroBlock({ block, isPrimary = true }: { block: Extract<CmsBlock, { type: "hero" }>; isPrimary?: boolean }) {
+  const Heading = isPrimary ? "h1" : "h2";
   return (
     <section className="overflow-hidden bg-gradient-to-br from-[#0B0B0C] via-[#111927] to-[#0B2A4A] text-[#F5F3EE]">
       <div className="mx-auto grid max-w-7xl gap-8 px-4 py-16 sm:px-6 lg:grid-cols-2 lg:items-center lg:px-8">
         <div>
           <p className="text-[11px] font-semibold uppercase tracking-[0.22em] text-sky-300">{block.eyebrow}</p>
-          <h1 className="font-display mt-3 text-4xl font-bold tracking-tight sm:text-5xl">{block.title}</h1>
+          <Heading className="font-display mt-3 text-4xl font-bold tracking-tight sm:text-5xl">{block.title}</Heading>
           <p className="mt-3 text-xl font-medium text-sky-300">{block.subtitle}</p>
           <p className="mt-4 max-w-xl text-sm leading-relaxed text-slate-300 sm:text-base">{block.description}</p>
           <div className="mt-8 flex flex-wrap gap-3">
@@ -86,12 +91,13 @@ function VehicleGridBlock({ block, vehiclesBySlug }: { block: Extract<CmsBlock, 
 
 export function CmsBlocksRenderer({ blocks, vehicles = [] }: { blocks: CmsBlock[]; vehicles?: Vehicle[] }) {
   const vehiclesBySlug = new Map(vehicles.map((vehicle) => [vehicle.slug, vehicle]));
+  const firstHeroIndex = blocks.findIndex((block) => block.type === "hero");
   return (
     <>
       {blocks.map((block, index) => {
         switch (block.type) {
           case "hero":
-            return <HeroBlock key={index} block={block} />;
+            return <HeroBlock key={index} block={block} isPrimary={index === firstHeroIndex} />;
           case "rich-text":
             return (
               <section key={index} className="mx-auto max-w-4xl px-4 py-12 sm:px-6 lg:px-8">

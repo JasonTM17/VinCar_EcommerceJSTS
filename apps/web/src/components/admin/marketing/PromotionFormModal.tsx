@@ -114,6 +114,31 @@ function parseSafeInteger(raw: string) {
   return Number.isSafeInteger(value) ? value : null;
 }
 
+/**
+ * Nhập phần trăm như người vận hành đọc (10 = 10%, 12,5 = 12,5%) và đổi sang
+ * điểm cơ sở nguyên mà API lưu (1000, 1250) bằng phép tách chuỗi, không qua
+ * số thực — tránh 10,15 * 100 = 1014,9999…. Hai chữ số thập phân là giới hạn
+ * tự nhiên của đơn vị (0,01% = 1 điểm cơ sở).
+ */
+function percentToBps(raw: string): number | null {
+  const normalized = raw.trim().replace(",", ".");
+  const match = /^(\d+)(?:\.(\d{1,2}))?$/.exec(normalized);
+  if (!match) return null;
+  const whole = Number(match[1]);
+  const fraction = (match[2] ?? "").padEnd(2, "0");
+  const bps = whole * 100 + Number(fraction);
+  return Number.isSafeInteger(bps) ? bps : null;
+}
+
+/** Điểm cơ sở -> chuỗi phần trăm hiển thị trong ô nhập (1250 -> "12,5"). */
+function bpsToPercentInput(bps: number): string {
+  const whole = Math.floor(bps / 100);
+  const fraction = bps % 100;
+  if (fraction === 0) return String(whole);
+  const fractionText = String(fraction).padStart(2, "0").replace(/0+$/, "");
+  return `${whole},${fractionText}`;
+}
+
 function toPickerValue(iso: string | null | undefined): PickerValue | null {
   if (!iso) return null;
   const parsed = dayjs(iso);
@@ -187,13 +212,21 @@ export function PromotionFormModal({ open, mode, initial, models, catalogReady, 
     setFormErrors({});
     setBusy(false);
     if (mode === "edit" && initial) {
+      const initialType = initial.discountType === "FIXED" ? "FIXED" : "PERCENTAGE";
       setCode(initial.code ?? "");
       setName(initial.name ?? "");
       setDescription(initial.description ?? "");
-      setDiscountType(initial.discountType === "FIXED" ? "FIXED" : "PERCENTAGE");
-      setDiscountValue(initial.discountValue == null ? "" : String(Number(initial.discountValue)));
-      setMaxDiscountVnd(initial.maxDiscountVnd == null ? "" : String(Number(initial.maxDiscountVnd)));
-      setMinVehiclePriceVnd(initial.minVehiclePriceVnd == null ? "0" : String(Number(initial.minVehiclePriceVnd)));
+      setDiscountType(initialType);
+      // API trả điểm cơ sở cho PERCENTAGE; form hiển thị lại theo phần trăm.
+      setDiscountValue(
+        initial.discountValue == null
+          ? ""
+          : initialType === "FIXED"
+            ? String(initial.discountValue)
+            : bpsToPercentInput(Number(initial.discountValue)),
+      );
+      setMaxDiscountVnd(initial.maxDiscountVnd == null ? "" : String(initial.maxDiscountVnd));
+      setMinVehiclePriceVnd(initial.minVehiclePriceVnd == null ? "0" : String(initial.minVehiclePriceVnd));
       setStartsAt(toPickerValue(initial.startsAt));
       setEndsAt(toPickerValue(initial.endsAt));
       setStacking(initial.stacking === "STACKABLE" ? "STACKABLE" : "EXCLUSIVE");
@@ -259,12 +292,18 @@ export function PromotionFormModal({ open, mode, initial, models, catalogReady, 
       errors.description = "Vui lòng nhập mô tả chương trình.";
     }
 
-    const parsedDiscountValue = parseSafeInteger(discountValue);
-    if (parsedDiscountValue === null || parsedDiscountValue <= 0) {
-      errors.discountValue =
-        discountType === "PERCENTAGE"
-          ? "Giá trị theo phần trăm phải là số nguyên dương tính bằng điểm cơ sở."
-          : "Giá trị giảm cố định phải là số nguyên dương tính bằng đồng.";
+    if (discountType === "PERCENTAGE") {
+      const bps = percentToBps(discountValue);
+      if (bps === null || bps <= 0) {
+        errors.discountValue = "Mức giảm theo phần trăm phải lớn hơn 0 (ví dụ 10 = 10%).";
+      } else if (bps > 10000) {
+        errors.discountValue = "Mức giảm theo phần trăm tối đa là 100%.";
+      }
+    } else {
+      const parsedDiscountValue = parseSafeInteger(discountValue);
+      if (parsedDiscountValue === null || parsedDiscountValue <= 0) {
+        errors.discountValue = "Số tiền giảm phải là số nguyên dương tính bằng đồng.";
+      }
     }
 
     if (maxDiscountVnd.trim()) {
@@ -317,7 +356,9 @@ export function PromotionFormModal({ open, mode, initial, models, catalogReady, 
       return;
     }
 
-    const parsedDiscountValue = Number(discountValue);
+    // validateForm đã chặn mọi trường hợp không đổi được sang điểm cơ sở.
+    const parsedDiscountValue =
+      discountType === "PERCENTAGE" ? (percentToBps(discountValue) ?? 0) : Number(discountValue);
     const parsedMinVehiclePrice = Number(minVehiclePriceVnd);
     // Edit gửi maxDiscountVnd: null để xóa trần giảm khi ô trống — đây là hai
     // nullable column duy nhất mà PATCH hiểu ngữ nghĩa "xóa giá trị".
@@ -425,7 +466,15 @@ export function PromotionFormModal({ open, mode, initial, models, catalogReady, 
           <Select<"PERCENTAGE" | "FIXED">
             aria-label="Loại giảm giá của chương trình"
             value={discountType}
-            onChange={(value) => setDiscountType(value)}
+            onChange={(value) => {
+              if (value !== discountType) {
+                // Đổi đơn vị thì xoá giá trị cũ: "10" của % không được lặng lẽ
+                // trở thành 10 đồng khi chuyển sang số tiền cố định.
+                setDiscountValue("");
+                clearFieldError("discountValue");
+              }
+              setDiscountType(value);
+            }}
             options={[
               { label: DISCOUNT_TYPE_LABELS.PERCENTAGE, value: "PERCENTAGE" },
               { label: DISCOUNT_TYPE_LABELS.FIXED, value: "FIXED" },
@@ -433,28 +482,26 @@ export function PromotionFormModal({ open, mode, initial, models, catalogReady, 
           />
         </Form.Item>
         <Form.Item
-          label="Giá trị"
+          label={discountType === "PERCENTAGE" ? "Mức giảm (%)" : "Số tiền giảm (₫)"}
           required
-          extra={
-            discountType === "PERCENTAGE"
-              ? "Tính bằng điểm cơ sở: 1000 = 10%."
-              : "Nhập số tiền giảm bằng đồng."
-          }
           {...fieldValidation("discountValue")}
         >
           <Input
             id="promotion-discountValue"
-            aria-label="Giá trị giảm của chương trình"
-            type="number"
-            inputMode="numeric"
-            min={1}
-            step={1}
+            aria-label={
+              discountType === "PERCENTAGE"
+                ? "Mức giảm theo phần trăm của chương trình"
+                : "Số tiền giảm của chương trình"
+            }
             value={discountValue}
             onChange={(event) => {
               setDiscountValue(event.target.value);
               clearFieldError("discountValue");
             }}
-            placeholder={discountType === "PERCENTAGE" ? "1000" : "30000000"}
+            placeholder={discountType === "PERCENTAGE" ? "10" : "30000000"}
+            {...(discountType === "PERCENTAGE"
+              ? ({ type: "text", inputMode: "decimal" } as const)
+              : ({ type: "number", inputMode: "numeric", min: 1, step: 1 } as const))}
           />
         </Form.Item>
         <Form.Item label="Giảm tối đa (₫)" {...fieldValidation("maxDiscountVnd")}>

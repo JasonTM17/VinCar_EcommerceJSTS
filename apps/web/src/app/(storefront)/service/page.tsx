@@ -101,20 +101,28 @@ export default function ServiceBooking({
       .catch(() => setVehiclesError(true));
   }
 
-  function loadSlots() {
+  const [slotsLoading, setSlotsLoading] = useState(false);
+
+  function loadSlots(signal?: AbortSignal) {
     if (!dealerId) return;
     setSlotsError(false);
+    setSlotsLoading(true);
     const query = date ? `&date=${date}` : "";
-    apiFetch<Slot[]>(`/service-slots?dealerId=${dealerId}${query}`)
+    apiFetch<Slot[]>(`/service-slots?dealerId=${dealerId}${query}`, { signal })
       .then((data) => {
+        if (signal?.aborted) return;
         setSlots(data);
         // Pre-select the first slot that is both in the future and still has capacity.
         setSlotId(data.find((s) => s.booked < s.capacity && !isServiceSlotPast(s.date, s.startTime))?.id ?? "");
       })
       .catch(() => {
+        if (signal?.aborted) return;
         setSlots([]);
         setSlotId("");
         setSlotsError(true);
+      })
+      .finally(() => {
+        if (!signal?.aborted) setSlotsLoading(false);
       });
   }
 
@@ -125,7 +133,9 @@ export default function ServiceBooking({
   }, [sp?.dealerId, sp?.model]);
 
   useEffect(() => {
-    loadSlots();
+    const controller = new AbortController();
+    loadSlots(controller.signal);
+    return () => controller.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dealerId, date]);
 
@@ -449,12 +459,14 @@ export default function ServiceBooking({
                       <p className="text-xs text-red-700 font-semibold">Không tải được khung giờ, vui lòng thử lại.</p>
                       <button
                         type="button"
-                        onClick={loadSlots}
+                        onClick={() => loadSlots()}
                         className="px-4 py-1.5 rounded-full bg-slate-950 hover:bg-[#0066CC] text-white text-[11px] font-semibold transition-colors cursor-pointer"
                       >
                         Thử lại
                       </button>
                     </div>
+                  ) : slotsLoading ? (
+                    <p className="text-xs text-slate-500 py-3 text-center">Đang tải khung giờ trống...</p>
                   ) : slots.length === 0 ? (
                     <p className="text-xs text-slate-500 py-3 text-center border border-dashed rounded-xl">
                       Không còn khung giờ trống trong ngày này. Vui lòng chọn ngày khác.

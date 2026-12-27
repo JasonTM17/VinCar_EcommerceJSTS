@@ -71,6 +71,7 @@ export function useAuth() {
     }
     localStorage.removeItem(STORAGE_KEYS.token);
     localStorage.removeItem(STORAGE_KEYS.user);
+    localStorage.removeItem(STORAGE_KEYS.chatSessionId);
     setToken(null);
     setUser(null);
     notifyAuthChanged();

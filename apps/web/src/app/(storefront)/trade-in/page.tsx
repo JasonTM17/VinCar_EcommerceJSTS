@@ -138,10 +138,23 @@ export default function TradeInPage({
     setPhotoItems((items) => items.map((item) => (item.key === key ? { ...item, ...patch } : item)));
   }
 
+  const objectUrlsRef = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    const urls = objectUrlsRef.current;
+    return () => {
+      for (const url of urls) URL.revokeObjectURL(url);
+      urls.clear();
+    };
+  }, []);
+
   function removePhotoItem(key: string) {
     setPhotoItems((items) => {
       const target = items.find((item) => item.key === key);
-      if (target?.previewUrl) URL.revokeObjectURL(target.previewUrl);
+      if (target?.previewUrl) {
+        URL.revokeObjectURL(target.previewUrl);
+        objectUrlsRef.current.delete(target.previewUrl);
+      }
       return items.filter((item) => item.key !== key);
     });
   }
@@ -224,9 +237,11 @@ export default function TradeInPage({
         ]);
         continue;
       }
+      const previewUrl = URL.createObjectURL(file);
+      objectUrlsRef.current.add(previewUrl);
       setPhotoItems((items) => [
         ...items,
-        { key, fileName: file.name, status: "uploading", progress: 0, previewUrl: URL.createObjectURL(file) },
+        { key, fileName: file.name, status: "uploading", progress: 0, previewUrl },
       ]);
       void uploadOneFile(file, key, token);
     }
@@ -754,8 +769,7 @@ export default function TradeInPage({
             </div>
 
             <div className="p-4 rounded-2xl bg-blue-50/60 border border-blue-200 text-xs text-slate-700 leading-relaxed">
-              Báo giá do nhân viên xác nhận sau thẩm định. Khi chấp nhận, nhân viên sẽ liên hệ hoàn tất thủ tục;
-              khoản thu cũ chưa tự trừ vào đơn trực tuyến.
+              Báo giá do nhân viên xác nhận sau thẩm định. Khi bạn chấp nhận báo giá, khoản thu cũ có thể được áp dụng trực tiếp khi đặt cọc trực tuyến.
             </div>
           </div>
         </div>

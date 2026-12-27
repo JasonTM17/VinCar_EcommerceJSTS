@@ -339,7 +339,11 @@ export default function AdminOperations() {
         extra={
           <Space wrap>
             <Typography.Text type="secondary">
-              {loaded ? `${units.length} xe trong kho` : "Đang tải dữ liệu…"}
+              {loaded
+                ? units.length >= 500
+                  ? "500 xe gần nhất (còn bản ghi cũ hơn)"
+                  : `${units.length} xe trong kho`
+                : "Đang tải dữ liệu…"}
             </Typography.Text>
             <Button type="primary" icon={<PlusOutlined />} onClick={() => setShowAddUnit(true)}>
               Nhập xe vào kho
@@ -362,7 +366,7 @@ export default function AdminOperations() {
             ),
           }}
           columns={unitColumns}
-          dataSource={units.slice(0, 30)}
+          dataSource={units}
         />
       </Card>
 

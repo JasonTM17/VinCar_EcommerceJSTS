@@ -7,7 +7,7 @@ import type { Vehicle } from "@/lib/api";
 import { getDisplayColorName, getDisplayVehicleName, getEditorialVehicle, getResponsiveImageSrcSet } from "@/lib/car-assets";
 import { buildConfiguratorQuery } from "@/lib/configurator-share";
 import { isDerivedColorImage } from "@/lib/color-images";
-import { formatVND } from "@/lib/formatters";
+import { formatVND, toBigIntOrNull, toBigIntOrZero } from "@/lib/formatters";
 import { powertrainLabelVi,
   detailHeroImage,
   detailHeroStats,
@@ -49,7 +49,10 @@ export function VehicleDetailClient({ vehicle }: VehicleDetailClientProps) {
 
   const activeTrim = vehicle.trims.find((t) => t.id === selectedTrimId) ?? vehicle.trims[0];
   const fromPrice = vehicle.trims.reduce<string | null>((lowest, trim) => {
-    if (!lowest || BigInt(trim.basePriceVnd) < BigInt(lowest)) return trim.basePriceVnd;
+    const candidate = toBigIntOrNull(trim.basePriceVnd);
+    if (candidate === null) return lowest;
+    const current = lowest ? toBigIntOrNull(lowest) : null;
+    if (current === null || candidate < current) return trim.basePriceVnd;
     return lowest;
   }, null);
   const activeColor =
@@ -58,7 +61,7 @@ export function VehicleDetailClient({ vehicle }: VehicleDetailClientProps) {
   const colorIndex = Math.max(0, colors.findIndex((color) => color.id === activeColor?.id));
 
   const totalPrice =
-    BigInt(activeTrim?.basePriceVnd ?? "0") + BigInt(activeColor?.surchargeVnd ?? "0");
+    toBigIntOrZero(activeTrim?.basePriceVnd) + toBigIntOrZero(activeColor?.surchargeVnd);
   const activeColorSurchargeLabel =
     activeColor && activeColor.surchargeVnd !== "0"
       ? `Phụ phí màu này: +${formatVND(activeColor.surchargeVnd)}`
@@ -287,6 +290,7 @@ export function VehicleDetailClient({ vehicle }: VehicleDetailClientProps) {
                       <button
                         key={trim.id}
                         type="button"
+                        aria-pressed={selected}
                         onClick={() => {
                           setSelectedTrimId(trim.id);
                           selectColor(trim.colors[0]?.id ?? "");
@@ -367,6 +371,7 @@ export function VehicleDetailClient({ vehicle }: VehicleDetailClientProps) {
           <div className="text-center">
             <button
               type="button"
+              aria-expanded={specsOpen}
               onClick={() => setSpecsOpen((open) => !open)}
               className="inline-flex items-center gap-4 rounded-full border border-[#111111] px-8 py-4 text-xs font-bold uppercase tracking-[0.14em] transition hover:bg-[#111111] hover:text-white"
             >

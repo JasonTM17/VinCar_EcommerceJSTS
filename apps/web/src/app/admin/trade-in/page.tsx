@@ -91,6 +91,8 @@ function safeHttpUrl(value: string): string | null {
 export default function AdminTradeInPage() {
   const { message } = App.useApp();
   const [rows, setRows] = useState<AdminTradeInRequest[]>([]);
+  const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(1);
   const [dealers, setDealers] = useState<DealerOption[]>([]);
   const [status, setStatus] = useState("");
   const [dealerFilter, setDealerFilter] = useState("");
@@ -101,28 +103,43 @@ export default function AdminTradeInPage() {
   const [action, setAction] = useState<"START_REVIEW" | "MAKE_OFFER" | "REJECT" | "ASSIGN_DEALER">("START_REVIEW");
   const [form] = Form.useForm<{ offerVnd?: number; offerNote?: string; reason?: string; dealerId?: string }>();
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (targetPage: number, signal?: AbortSignal) => {
+    setLoading(true);
     setError("");
     try {
-      const params = new URLSearchParams();
+      const params = new URLSearchParams({ page: String(targetPage), limit: "20" });
       if (status) params.set("status", status);
       if (dealerFilter) params.set("dealerId", dealerFilter);
-      const [list, dealerList] = await Promise.all([
-        apiFetch<AdminTradeInRequest[]>(`/admin/trade-in-requests${params.toString() ? `?${params}` : ""}`, { token: token() }),
-        apiFetch<DealerOption[]>("/admin/dealers", { token: token() }),
-      ]);
-      setRows(Array.isArray(list) ? list : []);
-      setDealers(Array.isArray(dealerList) ? dealerList : []);
+      const result = await apiFetch<{ data: AdminTradeInRequest[]; meta: { page: number; limit: number; total: number; pages: number } }>(
+        `/admin/trade-in-requests?${params}`,
+        { token: token(), signal },
+      );
+      if (signal?.aborted) return;
+      setRows(Array.isArray(result.data) ? result.data : []);
+      setTotal(Number(result.meta?.total ?? 0));
     } catch (e) {
+      if (signal?.aborted) return;
       setError(apiErrorMessageVi(e));
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) setLoading(false);
     }
   }, [status, dealerFilter]);
 
   useEffect(() => {
-    void load();
-  }, [load]);
+    const controller = new AbortController();
+    apiFetch<DealerOption[]>("/admin/dealers", { token: token(), signal: controller.signal })
+      .then((dealerList) => {
+        if (!controller.signal.aborted) setDealers(Array.isArray(dealerList) ? dealerList : []);
+      })
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void load(page, controller.signal);
+    return () => controller.abort();
+  }, [load, page]);
 
   function openReview(row: AdminTradeInRequest) {
     setSelected(row);
@@ -158,7 +175,7 @@ export default function AdminTradeInPage() {
       await apiFetch(`/admin/trade-in-requests/${selected.id}`, { method: "PATCH", token: token(), body: JSON.stringify(body) });
       void message.success("Đã cập nhật yêu cầu định giá.");
       setSelected(null);
-      await load();
+      await load(page);
     } catch (e) {
       void message.error(apiErrorMessageVi(e));
     } finally {
@@ -167,26 +184,32 @@ export default function AdminTradeInPage() {
   }
 
   return (
-    <Card title="Định giá xe cũ (trade-in)" styles={{ body: { paddingTop: 12 } }}>
+    <Card title="Định giá thu cũ đổi mới" styles={{ body: { paddingTop: 12 } }}>
       {error ? <Alert type="error" title={error} showIcon style={{ marginBottom: 16 }} /> : null}
       <Space wrap style={{ marginBottom: 12 }}>
         <Select
           aria-label="Lọc trạng thái"
           value={status}
-          onChange={(value) => setStatus(value)}
+          onChange={(value) => {
+            setPage(1);
+            setStatus(value);
+          }}
           options={STATUS_FILTERS}
           style={{ width: 180 }}
         />
         <Select
           aria-label="Lọc showroom"
           value={dealerFilter}
-          onChange={(value) => setDealerFilter(value)}
+          onChange={(value) => {
+            setPage(1);
+            setDealerFilter(value);
+          }}
           options={[{ value: "", label: "Tất cả showroom" }, ...dealers.map((d) => ({ value: d.id, label: `${d.name} (${d.province})` }))]}
           style={{ width: 320 }}
           showSearch
           optionFilterProp="label"
         />
-        <Button onClick={() => void load()} loading={loading}>
+        <Button onClick={() => void load(page)} loading={loading}>
           Tải lại
         </Button>
       </Space>
@@ -194,7 +217,7 @@ export default function AdminTradeInPage() {
         rowKey="id"
         loading={loading}
         dataSource={rows}
-        pagination={{ pageSize: 20, showSizeChanger: false }}
+        pagination={{ current: page, pageSize: 20, total, showSizeChanger: false, onChange: (next) => setPage(next) }}
         scroll={{ x: 1100 }}
         locale={{ emptyText: <TableEmpty title="Chưa có yêu cầu định giá nào" hint="Khách gửi yêu cầu từ trang đổi xe cũ sẽ xuất hiện ở đây." /> }}
         columns={[
@@ -317,7 +340,7 @@ export default function AdminTradeInPage() {
               {action === "MAKE_OFFER" && (
                 <>
                   <Form.Item name="offerVnd" label="Số tiền báo giá (VND)" rules={[{ required: true, message: "Nhập số tiền báo giá" }]}>
-                    <InputNumber min={0} max={9_223_372_036_854_775_807} precision={0} className="w-full" placeholder="VD: 150000000" />
+                    <InputNumber min={1000} max={Number.MAX_SAFE_INTEGER} precision={0} className="w-full" placeholder="VD: 150000000" />
                   </Form.Item>
                   <Form.Item name="offerNote" label="Ghi chú báo giá">
                     <Input.TextArea maxLength={1000} rows={2} placeholder="Điều kiện áp dụng báo giá..." />

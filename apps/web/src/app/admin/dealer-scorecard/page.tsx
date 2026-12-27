@@ -12,6 +12,7 @@ import { TableEmpty } from "@/components/admin/antd/TableEmpty";
 import { CockpitKpiCard as KpiCard } from "@/components/admin/cockpit/CockpitKpiCard";
 import { StatusDotChip } from "@/components/admin/cockpit/StatusDotChip";
 import { formatCount, formatVnd, shortDateTimeVi } from "@/lib/admin-finance-insights";
+import { toBigIntOrZero } from "@/lib/formatters";
 
 type Band = "A" | "B" | "C" | "D";
 
@@ -465,8 +466,8 @@ export default function AdminDealerScorecardPage() {
       width: 150,
       align: "right",
       sorter: (a, b) => {
-        const left = BigInt(a.metrics.sales.gmvVnd);
-        const right = BigInt(b.metrics.sales.gmvVnd);
+        const left = toBigIntOrZero(a.metrics.sales.gmvVnd);
+        const right = toBigIntOrZero(b.metrics.sales.gmvVnd);
         return left === right ? 0 : left > right ? 1 : -1;
       },
       render: (_, row) => (

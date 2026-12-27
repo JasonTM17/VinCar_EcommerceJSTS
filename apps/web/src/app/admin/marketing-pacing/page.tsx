@@ -12,6 +12,7 @@ import { TableEmpty } from "@/components/admin/antd/TableEmpty";
 import { CockpitKpiCard as KpiCard } from "@/components/admin/cockpit/CockpitKpiCard";
 import { StatusDotChip } from "@/components/admin/cockpit/StatusDotChip";
 import { formatCount, formatVnd, shortDateTimeVi } from "@/lib/admin-finance-insights";
+import { toBigIntOrZero } from "@/lib/formatters";
 
 type PacingStatus =
   | "OVER_BUDGET"
@@ -62,6 +63,7 @@ type PacingCampaign = {
   projectedRoas: number | null;
   projectedRemainingVnd: string;
   pacingStatus: PacingStatus;
+  budgeted: boolean;
 };
 
 type PacingAlert = {
@@ -212,12 +214,12 @@ function ProgressBar({ value, color, label }: { value: number; color: string; la
 
 function DailyBars({ series }: { series: PacingDailyPoint[] }) {
   const max = series.reduce((current, point) => {
-    const spend = BigInt(point.spendVnd);
-    const attributed = BigInt(point.attributedValueVnd);
+    const spend = toBigIntOrZero(point.spendVnd);
+    const attributed = toBigIntOrZero(point.attributedValueVnd);
     const dayMax = spend > attributed ? spend : attributed;
     return dayMax > current ? dayMax : current;
   }, 0n);
-  const heightOf = (value: string) => (max > 0n ? Number((BigInt(value) * 100n) / max) : 0);
+  const heightOf = (value: string) => (max > 0n ? Number((toBigIntOrZero(value) * 100n) / max) : 0);
 
   return (
     <div
@@ -328,8 +330,8 @@ export default function AdminMarketingPacingPage() {
       summary.pacingCounts.NO_SPEND
     : 0;
 
-  const budgetBig = summary ? BigInt(summary.totalBudgetVnd) : 0n;
-  const spendBig = summary ? BigInt(summary.totalSpendVnd) : 0n;
+  const budgetBig = summary ? toBigIntOrZero(summary.totalBudgetVnd) : 0n;
+  const spendBig = summary ? toBigIntOrZero(summary.totalSpendVnd) : 0n;
   const spentShareText =
     budgetBig > 0n
       ? `${(Number((spendBig * 10_000n) / budgetBig) / 100).toLocaleString("vi-VN", { maximumFractionDigits: 1 })}% ngân sách`
@@ -367,6 +369,18 @@ export default function AdminMarketingPacingPage() {
             : row.pacingGapBps >= 1500
               ? "#fbbf24"
               : "#3b9dff";
+        if (!row.budgeted) {
+          return (
+            <div className="min-w-[230px] space-y-1.5">
+              <div className="flex items-baseline justify-between gap-2 text-xs">
+                <span className="tabular-nums font-semibold">{formatVnd(row.spendVnd)}</span>
+                <span className="text-[11px] text-[#8a919e]">đã chi</span>
+              </div>
+              <div className="text-[11px] text-[#8a919e]">Chưa đặt ngân sách</div>
+              <ProgressBar value={row.timeProgressBps} color="#22d3ee" label={`TG ${percentLabel(row.timeProgressBps)}`} />
+            </div>
+          );
+        }
         return (
           <div className="min-w-[230px] space-y-1.5">
             <div className="flex items-baseline justify-between gap-2 text-xs">

@@ -208,8 +208,16 @@ function computePeriodRange(key: PeriodKey): { from: string; to: string; granula
 export default function Admin() {
   const { message } = App.useApp();
   const [orders, setOrders] = useState<Order[]>([]);
+  const [orderTotal, setOrderTotal] = useState(0);
+  const [loadingMoreOrders, setLoadingMoreOrders] = useState(false);
   const [dealers, setDealers] = useState<Dealer[]>([]);
   const [units, setUnits] = useState<VehicleUnit[]>([]);
+  // Units offered by the allocate modal: fetched from the server for the
+  // order's dealer, so a unit outside the dashboard's first batch is still
+  // reachable.
+  const [allocUnits, setAllocUnits] = useState<VehicleUnit[]>([]);
+  const [allocUnitsLoading, setAllocUnitsLoading] = useState(false);
+  const [allocUnitsError, setAllocUnitsError] = useState("");
   const [analytics, setAnalytics] = useState<Analytics | null>(null);
   const [settlementStats, setSettlementStats] = useState<SettlementStats | null>(null);
   const [periodKey, setPeriodKey] = useState<PeriodKey>("12m");
@@ -274,13 +282,14 @@ export default function Admin() {
         const dealerData = await apiFetch<Dealer[]>("/dealers");
         const dList = Array.isArray(dealerData) ? dealerData : [];
         setDealers(dList);
-        if (dList.length > 0 && !dList.some((d) => d.id === dealerId)) {
-          setDealerId(dList[0].id);
-        }
+        setDealerId((previous) =>
+          dList.length > 0 && !dList.some((dealer) => dealer.id === previous) ? dList[0].id : previous,
+        );
 
         const range = computePeriodRange(periodKey);
-        const [orderData, analyticsData, unitData, statsData] = await Promise.all([
+        const [orderData, orderSummary, analyticsData, unitData, statsData] = await Promise.all([
           apiFetch<Order[]>("/admin/orders", { token }),
+          apiFetch<{ total: number }>("/admin/orders/summary", { token }).catch(() => null),
           captureSection("analytics", apiFetch<Analytics>("/admin/analytics", { token }), null),
           captureSection("inventory", apiFetch<VehicleUnit[]>("/admin/inventory", { token }), [] as VehicleUnit[]),
           captureSection(
@@ -293,6 +302,7 @@ export default function Admin() {
           ),
         ]);
         setOrders(Array.isArray(orderData) ? orderData : []);
+        setOrderTotal(orderSummary?.total ?? (Array.isArray(orderData) ? orderData.length : 0));
         setAnalytics(analyticsData);
         setUnits(Array.isArray(unitData) ? unitData : []);
         setSettlementStats(statsData);
@@ -302,12 +312,14 @@ export default function Admin() {
         // DEALER_MANAGER: the server pins an omitted dealerId to the manager's
         // bound dealer. Do not guess/probe a foreign dealer client-side; an
         // unbound account must surface as an error instead of falling open.
-        const [orderData, mOverview, mStats] = await Promise.all([
+        const [orderData, orderSummary, mOverview, mStats] = await Promise.all([
           apiFetch<Order[]>("/admin/orders", { token }),
+          apiFetch<{ total: number }>("/admin/orders/summary", { token }).catch(() => null),
           captureSection("managerOverview", apiFetch<ManagerDealerOverview>("/selling/overview", { token }), null),
           captureSection("managerStats", apiFetch<ManagerDealerStats>("/selling/stats?months=6", { token }), null),
         ]);
         setOrders(Array.isArray(orderData) ? orderData : []);
+        setOrderTotal(orderSummary?.total ?? (Array.isArray(orderData) ? orderData.length : 0));
         setManagerOverview(mOverview);
         setManagerStats(mStats);
         setAnalytics(null);
@@ -320,10 +332,10 @@ export default function Admin() {
           : [];
         setDealers(scopedDealers);
         if (ownDealer) {
-          if (dealerId !== ownDealer.id) setDealerId(ownDealer.id);
-          if (managerDealerId !== ownDealer.id) setManagerDealerId(ownDealer.id);
-        } else if (managerDealerId) {
-          setManagerDealerId("");
+          setDealerId((previous) => (previous === ownDealer.id ? previous : ownDealer.id));
+          setManagerDealerId((previous) => (previous === ownDealer.id ? previous : ownDealer.id));
+        } else {
+          setManagerDealerId((previous) => (previous ? "" : previous));
         }
       }
       setSectionErrors(nextSectionErrors);
@@ -332,11 +344,32 @@ export default function Admin() {
     } finally {
       setLoaded(true);
     }
-  }, [dealerId, managerDealerId, periodKey]);
+    // Chỉ kỳ báo cáo đổi dữ liệu phía server; dealer mặc định được đồng bộ bằng
+    // functional update nên không được kéo cả trang tải lại (mỗi lần như vậy
+    // nhân đôi request orders/analytics/inventory).
+  }, [periodKey]);
 
   useEffect(() => {
     void load();
   }, [load]);
+
+  async function loadMoreOrders() {
+    if (loadingMoreOrders || orders.length >= orderTotal) return;
+    const token = localStorage.getItem(tokenStorageKey);
+    if (!token) return;
+    setLoadingMoreOrders(true);
+    try {
+      const next = await apiFetch<Order[]>(`/admin/orders?skip=${orders.length}&take=100`, { token });
+      setOrders((previous) => {
+        const seen = new Set(previous.map((order) => order.id));
+        return [...previous, ...(Array.isArray(next) ? next : []).filter((order) => !seen.has(order.id))];
+      });
+    } catch (e) {
+      void message.error(apiErrorMessageVi(e));
+    } finally {
+      setLoadingMoreOrders(false);
+    }
+  }
 
   async function createSlot() {
     if (!slotDate) {
@@ -371,27 +404,49 @@ export default function Admin() {
     }
   }
 
-  function unitsForOrder(order: Order) {
+  /** Server-side, dealer-scoped unit list for the allocation picker. */
+  async function loadAllocUnits(order: Order) {
+    const token = localStorage.getItem(tokenStorageKey);
     const targetDealerId = order.dealerId || order.dealer?.id;
-    return units.filter(
+    setAllocUnitsLoading(true);
+    setAllocUnitsError("");
+    try {
+      const query = targetDealerId ? `?dealerId=${encodeURIComponent(targetDealerId)}` : "";
+      const list = await apiFetch<VehicleUnit[]>(`/admin/inventory${query}`, { token });
+      setAllocUnits(Array.isArray(list) ? list : []);
+    } catch (e) {
+      // Keep the dashboard snapshot usable, but say the list is partial.
+      setAllocUnits([]);
+      setAllocUnitsError(apiErrorMessageVi(e));
+    } finally {
+      setAllocUnitsLoading(false);
+    }
+  }
+
+  function openAllocateModal(order: Order) {
+    setAllocOrder(order);
+    const preferredId = order.reservation?.vehicleUnitId ?? "";
+    setAllocUnitId(preferredId);
+    void loadAllocUnits(order);
+  }
+
+  /** Server list first, dashboard snapshot as fallback when the fetch failed. */
+  function allocableUnits(order: Order) {
+    const source = allocUnits.length > 0 || !allocUnitsError ? allocUnits : units;
+    const targetDealerId = order.dealerId || order.dealer?.id;
+    return source.filter(
       (u) =>
         (!targetDealerId || u.dealerId === targetDealerId) &&
         (u.status === "IN_STOCK" || u.id === order.reservation?.vehicleUnitId),
     );
   }
 
-  function openAllocateModal(order: Order) {
-    setAllocOrder(order);
-    const preferredId = order.reservation?.vehicleUnitId ?? "";
-    const matching = unitsForOrder(order);
-    if (preferredId && matching.some((u) => u.id === preferredId)) {
-      setAllocUnitId(preferredId);
-    } else if (matching.length > 0) {
-      setAllocUnitId(matching[0].id);
-    } else {
-      setAllocUnitId("");
-    }
-  }
+  // Preselect the first allocable unit once the server list actually arrives.
+  useEffect(() => {
+    if (!allocOrder || allocUnitId || allocUnitsLoading) return;
+    const list = allocableUnits(allocOrder);
+    if (list.length > 0) setAllocUnitId(list[0].id);
+  }, [allocOrder, allocUnitId, allocUnits, allocUnitsLoading]);
 
   async function confirmAllocate() {
     if (!allocOrder || !allocUnitId) {
@@ -863,7 +918,11 @@ export default function Admin() {
                   />
                 }
               >
-                <DarkTrendChart data={adminTrendData} height={270} />
+                {loaded ? (
+                  <DarkTrendChart data={adminTrendData} height={270} />
+                ) : (
+                  <div className="h-[270px] animate-pulse rounded-lg bg-white/5" aria-label="Đang tải biểu đồ" />
+                )}
               </Card>
             </div>
 
@@ -875,7 +934,11 @@ export default function Admin() {
                     Xem tất cả
                   </a>
                 </div>
-                {recentOrders.length === 0 ? (
+                {!loaded ? (
+                  <p className="rounded-lg border border-dashed border-[#404752]/70 px-3 py-4 text-[13px] leading-[18px] text-[#8a919e]" aria-busy="true">
+                    Đang tải đơn hàng…
+                  </p>
+                ) : recentOrders.length === 0 ? (
                   <p className="rounded-lg border border-dashed border-[#404752]/70 px-3 py-4 text-[13px] leading-[18px] text-[#8a919e]">
                     Chưa có đơn hàng nào.
                   </p>
@@ -904,7 +967,11 @@ export default function Admin() {
                   <h2 className="text-[15px] font-semibold leading-[22px] text-[#d4e4fa]">Xe sắp hết trong kho</h2>
                   <TriangleAlert aria-hidden size={20} className="text-[#ffb4ab]" />
                 </div>
-                {lowStockGroups.length === 0 ? (
+                {!loaded ? (
+                  <p className="rounded-lg border border-dashed border-[#404752]/70 px-3 py-4 text-[13px] leading-[18px] text-[#8a919e]" aria-busy="true">
+                    Đang tải tồn kho…
+                  </p>
+                ) : lowStockGroups.length === 0 ? (
                   <p className="rounded-lg border border-dashed border-[#404752]/70 px-3 py-4 text-[13px] leading-[18px] text-[#8a919e]">
                     Chưa có xe sẵn kho để theo dõi.
                   </p>
@@ -1168,8 +1235,15 @@ export default function Admin() {
           extra={
             <Space wrap>
               <Typography.Text type="secondary">
-                {loaded ? `${filteredOrders.length}/${orders.length} đơn hàng` : "Đang tải dữ liệu…"}
+                {loaded
+                  ? `${filteredOrders.length}/${orderTotal.toLocaleString("vi-VN")} đơn hàng đã tải`
+                  : "Đang tải dữ liệu…"}
               </Typography.Text>
+              {loaded && orders.length < orderTotal && (
+                <Button size="small" loading={loadingMoreOrders} onClick={() => void loadMoreOrders()}>
+                  Tải thêm {(orderTotal - orders.length).toLocaleString("vi-VN")} đơn
+                </Button>
+              )}
               {role === "ADMIN" ? (
                 <CsvDownloadButton path="/admin/reports/orders.csv" label="Xuất CSV toàn sàn" />
               ) : (
@@ -1194,7 +1268,7 @@ export default function Admin() {
                     )
                   }
                 >
-                  Xuất CSV
+                  Xuất CSV ({filteredOrders.length})
                 </Button>
               )}
             </Space>
@@ -1268,7 +1342,21 @@ export default function Admin() {
             <Typography.Paragraph style={{ marginBottom: 8 }}>
               Đại lý tiếp nhận: <strong>{allocOrder.dealer?.name ?? allocOrder.dealerId}</strong>
             </Typography.Paragraph>
-            {unitsForOrder(allocOrder).length === 0 ? (
+            {allocUnitsError ? (
+              <Alert
+                type="warning"
+                showIcon
+                title="Không tải được danh sách xe từ máy chủ, đang dùng bản tạm trên màn hình."
+                action={
+                  <Button size="small" onClick={() => void loadAllocUnits(allocOrder)}>
+                    Thử lại
+                  </Button>
+                }
+              />
+            ) : null}
+            {allocUnitsLoading ? (
+              <Typography.Paragraph type="secondary">Đang tải danh sách xe của đại lý…</Typography.Paragraph>
+            ) : allocableUnits(allocOrder).length === 0 ? (
               <Alert
                 type="warning"
                 showIcon
@@ -1281,7 +1369,9 @@ export default function Admin() {
                     value={allocUnitId}
                     onChange={(v) => setAllocUnitId(v)}
                     aria-label="Chọn xe vật lý để phân bổ"
-                    options={unitsForOrder(allocOrder).map((u) => ({
+                    showSearch
+                    optionFilterProp="label"
+                    options={allocableUnits(allocOrder).map((u) => ({
                       label: `${u.model?.name ?? "Xe"} ${u.trim?.name ?? ""} · ${u.vin ?? `Xe-${u.id.slice(-6)}`} · ${statusLabelVi(u.status)}`,
                       value: u.id,
                     }))}

@@ -8,7 +8,7 @@ import { apiErrorMessageVi } from "@/lib/api-error-vi";
 import { getDisplayColorName, getDisplayVehicleName, isShowroomVehicle } from "@/lib/car-assets";
 import { detailTurntableImage } from "@/lib/storefront-ui";
 import { buildConfiguratorQuery, parseConfiguratorLink } from "@/lib/configurator-share";
-import { formatVND } from "@/lib/formatters";
+import { formatVND, toBigIntOrZero } from "@/lib/formatters";
 import { getSketchfabEmbed } from "@/lib/vehicle-embeds";
 import {
   BatteryRentalPicker,
@@ -235,11 +235,11 @@ export default function Configurator({
     );
   }
 
-  const basePrice = currentTrim ? BigInt(currentTrim.basePriceVnd) : 0n;
-  const colorSurcharge = currentColor ? BigInt(currentColor.surchargeVnd) : 0n;
+  const basePrice = currentTrim ? toBigIntOrZero(currentTrim.basePriceVnd) : 0n;
+  const colorSurcharge = currentColor ? toBigIntOrZero(currentColor.surchargeVnd) : 0n;
   const optionsSurcharge = (currentTrim?.options || [])
     .filter((o) => selectedOptionIds.includes(o.id))
-    .reduce((sum, o) => sum + BigInt(o.priceVnd), 0n);
+    .reduce((sum, o) => sum + toBigIntOrZero(o.priceVnd), 0n);
 
   const vehicleBeforeBatteryDeduction = basePrice + colorSurcharge + optionsSurcharge;
   const rentalSelectionActive =
@@ -302,6 +302,12 @@ export default function Configurator({
     copyTimerRef.current = window.setTimeout(() => setCopyState("idle"), 2200);
   }
 
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+    };
+  }, []);
+
   async function handleCreateQuoteAndProceed() {
     if (!selectedTrimId) return;
     setQuoting(true);
@@ -314,6 +320,7 @@ export default function Configurator({
         // Carry the configuration through the login round-trip.
         const query = currentShareQuery();
         const next = `/configurator${query ? `?${query}` : ""}`;
+        setQuoting(false);
         router.push(`/login?next=${encodeURIComponent(next)}`);
         return;
       }
@@ -344,7 +351,7 @@ export default function Configurator({
           trimName: currentTrim?.name,
           colorName: getDisplayColorName(currentColor?.name),
           totalVnd: quoteRes.totalVnd,
-          depositVnd: String((BigInt(quoteRes.totalVnd) * 10n) / 100n),
+          depositVnd: String((toBigIntOrZero(quoteRes.totalVnd) * 10n) / 100n),
           slug: selectedVehicle?.slug,
           trimId: selectedTrimId,
           colorHex: currentColor?.hex,

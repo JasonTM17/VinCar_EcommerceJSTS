@@ -8,19 +8,37 @@ import { VehiclePromotions, type VehiclePromotion } from "@/components/vehicles/
 import { JsonLd } from "@/components/seo/JsonLd";
 import { getCarImage, getDisplayVehicleName, getHeroImage, getRealGalleryViews } from "@/lib/car-assets";
 import { schemaPrice } from "@/lib/commerce";
+import { formatVND, toBigIntOrNull } from "@/lib/formatters";
 import {
   absoluteUrl,
   breadcrumbJsonLd as buildBreadcrumbJsonLd,
   vehicleProductJsonLd,
 } from "@/lib/seo";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 60;
 
 const SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000").replace(/\/+$/, "");
 
+function trimHighlights(vehicle: Vehicle): { lowestPriceVnd: string | null; maxRangeKm: number } {
+  let lowestPrice: bigint | null = null;
+  let lowestPriceRaw: string | null = null;
+  let maxRangeKm = 0;
+  for (const trim of vehicle.trims) {
+    const parsed = toBigIntOrNull(trim.basePriceVnd);
+    if (parsed !== null && (lowestPrice === null || parsed < lowestPrice)) {
+      lowestPrice = parsed;
+      lowestPriceRaw = trim.basePriceVnd;
+    }
+    if (trim.rangeKm > maxRangeKm) maxRangeKm = trim.rangeKm;
+  }
+  return { lowestPriceVnd: lowestPriceRaw, maxRangeKm: maxRangeKm || 400 };
+}
+
 // generateMetadata and the page render share one request-scoped vehicle fetch.
 // React cache does not share data between visitors or retain it across requests.
-const getVehicle = cache(async (slug: string) => apiFetch<Vehicle>(`/vehicles/${slug}`));
+const getVehicle = cache(async (slug: string) =>
+  apiFetch<Vehicle>(`/vehicles/${slug}`, { next: { revalidate: 60 } }),
+);
 
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
   const { slug } = await params;
@@ -28,11 +46,11 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
   try {
     const vehicle = await getVehicle(slug);
     const displayName = getDisplayVehicleName(vehicle.slug, vehicle.name);
-    const baseTrim = vehicle.trims[0];
-    const priceText = baseTrim
-      ? `giá từ ${Number(baseTrim.basePriceVnd).toLocaleString("vi-VN")} ₫`
+    const { lowestPriceVnd, maxRangeKm } = trimHighlights(vehicle);
+    const priceText = lowestPriceVnd
+      ? `giá từ ${formatVND(lowestPriceVnd)}`
       : "ưu đãi chuyển đổi xanh";
-    const description = `${displayName} (${vehicle.category} ${vehicle.seats} chỗ), ${priceText}, tầm di chuyển đến ${baseTrim?.rangeKm ?? 400} km/lần sạc. Đặt cọc trực tuyến hoặc đăng ký lái thử tại Lạc Việt EV.`;
+    const description = `${displayName} (${vehicle.category} ${vehicle.seats} chỗ), ${priceText}, tầm di chuyển đến ${maxRangeKm} km/lần sạc. Đặt cọc trực tuyến hoặc đăng ký lái thử tại Lạc Việt EV.`;
     const heroImage = getHeroImage(vehicle.slug)?.src;
     // Social crawlers prefer opaque JPGs over the transparent webp cutouts:
     // prefer a real gallery photo, then the hero cutout, then the API-provided
@@ -110,7 +128,9 @@ export default async function Detail({ params }: { params: Promise<{ slug: strin
   // Active promotions for this model; a failed fetch must not break the page.
   let promotions: VehiclePromotion[] = [];
   try {
-    const rows = await apiFetch<VehiclePromotion[]>(`/promotions?modelId=${vehicle.id}`);
+    const rows = await apiFetch<VehiclePromotion[]>(`/promotions?modelId=${vehicle.id}`, {
+      next: { revalidate: 60 },
+    });
     promotions = Array.isArray(rows) ? rows : [];
   } catch {
     promotions = [];
@@ -118,11 +138,11 @@ export default async function Detail({ params }: { params: Promise<{ slug: strin
 
   const displayName = getDisplayVehicleName(vehicle.slug, vehicle.name);
   const heroImage = vehicle.heroImage || vehicle.cardImage || getHeroImage(vehicle.slug)?.src;
-  const baseTrim = vehicle.trims[0];
-  const offerPrice = schemaPrice(baseTrim?.basePriceVnd);
+  const { lowestPriceVnd, maxRangeKm } = trimHighlights(vehicle);
+  const offerPrice = schemaPrice(lowestPriceVnd ?? undefined);
   const galleryImages = (vehicle.gallery ?? []).map((image) => image.src);
   const realGalleryImages = (getRealGalleryViews(vehicle.slug) ?? []).map((image) => image.src);
-  const productDescription = `${displayName} là mẫu xe điện ${vehicle.category} ${vehicle.seats} chỗ của Lạc Việt EV, tầm di chuyển đến ${baseTrim?.rangeKm ?? 400} km mỗi lần sạc.`;
+  const productDescription = `${displayName} là mẫu xe điện ${vehicle.category} ${vehicle.seats} chỗ của Lạc Việt EV, tầm di chuyển đến ${maxRangeKm} km mỗi lần sạc.`;
   const productJsonLd = vehicleProductJsonLd(
     {
       name: displayName,

@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Alert, App, Button, Card, Popconfirm, Segmented, Space, Table, Typography } from "antd";
+import { Alert, App, Button, Card, Form, Input, Modal, Popconfirm, Segmented, Space, Table, Typography } from "antd";
 import type { TableProps } from "antd";
 import { apiFetch } from "@/lib/api";
 import { apiErrorMessageVi } from "@/lib/api-error-vi";
@@ -51,6 +51,146 @@ function formatDateTimeVi(iso: string) {
   return Number.isNaN(date.getTime()) ? "—" : DATE_TIME_FORMATTER.format(date);
 }
 
+type AspectInsight = {
+  key: string;
+  label: string;
+  mentions: number;
+  share: number;
+  positive: number;
+  neutral: number;
+  negative: number;
+  averageRating: number;
+  tone: "strength" | "friction" | "mixed";
+  psychology: string;
+};
+
+type PsychologyModel = {
+  id: string;
+  name: string;
+  slug: string;
+  category: string | null;
+  count: number;
+  averageRating: number;
+  distribution: Record<string, number>;
+  aspects: AspectInsight[];
+  strengths: AspectInsight[];
+  frictions: AspectInsight[];
+  quotes: Array<{ rating: number; text: string }>;
+  digestParagraphs: string[];
+};
+
+type PsychologyReport = {
+  generatedAt: string;
+  reviewCap: number;
+  truncated: boolean;
+  totals: { models: number; reviews: number; averageRating: number; distribution: Record<string, number> };
+  models: PsychologyModel[];
+};
+
+const ratingText = (value: number) => `${value.toLocaleString("vi-VN", { maximumFractionDigits: 2 })}/5`;
+const aspectText = (items: AspectInsight[]) =>
+  items.length === 0 ? "—" : items.slice(0, 3).map((item) => item.label).join(" · ");
+
+/**
+ * Read-only psychology read-out over the same analysis the RAG assistant cites,
+ * so an admin never has to curl the endpoint to talk about buyer sentiment.
+ */
+function ReviewPsychologyCard() {
+  const [report, setReport] = useState<PsychologyReport | null>(null);
+  const [error, setError] = useState("");
+  const [loaded, setLoaded] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    apiFetch<PsychologyReport>("/admin/reviews/psychology", { token: token() })
+      .then((result) => {
+        if (!cancelled) setReport(result);
+      })
+      .catch((e) => {
+        if (!cancelled) setError(apiErrorMessageVi(e));
+      })
+      .finally(() => {
+        if (!cancelled) setLoaded(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const columns: TableProps<PsychologyModel>["columns"] = [
+    {
+      title: "Mẫu xe",
+      dataIndex: "name",
+      render: (value: string) => <span className="font-semibold">{value}</span>,
+    },
+    { title: "Đánh giá", dataIndex: "count", align: "right", width: 96, render: (value: number) => value.toLocaleString("vi-VN") },
+    { title: "Điểm TB", dataIndex: "averageRating", align: "right", width: 96, render: (value: number) => ratingText(value) },
+    { title: "Điểm mạnh", render: (_, row) => <span className="text-xs">{aspectText(row.strengths)}</span> },
+    { title: "Điểm cần cải thiện", render: (_, row) => <span className="text-xs">{aspectText(row.frictions)}</span> },
+  ];
+
+  return (
+    <Card
+      title="Tâm lý khách hàng"
+      styles={{ body: { paddingTop: 12 } }}
+      extra={
+        <Typography.Text type="secondary">
+          {report
+            ? `${report.totals.reviews.toLocaleString("vi-VN")} đánh giá · ${ratingText(report.totals.averageRating)}`
+            : loaded
+              ? "—"
+              : "Đang tải dữ liệu…"}
+        </Typography.Text>
+      }
+    >
+      {error ? (
+        <Alert type="error" showIcon title={error} />
+      ) : report ? (
+        <Space orientation="vertical" size={12} style={{ width: "100%" }}>
+          {report.truncated && (
+            <Alert
+              type="warning"
+              showIcon
+              title="Báo cáo chỉ tính trên một phần đánh giá"
+              description={`Có hơn ${report.reviewCap.toLocaleString("vi-VN")} đánh giá đã xuất bản; phân tích giữ các đánh giá mới nhất, nên mẫu xe chỉ có đánh giá cũ có thể không xuất hiện.`}
+            />
+          )}
+          <Table<PsychologyModel>
+            rowKey="id"
+            size="small"
+            loading={!loaded}
+            dataSource={report.models}
+            columns={columns}
+            pagination={{ pageSize: 8, hideOnSinglePage: true }}
+            scroll={{ x: 860 }}
+            locale={{ emptyText: <TableEmpty title="Chưa có đánh giá đã xuất bản" hint="Duyệt đánh giá ở bảng bên dưới để phân tích tâm lý khách hàng." /> }}
+            expandable={{
+              expandedRowRender: (row) => (
+                <div className="space-y-3 text-sm">
+                  {row.digestParagraphs.slice(0, 3).map((paragraph, index) => (
+                    <p key={index} className="text-xs leading-5 text-[#c0c7d4]">
+                      {paragraph}
+                    </p>
+                  ))}
+                  {row.quotes.length > 0 && (
+                    <div className="space-y-2">
+                      {row.quotes.slice(0, 3).map((quote, index) => (
+                        <blockquote key={index} className="border-l-2 border-[#3b9dff]/40 pl-3 text-xs italic leading-5 text-[#c0c7d4]">
+                          “{quote.text}” — {quote.rating}/5
+                        </blockquote>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              ),
+            }}
+          />
+        </Space>
+      ) : null}
+    </Card>
+  );
+}
+
 export default function AdminReviewsPage() {
   const { message } = App.useApp();
   const [rows, setRows] = useState<AdminReviewRow[]>([]);
@@ -61,6 +201,8 @@ export default function AdminReviewsPage() {
   const [error, setError] = useState("");
   const [actionError, setActionError] = useState("");
   const [busyId, setBusyId] = useState("");
+  const [hideRow, setHideRow] = useState<AdminReviewRow | null>(null);
+  const [hideReason, setHideReason] = useState("");
 
   const load = useCallback(
     async (targetPage: number, status: string) => {
@@ -91,7 +233,7 @@ export default function AdminReviewsPage() {
     void load(page, statusFilter);
   }, [load, page, statusFilter]);
 
-  async function moderate(row: AdminReviewRow, action: "hide" | "publish") {
+  async function moderate(row: AdminReviewRow, action: "hide" | "publish", reason?: string) {
     if (busyId) return;
     setBusyId(row.id);
     setActionError("");
@@ -99,10 +241,14 @@ export default function AdminReviewsPage() {
       await apiFetch(`/admin/reviews/${row.id}/${action}`, {
         method: "PATCH",
         token: token(),
-        // Không có payload — endpoint chỉ đổi trạng thái kiểm duyệt.
-        body: JSON.stringify({}),
+        // Hiding is only accepted with an operator reason: the author is told why.
+        body: JSON.stringify(action === "hide" ? { reason: (reason ?? "").trim() } : {}),
       });
       void message.success(action === "hide" ? "Đã ẩn đánh giá." : "Đã xuất bản lại đánh giá.");
+      if (action === "hide") {
+        setHideRow(null);
+        setHideReason("");
+      }
       await load(page, statusFilter);
     } catch (e) {
       setActionError(reviewMutationErrorMessageVi(e));
@@ -161,18 +307,18 @@ export default function AdminReviewsPage() {
       width: 128,
       render: (_, row) =>
         row.status === "PUBLISHED" ? (
-          <Popconfirm
-            title="Ẩn đánh giá này?"
-            description="Đánh giá sẽ không còn hiển thị trên cửa hàng."
-            okText="Ẩn"
-            cancelText="Hủy"
-            okButtonProps={{ danger: true }}
-            onConfirm={() => void moderate(row, "hide")}
+          <Button
+            size="small"
+            danger
+            loading={busyId === row.id}
+            disabled={busyId !== "" && busyId !== row.id}
+            onClick={() => {
+              setHideRow(row);
+              setHideReason("");
+            }}
           >
-            <Button size="small" danger loading={busyId === row.id} disabled={busyId !== "" && busyId !== row.id}>
-              Ẩn
-            </Button>
-          </Popconfirm>
+            Ẩn
+          </Button>
         ) : (
           <Popconfirm
             title="Xuất bản lại đánh giá này?"
@@ -190,7 +336,9 @@ export default function AdminReviewsPage() {
   ];
 
   return (
-    <Card
+    <div className="space-y-6">
+      <ReviewPsychologyCard />
+      <Card
       title="Kiểm duyệt đánh giá"
       styles={{ body: { paddingTop: 12 } }}
       extra={
@@ -267,5 +415,33 @@ export default function AdminReviewsPage() {
         }}
       />
     </Card>
+
+      <Modal
+        open={!!hideRow}
+        title="Ẩn đánh giá"
+        okText="Ẩn đánh giá"
+        cancelText="Giữ nguyên"
+        okButtonProps={{ danger: true, disabled: hideReason.trim().length < 3 }}
+        confirmLoading={!!busyId}
+        onOk={() => hideRow && void moderate(hideRow, "hide", hideReason)}
+        onCancel={() => {
+          setHideRow(null);
+          setHideReason("");
+        }}
+      >
+        <Form layout="vertical">
+          <Form.Item label="Lý do ẩn" style={{ marginBottom: 0 }} extra="Lý do này được lưu vào nhật ký và gửi tới người viết đánh giá.">
+            <Input.TextArea
+              aria-label="Lý do ẩn đánh giá"
+              rows={3}
+              maxLength={200}
+              value={hideReason}
+              placeholder="Vd: Chứa nội dung quảng cáo"
+              onChange={(event) => setHideReason(event.target.value)}
+            />
+          </Form.Item>
+        </Form>
+      </Modal>
+    </div>
   );
 }

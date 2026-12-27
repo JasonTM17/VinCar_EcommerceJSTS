@@ -127,12 +127,12 @@ export default async function Dealers({
         <div className="py-16 text-center bg-white rounded-3xl border border-red-200">
           <Store className="w-12 h-12 mx-auto text-red-300" />
           <p className="mt-2 text-sm font-semibold text-slate-700">Không tải được dữ liệu, vui lòng thử lại.</p>
-          <Link
+          <a
             href={retryHref}
             className="mt-4 inline-block rounded-full bg-slate-950 hover:bg-[#0066CC] px-6 py-2.5 text-xs font-semibold text-white shadow-sm transition-colors"
           >
             Thử lại
-          </Link>
+          </a>
         </div>
       ) : (
         filteredDealers.length === 0 && (

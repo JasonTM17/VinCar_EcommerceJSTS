@@ -79,12 +79,12 @@ export default async function AccessoriesPage({
           <div role="alert" className="mt-8 rounded-3xl border border-red-200 bg-white py-20 text-center">
             <CarFront aria-hidden="true" className="mx-auto h-10 w-10 text-red-300" />
             <p className="mt-3 text-sm font-semibold text-slate-700">Không tải được danh mục phụ kiện, vui lòng thử lại.</p>
-            <Link
+            <a
               href={retryHref}
               className="mt-5 inline-flex min-h-11 items-center rounded-full bg-slate-950 px-6 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-[#0066CC] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-2"
             >
               Thử lại
-            </Link>
+            </a>
           </div>
         ) : visibleGroups.length === 0 ? (
           <div className="mt-8 rounded-3xl border border-slate-200 bg-white py-20 text-center">

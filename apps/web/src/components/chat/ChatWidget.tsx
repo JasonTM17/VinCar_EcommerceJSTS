@@ -39,6 +39,19 @@ export function ChatWidget() {
 
   useEffect(() => {
     setSessionId(window.localStorage.getItem(SESSION_KEY));
+    const syncAuthSession = () => {
+      const nextSession = window.localStorage.getItem(SESSION_KEY);
+      historyAbortRef.current?.abort();
+      loadedSessionRef.current = null;
+      setSessionId(nextSession);
+      if (!nextSession) {
+        setMessages([WELCOME]);
+        setError("");
+        setConfirmDelete(false);
+      }
+    };
+    window.addEventListener("lacviet-auth-changed", syncAuthSession);
+    return () => window.removeEventListener("lacviet-auth-changed", syncAuthSession);
   }, []);
 
   useEffect(() => {

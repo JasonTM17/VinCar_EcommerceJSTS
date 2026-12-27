@@ -170,13 +170,13 @@ export default function AdminSeoAuditPage() {
           SEO &amp; nội dung
         </Typography.Title>
         <Space wrap>
-          <Button href="/sitemap.xml" target="_blank">
+          <Button href="/sitemap.xml" target="_blank" rel="noopener noreferrer">
             Sitemap
           </Button>
-          <Button href="/robots.txt" target="_blank">
+          <Button href="/robots.txt" target="_blank" rel="noopener noreferrer">
             Robots
           </Button>
-          <Button href="/cms" target="_blank">
+          <Button href="/cms" target="_blank" rel="noopener noreferrer">
             Hub nội dung
           </Button>
         </Space>

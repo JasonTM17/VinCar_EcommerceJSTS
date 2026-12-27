@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Alert, App, Button, Card, DatePicker, Form, Input, Modal, Popconfirm, Select, Space, Table, Typography } from "antd";
 import type { DatePickerProps, TableProps } from "antd";
+import dayjs from "dayjs";
 import { PlusOutlined } from "@ant-design/icons";
 import { apiFetch } from "@/lib/api";
 import { apiErrorMessageVi } from "@/lib/api-error-vi";
@@ -279,8 +280,13 @@ export default function AdminMarketing() {
   const [busy, setBusy] = useState(false);
   const [busyId, setBusyId] = useState("");
   const [loaded, setLoaded] = useState(false);
+  const [failedSections, setFailedSections] = useState<string[]>([]);
   const [showCampaignForm, setShowCampaignForm] = useState(false);
   const [showCouponForm, setShowCouponForm] = useState(false);
+  const [editCampaign, setEditCampaign] = useState<Campaign | null>(null);
+  const [eBudget, setEBudget] = useState("");
+  const [eStartsAt, setEStartsAt] = useState<PickerValue | null>(null);
+  const [eEndsAt, setEEndsAt] = useState<PickerValue | null>(null);
 
   const [cCode, setCCode] = useState("");
   const [cName, setCName] = useState("");
@@ -339,28 +345,41 @@ export default function AdminMarketing() {
 
   const load = useCallback(async () => {
     setError("");
-    try {
-      const auth = { token: token() };
-      const [o, c, p, s, b] = await Promise.all([
-        apiFetch<MarketingOverview>("/admin/marketing/overview", auth),
-        apiFetch<Campaign[]>("/admin/campaigns", auth),
-        apiFetch<Coupon[]>("/admin/coupons", auth),
-        apiFetch<Subscriber[]>("/admin/newsletter/subscribers", auth),
-        apiFetch<BannerRow[]>("/admin/banners", auth),
-      ]);
-      setOverview(o);
-      setCampaigns(Array.isArray(c) ? c : []);
-      setCoupons(Array.isArray(p) ? p : []);
-      setSubscribers(Array.isArray(s) ? s : []);
-      setBanners(Array.isArray(b) ? b : []);
+    const auth = { token: token() };
+    // Năm nguồn dữ liệu độc lập: một API lỗi không được kéo cả trang về trạng
+    // thái "chưa có dữ liệu" — bảng của nguồn đó báo lỗi, các bảng khác vẫn dùng được.
+    const results = await Promise.allSettled([
+      apiFetch<MarketingOverview>("/admin/marketing/overview", auth),
+      apiFetch<Campaign[]>("/admin/campaigns", auth),
+      apiFetch<Coupon[]>("/admin/coupons", auth),
+      apiFetch<Subscriber[]>("/admin/newsletter/subscribers", auth),
+      apiFetch<BannerRow[]>("/admin/banners", auth),
+    ]);
+    const failures: string[] = [];
+    function settled<T>(result: (typeof results)[number], label: string): T | null {
+      if (result.status === "fulfilled") return result.value as T;
+      failures.push(label);
+      return null;
+    }
+    const overviewResult = settled<MarketingOverview>(results[0], "tổng quan");
+    const campaignResult = settled<Campaign[]>(results[1], "chiến dịch");
+    const couponResult = settled<Coupon[]>(results[2], "mã giảm giá");
+    const subscriberResult = settled<Subscriber[]>(results[3], "bản tin");
+    const bannerResult = settled<BannerRow[]>(results[4], "biểu ngữ");
+
+    if (overviewResult) setOverview(overviewResult);
+    if (campaignResult) setCampaigns(Array.isArray(campaignResult) ? campaignResult : []);
+    if (couponResult) setCoupons(Array.isArray(couponResult) ? couponResult : []);
+    if (subscriberResult) setSubscribers(Array.isArray(subscriberResult) ? subscriberResult : []);
+    if (bannerResult) setBanners(Array.isArray(bannerResult) ? bannerResult : []);
+    if (failures.length === 0) {
       setCampaignDetails({});
       setStatsErrors({});
       setExpandedCampaignId(null);
-    } catch (e) {
-      setError(apiErrorMessageVi(e));
-    } finally {
-      setLoaded(true);
     }
+    setFailedSections(failures);
+    if (failures.length > 0) setError(`Không tải được: ${failures.join(", ")}.`);
+    setLoaded(true);
   }, []);
 
   useEffect(() => {
@@ -413,6 +432,50 @@ export default function AdminMarketing() {
       setCStartsAt(null);
       setCEndsAt(null);
       setShowCampaignForm(false);
+      await load();
+    } catch (e) {
+      setError(apiErrorMessageVi(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function openCampaignEdit(row: Campaign) {
+    setEditCampaign(row);
+    setEBudget(String(row.budgetVnd ?? "0"));
+    setEStartsAt(dayjs(row.startsAt) as PickerValue);
+    setEEndsAt(dayjs(row.endsAt) as PickerValue);
+  }
+
+  async function saveCampaignEdit() {
+    if (!editCampaign) return;
+    const budget = Number(eBudget);
+    if (!Number.isFinite(budget) || budget < 0) {
+      setError("Ngân sách chiến dịch không hợp lệ.");
+      return;
+    }
+    if (!eStartsAt || !eEndsAt) {
+      setError("Vui lòng chọn thời gian bắt đầu và kết thúc.");
+      return;
+    }
+    if (eStartsAt.valueOf() >= eEndsAt.valueOf()) {
+      setError("Thời điểm kết thúc phải sau thời điểm bắt đầu.");
+      return;
+    }
+    setBusy(true);
+    setError("");
+    try {
+      await apiFetch(`/admin/campaigns/${editCampaign.id}`, {
+        method: "PATCH",
+        token: token(),
+        body: JSON.stringify({
+          budgetVnd: String(Math.round(budget)),
+          startsAt: eStartsAt.toISOString(),
+          endsAt: eEndsAt.toISOString(),
+        }),
+      });
+      setNotice(`Đã cập nhật chiến dịch ${editCampaign.code}.`);
+      setEditCampaign(null);
       await load();
     } catch (e) {
       setError(apiErrorMessageVi(e));
@@ -681,6 +744,16 @@ export default function AdminMarketing() {
       ]
     : [];
 
+  const sectionFailed = (section: string) => failedSections.includes(section);
+
+  /** Empty state honest: nguồn dữ liệu lỗi thì báo lỗi, không giả vờ "chưa có". */
+  const emptyFor = (section: string, title: string, hint: string) =>
+    sectionFailed(section) ? (
+      <TableEmpty title="Không tải được dữ liệu" hint="Nhấn “Thử lại” ở thông báo phía trên." />
+    ) : (
+      <TableEmpty title={title} hint={hint} />
+    );
+
   const campaignColumns: TableProps<Campaign>["columns"] = [
     {
       title: "Mã",
@@ -719,6 +792,9 @@ export default function AdminMarketing() {
                 Chạy
               </Button>
             )}
+            <Button size="small" onClick={() => openCampaignEdit(c)} disabled={busyId === c.id}>
+              Sửa kế hoạch
+            </Button>
             {(c.status === "RUNNING" || c.status === "PAUSED") && (
               <Popconfirm
                 title={`Đánh dấu hoàn thành chiến dịch ${c.code}?`}
@@ -899,7 +975,20 @@ export default function AdminMarketing() {
 
   return (
     <div className="space-y-6">
-      {error && <Alert type="error" showIcon title={error} />}
+      {error && (
+        <Alert
+          type="error"
+          showIcon
+          title={error}
+          action={
+            failedSections.length > 0 ? (
+              <Button size="small" onClick={() => void load()}>
+                Thử lại
+              </Button>
+            ) : undefined
+          }
+        />
+      )}
       <Typography.Title level={2} style={{ marginTop: 0, marginBottom: 0 }}>Vận hành tiếp thị</Typography.Title>
 
       {!loaded ? (
@@ -908,6 +997,8 @@ export default function AdminMarketing() {
             <KpiCard key={i} title="" value="" loading />
           ))}
         </section>
+      ) : sectionFailed("tổng quan") ? (
+        <Typography.Text type="secondary">Không tải được số liệu tổng quan.</Typography.Text>
       ) : (
         <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-6">
           {cards.map(([label, value]) => (
@@ -921,7 +1012,11 @@ export default function AdminMarketing() {
         extra={
           <Space wrap>
             <Typography.Text type="secondary">
-              {loaded ? `${campaigns.length} chiến dịch` : "Đang tải dữ liệu…"}
+              {loaded
+                ? sectionFailed("chiến dịch")
+                  ? "Không tải được danh sách"
+                  : `${campaigns.length} chiến dịch`
+                : "Đang tải dữ liệu…"}
             </Typography.Text>
             <Button type="primary" icon={<PlusOutlined />} onClick={() => setShowCampaignForm(true)}>
               Tạo mới
@@ -936,11 +1031,10 @@ export default function AdminMarketing() {
           pagination={{ pageSize: 10, hideOnSinglePage: true }}
           scroll={{ x: 1080 }}
           locale={{
-            emptyText: (
-              <TableEmpty
-                title="Chưa có chiến dịch"
-                hint="Nhấn “Tạo mới” ở góc trên bên phải để tạo chiến dịch tiếp thị đầu tiên."
-              />
+            emptyText: emptyFor(
+              "chiến dịch",
+              "Chưa có chiến dịch",
+              "Nhấn “Tạo mới” ở góc trên bên phải để tạo chiến dịch tiếp thị đầu tiên.",
             ),
           }}
           columns={campaignColumns}
@@ -1000,6 +1094,47 @@ export default function AdminMarketing() {
             </Form.Item>
           </Form>
         </Modal>
+        <Modal
+          open={editCampaign !== null}
+          title={editCampaign ? `Sửa kế hoạch ${editCampaign.code}` : "Sửa kế hoạch"}
+          okText="Lưu thay đổi"
+          cancelText="Hủy"
+          confirmLoading={busy}
+          onOk={() => void saveCampaignEdit()}
+          onCancel={() => setEditCampaign(null)}
+          width={640}
+        >
+          <Form layout="vertical" className="grid gap-x-6 sm:grid-cols-2">
+            <Form.Item label="Ngân sách (₫)" className="sm:col-span-2">
+              <Input
+                aria-label="Ngân sách chiến dịch cần sửa"
+                type="number"
+                min={0}
+                value={eBudget}
+                onChange={(e) => setEBudget(e.target.value)}
+                placeholder="50000000"
+              />
+            </Form.Item>
+            <Form.Item label="Bắt đầu">
+              <DatePicker
+                aria-label="Thời điểm bắt đầu chiến dịch cần sửa"
+                showTime
+                value={eStartsAt}
+                onChange={(value) => setEStartsAt(value)}
+                className="w-full"
+              />
+            </Form.Item>
+            <Form.Item label="Kết thúc">
+              <DatePicker
+                aria-label="Thời điểm kết thúc chiến dịch cần sửa"
+                showTime
+                value={eEndsAt}
+                onChange={(value) => setEEndsAt(value)}
+                className="w-full"
+              />
+            </Form.Item>
+          </Form>
+        </Modal>
       </Card>
 
       <Card
@@ -1049,11 +1184,10 @@ export default function AdminMarketing() {
             rowExpandable: () => true,
           }}
           locale={{
-            emptyText: (
-              <TableEmpty
-                title="Chưa có chiến dịch"
-                hint="Tạo chiến dịch ở bảng bên trên để xem phễu, hiệu suất chi tiêu và lượt dùng mã giảm giá chi tiết."
-              />
+            emptyText: emptyFor(
+              "chiến dịch",
+              "Chưa có chiến dịch",
+              "Tạo chiến dịch ở bảng bên trên để xem phễu, hiệu suất chi tiêu và lượt dùng mã giảm giá chi tiết.",
             ),
           }}
           columns={campaignStatsColumns}
@@ -1066,7 +1200,11 @@ export default function AdminMarketing() {
         extra={
           <Space wrap>
             <Typography.Text type="secondary">
-              {loaded ? `${coupons.length} mã giảm giá` : "Đang tải dữ liệu…"}
+              {loaded
+                ? sectionFailed("mã giảm giá")
+                  ? "Không tải được danh sách"
+                  : `${coupons.length} mã giảm giá`
+                : "Đang tải dữ liệu…"}
             </Typography.Text>
             <Button type="primary" icon={<PlusOutlined />} onClick={() => setShowCouponForm(true)}>
               Tạo mới
@@ -1081,11 +1219,10 @@ export default function AdminMarketing() {
           pagination={{ pageSize: 10, hideOnSinglePage: true }}
           scroll={{ x: 860 }}
           locale={{
-            emptyText: (
-              <TableEmpty
-                title="Chưa có mã giảm giá"
-                hint="Nhấn “Tạo mới” ở góc trên bên phải để tạo mã giảm giá đầu tiên."
-              />
+            emptyText: emptyFor(
+              "mã giảm giá",
+              "Chưa có mã giảm giá",
+              "Nhấn “Tạo mới” ở góc trên bên phải để tạo mã giảm giá đầu tiên.",
             ),
           }}
           columns={couponColumns}
@@ -1190,7 +1327,9 @@ export default function AdminMarketing() {
           <Space wrap>
             <Typography.Text type="secondary">
               {loaded
-                ? `${overview?.newsletter?.subscribers ?? 0} người đăng ký · ${filteredSubscribers.length}/${subscribers.length} bản ghi`
+                ? sectionFailed("tổng quan")
+                  ? "Không tải được số liệu tổng quan"
+                  : `${overview?.newsletter?.subscribers ?? 0} người đăng ký · ${filteredSubscribers.length}/${subscribers.length} bản ghi`
                 : "Đang tải dữ liệu…"}
             </Typography.Text>
             <Select
@@ -1214,7 +1353,9 @@ export default function AdminMarketing() {
           pagination={{ pageSize: 10, hideOnSinglePage: true }}
           scroll={{ x: 820 }}
           locale={{
-            emptyText: (
+            emptyText: sectionFailed("bản tin") ? (
+              <TableEmpty title="Không tải được dữ liệu" hint="Nhấn “Thử lại” ở thông báo phía trên." />
+            ) : (
               <TableEmpty
                 title={subscriberFilter === "ALL" ? "Chưa có người đăng ký" : "Không có bản ghi phù hợp"}
                 hint={
@@ -1234,7 +1375,13 @@ export default function AdminMarketing() {
         title="Biểu ngữ cửa hàng"
         extra={
           <Space wrap>
-            <Typography.Text type="secondary">{loaded ? `${banners.length} biểu ngữ` : "Đang tải dữ liệu…"}</Typography.Text>
+            <Typography.Text type="secondary">
+              {loaded
+                ? sectionFailed("biểu ngữ")
+                  ? "Không tải được danh sách"
+                  : `${banners.length} biểu ngữ`
+                : "Đang tải dữ liệu…"}
+            </Typography.Text>
             <Button type="primary" icon={<PlusOutlined />} onClick={() => openBanner()}>
               Tạo biểu ngữ
             </Button>
@@ -1248,7 +1395,11 @@ export default function AdminMarketing() {
           pagination={{ pageSize: 10, hideOnSinglePage: true }}
           scroll={{ x: 880 }}
           locale={{
-            emptyText: <TableEmpty title="Chưa có biểu ngữ" hint="Nhấn “Tạo biểu ngữ” để thêm biểu ngữ lên cửa hàng." />,
+            emptyText: emptyFor(
+              "biểu ngữ",
+              "Chưa có biểu ngữ",
+              "Nhấn “Tạo biểu ngữ” để thêm biểu ngữ lên cửa hàng.",
+            ),
           }}
           dataSource={banners}
           columns={[

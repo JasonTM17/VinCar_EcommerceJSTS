@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Alert, App, Button, Card, Popconfirm, Select, Space, Table, Typography } from "antd";
+import { Alert, App, Button, Card, Form, Input, Modal, Popconfirm, Select, Space, Table, Typography } from "antd";
 import { ReloadOutlined } from "@ant-design/icons";
 import { apiFetch } from "@/lib/api";
 import { apiErrorMessageVi } from "@/lib/api-error-vi";
@@ -88,7 +88,7 @@ type ServiceOpsOverview = {
   limits: { overdue: number; upcoming: number; upcomingWindowDays: number };
 };
 
-type ServiceOpsAllowedAction = "confirm" | "start" | "complete";
+type ServiceOpsAllowedAction = "confirm" | "start" | "complete" | "cancel";
 
 type ServiceBookingRow = {
   id: string;
@@ -155,6 +155,12 @@ const ACTION_META: Record<ServiceOpsAllowedAction, { label: string; confirmTitle
     label: "Hoàn tất",
     confirmTitle: "Xác nhận đã hoàn tất bảo dưỡng xe này?",
     success: "Đã hoàn tất bảo dưỡng.",
+  },
+  // Cancellation asks for a reason in its own dialog, so it has no one-click copy.
+  cancel: {
+    label: "Huỷ lịch",
+    confirmTitle: "Huỷ lịch bảo dưỡng này?",
+    success: "Đã huỷ lịch bảo dưỡng.",
   },
 };
 
@@ -225,6 +231,8 @@ export default function AdminServiceOpsPage() {
   const [bookingsError, setBookingsError] = useState("");
   const [actionError, setActionError] = useState("");
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [cancelRow, setCancelRow] = useState<ServiceBookingRow | null>(null);
+  const [cancelReason, setCancelReason] = useState("");
   const [refreshKey, setRefreshKey] = useState(0);
 
   const [days, setDays] = useState("30");
@@ -289,7 +297,7 @@ export default function AdminServiceOpsPage() {
     setRefreshKey((key) => key + 1);
   }
 
-  async function act(row: ServiceBookingRow, action: ServiceOpsAllowedAction) {
+  async function act(row: ServiceBookingRow, action: Exclude<ServiceOpsAllowedAction, "cancel">) {
     const meta = ACTION_META[action];
     if (!meta) return;
     setBusyId(row.id);
@@ -297,6 +305,29 @@ export default function AdminServiceOpsPage() {
     try {
       await apiFetch(`/admin/service-bookings/${row.id}/${action}`, { method: "PATCH", token: token() });
       void message.success(meta.success);
+      reload();
+    } catch (e) {
+      const text = apiErrorMessageVi(e);
+      setActionError(text);
+      void message.error(text);
+      reload();
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function cancelBooking(row: ServiceBookingRow, reason: string) {
+    setBusyId(row.id);
+    setActionError("");
+    try {
+      await apiFetch(`/admin/service-bookings/${row.id}/cancel`, {
+        method: "PATCH",
+        token: token(),
+        body: JSON.stringify({ reason: reason.trim() }),
+      });
+      void message.success("Đã huỷ lịch bảo dưỡng.");
+      setCancelRow(null);
+      setCancelReason("");
       reload();
     } catch (e) {
       const text = apiErrorMessageVi(e);
@@ -885,6 +916,23 @@ export default function AdminServiceOpsPage() {
                     {row.allowedActions.map((action) => {
                       const meta = ACTION_META[action];
                       if (!meta) return null;
+                      // Cancellation collects an operator reason in its own dialog.
+                      if (action === "cancel") {
+                        return (
+                          <Button
+                            key={action}
+                            danger
+                            size="small"
+                            loading={busyId === row.id}
+                            onClick={() => {
+                              setCancelRow(row);
+                              setCancelReason("");
+                            }}
+                          >
+                            {meta.label}
+                          </Button>
+                        );
+                      }
                       return (
                         <Popconfirm
                           key={action}
@@ -906,6 +954,33 @@ export default function AdminServiceOpsPage() {
           ]}
         />
       </Card>
+
+      <Modal
+        open={!!cancelRow}
+        title={cancelRow ? `Huỷ lịch bảo dưỡng · ${cancelRow.vehiclePlate}` : "Huỷ lịch bảo dưỡng"}
+        okText="Huỷ lịch"
+        cancelText="Giữ lịch"
+        okButtonProps={{ danger: true, disabled: cancelReason.trim().length < 3 }}
+        confirmLoading={!!busyId}
+        onOk={() => cancelRow && void cancelBooking(cancelRow, cancelReason)}
+        onCancel={() => {
+          setCancelRow(null);
+          setCancelReason("");
+        }}
+      >
+        <Form layout="vertical">
+          <Form.Item label="Lý do huỷ" style={{ marginBottom: 0 }} extra="Khách hàng nhận được thông báo kèm lý do này.">
+            <Input.TextArea
+              aria-label="Lý do huỷ lịch bảo dưỡng"
+              rows={3}
+              maxLength={200}
+              value={cancelReason}
+              placeholder="Vd: Đại lý tạm đóng xưởng dịch vụ"
+              onChange={(event) => setCancelReason(event.target.value)}
+            />
+          </Form.Item>
+        </Form>
+      </Modal>
     </div>
   );
 }

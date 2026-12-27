@@ -73,6 +73,26 @@ export type BlobBytesResult =
  * buffers into memory, and a present content-length above the upload ceiling
  * flags `oversized` for the caller to reject.
  */
+/**
+ * Extracts the total blob byte size from either a 206 Content-Range header
+ * (`bytes 0-31/<total>`) or a 200 Content-Length header. On HTTP 206,
+ * Content-Length only reports the partial slice (e.g. 32 bytes), never the full blob.
+ */
+function parseTotalBlobSize(status: number, headers: { get(name: string): string | null }): number | null {
+  if (status === 206) {
+    const contentRange = headers.get("content-range");
+    const match = contentRange?.match(/\/(\d+)$/);
+    if (match) {
+      const total = Number(match[1]);
+      return Number.isFinite(total) ? total : null;
+    }
+  }
+  const contentLength = headers.get("content-length");
+  if (contentLength === null) return null;
+  const parsed = Number(contentLength);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
 export async function readBlobLeadingBytes(
   url: string,
   byteCount: number,
@@ -88,8 +108,8 @@ export async function readBlobLeadingBytes(
     });
     // 200 (range ignored) and 206 (partial) are both acceptable; nothing else is.
     if (res.status !== 200 && res.status !== 206) return { ok: false };
-    const contentLength = res.headers.get("content-length");
-    const oversized = contentLength !== null && Number(contentLength) > TRADE_IN_UPLOAD_MAX_FILE_BYTES;
+    const totalSize = parseTotalBlobSize(res.status, res.headers);
+    const oversized = totalSize !== null && totalSize > TRADE_IN_UPLOAD_MAX_FILE_BYTES;
     if (!res.body) return { ok: false };
     const reader = res.body.getReader();
     const chunks: Uint8Array[] = [];

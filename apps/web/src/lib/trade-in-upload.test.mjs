@@ -272,6 +272,31 @@ test("blob byte reader flags oversize from content-length and rejects odd status
   );
   assert.equal(atCeiling.oversized, false, "exactly 5 MiB is inside the ceiling");
 
+  const partialOversized = await server.readBlobLeadingBytes(
+    "https://example.com/x",
+    32,
+    stubFetch([
+      streamResponse(206, [new Uint8Array(32)], {
+        "content-length": "32",
+        "content-range": `bytes 0-31/${6 * 1024 * 1024}`,
+      }),
+    ]),
+  );
+  assert.equal(partialOversized.ok, true);
+  assert.equal(partialOversized.oversized, true, "HTTP 206 must use Content-Range total instead of slice Content-Length");
+
+  const partialOk = await server.readBlobLeadingBytes(
+    "https://example.com/x",
+    32,
+    stubFetch([
+      streamResponse(206, [new Uint8Array(32)], {
+        "content-length": "32",
+        "content-range": `bytes 0-31/${5 * 1024 * 1024}`,
+      }),
+    ]),
+  );
+  assert.equal(partialOk.oversized, false);
+
   for (const status of [301, 403, 404, 500]) {
     const result = await server.readBlobLeadingBytes("https://example.com/x", 32, stubFetch([streamResponse(status, [new Uint8Array(8)])]));
     assert.equal(result.ok, false, `status ${status} can never validate bytes`);

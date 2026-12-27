@@ -222,7 +222,7 @@ export function BatteryBreakEven({ className = "" }: { className?: string }) {
       </div>
 
       <p className="text-[11px] text-slate-500 mt-4 italic">
-        Dữ liệu lấy trực tiếp từ các gói pin ACTIVE trên API; phí thuê pin không nằm trong tổng chi phí lăn bánh một lần. Kết quả chỉ mang tính tham khảo.
+        Dữ liệu lấy trực tiếp từ các gói thuê pin đang áp dụng; phí thuê pin không nằm trong tổng chi phí lăn bánh một lần. Kết quả chỉ mang tính tham khảo.
       </p>
     </div>
   );

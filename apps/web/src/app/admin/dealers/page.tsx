@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Alert, App, Button, Card, Form, Input, Modal, Space, Table } from "antd";
+import { Alert, App, Button, Card, Form, Input, Modal, Popconfirm, Space, Table } from "antd";
 import { EditOutlined, PlusOutlined } from "@ant-design/icons";
 import { apiFetch } from "@/lib/api";
 import { apiErrorMessageVi } from "@/lib/api-error-vi";
@@ -195,9 +195,24 @@ export default function AdminDealersPage() {
                 <Button size="small" icon={<EditOutlined />} onClick={() => openEdit(dealer)}>
                   Sửa
                 </Button>
-                <Button size="small" onClick={() => void flipStatus(dealer)}>
-                  {dealer.status === "ACTIVE" ? "Tạm ngưng" : "Mở lại"}
-                </Button>
+                {dealer.status === "ACTIVE" ? (
+                  <Popconfirm
+                    title="Tạm ngưng showroom?"
+                    description="Showroom ngừng nhận đơn mới và xe tồn kho không còn hiển thị cho khách."
+                    okText="Tạm ngưng"
+                    cancelText="Hủy"
+                    okButtonProps={{ danger: true }}
+                    onConfirm={() => void flipStatus(dealer)}
+                  >
+                    <Button size="small" danger>
+                      Tạm ngưng
+                    </Button>
+                  </Popconfirm>
+                ) : (
+                  <Button size="small" onClick={() => void flipStatus(dealer)}>
+                    Mở lại
+                  </Button>
+                )}
               </Space>
             ),
           },

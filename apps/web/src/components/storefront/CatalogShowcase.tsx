@@ -24,7 +24,7 @@ const TABS: Array<{ id: ShowcaseTab; label: string }> = [
 ];
 
 export function CatalogShowcase() {
-  const { vehicles, openTool } = useStorefront();
+  const { vehicles, vehiclesStatus, openTool } = useStorefront();
   const [segment, setSegment] = useState<string | null>(null);
   const [tab, setTab] = useState<ShowcaseTab>("all");
   const [sort, setSort] = useState<ShowcaseSort>("featured");
@@ -190,7 +190,29 @@ export function CatalogShowcase() {
           )}
         </div>
 
-        {catalog.length > 0 && cards.length === 0 ? (
+        {vehiclesStatus === "loading" ? (
+          <div className="mt-8 grid gap-4 sm:grid-cols-2 xl:grid-cols-3" aria-label="Đang tải danh sách xe">
+            {[0, 1, 2, 3, 4, 5].map((i) => (
+              <div key={i} className="rounded-3xl border border-slate-200 bg-white p-4">
+                <div className="aspect-[16/9] w-full animate-pulse rounded-2xl bg-slate-100" />
+                <div className="mt-3 h-3 w-20 animate-pulse rounded bg-slate-100" />
+                <div className="mt-2 h-7 w-40 animate-pulse rounded bg-slate-100" />
+                <div className="mt-2 h-4 w-28 animate-pulse rounded bg-slate-100" />
+              </div>
+            ))}
+          </div>
+        ) : vehiclesStatus === "error" ? (
+          <div role="alert" className="mt-8 rounded-3xl border border-red-200 bg-white px-6 py-10 text-center">
+            <p className="font-semibold text-slate-950">Không tải được danh sách xe, vui lòng thử lại.</p>
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="mt-4 inline-flex min-h-11 items-center rounded-full bg-slate-950 px-5 text-xs font-semibold text-white hover:bg-[#0066CC]"
+            >
+              Tải lại
+            </button>
+          </div>
+        ) : catalog.length > 0 && cards.length === 0 ? (
           <div className="mt-8 rounded-3xl border border-dashed border-slate-300 bg-white px-6 py-10 text-center">
             <p className="font-semibold text-slate-950">Không có xe khớp</p>
             <button
@@ -319,7 +341,12 @@ export function CatalogShowcase() {
               <span key={card.slug} className="inline-flex items-center gap-2 rounded-full border border-slate-200 px-3 py-1 text-xs">
                 <span className="font-semibold">{card.name}</span>
                 <span className="text-slate-500">{card.priceLabel}</span>
-                <button type="button" aria-label={`Bỏ ${card.name} khỏi so sánh`} onClick={() => togglePick(card.slug)} className="font-bold text-slate-500">
+                <button
+                  type="button"
+                  aria-label={`Bỏ ${card.name} khỏi so sánh`}
+                  onClick={() => togglePick(card.slug)}
+                  className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-full font-bold text-slate-500 hover:bg-slate-100 hover:text-slate-900"
+                >
                   ×
                 </button>
               </span>
@@ -341,7 +368,7 @@ export function CatalogShowcase() {
 
 function priceMillions(priceVnd: string): number {
   if (!/^\d+$/.test(priceVnd)) return 0;
-  return Number(BigInt(priceVnd) / 1_000_000n);
+  return Number((BigInt(priceVnd) + 999_999n) / 1_000_000n);
 }
 
 function chip(active: boolean) {

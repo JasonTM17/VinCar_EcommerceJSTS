@@ -116,3 +116,16 @@ test("reduced motion disables global smooth scrolling", () => {
   const source = readSource("../app/globals.css");
   assert.match(source, /@media \(prefers-reduced-motion: reduce\)[\s\S]*html,\s*body\s*\{\s*scroll-behavior: auto;/);
 });
+
+test("vehicle listing and detail routes use ISR revalidate=60 with cached fetches", () => {
+  const listing = readSource("../app/(storefront)/vehicles/page.tsx");
+  assert.match(listing, /export const revalidate = 60;/);
+  assert.doesNotMatch(listing, /force-dynamic/);
+  assert.match(listing, /next:\s*\{\s*revalidate:\s*60\s*\}/);
+
+  const detail = readSource("../app/(storefront)/vehicles/[slug]/page.tsx");
+  assert.match(detail, /export const revalidate = 60;/);
+  assert.doesNotMatch(detail, /force-dynamic/);
+  assert.match(detail, /\/vehicles\/\$\{slug\}[\s\S]{0,80}next:\s*\{\s*revalidate:\s*60\s*\}/);
+  assert.match(detail, /\/promotions\?modelId=\$\{vehicle\.id\}[\s\S]{0,80}next:\s*\{\s*revalidate:\s*60\s*\}/);
+});

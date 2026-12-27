@@ -253,7 +253,14 @@ export default function AdminAuditPage() {
     <div className="space-y-4">
       <Card
         title="Nhật ký quản trị"
-        extra={<CsvDownloadButton path={csvPath} label="Tải CSV" />}
+        extra={
+          <Space size={8}>
+            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+              CSV tối đa 5.000 dòng theo bộ lọc
+            </Typography.Text>
+            <CsvDownloadButton path={csvPath} label="Tải CSV" />
+          </Space>
+        }
         styles={{ body: { paddingTop: 14 } }}
       >
         <Space wrap size="small" style={{ marginBottom: 12 }}>
