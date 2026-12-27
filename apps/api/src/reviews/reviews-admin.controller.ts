@@ -14,6 +14,12 @@ export class AdminReviewsController {
     return this.reviews.listForAdmin(user, query);
   }
 
+  /** Deep customer-psychology synthesis over published verified reviews. */
+  @Get('psychology')
+  psychology(@CurrentUser() user: AuthUser) {
+    return this.reviews.psychologyReport(user);
+  }
+
   @Patch(':id/hide')
   hide(@CurrentUser() user: AuthUser, @Param('id') id: string) {
     return this.reviews.hideForAdmin(user, id);

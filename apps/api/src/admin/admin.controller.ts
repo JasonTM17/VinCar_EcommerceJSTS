@@ -71,15 +71,22 @@ export class AdminController {
   }
 
   @Get('orders')
-  async orders(@CurrentUser() user: any) {
+  async orders(@CurrentUser() user: any, @Query('skip') skip?: string, @Query('take') take?: string) {
     this.requireAdmin(user);
     const scope = await this.dealerScope(user);
+    // Bounded pagination keeps the legacy 100-row default for the admin hub
+    // while letting audits and seeders walk the whole history in stable pages.
+    const parsedSkip = Number.parseInt(skip ?? '', 10);
+    const parsedTake = Number.parseInt(take ?? '', 10);
+    const safeSkip = Number.isSafeInteger(parsedSkip) && parsedSkip > 0 ? Math.min(parsedSkip, 20_000) : 0;
+    const safeTake = Number.isSafeInteger(parsedTake) && parsedTake > 0 ? Math.min(parsedTake, 200) : 100;
     return this.prisma.order.findMany({
       where: scope.scoped ? { dealerId: scope.dealerId } : {},
       // Never include the full user relation here: it carries passwordHash.
       include: { user: { select: { id: true, email: true, name: true, role: true } }, dealer: true, payments: true, refunds: true, quote: true, reservation: { include: { vehicleUnit: true } } },
-      orderBy: { createdAt: 'desc' },
-      take: 100,
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      skip: safeSkip,
+      take: safeTake,
     });
   }
 

@@ -109,14 +109,20 @@ dữ liệu showroom khác — demo phân quyền dealer-scope).
   `startCommand` vẫn chạy `prisma migrate deploy` mỗi lần deploy. Dữ liệu Render
   Postgres cũ (`lacviet-ev-db`, free tier hết hạn 2026-12-30) được giữ làm bản
   backup/rollback cho tới ngày đó — production không còn ghi vào đó.
-- Dữ liệu demo được seed **bổ sung** nhiều lần bằng hai script idempotent
-  (`pnpm seed:api`, `pnpm seed:orders`): chúng chỉ thêm bản ghi còn thiếu, không
-  xoá dữ liệu cũ. Mọi hàng đợi email (outbox) của dữ liệu seed đều đã đánh dấu
-  xử lý nên không phát sinh email thật.
+- Dữ liệu demo được seed **bổ sung** nhiều lần bằng ba script idempotent
+  (`pnpm seed:api`, `pnpm seed:orders`, `pnpm seed:reviews`): chúng chỉ thêm
+  bản ghi còn thiếu, không xoá dữ liệu cũ. Mọi hàng đợi email (outbox) của dữ
+  liệu seed đã đánh dấu xử lý nên không phát sinh email thật.
 - Thanh toán demo dùng mock gateway (`MOCK_PAYMENTS_ENABLED=true`) — không
   tiền thật, không có SDK/khoá riêng của VNPAY hay VietQR: nhãn provider
   vnpay/vietqr trong dữ liệu seed chỉ là lịch sử mô phỏng, mọi webhook đều
   đi qua `POST /api/v1/webhooks/payments/mock` (HMAC-SHA256, header `x-signature`).
 - Nếu cần reset lại dữ liệu demo: chạy lại `pnpm seed:api` + `pnpm seed:orders`
-  là đủ (cả hai hội tụ theo khoá tự nhiên, không nhân bản), hoặc khôi phục bản
-  backup trước seed.
+  + `pnpm seed:reviews` là đủ (cả ba hội tụ theo khoá tự nhiên, không nhân bản),
+  hoặc khôi phục bản backup trước seed.
+- **Phân tích tâm lý khách hàng**: `GET /admin/reviews/psychology` tổng hợp
+  đánh giá đã mua theo từng mẫu xe (điểm trung bình, phân bố sao, tỷ lệ
+  tích cực/tiêu cực theo từng mối quan tâm, trích dẫn ẩn danh). Cùng nội dung
+  được index vào RAG dưới dạng tài liệu "Khách hàng nói gì về …?" nên trợ lý AI
+  trả lời được câu hỏi về tâm lý khách hàng kèm trích dẫn tới mục đánh giá của
+  xe. Nút reindex ở `/admin/feature-flags` nạp lại toàn bộ kho tri thức.

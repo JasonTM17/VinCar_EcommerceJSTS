@@ -760,3 +760,48 @@ describe('ReviewsService admin moderation queue', () => {
     expect(prisma.vehicleReview.findMany).not.toHaveBeenCalled();
   });
 });
+
+describe('ReviewsService customer psychology report', () => {
+  function psychologyRow(rating: number, body: string, overrides: Record<string, unknown> = {}) {
+    return {
+      rating,
+      body,
+      createdAt: NOW,
+      vehicleModel: { id: MODEL_ID, name: 'LV-5 SUV', slug: 'lv-5-suv', category: 'SUV' },
+      ...overrides,
+    };
+  }
+
+  it('fails closed for non-admin roles before querying', async () => {
+    const { service, prisma } = makeService();
+
+    const error = await captureError(service.psychologyReport({ ...ADMIN, role: 'CUSTOMER' }));
+
+    expect(error).toBeInstanceOf(ForbiddenException);
+    expect(prisma.vehicleReview.findMany).not.toHaveBeenCalled();
+  });
+
+  it('groups published verified reviews per model with the shared digest', async () => {
+    const { service, prisma } = makeService();
+    (prisma.vehicleReview.findMany as unknown as jest.Mock).mockResolvedValue([
+      psychologyRow(5, 'Pin đi hơn 400 km, gia đình tôi rất hài lòng vì không gian rộng và an toàn.'),
+      psychologyRow(2, 'Giá hơi cao, dịch vụ đại lý chậm và thủ tục giao xe mất gần hai tuần.'),
+    ]);
+
+    const report = await service.psychologyReport(ADMIN);
+
+    expect(prisma.vehicleReview.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { status: 'PUBLISHED', vehicleModel: { status: 'PUBLISHED' } },
+        take: 3_000,
+      }),
+    );
+    expect(report.totals).toMatchObject({ models: 1, reviews: 2 });
+    expect(report.models[0]).toMatchObject({ id: MODEL_ID, name: 'LV-5 SUV', count: 2 });
+    const model = report.models[0] as { digestParagraphs: string[]; aspects: Array<{ key: string }> };
+    expect(model.digestParagraphs[0]).toContain('Khách hàng đã mua LV-5 SUV');
+    expect(model.aspects.map((aspect) => aspect.key)).toEqual(expect.arrayContaining(['family', 'price']));
+    // Reviewer identity is never part of the report.
+    expect(JSON.stringify(report)).not.toContain('@');
+  });
+});

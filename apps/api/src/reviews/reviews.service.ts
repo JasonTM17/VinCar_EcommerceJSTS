@@ -1,5 +1,6 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { analyzeReviewPsychology, reviewDigestParagraphs } from '../rag/rag-review-digest';
 import { AuditService } from '../audit/audit.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { maskReferralDisplayName } from '../referral/referral.service';
@@ -410,6 +411,60 @@ export class ReviewsService {
     return {
       data: reviews.map(serializeAdminReview),
       meta: { page, limit, total, pages: Math.ceil(total / limit) },
+    };
+  }
+
+  /**
+   * Customer-psychology report over published verified reviews, grouped per
+   * model. It uses the exact analysis the RAG index embeds, so the numbers an
+   * admin reads here are the numbers the assistant retrieves. Read-only and
+   * ADMIN-only; no reviewer identity is exposed.
+   */
+  async psychologyReport(user: AuthUser) {
+    this.requireAdmin(user);
+    const rows = await this.prisma.vehicleReview.findMany({
+      where: { status: 'PUBLISHED', vehicleModel: { status: 'PUBLISHED' } },
+      select: {
+        rating: true,
+        body: true,
+        createdAt: true,
+        vehicleModel: { select: { id: true, name: true, slug: true, category: true } },
+      },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: 3_000,
+    });
+
+    const byModel = new Map<string, { model: { id: string; name: string; slug: string; category: string | null }; reviews: Array<{ rating: number; body: string; createdAt: Date }> }>();
+    for (const row of rows) {
+      const entry = byModel.get(row.vehicleModel.id) ?? { model: row.vehicleModel, reviews: [] };
+      entry.reviews.push({ rating: row.rating, body: row.body, createdAt: row.createdAt });
+      byModel.set(row.vehicleModel.id, entry);
+    }
+
+    const models = [...byModel.values()]
+      .map(({ model, reviews }) => {
+        const analysis = analyzeReviewPsychology(reviews);
+        return {
+          id: model.id,
+          name: model.name,
+          slug: model.slug,
+          category: model.category,
+          ...analysis,
+          digestParagraphs: reviewDigestParagraphs(model.name, reviews),
+        };
+      })
+      .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, 'vi'));
+
+    const platform = analyzeReviewPsychology(
+      rows.map((row) => ({ rating: row.rating, body: row.body, createdAt: row.createdAt })),
+    );
+    return {
+      generatedAt: new Date().toISOString(),
+      totals: { models: models.length, reviews: platform.count, averageRating: platform.averageRating, distribution: platform.distribution },
+      aspects: platform.aspects,
+      strengths: platform.strengths,
+      frictions: platform.frictions,
+      models,
     };
   }
 

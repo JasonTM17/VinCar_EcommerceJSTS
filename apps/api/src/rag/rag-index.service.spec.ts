@@ -36,6 +36,7 @@ function makePrisma(options: {
   cmsPages?: Array<{ id: string; slug: string; publishedVersion: number | null }>;
   revisions?: Map<string, { title: string; blocks: unknown } | undefined>;
   vehicles?: CatalogVehicle[];
+  reviews?: Array<{ vehicleModelId: string; rating: number; body: string; createdAt?: Date }>;
   existingDocs?: Map<string, StoredDoc>;
   failVehicles?: boolean;
 }) {
@@ -58,6 +59,9 @@ function makePrisma(options: {
         if (options.failVehicles) throw new Error('catalog down');
         return options.vehicles ?? [];
       }),
+    },
+    vehicleReview: {
+      findMany: jest.fn(async () => options.reviews ?? []),
     },
     ragDocument: {
       findUnique: jest.fn(async ({ where }: { where: { sourceType_sourceKey: { sourceType: string; sourceKey: string } } }) =>
@@ -203,6 +207,41 @@ describe('RagIndexService', () => {
 
     expect(raw.ragDocument.findUnique).toHaveBeenCalled();
     expect(storedChunks.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('indexes a per-model review digest so review psychology is retrievable', async () => {
+    const { service, raw, storedDocs, storedChunks } = makeService({
+      vehicles: [vf7],
+      reviews: [
+        {
+          vehicleModelId: 'model-vf7',
+          rating: 5,
+          body: 'Pin đi được hơn 400 km, sạc nhanh ở trạm rất tiện. Gia đình tôi ba người lớn và hai con nhỏ, không gian rộng, cốp để được xe đẩy.',
+        },
+        {
+          vehicleModelId: 'model-vf7',
+          rating: 2,
+          body: 'Giá hơi cao so với ngân sách, thủ tục giao xe ở đại lý chậm và nhân viên ít cập nhật. Xe vận hành êm nhưng tôi vẫn lo trạm sạc ở tỉnh.',
+        },
+      ],
+    });
+
+    await service.reindex();
+
+    // The digest is a distinct citable source; the vehicle document stays intact.
+    const digest = storedDocs.get('review:lv-sport-gt');
+    expect(digest).toMatchObject({ title: 'Khách hàng nói gì về LV-Sport GT?', href: '/vehicles/lv-sport-gt#reviews' });
+    expect(raw.vehicleReview.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: expect.objectContaining({ status: 'PUBLISHED' }) }),
+    );
+    const digestChunks = storedChunks.filter((chunk) => chunk.documentId === digest?.id);
+    const text = digestChunks.map((chunk) => chunk.content).join(' ');
+    expect(text).toContain('Khách hàng đã mua LV-Sport GT');
+    expect(text).toContain('2 đánh giá');
+    expect(text).toContain('Điểm cần cải thiện');
+    // No review content leaks into the vehicle fact sheet.
+    const vehicleChunks = storedChunks.filter((chunk) => chunk.documentId !== digest?.id);
+    expect(vehicleChunks.some((chunk) => chunk.content.includes('Khách hàng đã mua'))).toBe(false);
   });
 
   it('refreshes the citation title when a source is renamed but its text is unchanged', async () => {

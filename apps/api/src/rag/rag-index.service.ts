@@ -14,11 +14,17 @@ import {
 } from './rag-chunker';
 import { embedText } from './rag-embedding';
 import { buildDf, rankChunks, type RankableChunk, type RankedChunk } from './rag-rank';
+import { reviewDigestParagraphs, reviewDigestTitle, type ReviewFacts } from './rag-review-digest';
 import { RAG_REINDEX_TTL_MS, RAG_TOP_K } from './rag.constants';
 
 /** Hard ceiling on cached chunks: a runaway index degrades retrieval quality,
  * never process memory or chat latency beyond this bound. */
 const MAX_INDEXED_CHUNKS = 5_000;
+
+/** Upper bound on the review rows a single digest pass reads. The digest
+ * summarizes the newest verified reviews per model; older rows past this cap
+ * are already represented by the same aggregate document. */
+const MAX_REVIEW_ROWS = 3_000;
 
 /** Backoff after a failed full sync so an outage cannot turn every chat
  * message into a re-index storm. */
@@ -56,7 +62,7 @@ async function raceWithSignal<T>(operation: Promise<T>, signal?: AbortSignal): P
 }
 
 interface DocDraft {
-  sourceType: 'cms' | 'vehicle' | 'builtin';
+  sourceType: 'cms' | 'vehicle' | 'builtin' | 'review';
   sourceKey: string;
   title: string;
   href: string | null;
@@ -66,7 +72,8 @@ interface DocDraft {
 /**
  * Knowledge index for the native RAG surface. Sources: published CMS pages
  * (the published revision's blocks — never drafts), published vehicle fact
- * sheets and the builtin support facts. Writes are idempotent on
+ * sheets, the builtin support facts and a per-model digest of verified
+ * customer reviews (the customer-psychology corpus). Writes are idempotent on
  * `contentHash`, so "CMS Live" means: publish a page and the index updates
  * in the same request cycle, without a redeploy.
  */
@@ -225,12 +232,13 @@ export class RagIndexService implements OnModuleInit, OnModuleDestroy {
       drafts.filter((draft) => draft.sourceType === type).map((draft) => draft.sourceKey);
     await this.prisma.ragDocument.deleteMany({ where: { sourceType: 'cms', sourceKey: { notIn: keysOf('cms') } } });
     await this.prisma.ragDocument.deleteMany({ where: { sourceType: 'vehicle', sourceKey: { notIn: keysOf('vehicle') } } });
+    await this.prisma.ragDocument.deleteMany({ where: { sourceType: 'review', sourceKey: { notIn: keysOf('review') } } });
     this.lastSyncAt = Date.now();
     this.invalidate();
   }
 
   private async loadDrafts(): Promise<DocDraft[]> {
-    const [pages, vehicles] = await Promise.all([
+    const [pages, vehicles, reviews] = await Promise.all([
       this.prisma.cmsPage.findMany({
         where: { status: 'PUBLISHED', publishedVersion: { not: null } },
         select: { id: true, slug: true, publishedVersion: true },
@@ -265,7 +273,22 @@ export class RagIndexService implements OnModuleInit, OnModuleDestroy {
         },
         orderBy: { slug: 'asc' },
       }),
+      this.prisma.vehicleReview.findMany({
+        where: {
+          status: 'PUBLISHED',
+          vehicleModel: { status: 'PUBLISHED', slug: { notIn: [...CHAT_EXCLUDED_MODEL_SLUGS] } },
+        },
+        select: { vehicleModelId: true, rating: true, body: true, createdAt: true },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        take: MAX_REVIEW_ROWS,
+      }),
     ]);
+    const reviewsByModel = new Map<string, ReviewFacts[]>();
+    for (const review of reviews) {
+      const list = reviewsByModel.get(review.vehicleModelId) ?? [];
+      list.push({ rating: review.rating, body: review.body, createdAt: review.createdAt });
+      reviewsByModel.set(review.vehicleModelId, list);
+    }
     const revisions = await Promise.all(
       pages.map((page) =>
         page.publishedVersion === null
@@ -296,6 +319,19 @@ export class RagIndexService implements OnModuleInit, OnModuleDestroy {
         href: `/vehicles/${vehicle.slug}`,
         paragraphs: [vehicleFactSheet(vehicle)],
       });
+      const modelReviews = reviewsByModel.get(vehicle.id);
+      if (modelReviews && modelReviews.length > 0) {
+        const paragraphs = reviewDigestParagraphs(vehicle.name, modelReviews);
+        if (paragraphs.length > 0) {
+          drafts.push({
+            sourceType: 'review',
+            sourceKey: vehicle.slug,
+            title: reviewDigestTitle(vehicle.name),
+            href: `/vehicles/${vehicle.slug}#reviews`,
+            paragraphs,
+          });
+        }
+      }
     }
     drafts.push({
       sourceType: 'builtin',

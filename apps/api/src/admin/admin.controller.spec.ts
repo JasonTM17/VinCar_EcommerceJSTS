@@ -120,6 +120,20 @@ describe('AdminController dealer scoping', () => {
     expect(mocks.userFindUnique).not.toHaveBeenCalled();
   });
 
+  it('paginates orders with bounded skip/take and keeps the legacy default', async () => {
+    const { controller, mocks } = makeController();
+    await controller.orders(ADMIN, '120', '9999');
+    expect(mocks.orderFindMany).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        skip: 120,
+        take: 200,
+      }),
+    );
+    await controller.orders(ADMIN, '-5', 'not-a-number');
+    expect(mocks.orderFindMany).toHaveBeenLastCalledWith(expect.objectContaining({ skip: 0, take: 100 }));
+  });
+
   it('a DEALER_MANAGER only sees orders of their own dealer', async () => {
     const { controller, mocks } = makeController();
     mocks.userFindUnique.mockResolvedValue({ dealerId: 'dealer-hcm' });
