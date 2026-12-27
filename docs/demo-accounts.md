@@ -53,6 +53,7 @@ vài phút.
 | --- | --- | --- |
 | `customer@autonova.local` | `Customer123!` | Tài khoản khách cơ bản |
 | `demo.customer001@autonova.local` … `demo.customer180@autonova.local` | `Customer123!` | 180 khách có lịch sử đơn/cọc/hoàn tiền/đánh giá/lái thử phong phú (đổi số 001–180) |
+| `seed.customer.01@demo.lacviet.local` … `seed.customer.20@demo.lacviet.local` | `SeedDemo123!` | 20 khách thêm ngày 2026-12-27 bằng chính luồng checkout thật (báo giá → đơn → mock-pay): mỗi người 3 đơn đặt cọc 10% đã thanh toán, đủ để demo cohort/RFM và danh sách đơn dày hơn. Đổi số 01–20. |
 
 Đường dẫn demo gợi ý:
 - `/me` — tổng quan tài chính cá nhân, đơn hàng, thanh toán (thành công/thất bại/hết hạn), tư vấn AI cho người mua
@@ -102,12 +103,17 @@ dữ liệu showroom khác — demo phân quyền dealer-scope).
 
 ## Lưu ý vận hành
 
-- Dữ liệu demo được seed một lần vào production sau khi backup; mọi hàng
-  đợi email (outbox) của dữ liệu seed đều đã đánh dấu xử lý nên không phát
-  sinh email thật.
+- **Render Postgres free tier có `expiresAt = 2026-12-30`** (hiện `plan=free`):
+  trước ngày đó phải nâng cấp gói hoặc tải backup, nếu không toàn bộ dữ liệu
+  demo (kể cả các bản ghi seed qua API) có nguy cơ bị mất.
+- Dữ liệu demo được seed **bổ sung** nhiều lần bằng hai script idempotent
+  (`pnpm seed:api`, `pnpm seed:orders`): chúng chỉ thêm bản ghi còn thiếu, không
+  xoá dữ liệu cũ. Mọi hàng đợi email (outbox) của dữ liệu seed đều đã đánh dấu
+  xử lý nên không phát sinh email thật.
 - Thanh toán demo dùng mock gateway (`MOCK_PAYMENTS_ENABLED=true`) — không
   tiền thật, không có SDK/khoá riêng của VNPAY hay VietQR: nhãn provider
   vnpay/vietqr trong dữ liệu seed chỉ là lịch sử mô phỏng, mọi webhook đều
   đi qua `POST /api/v1/webhooks/payments/mock` (HMAC-SHA256, header `x-signature`).
-- Nếu cần reset lại dữ liệu demo: chạy lại seed là đủ (seed hội tụ, không
-  nhân bản), hoặc khôi phục bản backup trước seed.
+- Nếu cần reset lại dữ liệu demo: chạy lại `pnpm seed:api` + `pnpm seed:orders`
+  là đủ (cả hai hội tụ theo khoá tự nhiên, không nhân bản), hoặc khôi phục bản
+  backup trước seed.

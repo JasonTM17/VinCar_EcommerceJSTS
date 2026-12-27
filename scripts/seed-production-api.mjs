@@ -7,46 +7,101 @@
  * missing records and never touches existing ones. It needs no database
  * credentials — only an ADMIN login on the target deployment.
  *
- * Required env (never commit real values; pass them inline or via your shell):
- *   SEED_ADMIN_EMAIL, SEED_ADMIN_PASSWORD
- * Optional:
- *   SEED_API_URL       default http://localhost:4000/api/v1
- *   SEED_DRY_RUN       "true" to print the plan without writing
- *   SEED_SCALE         multiplicand for slot days / unit count (default 1)
+ * Configuration comes from an env file, so no credentials belong on a command
+ * line (shell history, CI logs) or in the repository:
+ *   - first existing file of `.env.seed`, `.env`, `apps/api/.env`, or the
+ *     `--env-file=` / `SEED_ENV_FILE` path;
+ *   - only `SEED_*` keys are read, so other secrets in those files are ignored;
+ *   - a value already exported in the shell always wins over the file.
  *
- * Run: SEED_API_URL=https://... SEED_ADMIN_EMAIL=... SEED_ADMIN_PASSWORD=... \
- *      node scripts/seed-production-api.mjs
+ * Keys:
+ *   SEED_ADMIN_EMAIL, SEED_ADMIN_PASSWORD   required (ADMIN role)
+ *   SEED_API_URL                            default http://localhost:4000/api/v1
+ *   SEED_DRY_RUN=true                       print the plan, write nothing
+ *   SEED_SCALE                              multiplicand for days/units (default 1)
+ *   SEED_HTTP_TIMEOUT_MS, SEED_HTTP_RETRIES per-request timeout/retry budget
+ *
+ * Usage: pnpm seed:api [--dry-run] [--verify] [--scale=2] [--api=URL] [--env-file=PATH]
  */
-const API = (process.env.SEED_API_URL ?? "http://localhost:4000/api/v1").replace(/\/+$/, "");
-const EMAIL = process.env.SEED_ADMIN_EMAIL;
-const PASSWORD = process.env.SEED_ADMIN_PASSWORD;
-const DRY = process.env.SEED_DRY_RUN === "true";
-const SCALE = Math.max(1, Number(process.env.SEED_SCALE ?? 1));
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { loadSeedEnvFiles } from "./lib/seed-env.mjs";
+import { createApiClient } from "./lib/seed-http.mjs";
 
-if (!EMAIL || !PASSWORD) {
-  console.error("SEED_ADMIN_EMAIL and SEED_ADMIN_PASSWORD are required (ADMIN role).");
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+
+const USAGE = `seed-production-api - add missing demo data through the admin HTTP API
+
+  --dry-run            print what would be created, write nothing
+  --verify             read current totals and exit (no writes)
+  --scale=N            multiply slot days and units per dealer (default 1)
+  --api=URL            override SEED_API_URL
+  --env-file=PATH      read SEED_* keys from PATH (default: .env.seed, .env, apps/api/.env)
+  -h, --help           show this help
+
+Env file keys: SEED_API_URL, SEED_ADMIN_EMAIL, SEED_ADMIN_PASSWORD,
+SEED_DRY_RUN, SEED_SCALE, SEED_HTTP_TIMEOUT_MS, SEED_HTTP_RETRIES.
+Only SEED_* keys are read; nothing is printed except counts.`;
+
+function parseArgs(argv) {
+  const options = { dryRun: false, verify: false, help: false, scale: null, api: null, envFile: null, unknown: [] };
+  for (const raw of argv) {
+    const arg = raw.trim();
+    if (arg === "--dry-run") options.dryRun = true;
+    else if (arg === "--verify") options.verify = true;
+    else if (arg === "--help" || arg === "-h") options.help = true;
+    else if (arg.startsWith("--scale=")) options.scale = Number(arg.slice("--scale=".length));
+    else if (arg.startsWith("--api=")) options.api = arg.slice("--api=".length);
+    else if (arg.startsWith("--env-file=")) options.envFile = arg.slice("--env-file=".length);
+    else options.unknown.push(arg);
+  }
+  return options;
+}
+
+const argv = parseArgs(process.argv.slice(2));
+
+if (argv.help) {
+  console.log(USAGE);
+  process.exit(0);
+}
+
+if (argv.unknown.length > 0) {
+  console.error(`Unknown argument(s): ${argv.unknown.join(" ")}\n\n${USAGE}`);
   process.exit(2);
 }
 
-const counts = {};
+const envFiles = argv.envFile
+  ? [argv.envFile]
+  : process.env.SEED_ENV_FILE
+    ? [process.env.SEED_ENV_FILE]
+    : [".env.seed", ".env", join("apps", "api", ".env")];
 
-async function api(path, { method = "GET", body, token } = {}) {
-  const headers = { "content-type": "application/json" };
-  if (token) headers.authorization = `Bearer ${token}`;
-  const response = await fetch(`${API}${path}`, {
-    method,
-    headers,
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  const text = await response.text();
-  let data;
-  try {
-    data = JSON.parse(text);
-  } catch {
-    data = text.slice(0, 200);
-  }
-  return { status: response.status, data };
+const usedEnvFiles = loadSeedEnvFiles({ root: ROOT, files: envFiles, env: process.env });
+
+const API = (argv.api ?? process.env.SEED_API_URL ?? "http://localhost:4000/api/v1").replace(/\/+$/, "");
+const EMAIL = process.env.SEED_ADMIN_EMAIL;
+const PASSWORD = process.env.SEED_ADMIN_PASSWORD;
+const DRY = argv.dryRun || process.env.SEED_DRY_RUN === "true";
+const VERIFY = argv.verify;
+const SCALE = Math.max(1, Number(argv.scale ?? process.env.SEED_SCALE ?? 1) || 1);
+
+if (!/^https?:\/\//.test(API)) {
+  console.error(`SEED_API_URL must start with http:// or https:// (got: ${API})`);
+  process.exit(2);
 }
+
+if (!EMAIL || !PASSWORD) {
+  console.error(
+    "SEED_ADMIN_EMAIL and SEED_ADMIN_PASSWORD are required (ADMIN role). Put them in .env.seed or the shell.",
+  );
+  process.exit(2);
+}
+
+const TIMEOUT_MS = Number(process.env.SEED_HTTP_TIMEOUT_MS ?? 45_000);
+const RETRIES = Number(process.env.SEED_HTTP_RETRIES ?? 3);
+const api = createApiClient({ baseUrl: API, timeoutMs: TIMEOUT_MS, retries: RETRIES });
+
+const counts = {};
 
 function record(kind) {
   counts[kind] = (counts[kind] ?? 0) + 1;
@@ -509,26 +564,22 @@ async function ensureSlots(token, dealers) {
   for (const dealer of dealers) {
     for (let offset = 1; offset <= days; offset++) {
       const date = dayIso(offset);
-      // A dry run must not write, so it cannot rely on the 409 answer; one
-      // public GET per (dealer, date) keeps the printed plan accurate.
-      const taken = DRY
-        ? new Set(
-            ((await api(`/test-drive-slots?dealerId=${encodeURIComponent(dealer.id)}&date=${date}`)).data ?? [])
-              .map((slot) => slot.startTime),
-          )
-        : null;
+      // One public GET per (dealer, date) tells both a dry run and a real run
+      // what already exists, so a rerun sends ~5 POSTs per empty day instead
+      // of 5 duplicate POSTs and does not walk the rate limiter.
+      const existing = await api(`/test-drive-slots?dealerId=${encodeURIComponent(dealer.id)}&date=${date}`);
+      const taken = new Set((Array.isArray(existing.data) ? existing.data : []).map((slot) => slot.startTime));
       for (const startTime of times) {
-        if (DRY) {
-          if (taken.has(startTime)) {
-            counts["slot (skipped)"] = (counts["slot (skipped)"] ?? 0) + 1;
-          } else {
-            record("slot");
-          }
+        if (taken.has(startTime)) {
+          counts["slot (skipped)"] = (counts["slot (skipped)"] ?? 0) + 1;
           continue;
         }
-        // POST straight away: the (dealerId, date, startTime) unique index is
-        // the idempotency key, so an existing slot answers 409 and costs one
-        // request instead of a GET+POST pair.
+        if (DRY) {
+          record("slot");
+          continue;
+        }
+        // The (dealerId, date, startTime) unique index is the idempotency key;
+        // a slot created by a concurrent run answers 409 and counts as skipped.
         const response = await api("/admin/test-drive-slots", {
           method: "POST",
           token,
@@ -585,14 +636,63 @@ async function ensureUnits(token, dealers, models) {
   console.log(`units created ${created}`);
 }
 
+function asArray(data) {
+  if (Array.isArray(data)) return data;
+  return data?.data ?? data?.units ?? [];
+}
+
+/** Read-only snapshot. Also runs after a real seed so the result is visible. */
+async function reportTotals(token, dealers) {
+  const publicPromos = asArray((await api("/promotions")).data);
+  const adminPromos = asArray((await api("/admin/promotions", { token })).data);
+  const coupons = asArray((await api("/admin/coupons", { token })).data);
+  const banners = asArray((await api("/admin/banners", { token })).data);
+  const campaigns = asArray((await api("/admin/campaigns", { token })).data);
+  const cmsPublic = asArray((await api("/cms/pages")).data);
+  const cmsAdmin = asArray((await api("/admin/cms/pages?limit=100", { token })).data);
+  const units = asArray((await api("/admin/inventory", { token })).data);
+
+  const seedPromoCodes = new Set(PROMOTIONS.map((row) => row.code));
+  const seedCouponCodes = new Set(COUPONS.map((row) => row.code));
+  const seedCampaignCodes = new Set(CAMPAIGNS.map((row) => row.code));
+  const seedBannerTitles = new Set(BANNERS.map((row) => row.title));
+  const seedCmsSlugs = new Set(CMS_PAGES.map((row) => row.slug));
+
+  const dealer = dealers[0];
+  const tomorrow = dayIso(1);
+  const slots = dealer
+    ? asArray((await api(`/test-drive-slots?dealerId=${encodeURIComponent(dealer.id)}&date=${tomorrow}`)).data)
+    : [];
+
+  const rows = [
+    ["promotions", `public=${publicPromos.length} admin=${adminPromos.length} seed=${adminPromos.filter((row) => seedPromoCodes.has(row.code)).length} active=${adminPromos.filter((row) => row.status === "ACTIVE").length}`],
+    ["coupons", `total=${coupons.length} seed=${coupons.filter((row) => seedCouponCodes.has(row.code)).length}`],
+    ["banners", `total=${banners.length} seed=${banners.filter((row) => seedBannerTitles.has(row.title)).length}`],
+    ["campaigns", `total=${campaigns.length} seed=${campaigns.filter((row) => seedCampaignCodes.has(row.code)).length}`],
+    ["cms pages", `public=${cmsPublic.length} admin=${cmsAdmin.length} seed=${cmsAdmin.filter((row) => seedCmsSlugs.has(row.slug)).length}`],
+    ["vehicle units", `total=${units.length} seed=${units.filter((row) => String(row.vin ?? "").startsWith("LVSEED27")).length}`],
+    ["slots", dealer ? `${dealer.name} ${tomorrow}: ${slots.length} (${slots.map((row) => row.startTime).join(",")})` : "no dealer"],
+  ];
+
+  console.log("TOTALS");
+  for (const [label, value] of rows) console.log(`  ${label.padEnd(14)} ${value}`);
+}
+
 async function main() {
-  console.log(`target ${API} dryRun=${DRY} scale=${SCALE}`);
+  console.log(`target ${API} dryRun=${DRY} verify=${VERIFY} scale=${SCALE}`);
+  if (usedEnvFiles.length > 0) {
+    console.log(`env file ${usedEnvFiles.map((entry) => `${entry.file} (${entry.keys} SEED_ keys)`).join(", ")}`);
+  } else {
+    console.log("env file none (values came from the shell)");
+  }
+
   const login = await api("/auth/login", {
     method: "POST",
     body: { email: EMAIL, password: PASSWORD },
   });
   if (login.status !== 200 && login.status !== 201) {
-    console.error(`login failed ${login.status}: ${JSON.stringify(login.data).slice(0, 160)}`);
+    const message = typeof login.data === "object" ? login.data?.message : String(login.data).slice(0, 80);
+    console.error(`login failed ${login.status}${message ? `: ${message}` : ""}`);
     process.exit(1);
   }
   const token = login.data.token;
@@ -614,6 +714,11 @@ async function main() {
   const dealers = Array.isArray(dealersResponse.data) ? dealersResponse.data.filter((row) => row.status !== "INACTIVE") : [];
   console.log(`catalog models=${models.length} active dealers=${dealers.length}`);
 
+  if (VERIFY) {
+    await reportTotals(token, dealers);
+    return;
+  }
+
   await ensurePromotions(token, modelIds);
   await ensureCoupons(token);
   await ensureBanners(token);
@@ -627,7 +732,11 @@ async function main() {
     console.log(`  ${kind}: ${value}`);
   }
   const failures = Object.entries(counts).filter(([kind]) => kind.endsWith("(failed)"));
-  if (failures.length > 0) process.exitCode = 1;
+  if (failures.length > 0) {
+    process.exitCode = 1;
+    return;
+  }
+  if (!DRY) await reportTotals(token, dealers);
 }
 
 main().catch((error) => {

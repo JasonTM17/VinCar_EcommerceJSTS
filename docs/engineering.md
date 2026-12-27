@@ -61,20 +61,34 @@ Node 24, pnpm 11, TypeScript 5.9. API: NestJS 11 + Prisma 6 + PostgreSQL 16
   The chain does not exercise the Web-Speech mic on `/recommend`, the intro-film
   dialog/poster, `/vr/<id>`, or `/admin/trade-in` — those are covered by
   `apps/web/src/lib/speech.test.mjs` + `security-headers.test.mjs`.
-- `node scripts/seed-production-api.mjs` - adds demo records to an already
-  deployed environment **through the admin HTTP API** (no database credentials,
-  never resets existing rows). Requires `SEED_ADMIN_EMAIL` +
-  `SEED_ADMIN_PASSWORD` (ADMIN role) and optionally `SEED_API_URL` (default
-  `http://localhost:4000/api/v1`), `SEED_SCALE`, `SEED_DRY_RUN=true` for a
-  print-only plan. It is idempotent: promotions/coupons are keyed by code,
-  banners by title, CMS pages by slug, vehicle units by the deterministic
-  `LVSEED27…` VIN, and test-drive slots by the `(dealer, date, startTime)`
-  unique key (a duplicate POST answers 409 and is counted as skipped), so a
-  second run writes nothing. The current plan adds 10 promotions, 16 coupons,
-  3 banners, 18 published CMS articles, 4 campaigns, 84 vehicle units and
-  1,050 slots (30 days × 5 times × 7 dealers). `prisma/seed.ts` itself refuses
-  a non-local database unless `ALLOW_PRODUCTION_SEED=true` and resets seed
-  rows, so it is not the tool for topping up a live demo.
+- Seeding a **deployed** demo: two idempotent scripts, both configured from an
+  env file and neither resetting existing rows. `scripts/seed-production-api.mjs`
+  (`pnpm seed:api`) adds promotions/coupons/banners/CMS/campaigns/units/slots
+  **through the admin HTTP API** (no database credentials); it is keyed by code,
+  title, slug, deterministic `LVSEED27…` VIN and
+  `(dealer, date, startTime)`, so a second run answers 409 and writes nothing.
+  `scripts/seed-production-orders.mjs` (`pnpm seed:orders`) adds demo customers
+  and paid orders by driving the real checkout flow
+  (`/auth/register` → `/quotes` → `/orders` → `/payments/:id/mock-pay`), so the
+  deposit, commission, ledger accrual, inventory reservation and payment event
+  are all written by the service layer; customers are fixed emails and orders
+  carry `seedorder-c<i>-k<k>` keys, and it plans from real `IN_STOCK` units so
+  it cannot oversell.
+  Configuration: the first existing file of `.env.seed`, `.env`,
+  `apps/api/.env` (or `SEED_ENV_FILE` / `--env-file=`), **only `SEED_*` keys are
+  read**, so deploy tokens and database URLs in those files never reach the
+  process; a value exported in the shell wins over the file. Keys:
+  `SEED_API_URL` (default local), `SEED_ADMIN_EMAIL`/`SEED_ADMIN_PASSWORD`,
+  `SEED_ORDERS_CUSTOMERS`, `SEED_ORDERS_PER_CUSTOMER`,
+  `SEED_CUSTOMER_PASSWORD`, `SEED_SCALE`, `SEED_HTTP_TIMEOUT_MS`,
+  `SEED_HTTP_RETRIES`. Flags: `--dry-run` (accurate plan, no writes), `--verify`
+  (read-only totals), `--scale=`, `--api=`, `--env-file=`. Requests retry
+  408/429/502/503/504 with backoff, which covers the free instance waking up;
+  a retried POST is safe because every natural key is unique. Copy
+  `.env.example` lines or create a gitignored `.env.seed` for a deployment.
+  `prisma/seed.ts` itself refuses a non-local database unless
+  `ALLOW_PRODUCTION_SEED=true` and resets seed rows, so it is not the tool for
+  topping up a live demo.
 - `PrismaService` caps each module-scoped client at `connection_limit=2` by
   default (override with `PRISMA_CONNECTION_LIMIT` or an explicit
   `connection_limit` in `DATABASE_URL`). Every feature module provides its own
