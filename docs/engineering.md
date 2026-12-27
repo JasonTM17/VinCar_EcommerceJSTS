@@ -81,7 +81,8 @@ Node 24, pnpm 11, TypeScript 5.9. API: NestJS 11 + Prisma 6 + PostgreSQL 16
   `SEED_API_URL` (default local), `SEED_ADMIN_EMAIL`/`SEED_ADMIN_PASSWORD`,
   `SEED_ORDERS_CUSTOMERS`, `SEED_ORDERS_PER_CUSTOMER`,
   `SEED_CUSTOMER_PASSWORD`, `SEED_SCALE`, `SEED_HTTP_TIMEOUT_MS`,
-  `SEED_HTTP_RETRIES`. Flags: `--dry-run` (accurate plan, no writes), `--verify`
+  `SEED_HTTP_RETRIES`, `SEED_SLOT_DELAY_MS` (pace slot writes under the
+  600 requests/minute global throttle). Flags: `--dry-run` (accurate plan, no writes), `--verify`
   (read-only totals), `--scale=`, `--api=`, `--env-file=`. Requests retry
   408/429/502/503/504 with backoff, which covers the free instance waking up;
   a retried POST is safe because every natural key is unique. Copy

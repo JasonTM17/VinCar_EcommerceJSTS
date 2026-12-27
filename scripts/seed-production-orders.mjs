@@ -126,28 +126,7 @@ async function loginAs(email, password) {
   return { status: response.status, message: response.data?.message };
 }
 
-/** Customer token: existing demo customer first, registration otherwise. */
-async function customerSession(index) {
-  const email = `seed.customer.${String(index).padStart(2, "0")}@demo.lacviet.local`;
-  const name = NAMES[(index - 1) % NAMES.length];
-  const existing = await loginAs(email, CUSTOMER_PASSWORD);
-  if (existing.token) {
-    counters.customersReused += 1;
-    return { email, name, token: existing.token, created: false };
-  }
-  const registration = await api("/auth/register", {
-    method: "POST",
-    body: { email, password: CUSTOMER_PASSWORD, name },
-  });
-  if (ok(registration) && registration.data?.token) {
-    counters.customersNew += 1;
-    return { email, name, token: registration.data.token, created: true };
-  }
-  fail(email, `register ${registration.status} ${String(registration.data?.message ?? "").slice(0, 80)}`);
-  return null;
-}
-
-function fail(scope, message) {
+async function fail(scope, message) {
   counters.failed += 1;
   failures.push(`${scope}: ${message}`);
   console.log(`FAIL  ${scope}: ${message}`);
@@ -200,13 +179,42 @@ async function main() {
     .filter((pair) => pair.trimId && dealerById.has(pair.dealerId))
     .sort((a, b) => b.count - a.count || a.dealerId.localeCompare(b.dealerId));
 
-  const totalOrders = CUSTOMERS * PER_CUSTOMER;
   const availableStock = pairs.reduce((sum, pair) => sum + pair.count, 0);
   console.log(`catalog models=${models.length} dealers=${dealers.length} stockUnits=${availableStock} pairs=${pairs.length}`);
 
-  if (availableStock < totalOrders) {
+  // Pass 1 - what each customer still needs. Existing customers are checked
+  // read-only, so a rerun whose customers are complete plans nothing instead
+  // of tripping the stock guard, and a dry run stays accurate.
+  const sessions = [];
+  const deficits = [];
+  let plannedTotal = 0;
+  for (let index = 1; index <= CUSTOMERS; index++) {
+    const email = `seed.customer.${String(index).padStart(2, "0")}@demo.lacviet.local`;
+    const name = NAMES[(index - 1) % NAMES.length];
+    const session = await loginAs(email, CUSTOMER_PASSWORD);
+    if (!session.token) {
+      sessions.push({ email, name, token: null, have: 0 });
+      deficits.push(PER_CUSTOMER);
+      plannedTotal += PER_CUSTOMER;
+      continue;
+    }
+    const orders = await api("/orders", { token: session.token });
+    if (!ok(orders)) {
+      fail(email, `list orders ${orders.status}`);
+      sessions.push({ email, name, token: session.token, have: 0 });
+      deficits.push(0);
+      continue;
+    }
+    const have = Array.isArray(orders.data) ? orders.data.length : 0;
+    const need = Math.max(0, PER_CUSTOMER - have);
+    sessions.push({ email, name, token: session.token, have });
+    deficits.push(need);
+    plannedTotal += need;
+  }
+
+  if (availableStock < plannedTotal) {
     console.error(
-      `Not enough IN_STOCK units: need ${totalOrders}, found ${availableStock}. Run \`pnpm seed:api\` with a larger unit target first.`,
+      `Not enough IN_STOCK units: need ${plannedTotal}, found ${availableStock}. Run \`pnpm seed:api\` with a larger unit target first.`,
     );
     process.exit(1);
   }
@@ -215,7 +223,7 @@ async function main() {
   // a real run would create and the stock per pair is consumed in order.
   const remaining = new Map(pairs.map((pair) => [`${pair.dealerId}|${pair.modelId}`, pair.count]));
   const plan = [];
-  for (let index = 0; index < totalOrders; index++) {
+  for (let index = 0; index < plannedTotal; index++) {
     let assigned = null;
     for (const pair of pairs) {
       const key = `${pair.dealerId}|${pair.modelId}`;
@@ -228,31 +236,38 @@ async function main() {
     if (!assigned) break;
     plan.push(assigned);
   }
-  console.log(`plan ${plan.length} orders across ${pairs.filter((pair) => remaining.get(`${pair.dealerId}|${pair.modelId}`) < pair.count).length} dealer/model pairs`);
+  const usedPairs = pairs.filter((pair) => remaining.get(`${pair.dealerId}|${pair.modelId}`) < pair.count).length;
+  console.log(`plan ${plan.length} orders across ${usedPairs} dealer/model pairs`);
 
   if (DRY) {
-    const perCustomer = Array.from({ length: CUSTOMERS }, (_, index) => `${index + 1}:${PER_CUSTOMER}`).join(" ");
-    console.log(`PLAN  customers ${CUSTOMERS} (${perCustomer}) -> ${plan.length} orders, no writes`);
+    console.log(`PLAN  ${plannedTotal} orders still needed for ${CUSTOMERS} customers, no writes`);
     return;
   }
 
   let cursor = 0;
   for (let index = 1; index <= CUSTOMERS; index++) {
-    const customer = await customerSession(index);
-    if (!customer) continue;
-
-    const orders = await api("/orders", { token: customer.token });
-    const existing = Array.isArray(orders.data) ? orders.data : [];
-    if (!ok(orders)) {
-      fail(customer.email, `list orders ${orders.status}`);
-      continue;
-    }
-    let have = existing.length;
-    if (have >= PER_CUSTOMER) {
+    const need = deficits[index - 1];
+    const customer = sessions[index - 1];
+    if (need === 0) {
       counters.skippedOrders += PER_CUSTOMER;
-      note(`SKIP  ${customer.email} already has ${have} orders`);
+      note(`SKIP  ${customer.email} already has ${customer.have} orders`);
       continue;
     }
+    if (!customer.token) {
+      const registration = await api("/auth/register", {
+        method: "POST",
+        body: { email: customer.email, password: CUSTOMER_PASSWORD, name: customer.name },
+      });
+      if (!ok(registration) || !registration.data?.token) {
+        fail(customer.email, `register ${registration.status} ${String(registration.data?.message ?? "").slice(0, 80)}`);
+        continue;
+      }
+      customer.token = registration.data.token;
+      counters.customersNew += 1;
+    } else {
+      counters.customersReused += 1;
+    }
+    let have = customer.have;
     while (have < PER_CUSTOMER && cursor < plan.length) {
       const slot = plan[cursor];
       cursor += 1;

@@ -561,6 +561,11 @@ async function ensureCampaigns(token) {
 async function ensureSlots(token, dealers) {
   const times = ["08:30", "10:00", "13:30", "15:00", "17:00"];
   const days = 30 * SCALE;
+  // The global throttle is 600 requests/minute. Pacing slot writes keeps a
+  // large first run under it instead of relying on 429 retries; leave unset
+  // for a local API where the limit is far away.
+  const delayMs = Math.max(0, Number(process.env.SEED_SLOT_DELAY_MS ?? 0) || 0);
+  const pause = () => new Promise((resolvePromise) => setTimeout(resolvePromise, delayMs));
   for (const dealer of dealers) {
     for (let offset = 1; offset <= days; offset++) {
       const date = dayIso(offset);
@@ -578,6 +583,7 @@ async function ensureSlots(token, dealers) {
           record("slot");
           continue;
         }
+        if (delayMs > 0) await pause();
         // The (dealerId, date, startTime) unique index is the idempotency key;
         // a slot created by a concurrent run answers 409 and counts as skipped.
         const response = await api("/admin/test-drive-slots", {
