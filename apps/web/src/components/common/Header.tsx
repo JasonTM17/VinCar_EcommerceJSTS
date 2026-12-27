@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import {
   Calculator,
   Calendar,
@@ -24,9 +25,7 @@ import { useAuth } from "@/hooks/useAuth";
 import {
   HEADER_TOOLS,
   NAV_DESTINATIONS,
-  SHOWCASE_SEGMENTS,
   TECHNOLOGIES,
-  showcaseCards,
   type NavId,
 } from "@/lib/storefront-ui";
 
@@ -45,10 +44,10 @@ const UTILITY_TOOL_ICONS: Partial<Record<(typeof HEADER_TOOLS)[number]["id"], Lu
 
 export function Header() {
   const { user, token, isLoggedIn, logout } = useAuth();
-  const { overlay, vehicles, openMenu, toggleNarrow, openTool, dismiss } = useStorefront();
+  const { overlay, openMenu, toggleNarrow, openTool, dismiss } = useStorefront();
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
-  const cards = showcaseCards(vehicles);
+  const pathname = usePathname();
 
   useEffect(() => {
     const onPointerDown = (event: MouseEvent) => {
@@ -159,19 +158,30 @@ export function Header() {
 
       <div className="hidden border-t border-slate-200 bg-slate-50 lg:block">
         <nav aria-label="Điều hướng chính" className="mx-auto flex h-12 max-w-[1440px] items-center gap-6 px-4 lg:px-10">
-          {NAV_DESTINATIONS.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              aria-expanded={overlay.menuId === item.id}
-              aria-haspopup="true"
-              aria-controls="mega-panel"
-              onClick={() => openMenu(item.id)}
-              className={`border-b-2 py-3 text-sm font-semibold transition-colors ${overlay.menuId === item.id ? "border-[#0066CC] text-slate-950" : "border-transparent text-slate-600 hover:text-slate-950"}`}
-            >
-              {item.label}
-            </button>
-          ))}
+          {NAV_DESTINATIONS.map((item) =>
+            item.id === "san-pham" ? (
+              <Link
+                key={item.id}
+                href="/"
+                aria-current={pathname === "/" ? "page" : undefined}
+                className={`border-b-2 py-3 text-sm font-semibold transition-colors ${pathname === "/" ? "border-[#0066CC] text-slate-950" : "border-transparent text-slate-600 hover:text-slate-950"}`}
+              >
+                {item.label}
+              </Link>
+            ) : (
+              <button
+                key={item.id}
+                type="button"
+                aria-expanded={overlay.menuId === item.id}
+                aria-haspopup="true"
+                aria-controls="mega-panel"
+                onClick={() => openMenu(item.id)}
+                className={`border-b-2 py-3 text-sm font-semibold transition-colors ${overlay.menuId === item.id ? "border-[#0066CC] text-slate-950" : "border-transparent text-slate-600 hover:text-slate-950"}`}
+              >
+                {item.label}
+              </button>
+            ),
+          )}
         </nav>
       </div>
 
@@ -184,11 +194,22 @@ export function Header() {
             </button>
           </div>
           <div className="mt-1 flex flex-col">
-            {NAV_DESTINATIONS.map((item) => (
-              <button key={item.id} type="button" onClick={() => openMenu(item.id)} className="min-h-11 py-2.5 text-left text-sm font-medium text-slate-800">
-                {item.label}
-              </button>
-            ))}
+            {NAV_DESTINATIONS.map((item) =>
+              item.id === "san-pham" ? (
+                <Link
+                  key={item.id}
+                  href="/"
+                  onClick={dismiss}
+                  className="min-h-11 py-2.5 text-left text-sm font-medium text-slate-800"
+                >
+                  {item.label}
+                </Link>
+              ) : (
+                <button key={item.id} type="button" onClick={() => openMenu(item.id)} className="min-h-11 py-2.5 text-left text-sm font-medium text-slate-800">
+                  {item.label}
+                </button>
+              ),
+            )}
           </div>
           <div className="mt-2 flex flex-wrap gap-2 border-t border-slate-200 pt-3">
             {UTILITY_TOOLS.map((tool) => (
@@ -208,19 +229,17 @@ export function Header() {
         </nav>
       )}
 
-      {overlay.menuId && <MegaPanel menuId={overlay.menuId} cards={cards} onClose={dismiss} openTool={openTool} />}
+      {overlay.menuId && <MegaPanel menuId={overlay.menuId} onClose={dismiss} openTool={openTool} />}
     </header>
   );
 }
 
 function MegaPanel({
   menuId,
-  cards,
   onClose,
   openTool,
 }: {
   menuId: NavId;
-  cards: ReturnType<typeof showcaseCards>;
   onClose: () => void;
   openTool: (id: (typeof HEADER_TOOLS)[number]["id"], patch?: { modelSlug?: string; techId?: string; costTab?: "finance" }) => void;
 }) {
@@ -233,7 +252,6 @@ function MegaPanel({
             <X className="h-4 w-4" />
           </button>
         </div>
-        {menuId === "san-pham" && <ProductMenu cards={cards} onClose={onClose} />}
         {menuId === "cong-nghe" && (
           <div className="grid gap-3 sm:grid-cols-2">
             {TECHNOLOGIES.map((tech) => (
@@ -282,50 +300,6 @@ function MegaPanel({
       </div>
     </div>
   );
-}
-
-function ProductMenu({ cards, onClose }: { cards: ReturnType<typeof showcaseCards>; onClose: () => void }) {
-  const [segment, setSegment] = useState<string | null>(null);
-  const visible = cards.filter((card) => !segment || card.segment === segment).slice(0, 9);
-  return (
-    <div>
-      <div className="mb-4 flex flex-wrap gap-2" role="group" aria-label="Phân khúc">
-        <button type="button" aria-pressed={segment === null} onClick={() => setSegment(null)} className={segmentChip(segment === null)}>
-          Tất cả
-        </button>
-        {SHOWCASE_SEGMENTS.map((item) => (
-          <button
-            key={item.id}
-            type="button"
-            aria-pressed={segment === item.id}
-            onClick={() => setSegment(item.id)}
-            className={segmentChip(segment === item.id)}
-          >
-            {item.label}
-          </button>
-        ))}
-      </div>
-      {visible.length === 0 ? (
-        <p className="text-sm text-slate-500">Chưa có xe trong phân khúc này.</p>
-      ) : (
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {visible.map((card) => (
-            <Link key={card.slug} href={`/vehicles/${card.slug}`} onClick={onClose} className="flex items-center gap-3 rounded-2xl border border-slate-200 p-3 hover:border-[#0066CC]">
-              {card.image ? <img src={card.image} alt="" width={80} height={48} loading="lazy" decoding="async" className="h-12 w-20 object-contain" /> : null}
-              <span>
-                <span className="block text-sm font-semibold">{card.name}</span>
-                <span className="text-xs text-[#0066CC]">{card.priceLabel}</span>
-              </span>
-            </Link>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
-
-function segmentChip(active: boolean) {
-  return active ? "rounded-full bg-slate-950 px-3 py-1.5 text-xs font-semibold text-white" : "rounded-full bg-slate-100 px-3 py-1.5 text-xs font-semibold text-slate-700";
 }
 
 function PanelLink({ href, label, onClick, hard }: { href: string; label: string; onClick: () => void; hard?: boolean }) {
