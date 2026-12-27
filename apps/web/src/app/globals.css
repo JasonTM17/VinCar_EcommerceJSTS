@@ -21,7 +21,8 @@ html {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  html.scroll-smooth {
+  html,
+  body {
     scroll-behavior: auto;
   }
 }

@@ -109,7 +109,6 @@ export function Header() {
               <button
                 type="button"
                 aria-expanded={userMenuOpen}
-                aria-haspopup="menu"
                 aria-label="Tài khoản"
                 onClick={() => setUserMenuOpen((open) => !open)}
                 className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-full bg-slate-100 px-2 py-2 text-xs font-semibold text-slate-800"
@@ -117,25 +116,25 @@ export function Header() {
                 {user?.name?.[0]?.toUpperCase() ?? "U"}
               </button>
               {userMenuOpen && (
-                <div role="menu" className="absolute right-0 z-50 mt-2 w-60 rounded-xl border border-slate-200 bg-white py-2 text-xs text-slate-800 shadow-2xl">
+                <div className="absolute right-0 z-50 mt-2 w-60 rounded-xl border border-slate-200 bg-white py-2 text-xs text-slate-800 shadow-2xl">
                   <div className="border-b border-slate-100 px-4 py-2">
                     <p className="truncate font-bold">{user?.name}</p>
                     <p className="truncate text-[11px] text-slate-500">{user?.email}</p>
                   </div>
-                  <Link href="/me" role="menuitem" onClick={() => setUserMenuOpen(false)} className="flex min-h-10 items-center gap-2 px-4 py-2.5 hover:bg-slate-50">
+                  <Link href="/me" onClick={() => setUserMenuOpen(false)} className="flex min-h-10 items-center gap-2 px-4 py-2.5 hover:bg-slate-50">
                     <ReceiptText className="h-4 w-4" /> Đơn đặt cọc của tôi
                   </Link>
                   {(user?.role === "ADMIN" || user?.role === "DEALER_MANAGER") && (
-                    <Link href="/admin" role="menuitem" onClick={() => setUserMenuOpen(false)} className="flex min-h-10 items-center gap-2 px-4 py-2.5 font-semibold text-[#0066CC] hover:bg-blue-50">
+                    <Link href="/admin" onClick={() => setUserMenuOpen(false)} className="flex min-h-10 items-center gap-2 px-4 py-2.5 font-semibold text-[#0066CC] hover:bg-blue-50">
                       <ShieldCheck className="h-4 w-4" /> Trung tâm điều hành
                     </Link>
                   )}
                   {(user?.role === "ADMIN" || user?.role === "DEALER_MANAGER" || user?.role === "SELLER") && (
-                    <Link href="/seller" role="menuitem" onClick={() => setUserMenuOpen(false)} className="flex min-h-10 items-center gap-2 px-4 py-2.5 hover:bg-slate-50">
+                    <Link href="/seller" onClick={() => setUserMenuOpen(false)} className="flex min-h-10 items-center gap-2 px-4 py-2.5 hover:bg-slate-50">
                       <Store className="h-4 w-4" /> Cổng bán hàng
                     </Link>
                   )}
-                  <button type="button" role="menuitem" onClick={() => { logout(); setUserMenuOpen(false); }} className="flex min-h-10 w-full items-center gap-2 px-4 py-2 text-left font-semibold text-red-600 hover:bg-red-50">
+                  <button type="button" onClick={() => { logout(); setUserMenuOpen(false); }} className="flex min-h-10 w-full items-center gap-2 px-4 py-2 text-left font-semibold text-red-600 hover:bg-red-50">
                     <LogOut className="h-4 w-4" /> Đăng xuất
                   </button>
                 </div>

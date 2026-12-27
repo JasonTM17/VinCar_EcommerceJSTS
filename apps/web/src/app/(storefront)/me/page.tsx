@@ -925,7 +925,7 @@ export default function CustomerPortalPage() {
 
   if (!isLoggedIn) {
     return (
-      <div className="min-h-[80vh] flex items-center justify-center bg-[#FAFAFA] px-4 py-16">
+      <main className="min-h-[80vh] flex items-center justify-center bg-[#FAFAFA] px-4 py-16">
         <div className="max-w-md w-full bg-white rounded-3xl border border-slate-200 p-8 text-center shadow-lg">
           <div className="w-16 h-16 rounded-2xl bg-blue-50 text-[#0066CC] flex items-center justify-center mx-auto mb-4">
             <LockKeyhole className="w-8 h-8" />
@@ -941,7 +941,7 @@ export default function CustomerPortalPage() {
             Đăng nhập ngay
           </Link>
         </div>
-      </div>
+      </main>
     );
   }
 

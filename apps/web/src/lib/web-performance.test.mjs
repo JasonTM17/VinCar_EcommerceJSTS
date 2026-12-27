@@ -114,5 +114,5 @@ test("local photo mode opts out of GLB preload and idle warmup", () => {
 
 test("reduced motion disables global smooth scrolling", () => {
   const source = readSource("../app/globals.css");
-  assert.match(source, /@media \(prefers-reduced-motion: reduce\)[\s\S]*html\.scroll-smooth\s*\{\s*scroll-behavior: auto;/);
+  assert.match(source, /@media \(prefers-reduced-motion: reduce\)[\s\S]*html,\s*body\s*\{\s*scroll-behavior: auto;/);
 });

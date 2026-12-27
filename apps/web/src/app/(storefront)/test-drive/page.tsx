@@ -225,7 +225,7 @@ export default function TestDrive({
               Chọn dòng xe bạn muốn lái thử
             </h2>
 
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 min-[400px]:grid-cols-2 sm:grid-cols-3 gap-3">
               {vehiclesError ? (
                 <div className="col-span-full p-4 rounded-2xl border border-red-200 bg-red-50 text-xs text-red-700 space-y-2">
                   <p className="font-semibold">Không tải được danh sách xe, vui lòng thử lại.</p>

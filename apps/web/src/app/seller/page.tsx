@@ -230,7 +230,9 @@ function SellerOverviewContent() {
 
   const gmvNum = Number(overview?.money.gmvVnd ?? 0);
   const commNum = Number(overview?.money.commissionVnd ?? 0);
-  const effectiveTakeRate = gmvNum > 0 ? ((commNum / gmvNum) * 100).toFixed(2) : "0.00";
+  const effectiveTakeRate = gmvNum > 0
+    ? new Intl.NumberFormat("vi-VN", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format((commNum / gmvNum) * 100)
+    : "0,00";
 
   const kpiCards: KpiCard[] = overview
     ? [

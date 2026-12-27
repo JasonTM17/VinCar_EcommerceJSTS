@@ -292,7 +292,7 @@ export default function ComparePage({
   }
 
   return (
-    <div className="bg-[#FAF9F6] min-h-screen text-[#0B0B0C] pb-24 pt-20">
+    <main className="bg-[#FAF9F6] min-h-screen text-[#0B0B0C] pb-24 pt-20">
       {/* Header */}
       <section className="bg-gradient-to-b from-white to-[#FAF9F6] py-12 px-4 sm:px-6 lg:px-8 border-b border-black/5">
         <div className="max-w-7xl mx-auto text-center">
@@ -538,6 +538,6 @@ export default function ComparePage({
             : "Giá niêm yết và thông số kỹ thuật được đồng bộ trực tiếp từ hệ thống. Giá từ phiên bản thấp nhất, chưa bao gồm ưu đãi theo thời điểm."}
         </p>
       </section>
-    </div>
+    </main>
   );
 }

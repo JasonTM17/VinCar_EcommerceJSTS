@@ -22,13 +22,13 @@ function makeController(options: { flagEnabled?: boolean } = {}) {
 const FORBIDDEN_ROLES = ['CUSTOMER', 'SELLER', 'DEALER_MANAGER', undefined];
 
 describe('AdminAssistantController', () => {
-  it.each(FORBIDDEN_ROLES)('rejects role %s with 403 and no service call', (role) => {
+  it.each(FORBIDDEN_ROLES)('rejects role %s with 403 and no service call', async (role) => {
     const { controller, assistant, flags } = makeController();
     const user = { sub: 'user-1', role };
     expect(() => controller.consult(user as never, { question: 'Doanh thu tháng này?' })).toThrow(ForbiddenException);
     expect(() => controller.history(user as never)).toThrow(ForbiddenException);
     // snapshot() is async: the guard rejects instead of throwing synchronously.
-    expect(controller.snapshot(user as never)).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(controller.snapshot(user as never)).rejects.toBeInstanceOf(ForbiddenException);
     expect(assistant.consult).not.toHaveBeenCalled();
     expect(assistant.history).not.toHaveBeenCalled();
     expect(assistant.buildSnapshot).not.toHaveBeenCalled();
