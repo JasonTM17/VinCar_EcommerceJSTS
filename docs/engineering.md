@@ -61,6 +61,20 @@ Node 24, pnpm 11, TypeScript 5.9. API: NestJS 11 + Prisma 6 + PostgreSQL 16
   The chain does not exercise the Web-Speech mic on `/recommend`, the intro-film
   dialog/poster, `/vr/<id>`, or `/admin/trade-in` — those are covered by
   `apps/web/src/lib/speech.test.mjs` + `security-headers.test.mjs`.
+- `node scripts/seed-production-api.mjs` - adds demo records to an already
+  deployed environment **through the admin HTTP API** (no database credentials,
+  never resets existing rows). Requires `SEED_ADMIN_EMAIL` +
+  `SEED_ADMIN_PASSWORD` (ADMIN role) and optionally `SEED_API_URL` (default
+  `http://localhost:4000/api/v1`), `SEED_SCALE`, `SEED_DRY_RUN=true` for a
+  print-only plan. It is idempotent: promotions/coupons are keyed by code,
+  banners by title, CMS pages by slug, vehicle units by the deterministic
+  `LVSEED27…` VIN, and test-drive slots by the `(dealer, date, startTime)`
+  unique key, so a second run reports `skipped` and writes nothing. One run
+  adds 6 promotions, 8 coupons, 3 banners, 8 published CMS articles, 4
+  campaigns, 28 vehicle units and 210 slots (10 days × 3 times × 7 dealers).
+  `prisma/seed.ts` itself refuses a non-local database unless
+  `ALLOW_PRODUCTION_SEED=true` and resets seed rows, so it is not the tool for
+  topping up a live demo.
 - `PrismaService` caps each module-scoped client at `connection_limit=2` by
   default (override with `PRISMA_CONNECTION_LIMIT` or an explicit
   `connection_limit` in `DATABASE_URL`). Every feature module provides its own
