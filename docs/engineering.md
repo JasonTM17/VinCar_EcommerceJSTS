@@ -39,9 +39,10 @@ Node 24, pnpm 11, TypeScript 5.9. API: NestJS 11 + Prisma 6 + PostgreSQL 16
   web in `next dev` on :3000 (dev chunks stay unminified so the chunk-content
   assertions in `e2e-vehicle-color`/`e2e-paint-polish*` hold), `NODE_ENV=test`
   so the disabled-email sender no-ops instead of throwing, then `pnpm test:e2e`.
-- `pnpm --filter @autonova/api test` — jest; `pnpm --filter @autonova/web test`
-  — Node test runner. Single suite: `pnpm --filter @autonova/api exec jest
-  src/rag/rag-index.service.spec.ts`.
+- `pnpm --filter @autonova/api test` - jest plus two `node --test` files
+  (`finance/finance.simulate.test.mjs`, `catalog/storefront-migration.test.mjs`);
+  `pnpm --filter @autonova/web test` - Node test runner. Single suite:
+  `pnpm --filter @autonova/api exec jest src/rag/rag-index.service.spec.ts`.
 - `pnpm test:e2e` - live chain of 15 `scripts/e2e-*.mjs` journeys against a running
   seeded API (checkout, presales, rate-limit, chat, chat-cms, rag, marketing,
   owner-finance, seo, vehicle-color, paint-polish, paint-polish2, ops-deep,
@@ -70,7 +71,7 @@ Node 24, pnpm 11, TypeScript 5.9. API: NestJS 11 + Prisma 6 + PostgreSQL 16
   film poster (requires ffmpeg on PATH).
 - `prettier` is a devDependency but the repo is not prettier-formatted yet, so a
   repo-wide `format:check` gate is a deliberate follow-up — CI enforces `pnpm lint`
-  (ESLint) instead of reformatting 297 files in one commit.
+  (ESLint) instead of reformatting 602 tracked TS/JS files in one commit.
 - `scripts/stop-api.ps1` / `scripts/stop-api.cjs` and `scripts/stop-web.ps1` —
   stop local Windows servers before Prisma generate or `.next` rebuilds.
 

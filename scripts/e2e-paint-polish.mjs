@@ -121,9 +121,17 @@ if (firstTrimColors.length > 0) {
 // 4. The client-only canvas marker and the binary assets needed for a clean GLB load.
 const testid = await canvasTestidLocation(page.text);
 if (testid.state === "ssr") {
-  check("vehicle 3D canvas testid present in SSR markup", true);
+  check(
+    "vehicle 3D canvas testid present in SSR markup",
+    page.text.includes('data-testid="vehicle-3d-canvas"'),
+    "marker present in the served HTML",
+  );
 } else if (testid.state === "client-chunk") {
-  check("vehicle 3D canvas testid ships in the client chunk", true);
+  check(
+    "vehicle 3D canvas testid ships in the client chunk",
+    testid.state === "client-chunk",
+    "marker found inside a served app chunk",
+  );
 } else if (testid.state === "missing") {
   check("vehicle 3D canvas testid ships in the client chunk", false, testid.detail);
 } else {

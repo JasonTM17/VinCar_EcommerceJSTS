@@ -214,7 +214,13 @@ try {
     await page.goto(`${WEB}${item.path}`, { waitUntil: "domcontentloaded" });
     await page.getByRole("heading", { name: item.heading }).first().waitFor({ timeout: UI_TIMEOUT_MS });
     await page.locator(".ant-table-tbody tr.ant-table-row").first().waitFor({ state: "visible", timeout: UI_TIMEOUT_MS });
-    check(`admin page ${item.path} renders heading and loaded data table`, true);
+    const headingVisible = await page.getByRole("heading", { name: item.heading }).first().isVisible();
+    const loadedRows = await page.locator(".ant-table-tbody tr.ant-table-row").count();
+    check(
+      `admin page ${item.path} renders heading and loaded data table`,
+      headingVisible && loadedRows > 0,
+      `heading=${headingVisible} rows=${loadedRows}`,
+    );
   }
   await page.goto(`${WEB}/admin/customers`, { waitUntil: "domcontentloaded" });
   await page.getByRole("heading", { name: /Khách hàng/ }).first().waitFor({ timeout: UI_TIMEOUT_MS });
@@ -352,13 +358,18 @@ try {
   // query), click, and require /seller within a bounded window. On failure print
   // what the form actually shows so the next run is diagnosable.
   const sellerLoginButton = sellerPage.getByRole("button", { name: "Đăng nhập ngay" });
+  // CI runs `next dev`, so the first request to /login pays the Turbopack
+  // compile while the form is still inert; two red `main` runs traced here.
+  // Warm the route once, then allow a longer window per attempt (a cold
+  // compile plus hydration can exceed the old 12 s).
+  await sellerPage.goto(`${WEB}/login?next=${encodeURIComponent("/seller")}`, { waitUntil: "domcontentloaded" }).catch(() => {});
   let sellerLoggedIn = false;
-  for (let attempt = 1; attempt <= 4 && !sellerLoggedIn; attempt++) {
+  for (let attempt = 1; attempt <= 5 && !sellerLoggedIn; attempt++) {
     await sellerPage.goto(`${WEB}/login?next=${encodeURIComponent("/seller")}`, { waitUntil: "domcontentloaded" });
     await sellerPage.locator("#login-email").fill("seller@autonova.local");
     await sellerPage.locator("#login-password").fill("Seller123!");
     await sellerLoginButton.click();
-    sellerLoggedIn = await waitUntil(async () => new URL(sellerPage.url()).pathname === "/seller", 12_000).catch(() => false);
+    sellerLoggedIn = await waitUntil(async () => new URL(sellerPage.url()).pathname === "/seller", 20_000).catch(() => false);
     if (!sellerLoggedIn) {
       const shown = await sellerPage
         .evaluate(() => {

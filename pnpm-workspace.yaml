@@ -1,6 +1,12 @@
 packages:
   - apps/*
   - packages/*
+overrides:
+  # Transitive advisories in the production graph: multer 2.4.0 (DoS) and
+  # cross-spawn 7.0.x (Windows command injection). Neither API is called in
+  # this codebase; the overrides pin the patched releases.
+  multer: ^2.5.0
+  cross-spawn: ^7.1.1
 allowBuilds:
   '@parcel/watcher': true
   '@prisma/client': true
