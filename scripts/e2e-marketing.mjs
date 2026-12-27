@@ -171,19 +171,37 @@ const availableBalance =
   overviewMoney && typeof overviewMoney.balanceVnd === "string" && typeof overviewMoney.pendingPayoutsVnd === "string"
     ? (BigInt(overviewMoney.balanceVnd) - BigInt(overviewMoney.pendingPayoutsVnd)).toString()
     : undefined;
-const remainingPendingVnd = overviewMoney?.pendingPayoutsVnd;
 const payout = await call("/admin/payouts", { method: "POST", token: admin, body: { dealerId: DEALER, periodStart: new Date(Date.now() - 30 * 86_400_000).toISOString(), periodEnd: new Date().toISOString(), note: "e2e payout" } });
-check("payout covers the available balance", [200, 201].includes(payout.status) && typeof availableBalance === "string" && payout.json.amountVnd === availableBalance, `${payout.json?.amountVnd} vs ${availableBalance}`);
+// The amount settles the declared period's unsettled earnings, capped by what
+// the ledger can still pay: min(available balance, period earnings - PAID).
+const expectedPayoutVnd =
+  typeof availableBalance === "string" && typeof payout.json?.periodRemainingVnd === "string"
+    ? (BigInt(availableBalance) < BigInt(payout.json.periodRemainingVnd) ? BigInt(availableBalance) : BigInt(payout.json.periodRemainingVnd)).toString()
+    : undefined;
+check(
+  "payout settles the period's unsettled earnings within the available balance",
+  [200, 201].includes(payout.status) &&
+    typeof expectedPayoutVnd === "string" &&
+    payout.json.amountVnd === expectedPayoutVnd &&
+    typeof payout.json.periodCommittedVnd === "string",
+  `${payout.json?.amountVnd} vs ${expectedPayoutVnd} (available ${availableBalance}, earnings ${payout.json?.periodEarningsVnd}, committed ${payout.json?.periodCommittedVnd})`,
+);
+const paidVnd = payout.json.amountVnd;
 const approve = await call(`/admin/payouts/${payout.json.id}/approve`, { method: "POST", token: admin });
 check("payout approved", [200, 201].includes(approve.status) && approve.json.status === "APPROVED", JSON.stringify(approve.json).slice(0, 200));
 const pay = await call(`/admin/payouts/${payout.json.id}/pay`, { method: "POST", token: admin });
 check("payout paid", [200, 201].includes(pay.status) && pay.json.status === "PAID", JSON.stringify(pay.json).slice(0, 200));
 const ledgerC = await call(`/admin/ledger?dealerId=${DEALER}`, { token: admin });
 const payoutEntry = ledgerC.json.find((e) => e.type === "PAYOUT" && e.payoutId === payout.json.id);
-check("payout debits the ledger", !!payoutEntry && payoutEntry.amountVnd === availableBalance && payoutEntry.direction === "DEBIT", JSON.stringify(payoutEntry).slice(0, 200));
+check("payout debits the ledger by the paid amount", !!payoutEntry && payoutEntry.amountVnd === paidVnd && payoutEntry.direction === "DEBIT", JSON.stringify(payoutEntry).slice(0, 200));
 const balanceAfter = await call("/selling/overview", { token: sellerToken });
-// After paying out the available balance, what remains is exactly the still-pending seed payout.
-check("seller available balance drained (raw ledger keeps the pending seed payout)", balanceAfter.json?.money?.balanceVnd === remainingPendingVnd, `${balanceAfter.json?.money?.balanceVnd} vs pending ${remainingPendingVnd}`);
+// A PAID payout only debits the ledger; the still-pending seed payout stays reserved.
+const remainingBalanceVnd = (BigInt(overviewMoney.balanceVnd) - BigInt(paidVnd)).toString();
+check(
+  "seller balance drops by exactly the paid amount",
+  balanceAfter.json?.money?.balanceVnd === remainingBalanceVnd,
+  `${balanceAfter.json?.money?.balanceVnd} vs expected ${remainingBalanceVnd}`,
+);
 const payoutAgain = await call("/admin/payouts", { method: "POST", token: admin, body: { dealerId: DEALER, periodStart: new Date(Date.now() - 30 * 86_400_000).toISOString(), periodEnd: new Date().toISOString() } });
 check("second payout is refused without balance", payoutAgain.status === 400, `${payoutAgain.status} ${JSON.stringify(payoutAgain.json).slice(0, 120)}`);
 
@@ -222,7 +240,7 @@ check("finance csv export returns header and rows", financeCsv.status === 200 &&
 
 const sellerStats = await call("/selling/stats?months=6", { token: sellerToken });
 check("seller stats load with zero-filled series", sellerStats.status === 200 && sellerStats.json?.series?.length === 6 && !!sellerStats.json.totals && Array.isArray(sellerStats.json.topModels), JSON.stringify(sellerStats.json).slice(0, 300));
-check("seller stats balance reflects the drained ledger", sellerStats.json?.totals?.balanceVnd === remainingPendingVnd, `${sellerStats.json?.totals?.balanceVnd} vs ${remainingPendingVnd}`);
+check("seller stats balance reflects the drained ledger", sellerStats.json?.totals?.balanceVnd === remainingBalanceVnd, `${sellerStats.json?.totals?.balanceVnd} vs expected ${remainingBalanceVnd}`);
 const sellerStatsForbidden = await call("/selling/stats?months=6", { token });
 check("seller stats require the seller role", sellerStatsForbidden.status === 403, String(sellerStatsForbidden.status));
 

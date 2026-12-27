@@ -257,6 +257,25 @@ export class SettlementService {
   }
 
   /**
+   * Earnings already settled by a PAID payout whose window overlaps the
+   * requested period. PENDING/APPROVED payouts are not counted here because
+   * `availableBalanceOf` already reserves them; counting both would subtract
+   * the same money twice.
+   */
+  private async paidPayoutsInPeriod(
+    tx: Prisma.TransactionClient,
+    dealerId: string,
+    from: Date,
+    to: Date,
+  ): Promise<bigint> {
+    const paid = await tx.payout.aggregate({
+      where: { dealerId, status: 'PAID', periodStart: { lt: to }, periodEnd: { gt: from } },
+      _sum: { amountVnd: true },
+    });
+    return paid._sum.amountVnd ?? 0n;
+  }
+
+  /**
    * Balance still available to a dealer after subtracting payouts that are
    * already PENDING or APPROVED. `excludePayoutId` leaves the payout being
    * approved/paid out of the reserved sum, because that payout's own money is
@@ -506,17 +525,22 @@ export class SettlementService {
       await this.lockDealer(tx, dto.dealerId);
 
       // The declared period has to describe real earnings: a payout labelled
-      // "01/2026" must not settle money accrued in another month.
+      // "01/2026" must not settle money accrued in another month. Payouts
+      // already PAID for an overlapping window are subtracted too, otherwise a
+      // second payout could re-charge earnings that were settled once — their
+      // PAYOUT debit left the ledger balance but stays inside the same window.
       const periodEarningsVnd = await this.periodEarningsOf(tx, dto.dealerId, periodStart, periodEnd);
-      if (periodEarningsVnd <= 0n) {
+      const periodCommittedVnd = await this.paidPayoutsInPeriod(tx, dto.dealerId, periodStart, periodEnd);
+      const periodRemainingVnd = periodEarningsVnd - periodCommittedVnd;
+      if (periodRemainingVnd <= 0n) {
         throw new BadRequestException(
-          'PAYOUT_PERIOD_NO_EARNINGS: Kỳ chi trả đã chọn không có phát sinh ghi có ròng nào cho đại lý. Chọn lại kỳ có hoa hồng phát sinh.',
+          'PAYOUT_PERIOD_NO_EARNINGS: Kỳ chi trả đã chọn không còn phát sinh ghi có ròng nào chưa chi trả cho đại lý (đã có payout PAID trong kỳ). Chọn lại kỳ có hoa hồng chưa tất toán.',
         );
       }
 
       const availableVnd = await this.availableBalanceOf(tx, dto.dealerId);
       if (availableVnd <= 0n) throw new BadRequestException('No balance available for payout');
-      const amountVnd = availableVnd < periodEarningsVnd ? availableVnd : periodEarningsVnd;
+      const amountVnd = availableVnd < periodRemainingVnd ? availableVnd : periodRemainingVnd;
 
       const payout = await tx.payout.create({
         data: {
@@ -538,12 +562,20 @@ export class SettlementService {
           dealerId: payout.dealerId,
           amountVnd: payout.amountVnd.toString(),
           periodEarningsVnd: periodEarningsVnd.toString(),
+          periodCommittedVnd: periodCommittedVnd.toString(),
+          periodRemainingVnd: periodRemainingVnd.toString(),
           availableVnd: availableVnd.toString(),
           periodStart: periodStart.toISOString(),
           periodEnd: periodEnd.toISOString(),
         },
       });
-      return { ...payout, periodEarningsVnd: periodEarningsVnd.toString(), availableVnd: availableVnd.toString() };
+      return {
+        ...payout,
+        periodEarningsVnd: periodEarningsVnd.toString(),
+        periodCommittedVnd: periodCommittedVnd.toString(),
+        periodRemainingVnd: periodRemainingVnd.toString(),
+        availableVnd: availableVnd.toString(),
+      };
     });
   }
 

@@ -253,9 +253,14 @@ describe('SettlementService.createPayout', () => {
     // findMany page is what the pre-aggregation implementation read: rows
     // beyond its take:200 cap are invisible to it, so the page can
     // undercount the reservation — the aggregate never can.
-    const payoutAggregate = jest.fn().mockResolvedValue({
-      _sum: { amountVnd: reserved.length ? reserved.reduce((sum, amount) => sum + amount, 0n) : null },
-    });
+    const payoutAggregate = jest
+      .fn()
+      // First aggregate of a create reads PAID payouts in the window; the
+      // tests below start with no settled period.
+      .mockResolvedValueOnce({ _sum: { amountVnd: null } })
+      .mockResolvedValue({
+        _sum: { amountVnd: reserved.length ? reserved.reduce((sum, amount) => sum + amount, 0n) : null },
+      });
     const tx = {
       $queryRaw: jest.fn().mockResolvedValue([]),
       dealer: { findUnique: jest.fn().mockResolvedValue({ id: 'd1', name: 'Ha Noi EV' }) },
@@ -305,6 +310,67 @@ describe('SettlementService.createPayout', () => {
     expect(payoutCreate).not.toHaveBeenCalled();
   });
 
+  it('settles only the period earnings not already paid by an overlapping PAID payout', async () => {
+    // 1_000_000 accrued in the window, 400_000 of it already settled by a
+    // PAID payout whose window overlaps => only 600_000 may be paid now.
+    const payoutCreate = jest.fn().mockResolvedValue({ id: 'po2', status: 'PENDING', dealerId: 'd1', amountVnd: 600_000n });
+    const payoutAggregate = jest
+      .fn()
+      .mockResolvedValueOnce({ _sum: { amountVnd: 400_000n } }) // PAID payouts in the window
+      .mockResolvedValue({ _sum: { amountVnd: null } }); // nothing PENDING/APPROVED
+    const tx = {
+      $queryRaw: jest.fn().mockResolvedValue([]),
+      dealer: { findUnique: jest.fn().mockResolvedValue({ id: 'd1', name: 'Ha Noi EV' }) },
+      ledgerEntry: {
+        groupBy: jest.fn().mockResolvedValue([
+          { direction: 'CREDIT', _sum: { amountVnd: 1_000_000n } },
+          { direction: 'DEBIT', _sum: { amountVnd: 0n } },
+        ]),
+      },
+      payout: { aggregate: payoutAggregate, findMany: jest.fn().mockResolvedValue([]), create: payoutCreate },
+    };
+    const prisma = { $transaction: jest.fn(async (fn: (client: unknown) => unknown) => fn(tx)) } as unknown as PrismaService;
+    const service = new SettlementService(prisma, { record: jest.fn().mockResolvedValue(undefined) } as never);
+
+    const result = await service.createPayout({ dealerId: 'd1', periodStart: '2025-01-01', periodEnd: '2025-02-01' });
+
+    expect(payoutCreate).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ amountVnd: 600_000n }) }),
+    );
+    expect(result).toEqual(
+      expect.objectContaining({ periodEarningsVnd: '1000000', periodCommittedVnd: '400000', periodRemainingVnd: '600000' }),
+    );
+    expect(payoutAggregate).toHaveBeenCalledWith(
+      expect.objectContaining({ where: expect.objectContaining({ status: 'PAID' }) }),
+    );
+  });
+
+  it('refuses a second payout over a fully settled period', async () => {
+    const payoutCreate = jest.fn();
+    const payoutAggregate = jest
+      .fn()
+      .mockResolvedValueOnce({ _sum: { amountVnd: 1_000_000n } }) // the whole window is already PAID
+      .mockResolvedValue({ _sum: { amountVnd: null } });
+    const tx = {
+      $queryRaw: jest.fn().mockResolvedValue([]),
+      dealer: { findUnique: jest.fn().mockResolvedValue({ id: 'd1', name: 'Ha Noi EV' }) },
+      ledgerEntry: {
+        groupBy: jest.fn().mockResolvedValue([
+          { direction: 'CREDIT', _sum: { amountVnd: 1_000_000n } },
+          { direction: 'DEBIT', _sum: { amountVnd: 0n } },
+        ]),
+      },
+      payout: { aggregate: payoutAggregate, findMany: jest.fn().mockResolvedValue([]), create: payoutCreate },
+    };
+    const prisma = { $transaction: jest.fn(async (fn: (client: unknown) => unknown) => fn(tx)) } as unknown as PrismaService;
+    const service = new SettlementService(prisma, { record: jest.fn().mockResolvedValue(undefined) } as never);
+
+    await expect(
+      service.createPayout({ dealerId: 'd1', periodStart: '2025-01-01', periodEnd: '2025-02-01' }),
+    ).rejects.toThrow('PAYOUT_PERIOD_NO_EARNINGS');
+    expect(payoutCreate).not.toHaveBeenCalled();
+  });
+
   it('never pays out more than the period earned, even when older money is still available', async () => {
     // Balance 1_000_000 (all of it accrued before the declared period), the
     // declared period only accrued 300_000 => the payout settles 300_000 and
@@ -342,10 +408,24 @@ describe('SettlementService.createPayout', () => {
       expect.objectContaining({ data: expect.objectContaining({ amountVnd: 300_000n }) }),
     );
     // Both figures travel with the payout so the period label is auditable.
-    expect(result).toEqual(expect.objectContaining({ periodEarningsVnd: '300000', availableVnd: '1000000' }));
+    expect(result).toEqual(
+      expect.objectContaining({
+        periodEarningsVnd: '300000',
+        periodCommittedVnd: '0',
+        periodRemainingVnd: '300000',
+        availableVnd: '1000000',
+      }),
+    );
     expect(audit.record).toHaveBeenCalledWith(
       tx,
-      expect.objectContaining({ meta: expect.objectContaining({ periodEarningsVnd: '300000', availableVnd: '1000000' }) }),
+      expect.objectContaining({
+        meta: expect.objectContaining({
+          periodEarningsVnd: '300000',
+          periodCommittedVnd: '0',
+          periodRemainingVnd: '300000',
+          availableVnd: '1000000',
+        }),
+      }),
     );
   });
 
@@ -375,10 +455,9 @@ describe('SettlementService.createPayout', () => {
 
     // The 100_000n payout is now PENDING too: 900_000n + 100_000n reserves the
     // entire 1_000_000n balance and nothing is left for a second payout.
-    payoutAggregate.mockResolvedValue({ _sum: { amountVnd: 1_000_000n } });
-    await expect(
-      service.createPayout({ dealerId: 'd1', periodStart: '2025-02-01', periodEnd: '2025-02-28' }),
-    ).rejects.toThrow(BadRequestException);
+    payoutAggregate
+      .mockResolvedValueOnce({ _sum: { amountVnd: null } }) // no PAID payout in the February window
+      .mockResolvedValue({ _sum: { amountVnd: 1_000_000n } });
     await expect(
       service.createPayout({ dealerId: 'd1', periodStart: '2025-02-01', periodEnd: '2025-02-28' }),
     ).rejects.toThrow('No balance available for payout');
