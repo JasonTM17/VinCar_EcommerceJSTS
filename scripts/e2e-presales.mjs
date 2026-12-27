@@ -246,9 +246,11 @@ check(
 );
 const referralsInvalidStatus = await call("/admin/referrals?status=NOPE", { token: adminToken });
 check("referrals invalid status filter rejected", referralsInvalidStatus.status === 400, String(referralsInvalidStatus.status));
-const rewardCustomer = await call("/admin/referrals/anything/reward", { method: "POST", token });
+const rewardCustomer = await call("/admin/referrals/anything/reward", { method: "POST", token, body: { fulfilmentRef: "HD-TEST-0001" } });
 check("referral reward mutation is admin-only", rewardCustomer.status === 403, String(rewardCustomer.status));
-const rewardMissing = await call("/admin/referrals/missing-referral-id/reward", { method: "POST", token: adminToken });
+// A valid fulfilment reference must reach the lookup, otherwise DTO validation
+// answers 400 before the missing id can surface as 404.
+const rewardMissing = await call("/admin/referrals/missing-referral-id/reward", { method: "POST", token: adminToken, body: { fulfilmentRef: "HD-TEST-0001" } });
 check("referral reward missing id returns 404", rewardMissing.status === 404, String(rewardMissing.status));
 
 // Fresh slots per run keep this script idempotent.
