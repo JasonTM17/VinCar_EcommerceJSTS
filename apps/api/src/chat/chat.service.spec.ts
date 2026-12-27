@@ -74,6 +74,26 @@ describe('ChatService RAG hybrid (feature-flagged)', () => {
     expect(assistantCreate[0].data.metadata).not.toHaveProperty('mode');
   });
 
+  it('answers with an explicit notice instead of 500 when the catalog read fails', async () => {
+    const { service, mock } = makeService({ flag: false, rag: 'null' });
+    mock.vehicleModel.findMany.mockRejectedValueOnce(new Error('db down'));
+
+    const result = await service.postMessage({ message: 'Xe du?i 700 tri?u' });
+
+    expect(result.message.content).toContain('Danh mục xe đang tạm thời không tải được');
+    expect(mock.chatMessage.create).toHaveBeenCalled();
+  });
+
+  it('replies without dealer cards instead of 500 when the dealer read fails', async () => {
+    const { service, mock } = makeService({ flag: false, rag: 'null' });
+    mock.dealer.findMany.mockRejectedValueOnce(new Error('db down'));
+
+    const result = await service.postMessage({ message: 'showroom gan nhat' });
+
+    expect(result.message.content.length).toBeGreaterThan(0);
+    expect(mock.chatMessage.create).toHaveBeenCalled();
+  });
+
   it('reuses the in-process catalog for rapid flag-off messages with byte-identical content', async () => {
     const { service, mock } = makeService({ flag: false, rag: 'null' });
     mock.vehicleModel.findMany.mockResolvedValue([

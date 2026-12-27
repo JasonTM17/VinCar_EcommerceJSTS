@@ -66,7 +66,7 @@ export function buildKnowledgeContext(ranked: readonly RankedChunk[]): Knowledge
 export function alignLlmCitations(
   rawContent: string,
   promptCitations: readonly RagCitation[],
-): { content: string; citations: RagCitation[] } {
+): { content: string; citations: RagCitation[]; strippedAny: boolean } {
   const remap = new Map<number, number>();
   const citations: RagCitation[] = [];
   let strippedAny = false;
@@ -95,6 +95,7 @@ export function alignLlmCitations(
   return {
     content: strippedAny ? tidySpaces(content) : content,
     citations,
+    strippedAny,
   };
 }
 

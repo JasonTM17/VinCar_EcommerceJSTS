@@ -65,11 +65,18 @@ const STRICT_RAG_INTENTS: ReadonlySet<ChatIntent> = new Set<ChatIntent>([
 
 const CHAT_CATALOG_CACHE_TTL_MS = 30 * 1000;
 
+/** Shown only when the catalog read itself failed and no cached rows exist:
+ * answering "no models on sale" during a DB fault would be a false claim. */
+const CATALOG_UNAVAILABLE_NOTE =
+  'Danh mục xe đang tạm thời không tải được, bạn vui lòng thử lại sau ít phút.';
+
+type CatalogLoad = { rows: CatalogVehicle[]; degraded: boolean };
+
 @Injectable()
 export class ChatService {
   private readonly logger = new Logger(ChatService.name);
   private catalogCache: { rows: CatalogVehicle[]; loadedAt: number } | null = null;
-  private catalogLoad: Promise<CatalogVehicle[]> | null = null;
+  private catalogLoad: Promise<CatalogLoad> | null = null;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -80,7 +87,8 @@ export class ChatService {
   async postMessage(input: { sessionId?: string; message: string; pageContext?: string }, userId?: string) {
     const message = stripControlCharacters(input.message).trim().slice(0, MAX_MESSAGE_LENGTH);
     const pageContext = input.pageContext ? stripControlCharacters(input.pageContext).trim() : undefined;
-    const catalog = await this.loadCatalog();
+    const catalogResult = await this.loadCatalog();
+    const catalog = catalogResult.rows;
     let understanding: ChatUnderstanding;
     try {
       understanding = analyzeMessage(message, catalog);
@@ -102,6 +110,7 @@ export class ChatService {
 
     const dealerSummaries = understanding.intent === 'DEALERS' ? await this.loadDealers() : [];
     const reply = buildReply(understanding, catalog, dealerSummaries);
+    const catalogUnavailable = catalogResult.degraded && catalog.length === 0;
 
     // Feature-flagged RAG path: when enabled and retrieval is confident, the
     // reply text comes from grounded knowledge (CMS Live + catalog + support
@@ -145,7 +154,7 @@ export class ChatService {
         ragAnswer = null;
       }
     }
-    const content = ragAnswer?.content ?? reply.content;
+    const content = ragAnswer?.content ?? (catalogUnavailable ? `${reply.content}\n\n${CATALOG_UNAVAILABLE_NOTE}` : reply.content);
 
     return this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
       let session = input.sessionId ? await this.findAccessibleSession(tx, input.sessionId, userId) : null;
@@ -236,9 +245,9 @@ export class ChatService {
     return session;
   }
 
-  private async loadCatalog(): Promise<CatalogVehicle[]> {
+  private async loadCatalog(): Promise<CatalogLoad> {
     const cached = this.catalogCache;
-    if (cached && Date.now() - cached.loadedAt < CHAT_CATALOG_CACHE_TTL_MS) return cached.rows;
+    if (cached && Date.now() - cached.loadedAt < CHAT_CATALOG_CACHE_TTL_MS) return { rows: cached.rows, degraded: false };
     if (!this.catalogLoad) {
       this.catalogLoad = (async () => {
         try {
@@ -260,7 +269,18 @@ export class ChatService {
             orderBy: { slug: 'asc' },
           });
           this.catalogCache = { rows, loadedAt: Date.now() };
-          return rows;
+          return { rows, degraded: false };
+        } catch (error) {
+          // A catalog read failure must degrade the reply, never 500 the chat
+          // (the fail-closed contract). Serve the last known catalog when one
+          // exists; otherwise answer with an explicit "catalog unavailable"
+          // line instead of falsely claiming nothing is on sale. The TTL is
+          // not refreshed, so the next request retries the read.
+          this.logger.warn(
+            'catalog read failed; serving the last known catalog',
+            error instanceof Error ? error.stack : String(error),
+          );
+          return { rows: cached?.rows ?? [], degraded: true };
         } finally {
           this.catalogLoad = null;
         }
@@ -270,12 +290,19 @@ export class ChatService {
   }
 
   private async loadDealers(): Promise<DealerSummary[]> {
-    return this.prisma.dealer.findMany({
-      where: { status: 'ACTIVE' },
-      select: { name: true, province: true, city: true, address: true, phone: true },
-      orderBy: [{ province: 'asc' }, { city: 'asc' }, { name: 'asc' }],
-      take: MAX_LISTED_DEALERS,
-    });
+    try {
+      return await this.prisma.dealer.findMany({
+        where: { status: 'ACTIVE' },
+        select: { name: true, province: true, city: true, address: true, phone: true },
+        orderBy: [{ province: 'asc' }, { city: 'asc' }, { name: 'asc' }],
+        take: MAX_LISTED_DEALERS,
+      });
+    } catch (error) {
+      // Same fail-closed rule as the catalog: a dealer read outage leaves the
+      // reply without dealer cards instead of erroring the chat request.
+      this.logger.warn('dealer read failed; replying without dealer cards', error instanceof Error ? error.stack : String(error));
+      return [];
+    }
   }
 
   private applyPageContext(

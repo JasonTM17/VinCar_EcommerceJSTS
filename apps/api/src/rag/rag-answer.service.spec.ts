@@ -167,6 +167,28 @@ describe('RagAnswerService', () => {
     expect(answer?.mode).toBe('extractive');
   });
 
+  it('rejects an LLM answer whose every citation marker was hallucinated', async () => {
+    const retrieve = jest.fn().mockResolvedValue([ranked(0.55)]);
+    const complete = jest.fn().mockResolvedValue('Pin 60 kWh [99].');
+    const service = makeService(retrieve, complete);
+
+    const answer = await service.answer('pin bao nhieu kWh');
+
+    expect(answer?.mode).toBe('extractive');
+    expect(answer?.content).not.toContain('[99]');
+    expect(answer?.citations.map((citation) => citation.sourceKey)).toEqual(['warranty']);
+  });
+
+  it('still accepts an LLM answer that cites nothing without inventing markers', async () => {
+    const retrieve = jest.fn().mockResolvedValue([ranked(0.55)]);
+    const complete = jest.fn().mockResolvedValue('Pin 60 kWh, sac 30 phut.');
+    const service = makeService(retrieve, complete);
+
+    const answer = await service.answer('pin bao nhieu kWh');
+
+    expect(answer?.mode).toBe('llm');
+  });
+
   it('never cites or quotes chunks below the confidence threshold', async () => {
     const retrieve = jest
       .fn()

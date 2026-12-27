@@ -24,6 +24,21 @@ function ranked(key: string, ordinal = 0, content = 'Nội dung mẫu.'): Ranked
 }
 
 describe('rag-citations', () => {
+  it('flags an answer whose only citation markers were out of range', () => {
+    const aligned = alignLlmCitations('Pin bảo hành 10 năm [99].', [citation('warranty')]);
+
+    expect(aligned.strippedAny).toBe(true);
+    expect(aligned.citations).toEqual([]);
+    expect(aligned.content).not.toContain('[99]');
+  });
+
+  it('leaves strippedAny false when every marker maps to a prompt source', () => {
+    const aligned = alignLlmCitations('Bảo hành pin 10 năm [1].', [citation('warranty')]);
+
+    expect(aligned.strippedAny).toBe(false);
+    expect(aligned.citations.map((item) => item.sourceKey)).toEqual(['warranty']);
+  });
+
   it('builds deduplicated 1-based context within the prompt character budget', () => {
     const { context, used, citations } = buildKnowledgeContext([
       ranked('a', 0, 'Đoạn một.'),

@@ -77,7 +77,12 @@ export class RagAnswerService {
       const llmContent = await this.tryLlm(message, context, contextInput);
       if (llmContent) {
         const aligned = alignLlmCitations(llmContent, promptCitations);
-        if (aligned.content.length > 0) {
+        // Reject an answer whose every citation marker was hallucinated: the
+        // text would otherwise survive with zero source chips, i.e. an
+        // unverifiable claim replacing the sourced extractive answer. A reply
+        // that simply cites nothing is still allowed (no marker was stripped).
+        const grounded = aligned.citations.length > 0 || !aligned.strippedAny;
+        if (aligned.content.length > 0 && grounded) {
           return { content: aligned.content, citations: aligned.citations, mode: 'llm' };
         }
       }
