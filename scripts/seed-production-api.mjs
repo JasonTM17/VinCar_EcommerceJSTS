@@ -509,9 +509,21 @@ async function ensureSlots(token, dealers) {
   for (const dealer of dealers) {
     for (let offset = 1; offset <= days; offset++) {
       const date = dayIso(offset);
+      // A dry run must not write, so it cannot rely on the 409 answer; one
+      // public GET per (dealer, date) keeps the printed plan accurate.
+      const taken = DRY
+        ? new Set(
+            ((await api(`/test-drive-slots?dealerId=${encodeURIComponent(dealer.id)}&date=${date}`)).data ?? [])
+              .map((slot) => slot.startTime),
+          )
+        : null;
       for (const startTime of times) {
         if (DRY) {
-          record("slot");
+          if (taken.has(startTime)) {
+            counts["slot (skipped)"] = (counts["slot (skipped)"] ?? 0) + 1;
+          } else {
+            record("slot");
+          }
           continue;
         }
         // POST straight away: the (dealerId, date, startTime) unique index is
