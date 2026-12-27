@@ -103,9 +103,12 @@ dữ liệu showroom khác — demo phân quyền dealer-scope).
 
 ## Lưu ý vận hành
 
-- **Render Postgres free tier có `expiresAt = 2026-12-30`** (hiện `plan=free`):
-  trước ngày đó phải nâng cấp gói hoặc tải backup, nếu không toàn bộ dữ liệu
-  demo (kể cả các bản ghi seed qua API) có nguy cơ bị mất.
+- **Production database là Neon** (`project gentle-darkness-53130394`, branch
+  `production`, region Singapore). Service Render `lacviet-ev-api` dùng
+  `DATABASE_URL` = Neon direct endpoint và `DATABASE_URL_UNPOOLED` cùng giá trị;
+  `startCommand` vẫn chạy `prisma migrate deploy` mỗi lần deploy. Dữ liệu Render
+  Postgres cũ (`lacviet-ev-db`, free tier hết hạn 2026-12-30) được giữ làm bản
+  backup/rollback cho tới ngày đó — production không còn ghi vào đó.
 - Dữ liệu demo được seed **bổ sung** nhiều lần bằng hai script idempotent
   (`pnpm seed:api`, `pnpm seed:orders`): chúng chỉ thêm bản ghi còn thiếu, không
   xoá dữ liệu cũ. Mọi hàng đợi email (outbox) của dữ liệu seed đều đã đánh dấu

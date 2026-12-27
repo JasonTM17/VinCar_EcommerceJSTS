@@ -145,9 +145,16 @@ Node 24, pnpm 11, TypeScript 5.9. API: NestJS 11 + Prisma 6 + PostgreSQL 16
   build is unaffected (`**/.env*` is dockerignored, so the image build never sees
   it). To reproduce the image build locally, pass an empty value
   (`VERCEL=""` in posix shells, `$env:VERCEL=''` in PowerShell) before building.
-- Production: Render builds the api Dockerfile and Vercel builds the storefront
-  natively on push to `main`; migrations run externally against the production
-  database, not in the boot path.
+- Production: Render runs the API from the repo (build: `pnpm install --frozen-lockfile`
+  + package/api builds; start: `prisma migrate deploy && node apps/api/dist/main.js`),
+  and Vercel builds the storefront on push to `main`. `render.yaml` documents the
+  paid scale-out blueprint, not the free single-service topology that is live.
+  The production database is **Neon** (project `gentle-darkness-53130394`, branch
+  `production`, Singapore): `DATABASE_URL` and `DATABASE_URL_UNPOOLED` on the
+  Render service both hold the direct (unpooled) endpoint, which keeps the
+  boot-time `migrate deploy` working; the pre-cutover Render Postgres
+  (`lacviet-ev-db`, free tier expiring 2026-12-30) is retained only as a rollback
+  backup and no longer receives writes.
 
 ## Layout
 `apps/api/src/<module>` (auth, catalog, chat, cms, rag, marketing,
