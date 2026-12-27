@@ -45,7 +45,7 @@ vài phút.
 - `/admin/seo` — audit SEO nội dung CMS & danh mục xe: điểm tổng, cảnh báo metadata/trùng lặp/ảnh chia sẻ/nội dung mỏng, link sửa nhanh
 - `/admin/assistant` — trợ lý AI cho quản trị (hỏi về số liệu 30 ngày, chính sách)
 - `/admin/feature-flags` — bật/tắt RAG, xem trạng thái index tri thức, nút reindex
-- `/admin/catalog`, `/admin/marketing`, `/admin/cms`, `/admin/sellers`, `/admin/audit`, `/admin/operations` — CRUD/duyệt tương ứng; `/seller` — KPI đại lý
+- `/admin/catalog`, `/admin/marketing`, `/admin/cms`, `/admin/sellers`, `/admin/operations` — CRUD/duyệt tương ứng; `/seller` — KPI đại lý
 
 ### Khách hàng (CUSTOMER / người mua)
 

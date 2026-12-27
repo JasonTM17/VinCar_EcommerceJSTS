@@ -37,7 +37,7 @@ services:
       # deployed Vercel URL, otherwise every browser call fails CORS.
       - key: WEB_ORIGIN
         sync: false
-      # The dedicated worker below dispatches the outbox.
+      # The dedicated worker below dispatches the outbox and sweeps expired holds.
       - key: MAINTENANCE_ENABLED
         value: "false"
       - key: EMAIL_ENABLED
@@ -86,6 +86,8 @@ services:
           property: connectionString
       - key: OUTBOX_POLL_MS
         value: "15000"
+      - key: INVENTORY_SWEEP_MS
+        value: "60000"
       - key: EMAIL_ENABLED
         sync: false
       - key: RESEND_API_KEY

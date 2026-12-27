@@ -58,8 +58,9 @@ Node 24, pnpm 11, TypeScript 5.9. API: NestJS 11 + Prisma 6 + PostgreSQL 16
   `apps/api/dist/main.js`, so build first and keep :4100 free;
   `e2e-vehicle-color`/`e2e-paint-polish*` also need `WEB_URL`
   (defaults to `http://127.0.0.1:3000`; only set it if the dev web was moved).
-  The chain does not exercise the Web-Speech mic on `/recommend`, the intro-film
-  dialog/poster, `/vr/<id>`, or `/admin/trade-in` — those are covered by
+  The chain does not exercise the Web-Speech mic on `/recommend` or the intro-film
+  dialog/poster (and only checks render/runtime errors on `/admin/trade-in` and
+  `/recommend`); `/vr/<id>` headers and speech helpers are covered by
   `apps/web/src/lib/speech.test.mjs` + `security-headers.test.mjs`.
 - Seeding a **deployed** demo: three idempotent scripts, all configured from an
   env file and none resetting existing rows. `scripts/seed-production-api.mjs`
@@ -80,10 +81,11 @@ Node 24, pnpm 11, TypeScript 5.9. API: NestJS 11 + Prisma 6 + PostgreSQL 16
   Vietnamese text from a deterministic persona/vehicle/rating corpus
   (`scripts/lib/review-corpus.mjs`). Those reviews are what the RAG
   customer-psychology digest indexes (see below).
-  Configuration: the first existing file of `.env.seed`, `.env`,
-  `apps/api/.env` (or `SEED_ENV_FILE` / `--env-file=`), **only `SEED_*` keys are
-  read**, so deploy tokens and database URLs in those files never reach the
-  process; a value exported in the shell wins over the file. Keys:
+  Configuration: merges `SEED_*` keys across existing files in precedence order
+  `.env.seed`, `.env`, `apps/api/.env` (or `SEED_ENV_FILE` / `--env-file=`;
+  earlier files win over later ones, and a value exported in the shell wins over
+  all files). **Only `SEED_*` keys are read**, so deploy tokens and database URLs
+  in those files never reach the process. Keys:
   `SEED_API_URL` (default local), `SEED_ADMIN_EMAIL`/`SEED_ADMIN_PASSWORD`,
   `SEED_ORDERS_CUSTOMERS`, `SEED_ORDERS_PER_CUSTOMER`,
   `SEED_CUSTOMER_PASSWORD`, `SEED_ORDERS_CUSTOMER_PASSWORD`,
@@ -98,12 +100,11 @@ Node 24, pnpm 11, TypeScript 5.9. API: NestJS 11 + Prisma 6 + PostgreSQL 16
   deployment. `prisma/seed.ts` itself refuses a non-local database unless
   `ALLOW_PRODUCTION_SEED=true` and resets seed rows, so it is not the tool for
   topping up a live demo.
-- `PrismaService` caps each module-scoped client at `connection_limit=2` by
-  default (override with `PRISMA_CONNECTION_LIMIT` or an explicit
-  `connection_limit` in `DATABASE_URL`). Every feature module provides its own
-  `PrismaService` instance, so without a cap the default per-client pool
-  multiplies across modules and can exhaust Postgres `max_connections` during
-  concurrent reports / long E2E chains.
+- `PrismaService` is exported once from the `@Global()` `PrismaModule` and caps
+  each process pool at `connection_limit=10` by default (worker: `5`; override
+  with `PRISMA_CONNECTION_LIMIT` or an explicit `connection_limit` in
+  `DATABASE_URL`). A single shared client keeps Postgres `max_connections`
+  predictable during concurrent reports and long E2E chains.
 - `node apps/web/scripts/make-intro-poster.mjs [--seek 5]` - regenerates the intro
   film poster (requires ffmpeg on PATH).
 - `prettier` is a devDependency but the repo is not prettier-formatted yet, so a
@@ -189,8 +190,13 @@ T2 — public product; chat stores user messages; money as BigInt VND.
   reviewer identity.
 - Feature flags toggle live via `/admin/feature-flags` (audited, 5s cache);
   env values only bootstrap the seeded default.
-- Every admin-only endpoint checks `role === 'ADMIN'` fail-closed and is
-  covered by 403 negative specs.
+- Every admin-only endpoint is protected declaratively with
+  `@UseGuards(AuthGuard, RolesGuard)` + `@Roles(...)` (and keeps handler-level
+  `assertRole` checks as defense in depth); `admin-routes-authz.spec.ts` scans
+  all controllers and fails if any `/admin` route lacks guard or role metadata.
+- System money postings (`COMMISSION_ACCRUAL`, `REVERSAL`, `PAYOUT`) enforce
+  idempotency at the database boundary via `LedgerEntry.marker @unique`, and
+  `Refund.orderId @unique` guarantees at most one refund row per order.
 - Storefront/admin UI keeps these four contracts (two are already pinned by source-grep specs
   — the focus ring by `web-performance.test.mjs` and `role="tablist"` in `seo.test.mjs`;
   the other two are review rules, add a spec when you touch them):

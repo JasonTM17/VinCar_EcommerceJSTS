@@ -23,7 +23,7 @@ Mọi bước đều chạy được trên production với dữ liệu demo đ�
 **Người mua (storefront công khai)**
 - Catalogue 12 mẫu xe, 6 mẫu có stage 3D tương tác đổi màu (4 model GLB + 2 thân xe parametric dựng bằng code); showroom VR nhúng theo từng đại lý (stage 3D nội bộ `/vr/<id>` của showroom, mở từ công cụ **Showroom VR** trên header)
 - Phim giới thiệu Lạc Việt EV (`ev-intro.mp4` + poster riêng): nút phát/dừng và tắt tiếng ngay trên khối trang chủ, dialog toàn màn hình từ header, tôn trọng `prefers-reduced-motion`, khai báo `VideoObject` JSON-LD duy nhất ở trang chủ
-- Configurator đầy đủ: trim, màu ngoại thất, gói thuê pin (Tiêu chuẩn 1,9 tr/tháng · Mở rộng 2,9 tr/tháng), phụ kiện chính hãng — sao chép liên kết cấu hình chia sẻ được
+- Configurator đầy đủ: trim, màu ngoại thất, gói thuê pin (Tiêu chuẩn 1,9 tr/tháng · Mở rộng 2,9 tr/tháng · Cao cấp 3,9 tr/tháng), phụ kiện chính hãng — sao chép liên kết cấu hình chia sẻ được
 - Thanh toán cọc: coupon, mã giới thiệu, trừ tiền trade-in; mock-payment demo một chạm trên production
 - Chatbot tư vấn AI có trích nguồn, đề xuất xe theo nhu cầu tự nhiên (`/recommend`) — nhập tay hoặc **tìm bằng giọng nói tiếng Việt** (Web Speech API vi-VN, mic chỉ bật ở `/recommend`; trình duyệt không hỗ trợ thì nút tự ẩn), CMS tin tức/chính sách
 - Trang cá nhân `/me`: đơn cọc, lái thử, lịch bảo dưỡng, trade-in, referral, đánh giá, thông báo, tài chính
@@ -88,7 +88,7 @@ docker compose -p autonova-prod -f docker-compose.prod.yml --env-file .env.prod 
 
 ## Chất lượng & vận hành
 
-- **CI:** gitleaks quét secret theo commit range, typecheck strict (kể cả seed.ts), 1.600+ unit tests, build + 15 live e2e journeys (bao gồm browser E2E bằng Chrome/playwright-core: 54 kiểm tra cho admin login, test-drive lifecycle UI, audit filter, toàn bộ route admin/seller, storefront công khai, `/finance` + `/on-road` và mobile home) — concurrency cancel-in-progress, timeout 20 phút
+- **CI:** gitleaks quét secret theo commit range, typecheck strict (kể cả seed.ts), 1.600+ unit tests, build + 15 live e2e journeys (bao gồm browser E2E bằng Chrome/playwright-core: 54 kiểm tra cho admin login, test-drive lifecycle UI, audit filter, toàn bộ route admin/seller, storefront công khai, `/finance` + `/on-road` và mobile home) — concurrency cancel-in-progress, timeout 20 phút (quality) / 40 phút (e2e)
 - **Docker:** multi-stage pruned images (api 685 MB / web 479 MB / worker 631 MB), layer caching (rebuild sau đổi source ~95 s), context 82 MB nhờ exclude `**/node_modules`, non-root runtime, healthcheck cho api/web (worker cố ý không probe — xem `apps/worker/Dockerfile`)
 - **Deploy:** push `main` → Render (API, Docker) + Vercel (storefront) tự động; release → workflow publish images lên ghcr.io
 - **Dữ liệu demo production:** 420 đơn · 709 thanh toán · 1.387 payment events · 55 hoàn tiền · 194 users · 209 reviews · 244 lái thử · 21 trang knowledge

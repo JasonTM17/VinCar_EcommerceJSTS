@@ -53,8 +53,8 @@ services:
       # storefront would fail CORS.
       WEB_ORIGIN: ${WEB_ORIGIN:?WEB_ORIGIN is required (comma-separated storefront origins)}
       PORT: "4000"
-      # The dedicated worker service dispatches the outbox; disable the
-      # in-process maintenance loop to avoid duplicate dispatchers.
+      # The dedicated worker service dispatches the outbox and sweeps expired
+      # inventory holds; disable the in-process maintenance loop to avoid duplicate work.
       MAINTENANCE_ENABLED: "false"
       EMAIL_ENABLED: ${EMAIL_ENABLED:-false}
       RESEND_API_KEY: ${RESEND_API_KEY:-}
@@ -87,6 +87,7 @@ services:
     environment:
       DATABASE_URL: postgresql://${DB_USER:-autonova}:${DB_PASSWORD:?DB_PASSWORD is required}@db:5432/${DB_NAME:-autonova}?schema=public
       OUTBOX_POLL_MS: ${OUTBOX_POLL_MS:-15000}
+      INVENTORY_SWEEP_MS: ${INVENTORY_SWEEP_MS:-60000}
       EMAIL_ENABLED: ${EMAIL_ENABLED:-false}
       RESEND_API_KEY: ${RESEND_API_KEY:-}
       EMAIL_FROM: ${EMAIL_FROM:-}
@@ -128,6 +129,7 @@ services:
   # (drop and recreate the DB empty first for a full restore).
   db-backup:
     image: postgres:16-alpine
+    init: true
     environment:
       PGPASSWORD: ${DB_PASSWORD:?DB_PASSWORD is required}
       DB_HOST: db
@@ -150,8 +152,15 @@ services:
         set -eu
         mkdir -p /backups
         rm -f /backups/.autonova-*.dump.tmp
-        case "$$BACKUP_KEEP" in ''|*[!0-9]*|0) BACKUP_KEEP=7;; esac
-        while true; do
+        BACKUP_KEEP=$$(printf '%s' "$${BACKUP_KEEP:-7}" | sed 's/^0*//')
+        case "$$BACKUP_KEEP" in ''|*[!0-9]*) BACKUP_KEEP=7;; esac
+        BACKUP_INTERVAL_SECONDS=$$(printf '%s' "$${BACKUP_INTERVAL_SECONDS:-86400}" | sed 's/^0*//')
+        case "$$BACKUP_INTERVAL_SECONDS" in ''|*[!0-9]*) BACKUP_INTERVAL_SECONDS=86400;; esac
+        if [ "$$BACKUP_INTERVAL_SECONDS" -lt 60 ]; then BACKUP_INTERVAL_SECONDS=60; fi
+        stop=0
+        sleep_pid=""
+        trap 'stop=1; if [ -n "$$sleep_pid" ]; then kill "$$sleep_pid" 2>/dev/null || true; fi' TERM INT
+        while [ "$$stop" -eq 0 ]; do
           ts=$$(date +%Y%m%d-%H%M%S)
           if pg_dump -h "$$DB_HOST" -p "$$DB_PORT" -U "$$DB_USER" -Fc -f "/backups/.autonova-$$ts.dump.tmp" "$$DB_NAME"; then
             mv "/backups/.autonova-$$ts.dump.tmp" "/backups/autonova-$$ts.dump"
@@ -159,12 +168,18 @@ services:
           else
             rm -f "/backups/.autonova-$$ts.dump.tmp"
             echo "[db-backup] dump failed; retrying in 60 s"
-            sleep 60
+            sleep 60 &
+            sleep_pid=$$!
+            wait "$$sleep_pid" || true
+            sleep_pid=""
             continue
           fi
           ls -1t /backups/autonova-*.dump 2>/dev/null | tail -n +$$((BACKUP_KEEP + 1)) | xargs -r rm -f --
           echo "[db-backup] kept newest $$BACKUP_KEEP dumps; next run in $$BACKUP_INTERVAL_SECONDS s"
-          sleep "$$BACKUP_INTERVAL_SECONDS"
+          sleep "$$BACKUP_INTERVAL_SECONDS" &
+          sleep_pid=$$!
+          wait "$$sleep_pid" || true
+          sleep_pid=""
         done
     restart: unless-stopped
 

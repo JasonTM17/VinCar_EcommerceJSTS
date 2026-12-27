@@ -50,17 +50,36 @@ jobs:
 
       - name: Resolve tags
         id: meta
+        env:
+          INPUT_TAG: ${{ github.event.inputs.tag }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          IS_PRERELEASE: ${{ github.event.release.prerelease }}
+          EVENT_NAME: ${{ github.event_name }}
+          REPO_OWNER: ${{ github.repository_owner }}
+          SERVICE: ${{ matrix.service }}
         run: |
-          OWNER=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
-          IMAGE="ghcr.io/$OWNER/vincar-${{ matrix.service }}"
-          if [ "${{ github.event_name }}" = "release" ]; then
-            VERSION="${{ github.event.release.tag_name }}"
+          OWNER=$(printf '%s' "$REPO_OWNER" | tr '[:upper:]' '[:lower:]')
+          IMAGE="ghcr.io/$OWNER/vincar-$SERVICE"
+          if [ "$EVENT_NAME" = "release" ]; then
+            VERSION="$RELEASE_TAG"
           else
-            VERSION="${{ github.event.inputs.tag || 'latest' }}"
+            VERSION="${INPUT_TAG:-latest}"
           fi
+          case "$VERSION" in
+            ''|*[!A-Za-z0-9._-]*)
+              echo "::error::Invalid image tag: $VERSION"
+              exit 1
+              ;;
+          esac
           {
             echo "image=$IMAGE"
             echo "version=$VERSION"
+            echo "tags<<EOF"
+            echo "$IMAGE:$VERSION"
+            if [ "$VERSION" != "latest" ] && [ "$IS_PRERELEASE" != "true" ]; then
+              echo "$IMAGE:latest"
+            fi
+            echo "EOF"
           } >> "$GITHUB_OUTPUT"
 
       - name: Build and push
@@ -69,9 +88,10 @@ jobs:
           context: .
           file: ${{ matrix.dockerfile }}
           push: true
-          tags: |
-            ${{ steps.meta.outputs.image }}:${{ steps.meta.outputs.version }}
-            ${{ steps.meta.outputs.image }}:latest
+          tags: ${{ steps.meta.outputs.tags }}
+          build-args: |
+            ${{ matrix.service == 'web' && vars.NEXT_PUBLIC_API_URL != '' && format('NEXT_PUBLIC_API_URL={0}', vars.NEXT_PUBLIC_API_URL) || '' }}
+            ${{ matrix.service == 'web' && vars.NEXT_PUBLIC_SITE_URL != '' && format('NEXT_PUBLIC_SITE_URL={0}', vars.NEXT_PUBLIC_SITE_URL) || '' }}
           cache-from: type=gha,scope=${{ matrix.service }}
           cache-to: type=gha,mode=max,scope=${{ matrix.service }}
 

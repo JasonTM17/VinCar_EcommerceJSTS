@@ -39,6 +39,10 @@ const nodeGlobals = {
   BroadcastChannel: "readonly",
   MessageChannel: "readonly",
   MessagePort: "readonly",
+};
+
+const cjsGlobals = {
+  ...nodeGlobals,
   __dirname: "readonly",
   __filename: "readonly",
   module: "readonly",
@@ -68,11 +72,11 @@ export default [
     },
   },
   {
-    files: ["**/*.cjs"],
+    files: ["**/*.cjs", "apps/api/jest.config.js", "packages/outbox/src/*.js"],
     languageOptions: {
       ecmaVersion: "latest",
       sourceType: "commonjs",
-      globals: nodeGlobals,
+      globals: cjsGlobals,
     },
   },
   {
