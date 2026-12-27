@@ -126,6 +126,11 @@ export default async function CmsPublicPage({ params }: PageParams) {
   const modifiedAt = pageModifiedAt(page);
   const heroBlock = page.blocks.find((b) => b.type === "hero") as { image?: string } | undefined;
   const imageBlock = page.blocks.find((b) => b.type === "image") as { url?: string } | undefined;
+  // A hero block renders its own h1. Pages built only from rich-text/faq/cta
+  // (every article created through the admin CMS) had no h1 at all, which
+  // broke the one-h1-per-page contract and left screen readers without a
+  // document heading.
+  const hasHeroBlock = page.blocks.some((block) => block.type === "hero");
   const articleJsonLd = cmsArticleJsonLd(
     {
       slug: page.slug,
@@ -162,6 +167,12 @@ export default async function CmsPublicPage({ params }: PageParams) {
       <JsonLd data={articleJsonLd} />
       <JsonLd data={breadcrumbLd} />
       {faqJsonLd ? <JsonLd data={faqJsonLd} /> : null}
+      {hasHeroBlock ? null : (
+        <header className="mx-auto max-w-4xl px-4 pt-16 sm:px-6 lg:px-8">
+          <h1 className="font-display text-3xl font-bold tracking-tight text-[#0B0B0C] sm:text-4xl">{page.title}</h1>
+          {page.seoDescription ? <p className="mt-3 text-sm leading-7 text-slate-600">{page.seoDescription}</p> : null}
+        </header>
+      )}
       <CmsBlocksRenderer blocks={page.blocks} vehicles={vehicles} />
       <CmsLiveRefresher slug={page.slug} />
     </main>

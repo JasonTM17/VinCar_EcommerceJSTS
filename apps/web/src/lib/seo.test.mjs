@@ -242,6 +242,14 @@ test("SEO builders are wired into the rendered pages", () => {
   assert.match(cmsEditor, /Xem trước trên Google/);
 });
 
+test("every published CMS article renders a document h1", () => {
+  const article = readSource("../app/(storefront)/cms/[slug]/page.tsx");
+  // Hero blocks already render their own h1; rich-text/faq/cta-only articles
+  // (everything created through the admin CMS) need this fallback header.
+  assert.match(article, /hasHeroBlock/);
+  assert.match(article, /<h1[^>]*>\{page\.title\}<\/h1>/);
+});
+
 test("storefront route group has no loading.tsx that would turn notFound() into soft 404s", () => {
   assert.equal(existsSync(new URL("../app/(storefront)/loading.tsx", import.meta.url)), false);
 });
