@@ -78,6 +78,10 @@ const PROMOTIONS = [
   { code: "SEED27TAXI", name: "Ưu đãi đội xe dịch vụ", description: "Giảm 5% cho khách mua từ 3 xe.", discountType: "PERCENTAGE", discountValue: 500, maxDiscountVnd: 120_000_000, minVehiclePriceVnd: 0, stacking: "EXCLUSIVE", days: 90 },
   { code: "SEED27PIN", name: "Ưu đãi thuê pin năm đầu", description: "Giảm 10 triệu khi chọn gói thuê pin.", discountType: "FIXED", discountValue: 10_000_000, minVehiclePriceVnd: 400_000_000, stacking: "STACKABLE", days: 120 },
   { code: "SEED27TINH", name: "Ưu đãi khách tỉnh", description: "Hỗ trợ 8 triệu chi phí vận chuyển liên tỉnh.", discountType: "FIXED", discountValue: 8_000_000, minVehiclePriceVnd: 0, stacking: "STACKABLE", days: 75 },
+  { code: "SEED27P1", name: "Ưu đãi đặt cọc sớm tháng 2", description: "Giảm 2,5% cho khách đặt cọc trong 10 ngày đầu tháng.", discountType: "PERCENTAGE", discountValue: 250, maxDiscountVnd: 45_000_000, minVehiclePriceVnd: 0, stacking: "EXCLUSIVE", days: 40 },
+  { code: "SEED27P2", name: "Ưu đãi khách doanh nghiệp", description: "Giảm 4% cho hợp đồng từ 5 xe trở lên.", discountType: "PERCENTAGE", discountValue: 400, maxDiscountVnd: 200_000_000, minVehiclePriceVnd: 0, stacking: "EXCLUSIVE", days: 100 },
+  { code: "SEED27P3", name: "Hỗ trợ lắp đặt trụ sạc", description: "Tặng 12 triệu phí lắp đặt trụ sạc tại nhà.", discountType: "FIXED", discountValue: 12_000_000, minVehiclePriceVnd: 500_000_000, stacking: "STACKABLE", days: 70 },
+  { code: "SEED27P4", name: "Ưu đãi xe giao ngay", description: "Giảm 9 triệu cho xe có sẵn tại showroom.", discountType: "FIXED", discountValue: 9_000_000, minVehiclePriceVnd: 0, stacking: "EXCLUSIVE", days: 25 },
 ];
 
 const COUPONS = [
@@ -89,6 +93,14 @@ const COUPONS = [
   { code: "SEED27F", name: "Ưu đãi giới thiệu bạn bè", discountType: "FIXED", discountValue: "4000000", minOrderVnd: "0", usageLimit: 200, perUserLimit: 2, days: 90 },
   { code: "SEED27G", name: "Giảm 3% xe tồn kho", discountType: "PERCENTAGE", discountValue: "300", maxDiscountVnd: "45000000", minOrderVnd: "0", usageLimit: 30, perUserLimit: 1, days: 30 },
   { code: "SEED27H", name: "Ưu đãi thu cũ đổi mới", discountType: "FIXED", discountValue: "6000000", minOrderVnd: "350000000", usageLimit: 50, perUserLimit: 1, days: 60 },
+  { code: "SEED27Q1", name: "Giảm 2 triệu phí giao xe", discountType: "FIXED", discountValue: "2000000", minOrderVnd: "0", usageLimit: 120, perUserLimit: 1, days: 45 },
+  { code: "SEED27Q2", name: "Giảm 1% cho đơn đầu tiên", discountType: "PERCENTAGE", discountValue: "100", maxDiscountVnd: "15000000", minOrderVnd: "0", usageLimit: 200, perUserLimit: 1, days: 60 },
+  { code: "SEED27Q3", name: "Ưu đãi cư dân đô thị", discountType: "FIXED", discountValue: "3500000", minOrderVnd: "250000000", usageLimit: 80, perUserLimit: 1, days: 50 },
+  { code: "SEED27Q4", name: "Giảm 2,5% xe 7 chỗ", discountType: "PERCENTAGE", discountValue: "250", maxDiscountVnd: "30000000", minOrderVnd: "0", usageLimit: 60, perUserLimit: 1, days: 40 },
+  { code: "SEED27Q5", name: "Hỗ trợ phí đăng kiểm", discountType: "FIXED", discountValue: "1500000", minOrderVnd: "0", usageLimit: 150, perUserLimit: 1, days: 80 },
+  { code: "SEED27Q6", name: "Ưu đãi khách hàng thân thiết", discountType: "PERCENTAGE", discountValue: "180", maxDiscountVnd: "18000000", minOrderVnd: "300000000", usageLimit: 70, perUserLimit: 2, days: 90 },
+  { code: "SEED27Q7", name: "Giảm 4 triệu khi thu cũ", discountType: "FIXED", discountValue: "4000000", minOrderVnd: "400000000", usageLimit: 60, perUserLimit: 1, days: 55 },
+  { code: "SEED27Q8", name: "Ưu đãi cuối tháng", discountType: "PERCENTAGE", discountValue: "220", maxDiscountVnd: "22000000", minOrderVnd: "0", usageLimit: 90, perUserLimit: 1, days: 20 },
 ];
 
 const BANNERS = [
@@ -183,6 +195,113 @@ const CMS_PAGES = [
       { type: "rich-text", heading: "Bước 1-2", text: "Gửi ảnh và thông tin xe cũ trên trang Thu cũ đổi mới. Đội ngũ định giá phản hồi trong 24 giờ làm việc." },
       { type: "rich-text", heading: "Bước 3-4", text: "Mang xe đến showroom để kiểm tra, xác nhận giá trị và trừ trực tiếp vào đơn hàng xe mới." },
       { type: "cta", title: "Bắt đầu định giá", text: "Chỉ mất 3 phút để gửi thông tin xe cũ.", cta: { label: "Gửi thông tin", href: "/trade-in" } },
+    ],
+  },
+  {
+    slug: "kiem-tra-pin-truoc-chuyen-di-dai",
+    title: "Kiểm tra pin trước chuyến đi dài",
+    seoDescription: "Năm bước kiểm tra nhanh để chuyến đi xa bằng xe điện không bị gián đoạn vì pin.",
+    blocks: [
+      { type: "rich-text", heading: "Kiểm tra mức pin và điểm sạc", text: "Đặt mức pin tối thiểu 80% trước khi khởi hành và thêm một điểm sạc dự phòng trên tuyến. Với chặng dài hơn 250 km, nên chia thành hai điểm dừng sạc." },
+      { type: "rich-text", heading: "Kiểm tra nhiệt độ và lốp", text: "Nhiệt độ pin tăng làm giảm tốc độ sạc nhanh. Buổi trưa hè nên sạc ở trụ có mái che và kiểm tra áp suất lốp trước khi lên đường." },
+      { type: "faq", heading: "Câu hỏi thường gặp", items: [
+        { question: "Có cần sạc đầy 100% trước khi đi xa?", answer: "Không nhất thiết. Sạc đến 90% thường tiết kiệm thời gian hơn và vẫn đủ cho phần lớn hành trình." },
+      ] },
+    ],
+  },
+  {
+    slug: "lai-xe-dien-duong-doc",
+    title: "Lái xe điện trên đường đốc",
+    seoDescription: "Cách dùng phanh tái sinh và chế độ lái khi lên xuống đốc bằng xe điện.",
+    blocks: [
+      { type: "rich-text", heading: "Lên đốc", text: "Chọn chế độ lái mạnh hơn và giữ chân ga ổn định. Mô-men xoắn của động cơ điện có sẵn từ vòng quay thấp nên xe lên đốc êm hơn xe xăng cùng công suất." },
+      { type: "rich-text", heading: "Xuống đốc", text: "Dùng phanh tái sinh ở mức cao để giảm tốc và thu hồi năng lượng. Không nên về số trung gian và phanh liên tục trong thời gian dài." },
+      { type: "faq", heading: "Câu hỏi thường gặp", items: [
+        { question: "Pin có bị nóng khi lên đốc dài?", answer: "Hệ thống quản lý nhiệt sẽ giới hạn công suất nếu cần; hiện tượng này thường hết sau vài phút khi xe chạy chậm lại." },
+      ] },
+    ],
+  },
+  {
+    slug: "chon-cap-sac-dc-phu-hop",
+    title: "Chọn cáp sạc DC phù hợp",
+    seoDescription: "Phân biệt chuẩn cắm, chiều dài cáp và công suất trụ sạc DC khi đi đường dài.",
+    blocks: [
+      { type: "rich-text", heading: "Chuẩn cắm", text: "Kiểm tra chuẩn cắm của xe trước khi chọn trụ sạc công cộng. Cáp đi kèm thường là cáp AC; cáp DC thường có sẵn tại trụ." },
+      { type: "rich-text", heading: "Chiều dài và công suất", text: "Cáp 5 m đủ cho hầu hết trụ đứng. Công suất sạc thực tế bị giới hạn bởi cả xe và trụ, nên trụ 180 kW không có nghĩa xe nhận đủ 180 kW." },
+      { type: "faq", heading: "Câu hỏi thường gặp", items: [
+        { question: "Có cần mua cáp DC riêng?", answer: "Không, trừ khi bạn thường xuyên dùng trụ không có cáp. Kiểm tra xe hỗ trợ công suất tối đa trước khi mua." },
+      ] },
+    ],
+  },
+  {
+    slug: "chi-phi-bao-duong-xe-dien",
+    title: "Chi phí bảo dưỡng xe điện",
+    seoDescription: "Các hạng mục bảo dưỡng định kỳ của xe điện và cách kiểm soát chi phí.",
+    blocks: [
+      { type: "rich-text", heading: "Ít hạng mục hơn xe xăng", text: "Xe điện không có dầu máy, bugi hay hộp số nhiều cấp. Bảo dưỡng chủ yếu là lốp, phanh, hệ thống làm mát pin và kiểm tra phần mềm." },
+      { type: "rich-text", heading: "Lịch bảo dưỡng", text: "Nên kiểm tra mỗi 12 tháng hoặc 20.000 km, tùy điều kiện sử dụng. Vệ sinh khoang pin và kiểm tra giắc sạc là hạng mục quan trọng ở khí hậu nóng ẩm." },
+      { type: "cta", title: "Đặt lịch bảo dưỡng", text: "Chọn showroom và khung giờ phù hợp.", cta: { label: "Đặt lịch dịch vụ", href: "/service" } },
+    ],
+  },
+  {
+    slug: "bao-hiem-xe-dien-nhung-dieu-can-biet",
+    title: "Bảo hiểm xe điện: những điều cần biết",
+    seoDescription: "Phạm vi bảo hiểm thân vỏ, pin và trách nhiệm dân sự khi sở hữu xe điện.",
+    blocks: [
+      { type: "rich-text", heading: "Bảo hiểm vật chất", text: "Gói bảo hiểm thân vỏ cần ghi rõ phạm vi với hệ thống pin và phụ kiện sạc. Một số hợp đồng loại trừ thiệt hại do ngập nước, nên đọc kỹ điều khoản." },
+      { type: "rich-text", heading: "Trách nhiệm dân sự", text: "Bảo hiểm bắt buộc chỉ chi trả cho bên thứ ba. Nên cân nhắc gói tự nguyện bổ sung cho tài xế và hành khách." },
+    ],
+  },
+  {
+    slug: "phu-kien-can-thiet-cho-xe-dien",
+    title: "Phụ kiện cần thiết cho xe điện",
+    seoDescription: "Danh sách phụ kiện nên có trong xe điện để sạc và di chuyển thuận tiện.",
+    blocks: [
+      { type: "rich-text", heading: "Bộ sạc và cáp", text: "Bộ sạc di động, cáp AC dự phòng và đầu chuyển đổi phù hợp là ba món nên có. Kiểm tra công suất bộ sạc khớp với giới hạn của xe." },
+      { type: "rich-text", heading: "Phụ kiện nội thất", text: "Tấm lót cốp, thảm chống nước và giá để đồ giúp vệ sinh nhanh hơn trong mùa mưa." },
+      { type: "cta", title: "Xem phụ kiện", text: "Chọn phụ kiện tương thích với dòng xe của bạn.", cta: { label: "Mở danh mục", href: "/accessories" } },
+    ],
+  },
+  {
+    slug: "sac-pin-tai-chung-cu",
+    title: "Sạc pin tại chung cư",
+    seoDescription: "Thủ tục và lưu ý khi lắp thiết bị sạc xe điện trong bãi đỗ chung cư.",
+    blocks: [
+      { type: "rich-text", heading: "Xin ý kiến ban quản lý", text: "Cần đăng ký với ban quản lý trước khi lắp thiết bị sạc. Nhiều chung cư yêu cầu dùng trụ sạc dùng chung hoặc hạn chế công suất." },
+      { type: "rich-text", heading: "Tách riêng đồng hồ", text: "Nên lắp đồng hồ riêng để tính đúng chi phí điện. Dùng aptomat và dây đủ tiết diện; không chia sẻ ổ cắm với thiết bị công suất lớn khác." },
+      { type: "faq", heading: "Câu hỏi thường gặp", items: [
+        { question: "Chung cư không cho lắp trụ riêng?", answer: "Có thể dùng trụ sạc chung hoặc sạc AC công suất thấp tại vị trí được duyệt; hãy trao đổi với ban quản lý trước." },
+      ] },
+    ],
+  },
+  {
+    slug: "kinh-nghiem-mua-xe-dien-tra-gop",
+    title: "Kinh nghiệm mua xe điện trả góp",
+    seoDescription: "Cách tính khoản trả hàng tháng, chuẩn bị hồ sơ và tránh phí ẩn khi mua trả góp.",
+    blocks: [
+      { type: "rich-text", heading: "Tính tổng chi phí", text: "So sánh tổng tiền lãi, phí hồ sơ và bảo hiểm khoản vay thay vì chỉ nhìn khoản trả mỗi tháng. Kỳ hạn dài giảm áp lực tháng nhưng tăng tổng lãi." },
+      { type: "rich-text", heading: "Hồ sơ cần chuẩn bị", text: "CCCD, chứng minh thu nhập và sao kê tài khoản 3 tháng gần nhất là bộ hồ sơ phổ biến. Tỷ lệ vay thường phụ thuộc điểm tín dụng và khoản trả trước." },
+      { type: "cta", title: "Tính khoản trả", text: "Dùng công cụ ước tính để xem lịch trả nợ theo kỳ hạn.", cta: { label: "Mở máy tính", href: "/finance" } },
+    ],
+  },
+  {
+    slug: "so-sanh-xe-dien-5-cho-va-7-cho",
+    title: "So sánh xe điện 5 chỗ và 7 chỗ",
+    seoDescription: "Khác biệt về không gian, tầm hoạt động và chi phí sử dụng giữa xe 5 chỗ và 7 chỗ.",
+    blocks: [
+      { type: "rich-text", heading: "Nhu cầu sử dụng", text: "Xe 5 chỗ phù hợp gia đình nhỏ và đi phố; xe 7 chỗ cần thiết khi thường xuyên chở đủ người hoặc cần khoang hành lý lớn." },
+      { type: "rich-text", heading: "Tầm hoạt động và chi phí", text: "Xe 7 chỗ thường nặng hơn nên tiêu thụ điện cao hơn. Nếu chủ yếu đi trong phố, xe 5 chỗ tiết kiệm hơn theo mỗi km." },
+      { type: "vehicle-grid", heading: "Mẫu xe để so sánh", vehicles: [{ slug: "lv-5-suv" }, { slug: "lv-7-mpv" }, { slug: "lv-7-prestige" }] },
+    ],
+  },
+  {
+    slug: "dat-lich-bao-duong-dinh-ky",
+    title: "Đặt lịch bảo dưỡng định kỳ",
+    seoDescription: "Quy trình đặt lịch, thời gian chờ và giấy tờ cần mang khi bảo dưỡng xe điện.",
+    blocks: [
+      { type: "rich-text", heading: "Đặt lịch trước", text: "Nên đặt lịch trước 2-3 ngày để chọn khung giờ phù hợp. Buổi sáng các ngày trong tuần thường ít khách hơn cuối tuần." },
+      { type: "rich-text", heading: "Chuẩn bị giấy tờ", text: "Mang theo giấy đăng ký xe và phiếu bảo hành. Nếu có lỗi cần báo trước để kỹ thuật viên chuẩn bị linh kiện." },
+      { type: "cta", title: "Đặt lịch ngay", text: "Chọn showroom gần nhất và khung giờ còn trống.", cta: { label: "Đặt lịch dịch vụ", href: "/service" } },
     ],
   },
 ];
@@ -385,22 +504,19 @@ async function ensureCampaigns(token) {
 }
 
 async function ensureSlots(token, dealers) {
-  const times = ["09:00", "14:00", "16:30"];
-  const days = 10 * SCALE;
+  const times = ["08:30", "10:00", "13:30", "15:00", "17:00"];
+  const days = 30 * SCALE;
   for (const dealer of dealers) {
     for (let offset = 1; offset <= days; offset++) {
       const date = dayIso(offset);
-      const existing = await api(`/test-drive-slots?dealerId=${encodeURIComponent(dealer.id)}&date=${date}`);
-      const taken = new Set((Array.isArray(existing.data) ? existing.data : []).map((slot) => slot.startTime));
       for (const startTime of times) {
-        if (taken.has(startTime)) {
-          skip("slot", `${dealer.name} ${date} ${startTime}`);
-          continue;
-        }
         if (DRY) {
           record("slot");
           continue;
         }
+        // POST straight away: the (dealerId, date, startTime) unique index is
+        // the idempotency key, so an existing slot answers 409 and costs one
+        // request instead of a GET+POST pair.
         const response = await api("/admin/test-drive-slots", {
           method: "POST",
           token,
@@ -409,7 +525,7 @@ async function ensureSlots(token, dealers) {
         if (response.status >= 200 && response.status < 300) {
           record("slot");
         } else if (response.status === 409) {
-          skip("slot", `${dealer.name} ${date} ${startTime} (race)`);
+          counts["slot (skipped)"] = (counts["slot (skipped)"] ?? 0) + 1;
         } else {
           fail("slot", response);
         }
@@ -423,17 +539,16 @@ async function ensureUnits(token, dealers, models) {
   const existing = await api("/admin/inventory", { token });
   const rows = existing.data?.units ?? existing.data?.data ?? (Array.isArray(existing.data) ? existing.data : []);
   const vins = new Set(rows.map((row) => row.vin).filter(Boolean));
-  const target = 4 * SCALE;
+  const target = 8 * SCALE;
   let created = 0;
-  let index = 0;
+  let serial = 0;
   for (const dealer of dealers) {
     for (let n = 0; n < target; n++) {
-      const model = models[(index + n) % models.length];
+      const model = models[(serial + n) % models.length];
       const trim = model.trims?.[0];
-      const vin = `LVSEED27${String(index * target + n + 1).padStart(5, "0")}`;
-      index++;
+      const vin = `LVSEED27B${String(serial + n + 1).padStart(5, "0")}`;
       if (vins.has(vin)) {
-        skip("unit", vin);
+        counts["unit (skipped)"] = (counts["unit (skipped)"] ?? 0) + 1;
         continue;
       }
       if (DRY) {
@@ -453,6 +568,7 @@ async function ensureUnits(token, dealers, models) {
         fail("unit", response);
       }
     }
+    serial += target;
   }
   console.log(`units created ${created}`);
 }

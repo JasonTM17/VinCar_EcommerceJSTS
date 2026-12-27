@@ -69,12 +69,12 @@ Node 24, pnpm 11, TypeScript 5.9. API: NestJS 11 + Prisma 6 + PostgreSQL 16
   print-only plan. It is idempotent: promotions/coupons are keyed by code,
   banners by title, CMS pages by slug, vehicle units by the deterministic
   `LVSEED27…` VIN, and test-drive slots by the `(dealer, date, startTime)`
-  unique key, so a second run reports `skipped` and writes nothing. One run
-  adds 6 promotions, 8 coupons, 3 banners, 8 published CMS articles, 4
-  campaigns, 28 vehicle units and 210 slots (10 days × 3 times × 7 dealers).
-  `prisma/seed.ts` itself refuses a non-local database unless
-  `ALLOW_PRODUCTION_SEED=true` and resets seed rows, so it is not the tool for
-  topping up a live demo.
+  unique key (a duplicate POST answers 409 and is counted as skipped), so a
+  second run writes nothing. The current plan adds 10 promotions, 16 coupons,
+  3 banners, 18 published CMS articles, 4 campaigns, 84 vehicle units and
+  1,050 slots (30 days × 5 times × 7 dealers). `prisma/seed.ts` itself refuses
+  a non-local database unless `ALLOW_PRODUCTION_SEED=true` and resets seed
+  rows, so it is not the tool for topping up a live demo.
 - `PrismaService` caps each module-scoped client at `connection_limit=2` by
   default (override with `PRISMA_CONNECTION_LIMIT` or an explicit
   `connection_limit` in `DATABASE_URL`). Every feature module provides its own
