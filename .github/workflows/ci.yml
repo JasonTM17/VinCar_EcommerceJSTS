@@ -20,6 +20,9 @@ jobs:
     timeout-minutes: 20
     env:
       DATABASE_URL: postgresql://ci:ci@localhost:5432/ci
+      # Same database, direct URL: the schema's directUrl is used by
+      # `prisma validate` (and by migrate in the e2e job).
+      DATABASE_URL_UNPOOLED: postgresql://ci:ci@localhost:5432/ci
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -85,6 +88,9 @@ jobs:
       # 5433 on the host so a runner-local Postgres on 5432 can never shadow
       # the service container.
       DATABASE_URL: postgresql://ci:ci@localhost:5433/ci?schema=public
+      # Same database, direct URL for migrations (schema directUrl); a pooled
+      # session would keep Prisma's advisory lock after the client exits.
+      DATABASE_URL_UNPOOLED: postgresql://ci:ci@localhost:5433/ci?schema=public
       REDIS_URL: redis://localhost:6379
       JWT_SECRET: ci-e2e-secret
       # Must not be the insecure default "mock-secret": outside development/test

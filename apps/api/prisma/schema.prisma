@@ -5,6 +5,13 @@ generator client {
 datasource db {
   provider = "postgresql"
   url      = env("DATABASE_URL")
+  // Migrations and schema pushes take a session advisory lock. Through a
+  // transaction-mode pooler (Neon/PgBouncer) that lock is held by a pooled
+  // backend and leaks when the migration client exits, so a later
+  // `migrate deploy` times out with P1002. Pointing migrate at the direct
+  // connection keeps the lock on a session that really ends. Runtime queries
+  // still use the pooled URL above.
+  directUrl = env("DATABASE_URL_UNPOOLED")
 }
 
 model User {
