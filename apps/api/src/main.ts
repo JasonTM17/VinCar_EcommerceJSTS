@@ -8,6 +8,8 @@ import { BigIntInterceptor } from './common/bigint.interceptor';
 import { assertRequiredEnv } from './common/env';
 
 import { securityHeaders } from './common/security-headers';
+import { PrismaExceptionFilter } from './common/prisma-exception.filter';
+import { HttpAdapterHost } from '@nestjs/core';
 
 const logger = new Logger('Bootstrap');
 
@@ -20,6 +22,10 @@ async function bootstrap() {
   }
   app.use(securityHeaders);
   app.setGlobalPrefix('api/v1');
+  // Without this, SIGTERM (Render redeploy, Ctrl+C) kills the process before
+  // PrismaService/RedisService onModuleDestroy run: in-flight transactions are
+  // cut and ~60 pooled connections are dropped on every deploy.
+  app.enableShutdownHooks();
   const webOrigins = (process.env.WEB_ORIGIN ?? 'http://localhost:3000')
     .split(',')
     .map((origin) => origin.trim())
@@ -31,6 +37,8 @@ async function bootstrap() {
   });
   app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true, forbidNonWhitelisted: true }));
   app.useGlobalInterceptors(new BigIntInterceptor());
+  const adapterHost = app.get(HttpAdapterHost);
+  app.useGlobalFilters(new PrismaExceptionFilter(adapterHost.httpAdapter));
   if (process.env.NODE_ENV !== 'production' || process.env.SWAGGER_ENABLED === 'true') {
     const config = new DocumentBuilder().setTitle('Lạc Việt EV API').setVersion('1.0').addBearerAuth().build();
     SwaggerModule.setup('docs', app, SwaggerModule.createDocument(app, config));
