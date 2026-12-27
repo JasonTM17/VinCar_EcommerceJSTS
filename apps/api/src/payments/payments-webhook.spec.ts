@@ -88,8 +88,10 @@ describe('PaymentsService.handleWebhook state guards', () => {
           id: 'pay-1', orderId: 'ord-1', amountVnd: 100000n, status: 'CREATED',
           order: { id: 'ord-1', userId: 'u1', status: 'CANCELLED', dealerId: 'dealer-1', amountVnd: 1000000n, discountVnd: 0n },
         }),
-        // The claim fails: the order no longer awaits the deposit.
-        updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+        // First claim fails (the order no longer awaits the deposit); the
+        // second CREATED -> REFUND_PENDING claim is the one this transaction
+        // wins, so the refund row is created exactly once.
+        updateMany: jest.fn().mockResolvedValueOnce({ count: 0 }).mockResolvedValueOnce({ count: 1 }),
       },
       refund: { findFirst: jest.fn().mockResolvedValue(null), create: refundCreate },
       order: { updateMany: jest.fn() },

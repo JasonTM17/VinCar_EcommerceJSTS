@@ -225,7 +225,15 @@ export class PaymentsService {
             // capture. The money WAS taken, so it must surface as a refund
             // request instead of a collected deposit — exactly like the
             // cancellation of an already-paid order.
-            await tx.payment.updateMany({ where: { id: payment.id, status: 'CREATED' }, data: { status: 'REFUND_PENDING' } });
+            // Claim the CREATED -> REFUND_PENDING transition atomically and act
+            // only when this transaction won it: two concurrent provider events
+            // (or a webhook racing the mock checkout) would otherwise both read
+            // CREATED and each create a REFUND row for a single capture.
+            const refundClaim = await tx.payment.updateMany({
+              where: { id: payment.id, status: 'CREATED' },
+              data: { status: 'REFUND_PENDING' },
+            });
+            if (refundClaim.count > 0) {
             const existingRefund = await tx.refund.findFirst({ where: { orderId: payment.orderId } });
             if (!existingRefund) {
               await tx.refund.create({
@@ -240,6 +248,7 @@ export class PaymentsService {
               resourceId: payment.id,
               meta: { providerEventId: evt.id, amountVnd: evt.amountVnd, orderId: payment.orderId, reason: 'late capture on a cancelled order' },
             });
+            }
           } else if (payment.status !== 'SUCCEEDED') {
             throw new BadRequestException(`Payment cannot succeed from status ${payment.status}`);
           }

@@ -213,6 +213,32 @@ describe('PaymentsService', () => {
     expect(tx.paymentEvent.create).not.toHaveBeenCalled();
   });
 
+  it('does not create a second refund when a concurrent late capture loses the claim', async () => {
+    const evt = { id: 'evt-late-race', type: 'payment.succeeded', paymentId: 'pay-1', amountVnd: '100000' };
+    const body = JSON.stringify(evt);
+    const payment = {
+      id: 'pay-1',
+      orderId: 'ord-1',
+      amountVnd: 100000n,
+      // Stale read: another transaction already moved this payment on.
+      status: 'CREATED',
+      order: { id: 'ord-1', userId: 'u1', status: 'CANCELLED', dealerId: 'dealer-1', amountVnd: 1000000n, discountVnd: 0n },
+    };
+    const tx = {
+      paymentEvent: { findUnique: jest.fn().mockResolvedValue(null), create: jest.fn().mockResolvedValue({}) },
+      payment: { findUnique: jest.fn().mockResolvedValue(payment), updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
+      order: { updateMany: jest.fn() },
+      refund: { findFirst: jest.fn(), create: jest.fn() },
+    };
+    const { svc: service, notifications, audit } = makeService(tx);
+
+    await expect(service.handleWebhook(body, service.sign(body))).resolves.toEqual({ ok: true });
+    expect(tx.refund.findFirst).not.toHaveBeenCalled();
+    expect(tx.refund.create).not.toHaveBeenCalled();
+    expect(notifications.publish).not.toHaveBeenCalled();
+    expect(audit.record).not.toHaveBeenCalled();
+  });
+
   it('rejects an invalid webhook signature with 401 before opening a transaction', async () => {
     const body = JSON.stringify({ id: 'evt-unauthorized', type: 'payment.succeeded', paymentId: 'pay-1', amountVnd: '100000' });
     const { svc: service, prisma } = makeService({});

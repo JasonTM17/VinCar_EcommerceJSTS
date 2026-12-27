@@ -161,7 +161,9 @@ describe('SettlementService.reverseForOrder', () => {
 
   function makeTx(withAccrual: boolean, withReversal: boolean) {
     const ledgerCreate = jest.fn().mockResolvedValue({});
+    const lock = jest.fn().mockResolvedValue([]);
     const tx = {
+      $queryRaw: lock,
       ledgerEntry: {
         findFirst: jest.fn().mockImplementation(async ({ where }: { where: { type?: string; note?: string } }) => {
           if (where.type === 'COMMISSION_ACCRUAL') return withAccrual ? accrual : null;
@@ -171,7 +173,7 @@ describe('SettlementService.reverseForOrder', () => {
         create: ledgerCreate,
       },
     } as never as Tx;
-    return { tx, ledgerCreate };
+    return { tx, ledgerCreate, lock };
   }
 
   it('is a no-op when the order has no accrual to reverse', async () => {
@@ -189,9 +191,12 @@ describe('SettlementService.reverseForOrder', () => {
   });
 
   it('debits back the exact accrual amount with the canonical marker note', async () => {
-    const { tx, ledgerCreate } = makeTx(true, false);
+    const { tx, ledgerCreate, lock } = makeTx(true, false);
     const service = new SettlementService({} as unknown as PrismaService, { record: jest.fn().mockResolvedValue(undefined) } as never);
     await service.reverseForOrder(tx, 'o1', 'customer cancelled');
+    // The Dealer row lock must be taken so a concurrent payout cannot validate
+    // an available balance that this reversal has already spent.
+    expect(lock).toHaveBeenCalled();
     expect(ledgerCreate).toHaveBeenCalledWith({
       data: {
         dealerId: 'd1',

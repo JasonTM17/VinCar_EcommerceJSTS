@@ -166,6 +166,10 @@ export class SettlementService {
     void note;
     const accrual = await tx.ledgerEntry.findFirst({ where: { type: 'COMMISSION_ACCRUAL', orderId } });
     if (!accrual) return;
+    // Serialize with payPayout, which validates the available balance under the
+    // same Dealer row lock. Without it a reversal can commit right after a
+    // payout read the balance, paying out cash that was just reversed.
+    await this.lockDealer(tx, accrual.dealerId);
     const reversalNote = `Reversal for order ${orderId}`;
     const alreadyReversed = await tx.ledgerEntry.findFirst({ where: { type: 'ADJUSTMENT', orderId, note: reversalNote } });
     if (alreadyReversed) return;
@@ -578,6 +582,9 @@ export class SettlementService {
   /** Admin-only manual correction, e.g. goodwill credit or chargeback. */
   async adjustLedger(dto: AdjustLedgerDto, actorId?: string) {
     return this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+      // Same Dealer lock payPayout takes: a credit landing while a payout
+      // validates the available balance must not be reserved twice.
+      await this.lockDealer(tx, dto.dealerId);
       const dealer = await tx.dealer.findUnique({ where: { id: dto.dealerId } });
       if (!dealer) throw new NotFoundException('Dealer not found');
       const entry = await tx.ledgerEntry.create({
