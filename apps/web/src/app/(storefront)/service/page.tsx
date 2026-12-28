@@ -54,6 +54,7 @@ export default function ServiceBooking({
   const [dealerId, setDealerId] = useState("");
   const [date, setDate] = useState(() => dateInputValue(new Date(Date.now() + 24 * 60 * 60 * 1000)));
   const [slots, setSlots] = useState<Slot[]>([]);
+  const [nearestAvailableDate, setNearestAvailableDate] = useState<string | null>(null);
   const [slotId, setSlotId] = useState("");
   const [serviceType, setServiceType] = useState<ServiceType>("MAINTENANCE");
   const [modelSlug, setModelSlug] = useState(sp?.model || "");
@@ -107,13 +108,23 @@ export default function ServiceBooking({
     if (!dealerId) return;
     setSlotsError(false);
     setSlotsLoading(true);
+    setNearestAvailableDate(null);
     const query = date ? `&date=${date}` : "";
     apiFetch<Slot[]>(`/service-slots?dealerId=${dealerId}${query}`, { signal })
       .then((data) => {
         if (signal?.aborted) return;
         setSlots(data);
         // Pre-select the first slot that is both in the future and still has capacity.
-        setSlotId(data.find((s) => s.booked < s.capacity && !isServiceSlotPast(s.date, s.startTime))?.id ?? "");
+        const firstOpen = data.find((s) => s.booked < s.capacity && !isServiceSlotPast(s.date, s.startTime));
+        setSlotId(firstOpen?.id ?? "");
+        if (!firstOpen && date) {
+          apiFetch<Slot[]>(`/service-slots?dealerId=${dealerId}`)
+            .then((all) => {
+              const next = all.find((s) => s.booked < s.capacity && !isServiceSlotPast(s.date, s.startTime));
+              if (next) setNearestAvailableDate(next.date.slice(0, 10));
+            })
+            .catch(() => {});
+        }
       })
       .catch(() => {
         if (signal?.aborted) return;
@@ -468,9 +479,18 @@ export default function ServiceBooking({
                   ) : slotsLoading ? (
                     <p className="text-xs text-slate-500 py-3 text-center">Đang tải khung giờ trống...</p>
                   ) : slots.length === 0 ? (
-                    <p className="text-xs text-slate-500 py-3 text-center border border-dashed rounded-xl">
-                      Không còn khung giờ trống trong ngày này. Vui lòng chọn ngày khác.
-                    </p>
+                    <div className="text-xs text-slate-500 py-3 px-3 text-center border border-dashed rounded-xl space-y-2">
+                      <p>Không còn khung giờ trống trong ngày này. Vui lòng chọn ngày khác.</p>
+                      {nearestAvailableDate && (
+                        <button
+                          type="button"
+                          onClick={() => setDate(nearestAvailableDate)}
+                          className="inline-flex items-center rounded-full bg-blue-50 px-3.5 py-1.5 text-[11px] font-semibold text-[#0066CC] hover:bg-blue-100 cursor-pointer"
+                        >
+                          Chọn ngày gần nhất còn chỗ ({nearestAvailableDate})
+                        </button>
+                      )}
+                    </div>
                   ) : (
                     <div role="group" aria-label="Khung giờ" className="grid grid-cols-2 gap-3">
                       {slots.map((s) => {

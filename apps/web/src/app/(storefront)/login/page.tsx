@@ -42,11 +42,36 @@ export default function Login() {
     };
   }, []);
 
-  async function submit(e?: React.FormEvent) {
-    if (e) e.preventDefault();
-    setLoading(true);
+  function switchMode(nextMode: "login" | "register" | "forgot" | "reset") {
+    setMode(nextMode);
+    setLoading(false);
     setError("");
     setMsg("");
+  }
+
+  async function submit(e?: React.FormEvent) {
+    if (e) e.preventDefault();
+    setError("");
+    setMsg("");
+
+    const trimmedEmail = email.trim();
+    if (mode === "register" && name.trim().length < 2) {
+      setError("Vui lòng nhập họ và tên (tối thiểu 2 ký tự).");
+      return;
+    }
+    if (mode !== "reset" && (!trimmedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail))) {
+      setError("Vui lòng nhập địa chỉ email hợp lệ.");
+      return;
+    }
+    if (mode !== "forgot") {
+      const minLen = mode === "register" || mode === "reset" ? 8 : 1;
+      if (password.length < minLen) {
+        setError(minLen === 8 ? "Mật khẩu phải có ít nhất 8 ký tự." : "Vui lòng nhập mật khẩu.");
+        return;
+      }
+    }
+
+    setLoading(true);
 
     try {
       if (mode === "forgot") {
@@ -147,11 +172,7 @@ export default function Login() {
           <button
             type="button"
             aria-pressed={mode === "login"}
-            onClick={() => {
-              setMode("login");
-              setError("");
-              setMsg("");
-            }}
+            onClick={() => switchMode("login")}
             className={`py-2 rounded-full transition-all cursor-pointer ${
               mode === "login" ? "bg-white text-slate-950 shadow-sm" : "text-slate-600 hover:text-slate-900"
             }`}
@@ -161,11 +182,7 @@ export default function Login() {
           <button
             type="button"
             aria-pressed={mode === "register"}
-            onClick={() => {
-              setMode("register");
-              setError("");
-              setMsg("");
-            }}
+            onClick={() => switchMode("register")}
             className={`py-2 rounded-full transition-all cursor-pointer ${
               mode === "register" ? "bg-white text-slate-950 shadow-sm" : "text-slate-600 hover:text-slate-900"
             }`}
@@ -184,7 +201,7 @@ export default function Login() {
           </div>
         )}
 
-        <form onSubmit={submit} className="space-y-4 text-xs">
+        <form onSubmit={submit} noValidate className="space-y-4 text-xs">
           {mode === "register" && (
             <div>
               <label htmlFor="login-name" className="block text-slate-700 font-semibold mb-1">Họ và tên</label>
@@ -235,11 +252,7 @@ export default function Login() {
                 {mode === "login" && (
                   <button
                     type="button"
-                    onClick={() => {
-                      setMode("forgot");
-                      setError("");
-                      setMsg("");
-                    }}
+                    onClick={() => switchMode("forgot")}
                     className="text-[11px] font-semibold text-[#0066CC] hover:underline cursor-pointer"
                   >
                     Quên mật khẩu?

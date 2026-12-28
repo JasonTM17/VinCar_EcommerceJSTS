@@ -107,8 +107,14 @@ export default async function Dealers({
         </div>
 
         <div className="bg-[#FAFAFA] p-5 rounded-3xl border border-slate-200">
-          <span className="font-display text-3xl font-semibold text-slate-950 block">63 / 63</span>
-          <span className="text-xs text-slate-500 mt-1 block">Tỉnh thành có showroom &amp; xưởng dịch vụ</span>
+          <span className="font-display text-3xl font-semibold text-slate-950 block">
+            {dealers.length > 0 ? `${dealers.length} Showroom` : "Showroom 3S"}
+          </span>
+          <span className="text-xs text-slate-500 mt-1 block">
+            {dealers.length > 0
+              ? `Phủ tại ${new Set(dealers.map((d) => d.province).filter(Boolean)).size} tỉnh thành trọng điểm`
+              : "Hệ thống showroom & xưởng dịch vụ 3S"}
+          </span>
         </div>
 
         <div className="bg-[#FAFAFA] p-5 rounded-3xl border border-slate-200">

@@ -204,7 +204,7 @@ export default function Finance({
           Ước Tính Vay Mua Xe Trả Góp Lạc Việt EV
         </h1>
         <p className="mt-1 text-sm text-slate-500">
-          Chương trình tài chính Lạc Việt EV: Hỗ trợ vay tới 80% giá trị xe trong 8 năm với lãi suất cố định ưu đãi.
+          Chương trình tài chính Lạc Việt EV: Hỗ trợ vay tới 80% giá trị xe lên tới 10 năm với lãi suất cố định ưu đãi.
         </p>
       </div>
 

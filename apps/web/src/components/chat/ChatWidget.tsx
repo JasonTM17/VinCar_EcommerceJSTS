@@ -277,7 +277,7 @@ export function ChatWidget() {
           )}
 
           <div className="border-t border-slate-200 bg-white px-3 py-2">
-            <div className="mb-2 flex gap-2 overflow-x-auto pb-1">
+            <div className="mb-2 flex flex-wrap gap-1.5">
               {suggestions.map((suggestion, index) => (
                 <button
                   key={`${index}-${suggestion}`}

@@ -6,6 +6,14 @@ import { Banknote, CheckCircle2, PhoneCall, ShieldCheck, Wrench, XCircle, Zap } 
 import { apiFetch } from "@/lib/api";
 import { LACVIET_INFO } from "@/lib/constants";
 
+const PROVINCE_LABELS: Record<string, string> = {
+  "Ho Chi Minh": "TP. Hồ Chí Minh",
+  "Ha Noi": "Hà Nội",
+  "Hai Phong": "Hải Phòng",
+  "Da Nang": "Đà Nẵng",
+  "Can Tho": "Cần Thơ",
+};
+
 type Dealer = {
   id: string;
   name: string;
@@ -222,7 +230,7 @@ export default function ServicesPage() {
                       : "bg-slate-50 text-slate-600 border-slate-200 hover:border-slate-400"
                   }`}
                 >
-                  {p === "ALL" ? "Tất cả khu vực" : p}
+                  {p === "ALL" ? "Tất cả khu vực" : (PROVINCE_LABELS[p] ?? p)}
                 </button>
               ))}
             </div>
@@ -253,7 +261,7 @@ export default function ServicesPage() {
               >
                 <div>
                   <span className="inline-block text-[10px] font-bold uppercase tracking-wider text-[#0066CC] bg-blue-50 px-2.5 py-0.5 rounded-full mb-2">
-                    {d.province || d.city}
+                    {PROVINCE_LABELS[d.province || d.city] ?? (d.province || d.city)}
                   </span>
                   <h3 className="font-display text-lg font-medium text-slate-950">{d.name}</h3>
                   <p className="text-xs text-slate-600 mt-1">{d.address}</p>

@@ -36,6 +36,7 @@ export type ConfiguratorShareState = {
   batteryMode?: "PURCHASE" | "RENTAL";
   /** Rental plan key for the URL — prefer the readable plan code, fall back to the plan id. */
   rentalPlanKey?: string | null;
+  province?: string | null;
 };
 
 export type ParsedConfiguratorLink = {
@@ -45,6 +46,7 @@ export type ParsedConfiguratorLink = {
   optionIds: string[];
   batteryRental: boolean;
   planKey: string | null;
+  province?: string;
 };
 
 function cleanIdList(raw: string): string[] {
@@ -79,6 +81,10 @@ export function buildConfiguratorQuery(state: ConfiguratorShareState): string {
     const planKey = asTrimmedString(state.rentalPlanKey);
     if (planKey && ID_PATTERN.test(planKey)) params.set("plan", planKey);
   }
+  const province = asTrimmedString(state.province);
+  if (province && province !== "Ho Chi Minh" && /^[A-Za-z0-9 ]{2,40}$/.test(province)) {
+    params.set("province", province);
+  }
   return params.toString();
 }
 
@@ -95,6 +101,8 @@ export function parseConfiguratorLink(input: Record<string, string | undefined> 
   const trimRaw = ID_PATTERN.test(trimCanonical) ? trimCanonical : trimLegacy;
   const colorRaw = asTrimmedString(source.color);
   const planRaw = asTrimmedString(source.plan);
+  const provinceRaw = asTrimmedString(source.province);
+  const validProvince = /^[A-Za-z0-9 ]{2,40}$/.test(provinceRaw) ? provinceRaw : undefined;
   return {
     model: SLUG_PATTERN.test(model) ? model : null,
     trimId: ID_PATTERN.test(trimRaw) ? trimRaw : null,
@@ -102,5 +110,6 @@ export function parseConfiguratorLink(input: Record<string, string | undefined> 
     optionIds: cleanIdList(asTrimmedString(source.options)),
     batteryRental: asTrimmedString(source.battery).toLowerCase() === "rent",
     planKey: ID_PATTERN.test(planRaw) ? planRaw : null,
+    ...(validProvince ? { province: validProvince } : {}),
   };
 }

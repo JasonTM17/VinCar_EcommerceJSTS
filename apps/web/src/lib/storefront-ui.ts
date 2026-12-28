@@ -1,4 +1,4 @@
-import { getCarImage, getHeroBannerImage } from "./car-assets.ts";
+import { getCarImage, getHeroBannerImage, isShowroomVehicle } from "./car-assets.ts";
 import { getShowcaseCardImage, getShowcaseColorImage } from "./showcase-images.ts";
 import { formatVND } from "./formatters.ts";
 
@@ -320,6 +320,7 @@ export function lowestPriceVnd(trims: Array<{ basePriceVnd: string }>): string |
 }
 
 export function toShowcaseCard(vehicle: CatalogVehicle): ShowcaseCard | null {
+  if (!isShowroomVehicle(vehicle.slug)) return null;
   if (vehicle.status && vehicle.status !== "PUBLISHED") return null;
   const priceVnd = lowestPriceVnd(vehicle.trims);
   if (!priceVnd) return null;

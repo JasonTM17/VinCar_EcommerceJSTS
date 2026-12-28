@@ -104,12 +104,12 @@ export function AffordabilityCheck({
         </div>
       </div>
 
-      {monthlyPaymentVnd === null ? (
-        <p className="mt-4 text-xs text-slate-500">Nhập thông tin vay hợp lệ ở trên để xem tỷ lệ DTI.</p>
-      ) : result === null ? (
+      {income === null || income <= 0n || otherDebt === null ? (
         <p className="mt-4 text-xs text-red-600" role="alert">
           Nhập thu nhập ròng dương và các khoản nợ hợp lệ (số nguyên VND).
         </p>
+      ) : monthlyPaymentVnd === null || result === null ? (
+        <p className="mt-4 text-xs text-slate-500">Nhập thông tin vay hợp lệ ở trên để xem tỷ lệ DTI.</p>
       ) : (
         <>
           <div className={`mt-5 rounded-xl border p-4 ${STATUS_META[result.status].tone}`}>
