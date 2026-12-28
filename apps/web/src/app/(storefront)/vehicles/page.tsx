@@ -90,8 +90,10 @@ export default async function Vehicles({
             <option value="">Tất cả phân khúc</option>
             <option value="SUV">SUV điện</option>
             <option value="Sedan">Sedan điện</option>
+            <option value="Hatchback">Hatchback đô thị</option>
             <option value="Coupe">Coupé thể thao</option>
             <option value="MPV">MPV 7 chỗ</option>
+            <option value="Pickup">Bán tải điện</option>
             <option value="Mini">Xe mini đô thị</option>
             <option value="Van">Van tải điện</option>
           </select>

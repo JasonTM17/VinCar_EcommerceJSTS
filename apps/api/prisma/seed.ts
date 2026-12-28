@@ -688,7 +688,7 @@ async function main() {
     });
   }
 
-  // 4. Test Drive Slots
+  // 4. Test Drive Slots (14 days ahead)
   const tomorrow = new Date(Date.now() + DAY);
   tomorrow.setUTCHours(0, 0, 0, 0);
   await prisma.testDriveSlot.upsert({
@@ -702,17 +702,18 @@ async function main() {
     create: { id: 'slot-hcm-2', dealerId: dealer.id, date: tomorrow, startTime: '14:00', capacity: 5, booked: 0 },
   });
 
-  for (const d of dealersList) {
-    await prisma.testDriveSlot.upsert({
-      where: { id: `slot-${d.id}-morning` },
-      update: {},
-      create: { id: `slot-${d.id}-morning`, dealerId: d.id, date: tomorrow, startTime: '09:00', capacity: 5, booked: 0 },
-    });
-    await prisma.testDriveSlot.upsert({
-      where: { id: `slot-${d.id}-afternoon` },
-      update: {},
-      create: { id: `slot-${d.id}-afternoon`, dealerId: d.id, date: tomorrow, startTime: '15:00', capacity: 5, booked: 0 },
-    });
+  for (let dayOffset = 1; dayOffset <= 14; dayOffset += 1) {
+    const slotDay = new Date(tomorrow);
+    slotDay.setUTCDate(tomorrow.getUTCDate() + (dayOffset - 1));
+    for (const d of dealersList) {
+      for (const startTime of ['09:00', '15:00']) {
+        await prisma.testDriveSlot.upsert({
+          where: { dealerId_date_startTime: { dealerId: d.id, date: slotDay, startTime } },
+          update: {},
+          create: { dealerId: d.id, date: slotDay, startTime, capacity: 5, booked: 0 },
+        });
+      }
+    }
   }
 
   // 4b. After-sales service capacity (14 days ahead). The composite natural key keeps reseeds

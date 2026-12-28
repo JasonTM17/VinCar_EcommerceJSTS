@@ -24,10 +24,12 @@ export function CmsLiveRefresher({ slug }: { slug: string }) {
     return () => source.close();
   }, [router, slug]);
 
+  if (!live) return null;
+
   return (
     <span className="fixed bottom-5 left-5 z-40 inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white/95 px-3 py-1.5 text-[11px] font-bold text-slate-600 shadow-lg backdrop-blur">
-      <span className={`h-2 w-2 rounded-full ${live ? "bg-emerald-500" : "bg-slate-300"}`} />
-      {live ? "CMS trực tiếp" : "CMS đang kết nối"}
+      <span className="h-2 w-2 rounded-full bg-emerald-500" />
+      CMS trực tiếp
     </span>
   );
 }

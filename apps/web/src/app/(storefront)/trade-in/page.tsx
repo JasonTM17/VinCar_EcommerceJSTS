@@ -270,12 +270,6 @@ export default function TradeInPage({
     setError("");
 
     try {
-      const token = localStorage.getItem(STORAGE_KEYS.token);
-      if (!token) {
-        router.push("/login?next=/trade-in");
-        return;
-      }
-
       const trimmedBrand = brand.trim();
       if (!trimmedBrand) {
         setError("Vui lòng nhập hãng xe hiện tại.");
@@ -315,6 +309,12 @@ export default function TradeInPage({
       const mileageNumber = Number(mileageText);
       if (!Number.isInteger(mileageNumber) || mileageNumber < 0 || mileageNumber > MAX_MILEAGE_KM) {
         setError(`Số km đã đi phải là số nguyên từ 0 đến ${MAX_MILEAGE_KM.toLocaleString("vi-VN")}.`);
+        return;
+      }
+
+      const token = localStorage.getItem(STORAGE_KEYS.token);
+      if (!token) {
+        router.push("/login?next=/trade-in");
         return;
       }
 

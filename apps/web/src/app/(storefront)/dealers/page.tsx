@@ -48,7 +48,7 @@ export default async function Dealers({
           Hệ Thống Showroom Lạc Việt EV &amp; Trạm Sạc VIETCHARGE
         </h1>
         <p className="mt-2 text-sm text-slate-500 max-w-2xl">
-          Tìm kiếm Showroom 3S, Xưởng dịch vụ chính hãng và các điểm sạc siêu nhanh VIETCHARGE gần nhất trên khắp 63 tỉnh thành.
+          Tìm kiếm Showroom 3S, Xưởng dịch vụ chính hãng và các điểm sạc siêu nhanh VIETCHARGE gần nhất tại các tỉnh thành trọng điểm.
         </p>
 
         <form className="mt-6 flex flex-wrap gap-3 items-center">

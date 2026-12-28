@@ -49,6 +49,7 @@ export default function TestDrive({
     return formatLocalIsoDate(d);
   });
   const [slots, setSlots] = useState<Slot[]>([]);
+  const [nearestAvailableDate, setNearestAvailableDate] = useState<string | null>(null);
   const [slotId, setSlotId] = useState("");
   const [modelSlug, setModelSlug] = useState(sp?.model || "");
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
@@ -103,12 +104,22 @@ export default function TestDrive({
     if (!dealerId) return;
     setSlotsError(false);
     setSlotsLoading(true);
+    setNearestAvailableDate(null);
     const query = date ? `&date=${date}` : "";
     apiFetch<Slot[]>(`/test-drive-slots?dealerId=${dealerId}${query}`, { signal })
       .then((data) => {
         if (signal?.aborted) return;
         setSlots(data);
-        setSlotId(data.find((s) => s.booked < s.capacity)?.id ?? "");
+        const firstOpen = data.find((s) => s.booked < s.capacity);
+        setSlotId(firstOpen?.id ?? "");
+        if (!firstOpen && date) {
+          apiFetch<Slot[]>(`/test-drive-slots?dealerId=${dealerId}`)
+            .then((all) => {
+              const next = all.find((s) => s.booked < s.capacity);
+              if (next) setNearestAvailableDate(next.date.slice(0, 10));
+            })
+            .catch(() => {});
+        }
       })
       .catch(() => {
         if (signal?.aborted) return;
@@ -467,9 +478,18 @@ export default function TestDrive({
               ) : slotsLoading ? (
                 <p className="text-xs text-slate-500 py-3 text-center">Đang tải khung giờ trống...</p>
               ) : slots.length === 0 ? (
-                <p className="text-xs text-slate-500 py-3 text-center border border-dashed rounded-xl">
-                  Không còn khung giờ trống trong ngày này. Vui lòng chọn ngày khác.
-                </p>
+                <div className="text-xs text-slate-500 py-3 px-3 text-center border border-dashed rounded-xl space-y-2">
+                  <p>Không còn khung giờ trống trong ngày này. Vui lòng chọn ngày khác.</p>
+                  {nearestAvailableDate && (
+                    <button
+                      type="button"
+                      onClick={() => setDate(nearestAvailableDate)}
+                      className="inline-flex items-center rounded-full bg-blue-50 px-3.5 py-1.5 text-[11px] font-semibold text-[#0066CC] hover:bg-blue-100 cursor-pointer"
+                    >
+                      Chọn ngày gần nhất còn chỗ ({nearestAvailableDate})
+                    </button>
+                  )}
+                </div>
               ) : (
                 <div role="group" aria-label="Khung giờ" className="grid grid-cols-2 gap-3">
                   {slots.map((s) => {
