@@ -3,7 +3,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { apiFetch } from "@/lib/api";
 import {clearJourney} from "@/lib/growth-events";
-import { STORAGE_KEYS } from "@/lib/storage-keys";
+import { STORAGE_KEYS, clearAccountScopedStorage } from "@/lib/storage-keys";
 
 export interface User {
   id: string;
@@ -56,7 +56,10 @@ export function useAuth() {
     });
     // Anonymous browsing history/session must never follow a new sign-in, and
     // switching accounts in the same tab must rotate the growth session.
+    // Only a prior signed-in account triggers clearing of its quote/config/chat.
+    const previousToken = localStorage.getItem(STORAGE_KEYS.token);
     clearJourney();
+    if (previousToken) clearAccountScopedStorage();
     localStorage.setItem(STORAGE_KEYS.token, res.token);
     localStorage.setItem(STORAGE_KEYS.user, JSON.stringify(res.user));
     setToken(res.token);
@@ -76,7 +79,7 @@ export function useAuth() {
     clearJourney();
     localStorage.removeItem(STORAGE_KEYS.token);
     localStorage.removeItem(STORAGE_KEYS.user);
-    localStorage.removeItem(STORAGE_KEYS.chatSessionId);
+    clearAccountScopedStorage();
     setToken(null);
     setUser(null);
     notifyAuthChanged();

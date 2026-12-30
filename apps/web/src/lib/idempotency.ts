@@ -6,6 +6,8 @@
  * turns a retry after a network error into a duplicate order.
  */
 
+import { STORAGE_KEYS } from "./storage-keys.ts";
+
 type CryptoLike = {
   randomUUID?: () => string;
   getRandomValues?: (array: Uint8Array) => Uint8Array;
@@ -32,4 +34,60 @@ export function newIdempotencyKey(cryptoApi: CryptoLike | undefined = (globalThi
 export function idempotencyKeyForAttempt(holder: KeyHolder, cryptoApi?: CryptoLike): string {
   holder.current ??= newIdempotencyKey(cryptoApi);
   return holder.current;
+}
+
+type StorageLike = {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+  removeItem(key: string): void;
+};
+
+function defaultStorage(): StorageLike | null {
+  try {
+    return (globalThis as { localStorage?: StorageLike }).localStorage ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Reloading after an order succeeded but the payment call failed used to lose
+ * the in-memory key and create a second order for the same quote. Persisting
+ * the attempt key per quote lets a reload or a second tab reuse the same
+ * order; a different quote always gets a fresh key.
+ */
+export function readCheckoutAttemptKey(quoteId: string, storage: StorageLike | null = defaultStorage()): string | null {
+  if (!quoteId || !storage) return null;
+  try {
+    const raw = storage.getItem(STORAGE_KEYS.checkoutAttempt);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { quoteId?: unknown; key?: unknown };
+    if (parsed?.quoteId !== quoteId || typeof parsed.key !== "string") return null;
+    if (!/^[A-Za-z0-9_-]{8,80}$/.test(parsed.key)) return null;
+    return parsed.key;
+  } catch {
+    return null;
+  }
+}
+
+export function persistCheckoutAttemptKey(
+  quoteId: string,
+  key: string,
+  storage: StorageLike | null = defaultStorage(),
+): void {
+  if (!quoteId || !storage) return;
+  try {
+    storage.setItem(STORAGE_KEYS.checkoutAttempt, JSON.stringify({ quoteId, key }));
+  } catch {
+    // Storage unavailable or full: the in-memory ref still dedupes retries.
+  }
+}
+
+export function clearCheckoutAttemptKey(storage: StorageLike | null = defaultStorage()): void {
+  if (!storage) return;
+  try {
+    storage.removeItem(STORAGE_KEYS.checkoutAttempt);
+  } catch {
+    // Storage unavailable: nothing persisted to clear.
+  }
 }

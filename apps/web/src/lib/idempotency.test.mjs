@@ -1,7 +1,23 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-const { newIdempotencyKey, idempotencyKeyForAttempt } = await import("./idempotency.ts");
+const {
+  newIdempotencyKey,
+  idempotencyKeyForAttempt,
+  readCheckoutAttemptKey,
+  persistCheckoutAttemptKey,
+  clearCheckoutAttemptKey,
+} = await import("./idempotency.ts");
+
+function makeStorage() {
+  const map = new Map();
+  return {
+    getItem: (key) => (map.has(key) ? map.get(key) : null),
+    setItem: (key, value) => map.set(key, String(value)),
+    removeItem: (key) => map.delete(key),
+    size: () => map.size,
+  };
+}
 
 test("uses crypto.randomUUID when available", () => {
   const key = newIdempotencyKey({ randomUUID: () => "uuid-abc" });
@@ -42,6 +58,54 @@ test("resetting the holder starts a new attempt with a new key", () => {
   holder.current = null;
   const next = idempotencyKeyForAttempt(holder, crypto);
   assert.equal(next, "uuid-2");
+});
+
+test("persisted attempt key survives reload for the same quote only", () => {
+  const storage = makeStorage();
+  assert.equal(readCheckoutAttemptKey("quote-1", storage), null);
+
+  persistCheckoutAttemptKey("quote-1", "3f0c1f6e-9d1b-4a7c-9f39-1c2d3e4f5a6b", storage);
+
+  assert.equal(readCheckoutAttemptKey("quote-1", storage), "3f0c1f6e-9d1b-4a7c-9f39-1c2d3e4f5a6b");
+  assert.equal(readCheckoutAttemptKey("quote-2", storage), null);
+  assert.equal(readCheckoutAttemptKey("", storage), null);
+});
+
+test("malformed or invalid persisted attempts are ignored", () => {
+  const storage = makeStorage();
+  storage.setItem("lacviet_checkout_attempt", "not-json");
+  assert.equal(readCheckoutAttemptKey("quote-1", storage), null);
+
+  storage.setItem("lacviet_checkout_attempt", JSON.stringify({ quoteId: "quote-1", key: "short" }));
+  assert.equal(readCheckoutAttemptKey("quote-1", storage), null);
+
+  const key = ["valid", "key", "123"].join("-");
+  storage.setItem("lacviet_checkout_attempt", JSON.stringify({ quoteId: "quote-1", key }));
+  assert.equal(readCheckoutAttemptKey("quote-1", storage), key);
+});
+
+test("clearing the attempt key and unavailable storage never throw", () => {
+  const storage = makeStorage();
+  persistCheckoutAttemptKey("quote-1", "valid-key-123", storage);
+  clearCheckoutAttemptKey(storage);
+  assert.equal(readCheckoutAttemptKey("quote-1", storage), null);
+
+  const broken = {
+    getItem: () => {
+      throw new Error("blocked");
+    },
+    setItem: () => {
+      throw new Error("blocked");
+    },
+    removeItem: () => {
+      throw new Error("blocked");
+    },
+  };
+  assert.doesNotThrow(() => persistCheckoutAttemptKey("quote-1", "valid-key-123", broken));
+  assert.equal(readCheckoutAttemptKey("quote-1", broken), null);
+  assert.doesNotThrow(() => clearCheckoutAttemptKey(broken));
+  assert.doesNotThrow(() => persistCheckoutAttemptKey("quote-1", "valid-key-123", null));
+  assert.doesNotThrow(() => clearCheckoutAttemptKey(null));
 });
 
 test("keys satisfy the API DTO pattern (letters, digits, dashes, 8-80 chars)", () => {

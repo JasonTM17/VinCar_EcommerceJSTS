@@ -48,8 +48,10 @@ export function annualDistance(km: number, daily: boolean) {
   return value;
 }
 
-/** Share link: only validated public catalog identifiers and posted cost
- * assumptions. It never carries prices, loans, tokens or session identifiers. */
+/** Share link: only validated public catalog identifiers and bounded cost
+ * assumptions (including the comparison gasoline car price, which is a public
+ * assumption, not the customer's EV price). It never carries the EV price,
+ * loans, tokens or session identifiers. */
 export function costLink(model: string, trimId: string, cost: ReturnType<typeof readCost>) {
   const p = new URLSearchParams({ v: "1" });
   if (SLUG_PATTERN.test(model)) p.set("model", model);

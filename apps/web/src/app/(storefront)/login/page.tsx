@@ -7,7 +7,7 @@ import { Eye, EyeOff } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { apiErrorMessageVi } from "@/lib/api-error-vi";
 import { BRAND_MARK_IMAGE } from "@/lib/car-assets";
-import { STORAGE_KEYS } from "@/lib/storage-keys";
+import { STORAGE_KEYS, clearAccountScopedStorage } from "@/lib/storage-keys";
 import { notifyAuthChanged } from "@/hooks/useAuth";
 import { clearJourney } from "@/lib/growth-events";
 import { isSafeInternalPath } from "@/lib/formatters";
@@ -95,7 +95,10 @@ export default function Login() {
         body: JSON.stringify(payload),
       });
       // Never carry an anonymous or previous-account session/history into this account.
+      // A guest login keeps the quote/configuration it was building for checkout.
+      const previousToken = localStorage.getItem(STORAGE_KEYS.token);
       clearJourney();
+      if (previousToken) clearAccountScopedStorage();
       localStorage.setItem(STORAGE_KEYS.token, res.token);
       localStorage.setItem(STORAGE_KEYS.user, JSON.stringify(res.user));
       notifyAuthChanged();

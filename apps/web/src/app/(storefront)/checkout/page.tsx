@@ -8,7 +8,12 @@ import { AlertTriangle, CheckCircle2, Loader2, Lock, Mail, QrCode } from "lucide
 import { apiFetch, type Vehicle } from "@/lib/api";
 import { apiErrorMessageVi } from "@/lib/api-error-vi";
 import { MarketingBannerStrip } from "@/components/home/MarketingBannerStrip";
-import { idempotencyKeyForAttempt } from "@/lib/idempotency";
+import {
+  clearCheckoutAttemptKey,
+  idempotencyKeyForAttempt,
+  persistCheckoutAttemptKey,
+  readCheckoutAttemptKey,
+} from "@/lib/idempotency";
 
 import { formatVND } from "@/lib/formatters";
 import { getCarImage, getDisplayColorName, getDisplayVehicleName } from "@/lib/car-assets";
@@ -168,7 +173,11 @@ export default function Checkout() {
 
   useEffect(() => {
     const savedQuote = localStorage.getItem(STORAGE_KEYS.quote);
-    if (savedQuote) setQuoteId(savedQuote);
+    if (savedQuote) {
+      setQuoteId(savedQuote);
+      const savedAttempt = readCheckoutAttemptKey(savedQuote);
+      if (savedAttempt) idempotencyKeyRef.current = savedAttempt;
+    }
 
     const savedCar = localStorage.getItem(STORAGE_KEYS.configuredCar);
     let hasCheckoutContext = Boolean(savedQuote && savedCar);
@@ -355,6 +364,8 @@ export default function Checkout() {
 
       let orderRes: any;
       try {
+        const attemptKey = idempotencyKeyForAttempt(idempotencyKeyRef);
+        persistCheckoutAttemptKey(currentQuoteId, attemptKey);
         orderRes = await apiFetch<any>("/orders", {
           headers:journeyHeaders(),
           method: "POST",
@@ -362,7 +373,7 @@ export default function Checkout() {
           body: JSON.stringify({
             quoteId: currentQuoteId,
             dealerId: selectedDealerId,
-            idempotencyKey: idempotencyKeyForAttempt(idempotencyKeyRef),
+            idempotencyKey: attemptKey,
             ...(couponResult?.code ? { couponCode: couponResult.code } : {}),
             ...(campaignCode.trim() ? { campaignCode: campaignCode.trim() } : {}),
             ...(referralCode ? { referralCode } : {}),
@@ -410,6 +421,7 @@ export default function Checkout() {
       }
 
       localStorage.removeItem(STORAGE_KEYS.quote);
+      clearCheckoutAttemptKey();
       idempotencyKeyRef.current = null;
       setOrderSuccess({
         ...orderRes,
@@ -439,6 +451,7 @@ export default function Checkout() {
         token,
       });
       localStorage.removeItem(STORAGE_KEYS.quote);
+      clearCheckoutAttemptKey();
       idempotencyKeyRef.current = null;
       setOrderSuccess((current: any) =>
         current
@@ -535,7 +548,7 @@ export default function Checkout() {
           Thanh Toán Đặt Cọc Xe Lạc Việt EV Trực Tuyến
         </h1>
         <p className="mt-1 text-sm text-slate-500">
-          Xác nhận thông tin hợp đồng điện tử và giữ chỗ ưu tiên bàn giao xe tại Showroom chính hãng.
+          Xác nhận thông tin đặt cọc và giữ chỗ ưu tiên bàn giao xe tại Showroom chính hãng.
         </p>
       </div>
 
@@ -673,8 +686,8 @@ export default function Checkout() {
                 {orderSuccess.paymentError ? "Đơn hàng đã được lưu trong Lạc Việt ID:" : "Xác nhận đơn hàng qua Lạc Việt ID:"}
               </strong>
               {orderSuccess.paymentError
-                ? "Đơn hàng đang chờ thanh toán cọc. Sau khi thanh toán thành công, biên lai và dự thảo hợp đồng sẽ được cập nhật."
-                : "Biên lai thanh toán và dự thảo hợp đồng mua bán xe điện đã được lưu trong cổng khách hàng. Chuyên viên tư vấn sẽ liên hệ trong vòng 24h để hoàn tất thủ tục bàn giao."}
+                ? "Đơn hàng đang chờ thanh toán cọc. Sau khi thanh toán thành công, xác nhận đơn hàng sẽ được cập nhật trong Lạc Việt ID."
+                : "Đơn hàng đã được lưu trong cổng khách hàng Lạc Việt ID. Chuyên viên tư vấn sẽ liên hệ trong vòng 24h để xác nhận thông tin bàn giao."}
             </div>
           </div>
 
@@ -683,7 +696,7 @@ export default function Checkout() {
               href="/me"
               className="bg-slate-950 hover:bg-[#0066CC] text-white text-xs font-semibold px-7 py-3.5 rounded-full transition-all shadow"
             >
-              {orderSuccess.paymentError ? "Xem đơn hàng tại Lạc Việt ID →" : "Xem hợp đồng tại Lạc Việt ID →"}
+              Xem đơn hàng tại Lạc Việt ID →
             </Link>
 
             <Link
@@ -896,7 +909,7 @@ export default function Checkout() {
                 {referralError && <p role="alert" className="text-[11px] text-red-700">{referralError}</p>}
               </div>
 
-              {(tradeInLoadState === "loading" || tradeInLoadState === "error" || tradeInCredits.length > 0) && (
+              {(tradeInLoadState === "loading" || tradeInLoadState === "ready" || tradeInLoadState === "error") && (
                 <div className="p-3.5 rounded-2xl bg-[#FAFAFA] border border-slate-200 space-y-2">
                   <div className="flex items-center justify-between text-xs">
                     <span className="font-bold text-slate-700">Áp dụng giá trị xe cũ</span>
@@ -946,7 +959,14 @@ export default function Checkout() {
                         </label>
                       ))}
                     </div>
-                  ) : null}
+                  ) : (
+                    <p className="text-[11px] text-slate-600">
+                      Chưa có định giá xe cũ nào.{" "}
+                      <Link href="/trade-in" className="font-semibold text-[#0066CC] underline">
+                        Định giá xe cũ để trừ vào đơn
+                      </Link>
+                    </p>
+                  )}
                   {tradeInCreditExceedsOrder && (
                     <p role="alert" className="text-[11px] text-red-700">
                       Giá trị xe cũ không được vượt quá tổng giá trị đơn hàng sau ưu đãi.

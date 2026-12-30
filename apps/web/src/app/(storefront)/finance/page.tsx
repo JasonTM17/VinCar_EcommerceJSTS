@@ -8,7 +8,8 @@ import { apiErrorMessageVi } from "@/lib/api-error-vi";
 import { loanPrincipalVnd } from "@/lib/commerce";
 import { formatVND, toBigIntOrZero } from "@/lib/formatters";
 import { amortizationScheduleCsv } from "@/lib/financing";
-import {useFeatureFlag} from "@/lib/feature-flags";
+import {useFeatureFlagState} from "@/lib/feature-flags";
+import {DEFAULT_FINANCE_PRICE, parseFinancePriceParam} from "@/lib/finance-price";
 import {useStorefront} from "@/components/storefront/storefront-context";
 import {track} from "@/lib/growth-events";
 import { TcoComparison } from "@/components/finance/TcoComparison";
@@ -59,7 +60,8 @@ export default function Finance({
 }) {
   const sp = searchParams ? use(searchParams) : {};
 
-  const preview = useFeatureFlag("costPreview");
+  const previewState = useFeatureFlagState("costPreview");
+  const preview = previewState.value;
   const { vehicles, vehiclesStatus } = useStorefront();
   const selected = vehicles.find((v) => v.slug === sp.model);
   const trim = selected?.trims.find((t) => t.id === sp.trimId);
@@ -68,7 +70,10 @@ export default function Finance({
   const query = new URLSearchParams(
     Object.entries(sp).filter((pair): pair is [string, string] => typeof pair[1] === "string"),
   ).toString();
-  const [priceInput, setPrice] = useState(850_000_000);
+  const [priceInput, setPrice] = useState(() => {
+    const initial = parseFinancePriceParam(sp.price);
+    return initial === undefined || Number.isNaN(initial) ? (initial === undefined ? DEFAULT_FINANCE_PRICE : Number.NaN) : initial;
+  });
   const [downPercent, setDownPercent] = useState(20); // 20% down payment
   const [rate, setRate] = useState(5.0); // Lạc Việt EV promotional 5.0% interest rate
   const [months, setMonths] = useState(96); // 8 years (96 months)
@@ -86,10 +91,8 @@ export default function Finance({
 
   useEffect(() => {
     if (bound) return;
-    if (sp?.price) {
-      const p = Number(sp.price);
-      if (!isNaN(p) && p > 0) setPrice(p);
-    }
+    const parsed = parseFinancePriceParam(sp?.price);
+    if (parsed !== undefined) setPrice(parsed);
   }, [sp?.price, bound]);
 
   // Bound links use the live public trim price synchronously on first paint;
@@ -211,7 +214,7 @@ export default function Finance({
     window.setTimeout(() => URL.revokeObjectURL(url), 5000);
   }
 
-  if (hasBindingParams && preview === null) {
+  if (hasBindingParams && !previewState.settled) {
     return (
       <main className="p-12 text-center" role="status">
         Đang tải công cụ so chi phí…

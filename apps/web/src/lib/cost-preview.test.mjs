@@ -35,8 +35,9 @@ test("share allowlist and numeric bounds", () => {
   assert.equal(input.gas, 7);
   assert.equal(input.gasPrice, 620_000_000);
 
-  const href = costLink("lv-5-suv", "trim-1", { ...input, loan: 1, token: "private" });
-  assert.doesNotMatch(href, /loan|token|private/);
+  const href = costLink("lv-5-suv", "trim-1", { ...input, loan: 1, token: "private", evPrice: 999_000_000 });
+  assert.doesNotMatch(href, /loan|token|private|evPrice/);
+  assert.match(href, /gasPrice=620000000/);
   assert.deepEqual(readCost(new URL(href, "https://example.test").search), input);
 });
 

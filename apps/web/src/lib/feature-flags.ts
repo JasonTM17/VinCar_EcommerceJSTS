@@ -9,36 +9,53 @@ import { apiFetch } from "@/lib/api";
  * resolves to {} and every gate then reports `null` (unknown) — gates render
  * in that case and the API still enforces the flag fail-closed server-side.
  */
-let flagsPromise: Promise<Record<string, boolean>> | null = null;
+type FlagsSnapshot = { flags: Record<string, boolean>; unavailable: boolean };
+let flagsPromise: Promise<FlagsSnapshot> | null = null;
 
 /** Drops the cached snapshot so the next gate re-reads the server (used after an admin toggle). */
 export function invalidateFeatureFlags(): void {
   flagsPromise = null;
 }
 
-export function loadFeatureFlags(): Promise<Record<string, boolean>> {
+function loadFeatureFlagsSnapshot(): Promise<FlagsSnapshot> {
   if (!flagsPromise) {
     flagsPromise = apiFetch<Array<{ key: string; enabled: boolean }>>("/feature-flags")
-      .then((rows) => Object.fromEntries((Array.isArray(rows) ? rows : []).map((row) => [row.key, row.enabled])))
-      .catch(() => ({}));
+      .then((rows) => ({
+        flags: Object.fromEntries((Array.isArray(rows) ? rows : []).map((row) => [row.key, row.enabled])),
+        unavailable: false,
+      }))
+      .catch(() => ({ flags: {}, unavailable: true }));
   }
   return flagsPromise;
 }
 
+export function loadFeatureFlags(): Promise<Record<string, boolean>> {
+  return loadFeatureFlagsSnapshot().then((snapshot) => snapshot.flags);
+}
+
 /**
- * null = still loading or the flag list is unavailable (render — the server
- * enforces); false = flag confirmed off (hide the gated surface).
+ * `settled` distinguishes "still fetching" from "fetch failed / flag absent":
+ * both leave `value` null so gates fail open and the API enforces, but a page
+ * waiting on a specific flag can stop showing a loading state once settled.
  */
-export function useFeatureFlag(key: string): boolean | null {
-  const [value, setValue] = useState<boolean | null>(null);
+export function useFeatureFlagState(key: string): { value: boolean | null; settled: boolean } {
+  const [state, setState] = useState<{ value: boolean | null; settled: boolean }>({ value: null, settled: false });
   useEffect(() => {
     let cancelled = false;
-    void loadFeatureFlags().then((flags) => {
-      if (!cancelled) setValue(key in flags ? flags[key] : null);
+    void loadFeatureFlagsSnapshot().then((snapshot) => {
+      if (!cancelled) setState({ value: key in snapshot.flags ? snapshot.flags[key] : null, settled: true });
     });
     return () => {
       cancelled = true;
     };
   }, [key]);
-  return value;
+  return state;
+}
+
+/**
+ * null = still loading or the flag list is unavailable (render - the server
+ * enforces); false = flag confirmed off (hide the gated surface).
+ */
+export function useFeatureFlag(key: string): boolean | null {
+  return useFeatureFlagState(key).value;
 }

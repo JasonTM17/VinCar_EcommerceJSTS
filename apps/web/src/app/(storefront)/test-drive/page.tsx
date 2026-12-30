@@ -3,6 +3,7 @@
 import {journeyHeaders} from "@/lib/growth-events";
 import { use, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { AlertCircle, Building2, CheckCircle2, Home, Loader2, UserCheck } from "lucide-react";
 import { apiFetch, type Vehicle } from "@/lib/api";
 import { getCarImage, getDisplayVehicleName, isShowroomVehicle } from "@/lib/car-assets";
@@ -162,7 +163,13 @@ export default function TestDrive({
 
       const token = localStorage.getItem(STORAGE_KEYS.token);
       if (!token) {
-        router.push("/login?next=/test-drive");
+        // Preserve the selected model/dealer so returning to the booking form
+        // after login does not make the customer start over.
+        const params = new URLSearchParams();
+        if (modelSlug) params.set("model", modelSlug);
+        if (dealerId) params.set("dealerId", dealerId);
+        const query = params.toString();
+        router.push("/login?next=" + encodeURIComponent("/test-drive" + (query ? "?" + query : "")));
         return;
       }
 
@@ -193,6 +200,8 @@ export default function TestDrive({
           : `Đăng ký lái thử thành công! Mã lịch hẹn: ${booking.id} (${statusLabel})`,
       );
       setSlots((current) => current.map((s) => (s.id === slotId ? { ...s, booked: s.booked + 1 } : s)));
+      // Clear the selection so a double-click cannot submit the same slot twice.
+      setSlotId("");
     } catch (e) {
       setError(apiErrorMessageVi(e));
     } finally {
@@ -221,9 +230,22 @@ export default function TestDrive({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-10">
         <div className="lg:col-span-7 space-y-6">
           {message && (
-            <div role="status" className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold flex items-center gap-2">
-              <CheckCircle2 className="w-5 h-5 text-emerald-700 shrink-0" />
-              <span>{message}</span>
+            <div role="status" className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold space-y-3">
+              <span className="flex items-center gap-2">
+                <CheckCircle2 className="w-5 h-5 text-emerald-700 shrink-0" />
+                <span>{message}</span>
+              </span>
+              <div className="flex flex-wrap gap-x-5 gap-y-2 font-bold">
+                <Link href="/me?tab=testdrives" className="underline">
+                  Xem lịch hẹn của tôi
+                </Link>
+                <Link href={`/configurator?model=${encodeURIComponent(modelSlug)}`} className="underline">
+                  Cấu hình và đặt cọc
+                </Link>
+                <Link href={`/vehicles/${encodeURIComponent(modelSlug)}`} className="underline">
+                  Xem chi tiết mẫu xe
+                </Link>
+              </div>
             </div>
           )}
 
@@ -553,6 +575,9 @@ export default function TestDrive({
                 </>
               )}
             </button>
+            <p className="mt-3 text-center text-[11px] text-slate-500">
+              Miễn phí, không cần thanh toán khi đặt lịch lái thử.
+            </p>
           </div>
         </div>
 
