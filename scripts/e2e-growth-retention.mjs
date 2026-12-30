@@ -190,7 +190,7 @@ const lifecycleSlot = await call("/admin/test-drive-slots", {
   token: admin,
   body: {
     dealerId: "dealer-hcm",
-    date: new Date(Date.now() + (500 + Math.floor(Math.random() * 5000)) * 86_400_000).toISOString(),
+    date: new Date(Date.now() + (500 + Math.floor(Math.random() * 5000)) * 86_400_000).toISOString().slice(0, 10),
     startTime: "10:00",
     capacity: 2,
   },

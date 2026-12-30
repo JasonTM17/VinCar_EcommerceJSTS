@@ -12,6 +12,7 @@ function makeController() {
   const orderFindUnique = jest.fn();
   const slotCreate = jest.fn().mockResolvedValue({});
   const refundFindMany = jest.fn().mockResolvedValue([]);
+  const refundCount = jest.fn().mockResolvedValue(0);
   const refundFindUnique = jest.fn();
   const refundUpdateMany = jest.fn();
   const paymentUpdateMany = jest.fn();
@@ -38,7 +39,7 @@ function makeController() {
   const prisma = {
     order: { findMany: orderFindMany, count: orderCount },
     testDriveSlot: { create: slotCreate },
-    refund: { findMany: refundFindMany },
+    refund: { findMany: refundFindMany, count: refundCount },
     user: { findUnique: userFindUnique, findMany: userFindMany, create: userCreate },
     dealer: { findUnique: dealerFindUnique },
     $transaction: transaction,
@@ -57,6 +58,7 @@ function makeController() {
       orderFindUnique,
       slotCreate,
       refundFindMany,
+      refundCount,
       refundFindUnique,
       refundUpdateMany,
       paymentUpdateMany,
@@ -200,6 +202,65 @@ describe('AdminController dealer scoping', () => {
     expect(mocks.refundFindMany.mock.calls[0][0].where).toEqual({ status: 'REQUESTED' });
   });
 
+  it('returns the refund queue with paging metadata so the oldest requests stay reachable', async () => {
+    const { controller, mocks } = makeController();
+    mocks.refundCount.mockResolvedValue(260);
+
+    const result = await controller.listRefunds(ADMIN, 'REQUESTED', '3', '25');
+
+    expect(mocks.refundFindMany.mock.calls[0][0]).toMatchObject({
+      skip: 50,
+      take: 25,
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    });
+    expect(result.meta).toEqual({
+      page: 3,
+      limit: 25,
+      total: 260,
+      pages: 11,
+      hasNext: true,
+      truncated: true,
+    });
+  });
+
+  it('reads the newest page with the documented defaults when nothing is asked', async () => {
+    const { controller, mocks } = makeController();
+    mocks.refundCount.mockResolvedValue(0);
+
+    const result = await controller.listRefunds(ADMIN);
+
+    expect(mocks.refundFindMany.mock.calls[0][0]).toMatchObject({ skip: 0, take: 50 });
+    expect(result.meta).toMatchObject({ page: 1, limit: 50, total: 0, pages: 0, hasNext: false, truncated: false });
+  });
+
+  it('reports the last page honestly instead of pretending more rows exist', async () => {
+    const { controller, mocks } = makeController();
+    mocks.refundCount.mockResolvedValue(50);
+
+    const result = await controller.listRefunds(ADMIN, undefined, '2', '25');
+
+    expect(result.meta).toMatchObject({ page: 2, total: 50, pages: 2, hasNext: false, truncated: false });
+  });
+
+  it('rejects an unknown refund status instead of returning an empty queue with 200', async () => {
+    const { controller, mocks } = makeController();
+
+    await expect(controller.listRefunds(ADMIN, 'requested')).rejects.toMatchObject({ status: 400 });
+
+    expect(mocks.refundCount).not.toHaveBeenCalled();
+    expect(mocks.refundFindMany).not.toHaveBeenCalled();
+  });
+
+  it('rejects an invalid page or limit instead of silently rewriting it', async () => {
+    const { controller, mocks } = makeController();
+
+    await expect(controller.listRefunds(ADMIN, undefined, '0', '25')).rejects.toMatchObject({ status: 400 });
+    await expect(controller.listRefunds(ADMIN, undefined, 'abc', '25')).rejects.toMatchObject({ status: 400 });
+    await expect(controller.listRefunds(ADMIN, undefined, '1', '500')).rejects.toMatchObject({ status: 400 });
+
+    expect(mocks.refundFindMany).not.toHaveBeenCalled();
+  });
+
   it('forces a manager-created slot onto their own dealer', async () => {
     const { controller, mocks } = makeController();
     mocks.userFindUnique.mockResolvedValue({ dealerId: 'dealer-hcm' });
@@ -265,8 +326,44 @@ describe('AdminController seller/slot audits', () => {
     );
   });
 
-  it('createSeller writes SELLER_CREATED inside one transaction with the admin actor and the normalized email', async () => {
+  it('stores the slot on UTC midnight of the service day, not an arbitrary instant', async () => {
     const { controller, mocks } = makeController();
+    mocks.slotCreate.mockResolvedValue({ id: 'slot-2' });
+
+    await controller.createSlot(ADMIN, { dealerId: 'dealer-1', date: '2026-03-01', startTime: '09:00', capacity: 2 });
+
+    expect(mocks.slotCreate).toHaveBeenCalledWith({
+      data: { dealerId: 'dealer-1', date: new Date('2026-03-01T00:00:00.000Z'), startTime: '09:00', capacity: 2 },
+    });
+  });
+
+  it('rejects a full datetime for the slot date instead of silently mis-stamping the service day', async () => {
+    const { controller, mocks } = makeController();
+
+    await expect(
+      controller.createSlot(ADMIN, {
+        dealerId: 'dealer-1',
+        date: '2027-01-01T00:00:00+07:00',
+        startTime: '09:00',
+        capacity: 2,
+      }),
+    ).rejects.toMatchObject({ status: 400 });
+
+    expect(mocks.slotCreate).not.toHaveBeenCalled();
+    expect(mocks.transaction).not.toHaveBeenCalled();
+  });
+
+  it('rejects an impossible calendar day', async () => {
+    const { controller, mocks } = makeController();
+
+    await expect(
+      controller.createSlot(ADMIN, { dealerId: 'dealer-1', date: '2027-02-30', startTime: '09:00', capacity: 2 }),
+    ).rejects.toMatchObject({ status: 400 });
+
+    expect(mocks.slotCreate).not.toHaveBeenCalled();
+  });
+
+  it('createSeller writes SELLER_CREATED inside one transaction with the admin actor and the normalized email', async () => {    const { controller, mocks } = makeController();
     mocks.dealerFindUnique.mockResolvedValue({ id: 'dealer-1', status: 'ACTIVE' });
     mocks.userFindUnique.mockResolvedValue(null);
     mocks.userCreate.mockResolvedValue({ id: 'seller-1' });

@@ -187,6 +187,8 @@ describe('SettlementStatsService.stats totals math', () => {
     expect(result.funnel).toEqual({
       pendingValueVnd: '0',
       depositPaidValueVnd: '500000',
+      paidCumulativeValueVnd: '1500000',
+      allocatedValueVnd: '1000000',
       deliveredValueVnd: '1000000',
       cancelledValueVnd: '2000000',
     });
@@ -307,6 +309,8 @@ describe('SettlementStatsService.stats totals math', () => {
     expect(result.funnel).toEqual({
       pendingValueVnd: '0',
       depositPaidValueVnd: '0',
+      paidCumulativeValueVnd: '0',
+      allocatedValueVnd: '0',
       deliveredValueVnd: '0',
       cancelledValueVnd: '0',
     });

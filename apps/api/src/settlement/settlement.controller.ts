@@ -4,6 +4,7 @@ import { AuthGuard } from '../auth/auth.guard';
 import { Roles } from '../auth/roles.decorator';
 import { RolesGuard } from '../auth/roles.guard';
 import { CurrentUser } from '../auth/current-user.decorator';
+import { parsePositiveInt } from '../common/query';
 import { AdjustLedgerDto, CreateCommissionRuleDto, CreatePayoutDto, RejectPayoutDto } from './dto';
 import { SettlementService } from './settlement.service';
 
@@ -93,8 +94,17 @@ export class SettlementController {
   }
 
   @Get('admin/ledger')
-  listLedger(@CurrentUser() user: AdminUser, @Query('dealerId') dealerId?: string) {
+  listLedger(
+    @CurrentUser() user: AdminUser,
+    @Query('dealerId') dealerId?: string,
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+  ) {
     this.requireAdmin(user);
-    return this.settlement.listLedger(dealerId);
+    return this.settlement.listLedger(
+      dealerId?.trim() || undefined,
+      parsePositiveInt(page, 'page', 1, 1_000_000),
+      parsePositiveInt(limit, 'limit', 50, 200),
+    );
   }
 }

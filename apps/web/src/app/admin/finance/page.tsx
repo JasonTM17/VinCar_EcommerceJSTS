@@ -27,6 +27,7 @@ import { STORAGE_KEYS } from "@/lib/storage-keys";
 import { CsvDownloadButton } from "@/components/finance/CsvDownloadButton";
 import { statusLabelVi } from "@/components/admin/antd/StatusTag";
 import { TableEmpty } from "@/components/admin/antd/TableEmpty";
+import { ModalFormError } from "@/components/admin/antd/ModalFormError";
 import { CockpitKpiCard as KpiCard } from "@/components/admin/cockpit/CockpitKpiCard";
 import { CockpitRatioChip as RatioChip } from "@/components/admin/cockpit/CockpitRatioChip";
 import { DarkTrendChart as TrendChart } from "@/components/admin/cockpit/DarkTrendChart";
@@ -103,6 +104,14 @@ type LedgerEntry = {
   createdAt: string;
 };
 
+/** `GET /admin/ledger` used to return the newest 200 rows and nothing else, so
+ * the ledger could never be read past that cap. It is paged now; the screen
+ * accepts both shapes so it keeps working against an older API build. */
+type LedgerQueue = {
+  data: LedgerEntry[];
+  meta: { page: number; limit: number; total: number; pages: number; hasNext: boolean; truncated: boolean };
+};
+
 type RefundItem = {
   id: string;
   orderId: string;
@@ -111,6 +120,14 @@ type RefundItem = {
   status: string;
   createdAt: string;
   order?: { id: string; status: string; userId: string } | null;
+};
+
+/** `GET /admin/refunds` is paged server-side, so `total` is the queue size and
+ * `data` is one page of it — the oldest requests are reachable instead of
+ * falling off an invisible cap. */
+type RefundQueue = {
+  data: RefundItem[];
+  meta: { page: number; limit: number; total: number; pages: number; hasNext: boolean; truncated: boolean };
 };
 
 type StatsGranularity = "MONTHLY" | "DAILY";
@@ -177,6 +194,8 @@ type SettlementStats = {
 
 const PAYOUT_STATUSES = ["PENDING", "APPROVED", "PAID", "REJECTED"];
 const REFUND_STATUSES = ["REQUESTED", "PROCESSED", "REJECTED"];
+const REFUND_PAGE_SIZE = 25;
+const LEDGER_PAGE_SIZE = 25;
 
 const token = () => localStorage.getItem(STORAGE_KEYS.token);
 
@@ -253,8 +272,12 @@ export default function AdminFinance() {
   const [rulesLoaded, setRulesLoaded] = useState(false);
   const [payoutsLoaded, setPayoutsLoaded] = useState(false);
   const [ledgerLoaded, setLedgerLoaded] = useState(false);
+  const [ledgerPage, setLedgerPage] = useState(1);
+  const [ledgerTotal, setLedgerTotal] = useState(0);
   const [refunds, setRefunds] = useState<RefundItem[]>([]);
   const [refundFilter, setRefundFilter] = useState("REQUESTED");
+  const [refundPage, setRefundPage] = useState(1);
+  const [refundTotal, setRefundTotal] = useState(0);
   const [refundsLoaded, setRefundsLoaded] = useState(false);
   const [refundsError, setRefundsError] = useState("");
   const [rejectRefundItem, setRejectRefundItem] = useState<RefundItem | null>(null);
@@ -357,16 +380,26 @@ export default function AdminFinance() {
   const loadLedger = useCallback(async () => {
     setError("");
     try {
-      const query = ledgerDealerId ? `?dealerId=${encodeURIComponent(ledgerDealerId)}` : "";
-      const list = await apiFetch<LedgerEntry[]>(`/admin/ledger${query}`, { token: token() });
-      setLedger(Array.isArray(list) ? list : []);
+      const params = new URLSearchParams({ page: String(ledgerPage), limit: String(LEDGER_PAGE_SIZE) });
+      if (ledgerDealerId) params.set("dealerId", ledgerDealerId);
+      const queue = await apiFetch<LedgerQueue | LedgerEntry[]>(`/admin/ledger?${params.toString()}`, { token: token() });
+      // Tolerate both shapes: an API build that still returns a bare array keeps
+      // rendering, and a paged build adds the real ledger total.
+      const rows = Array.isArray(queue) ? queue : Array.isArray(queue?.data) ? queue.data : [];
+      const total = Array.isArray(queue) ? rows.length : Number(queue?.meta?.total ?? rows.length);
+      setLedger(rows);
+      setLedgerTotal(Number.isFinite(total) ? total : rows.length);
+      // The last page can empty out after a new posting/refund; step back instead
+      // of showing an empty page while older postings still exist.
+      if (rows.length === 0 && ledgerPage > 1) setLedgerPage(ledgerPage - 1);
     } catch (e) {
       setLedger([]);
+      setLedgerTotal(0);
       setError(apiErrorMessageVi(e));
     } finally {
       setLedgerLoaded(true);
     }
-  }, [ledgerDealerId]);
+  }, [ledgerDealerId, ledgerPage]);
 
   const loadDealers = useCallback(async () => {
     setError("");
@@ -381,16 +414,27 @@ export default function AdminFinance() {
   const loadRefunds = useCallback(async () => {
     setRefundsError("");
     try {
-      const query = refundFilter ? `?status=${encodeURIComponent(refundFilter)}` : "";
-      const list = await apiFetch<RefundItem[]>(`/admin/refunds${query}`, { token: token() });
-      setRefunds(Array.isArray(list) ? list : []);
+      const params = new URLSearchParams({ page: String(refundPage), limit: String(REFUND_PAGE_SIZE) });
+      if (refundFilter) params.set("status", refundFilter);
+      const queue = await apiFetch<RefundQueue>(`/admin/refunds?${params.toString()}`, { token: token() });
+      const rows = Array.isArray(queue?.data) ? queue.data : [];
+      const total = Number(queue?.meta?.total ?? rows.length);
+      const pages = Number(queue?.meta?.pages ?? 1);
+      setRefunds(rows);
+      setRefundTotal(Number.isFinite(total) ? total : rows.length);
+      // Acting on the only row of the last page empties it; step back instead
+      // of showing an empty page while the queue still has rows.
+      if (rows.length === 0 && refundPage > 1 && Number.isFinite(pages) && pages >= 1) {
+        setRefundPage(Math.min(refundPage - 1, pages));
+      }
     } catch (e) {
       setRefunds([]);
+      setRefundTotal(0);
       setRefundsError(apiErrorMessageVi(e));
     } finally {
       setRefundsLoaded(true);
     }
-  }, [refundFilter]);
+  }, [refundFilter, refundPage]);
 
   useEffect(() => {
     if (isAdmin && isReportWindowValid(from, to)) void loadRevenue();
@@ -1161,7 +1205,7 @@ export default function AdminFinance() {
             <Typography.Text type="secondary">
               {rulesLoaded ? `${rules.length} quy tắc` : "Đang tải dữ liệu…"}
             </Typography.Text>
-            <Button type="primary" icon={<PlusOutlined />} onClick={() => setShowRuleForm(true)}>
+            <Button type="primary" icon={<PlusOutlined />} onClick={() => { setError(""); setShowRuleForm(true); }}>
               Tạo mới
             </Button>
           </Space>
@@ -1194,6 +1238,7 @@ export default function AdminFinance() {
           onCancel={() => setShowRuleForm(false)}
           width={720}
         >
+          <ModalFormError message={error} />
           <Typography.Paragraph type="secondary" style={{ fontSize: 12 }}>
             Quy tắc áp dụng cho toàn nền tảng hoặc một đại lý cụ thể
           </Typography.Paragraph>
@@ -1299,7 +1344,7 @@ export default function AdminFinance() {
           <Typography.Paragraph type="secondary" style={{ marginBottom: 16, fontSize: 12 }}>
             Đợt chi trả mới ở trạng thái chờ xử lý và cần được duyệt trước khi thanh toán
           </Typography.Paragraph>
-          <Button type="primary" icon={<PlusOutlined />} onClick={() => setShowPayoutForm(true)}>
+          <Button type="primary" icon={<PlusOutlined />} onClick={() => { setError(""); setShowPayoutForm(true); }}>
             Tạo mới
           </Button>
         </div>
@@ -1313,6 +1358,7 @@ export default function AdminFinance() {
           onCancel={() => setShowPayoutForm(false)}
           width={720}
         >
+          <ModalFormError message={error} />
           <Form layout="vertical" className="grid gap-x-6 sm:grid-cols-2">
             <Form.Item label="Đại lý">
               <Select
@@ -1340,12 +1386,15 @@ export default function AdminFinance() {
         extra={
           <Space wrap>
             <Typography.Text type="secondary">
-              {refundsLoaded ? `${refunds.length} yêu cầu hoàn tiền` : "Đang tải dữ liệu…"}
+              {refundsLoaded ? `${refundTotal.toLocaleString("vi-VN")} yêu cầu hoàn tiền` : "Đang tải dữ liệu…"}
             </Typography.Text>
             <Segmented
               aria-label="Lọc trạng thái hoàn tiền"
               value={refundFilter}
-              onChange={(value) => setRefundFilter(value as string)}
+              onChange={(value) => {
+                setRefundFilter(value as string);
+                setRefundPage(1);
+              }}
               options={[{ label: "Tất cả", value: "" }, ...REFUND_STATUSES.map((s) => ({ label: statusLabelVi(s), value: s }))]}
             />
           </Space>
@@ -1369,7 +1418,14 @@ export default function AdminFinance() {
           size="middle"
           rowKey="id"
           loading={!refundsLoaded}
-          pagination={{ pageSize: 10, hideOnSinglePage: true }}
+          pagination={{
+            current: refundPage,
+            pageSize: REFUND_PAGE_SIZE,
+            total: refundTotal,
+            showSizeChanger: false,
+            hideOnSinglePage: true,
+            onChange: (nextPage) => setRefundPage(nextPage),
+          }}
           scroll={{ x: 760 }}
           locale={{
             emptyText: (
@@ -1395,6 +1451,7 @@ export default function AdminFinance() {
             setRefundNote("");
           }}
         >
+          <ModalFormError message={error} />
           <Form layout="vertical" className="mt-3">
             <Form.Item label="Lý do từ chối hoàn tiền">
               <Input
@@ -1413,16 +1470,15 @@ export default function AdminFinance() {
         extra={
           <Space wrap>
             <Typography.Text type="secondary">
-              {ledgerLoaded
-                ? ledger.length >= 200
-                  ? "200 bút toán gần nhất (còn bản ghi cũ hơn)"
-                  : `${ledger.length} bút toán`
-                : "Đang tải dữ liệu…"}
+              {ledgerLoaded ? `${ledgerTotal.toLocaleString("vi-VN")} bút toán` : "Đang tải dữ liệu…"}
             </Typography.Text>
             <Select
               aria-label="Đại lý"
               value={ledgerDealerId}
-              onChange={(value) => setLedgerDealerId(value)}
+              onChange={(value) => {
+                setLedgerDealerId(value);
+                setLedgerPage(1);
+              }}
               options={[{ label: "Tất cả đại lý", value: "" }, ...dealerOptions]}
               style={{ minWidth: 220 }}
             />
@@ -1433,7 +1489,14 @@ export default function AdminFinance() {
           size="middle"
           rowKey="id"
           loading={!ledgerLoaded}
-          pagination={{ pageSize: 10, hideOnSinglePage: true }}
+          pagination={{
+            current: ledgerPage,
+            pageSize: LEDGER_PAGE_SIZE,
+            total: ledgerTotal,
+            showSizeChanger: false,
+            hideOnSinglePage: true,
+            onChange: (nextPage) => setLedgerPage(nextPage),
+          }}
           scroll={{ x: 820 }}
           locale={{
             emptyText: (
@@ -1451,7 +1514,7 @@ export default function AdminFinance() {
           <Typography.Paragraph type="secondary" style={{ marginBottom: 16, fontSize: 12 }}>
             Điều chỉnh thủ công ghi ngay vào sổ cái đại lý và cần ghi chú làm căn cứ kiểm toán
           </Typography.Paragraph>
-          <Button type="primary" icon={<PlusOutlined />} onClick={() => setShowAdjustForm(true)}>
+          <Button type="primary" icon={<PlusOutlined />} onClick={() => { setError(""); setShowAdjustForm(true); }}>
             Tạo mới
           </Button>
         </div>
@@ -1479,6 +1542,7 @@ export default function AdminFinance() {
             </Popconfirm>,
           ]}
         >
+          <ModalFormError message={error} />
           <Form layout="vertical" className="grid gap-x-6 sm:grid-cols-2">
             <Form.Item label="Đại lý" required>
               <Select

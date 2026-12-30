@@ -131,9 +131,15 @@ const myOrders = await call("/orders", { token });
 const paidOrder = myOrders.json.find((o) => o.id === orderA.json.id);
 check("commission snapshot on order", paidOrder?.commissionVnd === "25887500" && paidOrder?.commissionRateBps === 250, JSON.stringify({ c: paidOrder?.commissionVnd, b: paidOrder?.commissionRateBps }));
 
-const ledgerA = await call(`/admin/ledger?dealerId=${DEALER}`, { token: admin });
-const accrual = Array.isArray(ledgerA.json) && ledgerA.json.find((e) => e.type === "COMMISSION_ACCRUAL" && e.orderId === orderA.json.id);
+const ledgerA = await call(`/admin/ledger?dealerId=${DEALER}&limit=200`, { token: admin });
+const ledgerRowsA = Array.isArray(ledgerA.json?.data) ? ledgerA.json.data : [];
+const accrual = ledgerRowsA.find((e) => e.type === "COMMISSION_ACCRUAL" && e.orderId === orderA.json.id);
 check("ledger credits the dealer earning", !!accrual && accrual.amountVnd === "1009612500" && accrual.direction === "CREDIT", JSON.stringify(accrual).slice(0, 200));
+check(
+  "ledger reports its real total instead of stopping at a silent cap",
+  typeof ledgerA.json?.meta?.total === "number" && ledgerA.json.meta.limit === 200 && ledgerA.json.meta.total >= ledgerRowsA.length,
+  JSON.stringify(ledgerA.json?.meta),
+);
 
 // 8. seller portal sees exactly this dealer's economics (deltas vs baseline)
 const sellingOverview = await call("/selling/overview", { token: sellerToken });
@@ -157,8 +163,8 @@ const payB = await call(`/payments/${orderB.json.payments[0].id}/mock-pay`, { me
 check("second order paid", [200, 201].includes(payB.status) && payB.json.orderStatus === "DEPOSIT_PAID", JSON.stringify(payB.json).slice(0, 200));
 const cancelB = await call(`/orders/${orderB.json.id}/cancel`, { method: "POST", token, body: { reason: "e2e marketing reversal" } });
 check("paid order cancelled", [200, 201].includes(cancelB.status) && cancelB.json.status === "CANCELLED", JSON.stringify(cancelB.json).slice(0, 200));
-const ledgerB = await call(`/admin/ledger?dealerId=${DEALER}`, { token: admin });
-const reversal = ledgerB.json.find((e) => e.type === "ADJUSTMENT" && e.orderId === orderB.json.id && e.direction === "DEBIT");
+const ledgerB = await call(`/admin/ledger?dealerId=${DEALER}&limit=200`, { token: admin });
+const reversal = (Array.isArray(ledgerB.json?.data) ? ledgerB.json.data : []).find((e) => e.type === "ADJUSTMENT" && e.orderId === orderB.json.id && e.direction === "DEBIT");
 check("cancellation reverses the dealer accrual", !!reversal && reversal.amountVnd === "1014487500", JSON.stringify(reversal).slice(0, 200));
 const overviewAfterReversal = await call("/selling/overview", { token: sellerToken });
 check("seller balance delta unchanged by the cancelled order", delta(overviewAfterReversal.json?.money?.balanceVnd, baseMoney.balanceVnd) === "1009612500", JSON.stringify(overviewAfterReversal.json?.money).slice(0, 120));
@@ -191,8 +197,8 @@ const approve = await call(`/admin/payouts/${payout.json.id}/approve`, { method:
 check("payout approved", [200, 201].includes(approve.status) && approve.json.status === "APPROVED", JSON.stringify(approve.json).slice(0, 200));
 const pay = await call(`/admin/payouts/${payout.json.id}/pay`, { method: "POST", token: admin });
 check("payout paid", [200, 201].includes(pay.status) && pay.json.status === "PAID", JSON.stringify(pay.json).slice(0, 200));
-const ledgerC = await call(`/admin/ledger?dealerId=${DEALER}`, { token: admin });
-const payoutEntry = ledgerC.json.find((e) => e.type === "PAYOUT" && e.payoutId === payout.json.id);
+const ledgerC = await call(`/admin/ledger?dealerId=${DEALER}&limit=200`, { token: admin });
+const payoutEntry = (Array.isArray(ledgerC.json?.data) ? ledgerC.json.data : []).find((e) => e.type === "PAYOUT" && e.payoutId === payout.json.id);
 check("payout debits the ledger by the paid amount", !!payoutEntry && payoutEntry.amountVnd === paidVnd && payoutEntry.direction === "DEBIT", JSON.stringify(payoutEntry).slice(0, 200));
 const balanceAfter = await call("/selling/overview", { token: sellerToken });
 // A PAID payout only debits the ledger; the still-pending seed payout stays reserved.
@@ -252,9 +258,14 @@ check("customer finance status split is exact", myFinance.json?.totals?.orders =
 check("customer finance recent payments include order status", myFinance.json.recentPayments.length === 2 && myFinance.json.recentPayments.every((p) => typeof p.orderStatus === "string"), JSON.stringify(myFinance.json?.recentPayments).slice(0, 200));
 
 // 12c. refund lifecycle: the cancelled paid order's REQUESTED refund is reviewed by staff
-const refundQueue = await call("/admin/refunds?status=REQUESTED", { token: admin });
-const bRefund = Array.isArray(refundQueue.json) && refundQueue.json.find((r) => r.orderId === orderB.json.id);
+const refundQueue = await call("/admin/refunds?status=REQUESTED&limit=200", { token: admin });
+const bRefund = Array.isArray(refundQueue.json?.data) && refundQueue.json.data.find((r) => r.orderId === orderB.json.id);
 check("refund queue lists the cancelled order's deposit", !!bRefund && bRefund.amountVnd === "104050000", JSON.stringify(refundQueue.json).slice(0, 300));
+check(
+  "refund queue reports its real total instead of truncating silently",
+  typeof refundQueue.json?.meta?.total === "number" && refundQueue.json.meta.total >= 1 && refundQueue.json.meta.limit === 200,
+  JSON.stringify(refundQueue.json?.meta),
+);
 const refundApprove = await call(`/admin/refunds/${bRefund.id}/approve`, { method: "POST", token: admin, body: { note: "e2e refund approval" } });
 check("refund approval marks it PROCESSED", [200, 201].includes(refundApprove.status) && refundApprove.json.status === "PROCESSED", JSON.stringify(refundApprove.json).slice(0, 200));
 const refundApproveAgain = await call(`/admin/refunds/${bRefund.id}/approve`, { method: "POST", token: admin, body: {} });

@@ -124,8 +124,8 @@ describe('SettlementController', () => {
     {
       name: 'listLedger',
       method: 'listLedger',
-      invoke: (user) => controller.listLedger(user, 'd1'),
-      args: ['d1'],
+      invoke: (user) => controller.listLedger(user, 'd1', '2', '25'),
+      args: ['d1', 2, 25],
     },
   ];
 
@@ -139,5 +139,50 @@ describe('SettlementController', () => {
       invoke(admin);
       expect(settlement[method]).toHaveBeenCalledWith(...args);
     });
+  });
+});
+
+describe('SettlementController listLedger query validation', () => {
+  const settlement = { listLedger: jest.fn() };
+  let controller: SettlementController;
+
+  beforeAll(async () => {
+    const module = await Test.createTestingModule({
+      controllers: [SettlementController],
+      providers: [{ provide: SettlementService, useValue: settlement }],
+    })
+      .overrideGuard(AuthGuard)
+      .useValue({ canActivate: () => true })
+      .compile();
+    controller = module.get(SettlementController);
+  });
+
+  beforeEach(() => jest.clearAllMocks());
+
+  const admin: User = { sub: 'admin-1', email: 'admin@example.test', role: 'ADMIN' };
+
+  it('passes the documented defaults for an unpaged read', () => {
+    controller.listLedger(admin);
+
+    expect(settlement.listLedger).toHaveBeenCalledWith(undefined, 1, 50);
+  });
+
+  it('treats a blank dealer filter as no filter instead of a dealer named ""', () => {
+    controller.listLedger(admin, '   ');
+
+    expect(settlement.listLedger).toHaveBeenCalledWith(undefined, 1, 50);
+  });
+
+  it.each([
+    ['0', '25'],
+    ['abc', '25'],
+    ['1', '0'],
+    ['1', '500'],
+    ['1.5', '25'],
+  ])('rejects page=%s limit=%s with 400 instead of silently rewriting it', (page, limit) => {
+    expect(() => controller.listLedger(admin, undefined, page, limit)).toThrow(
+      expect.objectContaining({ status: 400 }),
+    );
+    expect(settlement.listLedger).not.toHaveBeenCalled();
   });
 });

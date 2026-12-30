@@ -95,7 +95,12 @@ export interface SettlementStatsSeriesPoint {
 
 export interface SettlementStatsFunnel {
   pendingValueVnd: string;
+  /** Orders currently sitting at DEPOSIT_PAID only. */
   depositPaidValueVnd: string;
+  /** Cumulative value of DEPOSIT_PAID + ALLOCATED + DELIVERED (paid stages). */
+  paidCumulativeValueVnd: string;
+  /** Cumulative value of ALLOCATED + DELIVERED (allocated stages). */
+  allocatedValueVnd: string;
   deliveredValueVnd: string;
   cancelledValueVnd: string;
 }
@@ -367,6 +372,14 @@ export class SettlementStatsService {
       funnel: {
         pendingValueVnd: toStr(funnelByStatus.get('PENDING_DEPOSIT') ?? 0n),
         depositPaidValueVnd: toStr(funnelByStatus.get('DEPOSIT_PAID') ?? 0n),
+        paidCumulativeValueVnd: toStr(
+          (funnelByStatus.get('DEPOSIT_PAID') ?? 0n) +
+            (funnelByStatus.get('ALLOCATED') ?? 0n) +
+            (funnelByStatus.get('DELIVERED') ?? 0n),
+        ),
+        allocatedValueVnd: toStr(
+          (funnelByStatus.get('ALLOCATED') ?? 0n) + (funnelByStatus.get('DELIVERED') ?? 0n),
+        ),
         deliveredValueVnd: toStr(funnelByStatus.get('DELIVERED') ?? 0n),
         cancelledValueVnd: toStr(funnelByStatus.get('CANCELLED') ?? 0n),
       },

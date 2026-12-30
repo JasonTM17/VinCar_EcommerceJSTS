@@ -748,3 +748,59 @@ describe('SettlementService.revenue', () => {
     );
   });
 });
+
+describe('SettlementService.listLedger', () => {
+  function makePrisma(total: number, rows: unknown[] = []) {
+    const count = jest.fn().mockResolvedValue(total);
+    const findMany = jest.fn().mockResolvedValue(rows);
+    const prisma = { ledgerEntry: { count, findMany } } as unknown as PrismaService;
+    const service = new SettlementService(prisma, { record: jest.fn().mockResolvedValue(undefined) } as never);
+    return { service, count, findMany };
+  }
+
+  it('reports the whole ledger total instead of presenting one page as the ledger', async () => {
+    const { service, count, findMany } = makePrisma(573, [{ id: 'l1' }]);
+
+    const page = await service.listLedger(undefined, 1, 50);
+
+    expect(page.data).toEqual([{ id: 'l1' }]);
+    expect(page.meta).toEqual({ page: 1, limit: 50, total: 573, pages: 12, hasNext: true, truncated: true });
+    expect(count).toHaveBeenCalledWith({ where: {} });
+    expect(findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {},
+        skip: 0,
+        take: 50,
+        // createdAt alone is not a total order, so money rows could repeat or
+        // vanish between pages.
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      }),
+    );
+  });
+
+  it('scopes the page to a dealer and steps it with skip', async () => {
+    const { service, findMany } = makePrisma(573);
+
+    const page = await service.listLedger('d1', 3, 25);
+
+    expect(findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { dealerId: 'd1' }, skip: 50, take: 25 }));
+    expect(page.meta).toEqual({ page: 3, limit: 25, total: 573, pages: 23, hasNext: true, truncated: true });
+  });
+
+  it('reports the last page honestly', async () => {
+    const { service } = makePrisma(50);
+
+    const page = await service.listLedger('d1', 2, 25);
+
+    expect(page.meta).toEqual({ page: 2, limit: 25, total: 50, pages: 2, hasNext: false, truncated: false });
+  });
+
+  it('reports an empty ledger as zero pages, not one empty page', async () => {
+    const { service } = makePrisma(0);
+
+    const page = await service.listLedger(undefined, 1, 50);
+
+    expect(page.data).toEqual([]);
+    expect(page.meta).toEqual({ page: 1, limit: 50, total: 0, pages: 0, hasNext: false, truncated: false });
+  });
+});

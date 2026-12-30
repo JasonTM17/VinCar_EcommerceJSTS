@@ -126,6 +126,8 @@ type SettlementStats = {
   funnel: {
     pendingValueVnd: string;
     depositPaidValueVnd: string;
+    paidCumulativeValueVnd?: string;
+    allocatedValueVnd?: string;
     deliveredValueVnd: string;
     cancelledValueVnd: string;
   };
@@ -389,7 +391,7 @@ export default function Admin() {
         token,
         body: JSON.stringify({
           dealerId,
-          date: new Date(slotDate).toISOString(),
+          date: slotDate,
           startTime: slotTime,
           capacity: Number(capacity),
         }),
@@ -781,11 +783,17 @@ export default function Admin() {
     );
   }
 
+  // An order's status is its *current* state, so a delivered order left
+  // DEPOSIT_PAID behind: the stages below are cumulative, which is the only
+  // shape that can carry a conversion rate and a drop-off count per step.
   const funnelTotalOrders = analytics?.orders.total ?? 0;
   const funnelPending = analytics?.orders.byStatus.PENDING_DEPOSIT ?? 0;
-  const funnelPaid = analytics?.orders.byStatus.DEPOSIT_PAID ?? 0;
-  const funnelDelivered = analytics?.orders.byStatus.DELIVERED ?? 0;
   const funnelCancelled = analytics?.orders.cancelled ?? 0;
+  const funnelDelivered = analytics?.orders.byStatus.DELIVERED ?? 0;
+  const funnelAllocated = (analytics?.orders.byStatus.ALLOCATED ?? 0) + funnelDelivered;
+  const funnelPaid = (analytics?.orders.byStatus.DEPOSIT_PAID ?? 0) + funnelAllocated;
+  const funnelStageRate = (count: number, previous: number) =>
+    previous > 0 ? Math.round((count / previous) * 100) : 0;
 
   return (
     <div className="space-y-6">
@@ -1004,17 +1012,26 @@ export default function Admin() {
               <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
                 <div className="space-y-3 lg:col-span-5">
                   {[
-                    { label: "Chờ đặt cọc", countVal: funnelPending, val: settlementStats?.funnel.pendingValueVnd, color: "#fbbf24" },
-                    { label: "Đã đặt cọc", countVal: funnelPaid, val: settlementStats?.funnel.depositPaidValueVnd, color: "#8c8fff" },
-                    { label: "Đã bàn giao", countVal: funnelDelivered, val: settlementStats?.funnel.deliveredValueVnd, color: "#34d399" },
-                    { label: "Đã huỷ", countVal: funnelCancelled, val: settlementStats?.funnel.cancelledValueVnd, color: "#ffb4ab" },
+                    { label: "Đơn tạo mới", count: funnelTotalOrders, previous: null, color: "#c0c7d4", val: undefined },
+                    {
+                      label: "Đã đặt cọc",
+                      count: funnelPaid,
+                      previous: funnelTotalOrders,
+                      color: "#8c8fff",
+                      val: settlementStats?.funnel.paidCumulativeValueVnd ?? settlementStats?.funnel.depositPaidValueVnd,
+                    },
+                    { label: "Đã phân bổ", count: funnelAllocated, previous: funnelPaid, color: "#fbbf24", val: settlementStats?.funnel.allocatedValueVnd },
+                    { label: "Đã bàn giao", count: funnelDelivered, previous: funnelAllocated, color: "#34d399", val: settlementStats?.funnel.deliveredValueVnd },
                   ].map((stage) => {
-                    const pct = funnelTotalOrders > 0 ? Math.round((stage.countVal / funnelTotalOrders) * 100) : 0;
+                    const pct = stage.previous == null ? 100 : funnelStageRate(stage.count, stage.previous);
+                    const lost = stage.previous == null ? 0 : Math.max(0, stage.previous - stage.count);
                     return (
                       <div key={stage.label}>
                         <div className="mb-1 flex flex-wrap justify-between gap-2 text-[12px] leading-4">
                           <span className="text-[#d4e4fa]">
-                            {stage.label}: <strong>{stage.countVal}</strong> đơn ({pct}%)
+                            {stage.label}: <strong>{stage.count}</strong> đơn
+                            {stage.previous == null ? null : <> · <strong>{pct}%</strong> so bước trước</>}
+                            {lost > 0 ? <span className="text-[#8a919e]"> · rơi {lost} đơn</span> : null}
                           </span>
                           {stage.val ? <span className="text-[#8a919e]">{vnd(stage.val)}</span> : null}
                         </div>
@@ -1022,6 +1039,11 @@ export default function Admin() {
                       </div>
                     );
                   })}
+                  <div className="rounded-lg border border-[#ffb4ab]/25 bg-[#ffb4ab]/10 p-3 text-[12px] leading-4 text-[#ffb4ab]">
+                    Đã huỷ <strong>{funnelCancelled}</strong> đơn
+                    {settlementStats?.funnel.cancelledValueVnd ? <> · {vnd(settlementStats.funnel.cancelledValueVnd)}</> : null}
+                    <> · còn chờ cọc {funnelPending} đơn</>
+                  </div>
                 </div>
 
                 {analytics.marketing ? (

@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { AuditService } from '../audit/audit.service';
+import { buildPageMeta } from '../common/query';
 import { PrismaService } from '../prisma/prisma.service';
 import type { AdjustLedgerDto, CreateCommissionRuleDto, CreatePayoutDto } from './dto';
 
@@ -716,12 +717,29 @@ export class SettlementService {
     });
   }
 
-  listLedger(dealerId?: string) {
-    return this.prisma.ledgerEntry.findMany({
-      where: dealerId ? { dealerId } : {},
-      include: { dealer: DEALER_INCLUDE },
-      orderBy: { createdAt: 'desc' },
-      take: 200,
-    });
+  /**
+   * Ledger queue, read as a page. `meta.total` is the whole ledger for the
+   * filter, not the page length: `take: 200` used to be presented as the entire
+   * ledger, so every older posting — the audit trail behind a dealer's balance —
+   * was unreachable from any screen.
+   *
+   * `orderBy` carries `id` as a tiebreaker because `createdAt` alone is not a
+   * total order: two postings in the same millisecond could swap places between
+   * pages, which for money rows means showing one entry twice and skipping
+   * another.
+   */
+  async listLedger(dealerId?: string, page = 1, limit = 50) {
+    const where = dealerId ? { dealerId } : {};
+    const [total, data] = await Promise.all([
+      this.prisma.ledgerEntry.count({ where }),
+      this.prisma.ledgerEntry.findMany({
+        where,
+        include: { dealer: DEALER_INCLUDE },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        skip: (page - 1) * limit,
+        take: limit,
+      }),
+    ]);
+    return { data, meta: buildPageMeta(page, limit, total) };
   }
 }
