@@ -60,10 +60,12 @@ export const HERO_CAMPAIGNS = [
     vehicleSlug: "lv-urban-c5",
     tone: "dark" as const,
     ...cover("offer"),
-    alt: "Lạc Việt EV — Ưu đãi năm mới giảm thẳng 10%",
+    alt: "Lạc Việt EV — Ưu đãi năm mới",
     eyebrow: "ƯU ĐÃI NĂM MỚI",
     headline: "Ưu Đãi Năm Mới",
-    subtitle: "Giảm thẳng 10% — Áp dụng toàn bộ dòng xe Lạc Việt EV",
+    // Never state a discount percentage here: the live Promotion rows decide
+    // the real value per model, and this slide ships in a public bundle.
+    subtitle: "Ưu đãi năm mới theo từng mẫu xe Lạc Việt EV",
     primaryLabel: "Khám phá ưu đãi",
     primaryTool: "product-detail" as ToolId,
   },
