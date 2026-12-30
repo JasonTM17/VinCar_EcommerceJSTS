@@ -5,6 +5,7 @@ import { MarketingBannerStrip } from "@/components/home/MarketingBannerStrip";
 import { HomeCampaignSection } from "@/components/home/HomeCampaignSection";
 import { HomeLineup } from "@/components/home/HomeLineup";
 import { Home3DShowcase } from "@/components/home/Home3DShowcase";
+import {HomeResume} from "@/components/home/HomeResume";
 import { HomeChargingNetwork } from "@/components/home/HomeChargingNetwork";
 import { HomePillars } from "@/components/home/HomePillars";
 import { HomeCostCalculator } from "@/components/home/HomeCostCalculator";
@@ -49,6 +50,7 @@ export default function Home() {
       <MarketingBannerStrip placement="HOME_HERO" heading="Thông báo nổi bật" showSkeleton={false} />
       <CampaignHero />
       <PurchasePath />
+      <HomeResume/>
       <CatalogShowcase />
       <MarketingBannerStrip />
       <HomeCampaignSection />
