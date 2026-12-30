@@ -15,6 +15,8 @@
     "typecheck": "pnpm build:packages && pnpm -r typecheck",
     "lint": "eslint . --max-warnings=0",
     "test:e2e": "node scripts/e2e-checkout.mjs && node scripts/e2e-presales.mjs && node scripts/e2e-rate-limit.mjs && node scripts/e2e-chat.mjs && node scripts/e2e-chat-cms.mjs && node scripts/e2e-rag.mjs && node scripts/e2e-marketing.mjs && node scripts/e2e-owner-finance.mjs && node scripts/e2e-seo.mjs && node scripts/e2e-vehicle-color.mjs && node scripts/e2e-paint-polish.mjs && node scripts/e2e-paint-polish2.mjs && node scripts/e2e-ops-deep.mjs && node scripts/e2e-growth-retention.mjs && node scripts/e2e-browser.mjs",
+    "e2e:ev-growth": "node scripts/e2e-ev-growth.mjs",
+    "e2e:ev-growth:worker": "node scripts/ev-growth-worker-check.mjs --isolated-worker",
     "db:push": "pnpm --filter @autonova/api exec prisma db push",
     "db:seed": "pnpm --filter @autonova/api exec ts-node prisma/seed.ts",
     "seed:api": "node scripts/seed-production-api.mjs",
