@@ -72,6 +72,9 @@ jobs:
       - name: Build
         run: pnpm build
 
+      - name: Performance budget
+        run: pnpm perf:budget
+
   # Live journey tests: a fresh Postgres + Redis, migrated and seeded, with the
   # built API on :4000 and the storefront in dev mode on :3000 (the e2e scripts'
   # default API_URL/WEB_URL; dev mode keeps client chunks unminified for the
