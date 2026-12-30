@@ -8,6 +8,13 @@ import { apiErrorMessageVi } from "@/lib/api-error-vi";
 import { formatVND } from "@/lib/formatters";
 import { track } from "@/lib/growth-events";
 import { buildConfiguratorQuery, type ConfiguratorShareState } from "@/lib/configurator-share";
+import {
+  normalizePriceWatches,
+  partitionPriceWatches,
+  priceAlertEmailEnabled,
+  watchPauseReasonVi,
+  type GaragePriceWatch,
+} from "@/lib/lifecycle-ui";
 
 export type Draft = {
   id: string;
@@ -19,12 +26,7 @@ export type Draft = {
   updatedAt: string;
   basePriceVnd?: string;
 };
-type Watch = {
-  trimId: string;
-  name: string;
-  baselineVnd?: string;
-  lastObservedVnd: string;
-};
+type Watch = GaragePriceWatch;
 type WatchPutResult = { id: string; already?: boolean };
 
 const DRAFTS_PATH = "/me/garage/drafts";
@@ -398,16 +400,24 @@ export function PriceWatches({ token }: { token: string }) {
   const [failed, setFailed] = useState(false);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
+  const [busyWatchId, setBusyWatchId] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
+  const [emailPref, setEmailPref] = useState(false);
+  const [prefsLoading, setPrefsLoading] = useState(true);
+  const [prefsFailed, setPrefsFailed] = useState(false);
+  const [prefsError, setPrefsError] = useState("");
+  const [prefsMessage, setPrefsMessage] = useState("");
+  const [prefsSaving, setPrefsSaving] = useState(false);
+  const [prefsReloadKey, setPrefsReloadKey] = useState(0);
 
   const load = useCallback(() => {
     if (!alert) return;
     let live = true;
     setLoading(true);
     setFailed(false);
-    apiFetch<Watch[]>(WATCHES_PATH, { token })
+    apiFetch<unknown>(WATCHES_PATH, { token })
       .then((list) => {
-        if (live) setRows(Array.isArray(list) ? list : []);
+        if (live) setRows(normalizePriceWatches(list));
       })
       .catch((error) => {
         if (!live) return;
@@ -425,11 +435,35 @@ export function PriceWatches({ token }: { token: string }) {
 
   useEffect(() => load(), [load]);
 
+  useEffect(() => {
+    if (!alert) return;
+    let live = true;
+    setPrefsLoading(true);
+    setPrefsFailed(false);
+    setPrefsError("");
+    apiFetch<unknown>("/me/notification-preferences", { token })
+      .then((res) => {
+        if (live) setEmailPref(priceAlertEmailEnabled(res));
+      })
+      .catch((error) => {
+        if (!live) return;
+        setPrefsFailed(true);
+        setPrefsError(apiErrorMessageVi(error));
+      })
+      .finally(() => {
+        if (live) setPrefsLoading(false);
+      });
+    return () => {
+      live = false;
+    };
+  }, [token, alert, prefsReloadKey]);
+
   if (!alert) return null;
 
   async function stop(watch: Watch) {
     if (!window.confirm(`Ngừng theo dõi giá "${watch.name}"?`)) return;
     setBusy(true);
+    setBusyWatchId(watch.trimId);
     setMessage("");
     try {
       await apiFetch(WATCHES_PATH + "/" + encodeURIComponent(watch.trimId), { method: "DELETE", token });
@@ -439,8 +473,48 @@ export function PriceWatches({ token }: { token: string }) {
       setMessage(apiErrorMessageVi(error));
     } finally {
       setBusy(false);
+      setBusyWatchId(null);
     }
   }
+
+  async function resume(watch: Watch) {
+    setBusy(true);
+    setBusyWatchId(watch.trimId);
+    setMessage("");
+    try {
+      await apiFetch(WATCHES_PATH + "/" + encodeURIComponent(watch.trimId), { method: "PUT", token });
+      setMessage("Đã bật lại theo dõi phiên bản này.");
+      setReloadKey((value) => value + 1);
+    } catch (error) {
+      setMessage(apiErrorMessageVi(error));
+    } finally {
+      setBusy(false);
+      setBusyWatchId(null);
+    }
+  }
+
+  async function toggleEmailPreference(next: boolean) {
+    if (!token) return;
+    setPrefsSaving(true);
+    setPrefsMessage("");
+    setPrefsError("");
+    try {
+      const saved = await apiFetch<unknown>("/me/notification-preferences", {
+        method: "PUT",
+        token,
+        body: JSON.stringify({ priceAlertEmail: next }),
+      });
+      const enabled = saved === undefined ? next : priceAlertEmailEnabled(saved);
+      setEmailPref(enabled);
+      setPrefsMessage(enabled ? "Đã bật nhận email khi giá giảm." : "Đã tắt nhận email khi giá giảm.");
+    } catch (error) {
+      setPrefsError(apiErrorMessageVi(error));
+    } finally {
+      setPrefsSaving(false);
+    }
+  }
+
+  const { active, paused } = partitionPriceWatches(rows);
 
   return (
     <div>
@@ -448,6 +522,58 @@ export function PriceWatches({ token }: { token: string }) {
         Theo dõi giá niêm yết mỗi 15 phút; không gồm mã giảm giá, phí, hoặc thay đổi do có phiên bản mới rẻ hơn. Có thể bỏ lỡ
         biến động giữa hai lần kiểm tra.
       </p>
+
+      <section aria-label="Thông báo qua email" className="mt-4 rounded-2xl border border-slate-200 p-4">
+        {prefsLoading ? (
+          <p role="status" className="text-xs text-slate-500">
+            Đang tải thiết lập email...
+          </p>
+        ) : prefsFailed ? (
+          <div role="alert" className="space-y-2 text-xs text-red-700">
+            <p>Không tải được thiết lập email. {prefsError}</p>
+            <button
+              type="button"
+              className={`inline-flex min-h-11 items-center rounded-full bg-slate-950 px-4 font-semibold text-white ${FOCUS}`}
+              onClick={() => setPrefsReloadKey((value) => value + 1)}
+            >
+              Thử lại
+            </button>
+          </div>
+        ) : (
+          <>
+            <label
+              htmlFor="price-watch-email"
+              className={`flex min-h-11 items-start gap-3 text-sm font-semibold text-slate-900 ${
+                prefsSaving ? "cursor-wait" : "cursor-pointer"
+              }`}
+            >
+              <input
+                id="price-watch-email"
+                type="checkbox"
+                role="switch"
+                aria-checked={emailPref}
+                checked={emailPref}
+                disabled={prefsSaving}
+                onChange={(event) => void toggleEmailPreference(event.target.checked)}
+                className={`mt-0.5 h-5 w-5 shrink-0 accent-[#0066CC] disabled:opacity-60 ${FOCUS}`}
+              />
+              <span>Nhận email khi phiên bản đang theo dõi giảm giá</span>
+            </label>
+            <p className="mt-1 text-xs text-slate-600">
+              Email chỉ được gửi sau khi bạn chủ động bật; có thể tắt tại đây bất kỳ lúc nào.
+            </p>
+            {prefsError && (
+              <p role="alert" className="mt-2 text-xs font-semibold text-red-700">
+                {prefsError}
+              </p>
+            )}
+            <p role="status" className="mt-1 text-xs text-slate-700">
+              {prefsMessage}
+            </p>
+          </>
+        )}
+      </section>
+
       <p role="status" className="mt-2 text-xs text-slate-700">
         {message}
       </p>
@@ -469,24 +595,69 @@ export function PriceWatches({ token }: { token: string }) {
       ) : rows.length === 0 ? (
         <p className="mt-3 text-xs text-slate-500">Chưa theo dõi phiên bản nào.</p>
       ) : (
-        <div className="mt-3 space-y-2">
-          <p className="text-xs text-slate-600">Đang theo dõi · {rows.length}</p>
-          {rows.map((watch) => (
-            <div key={watch.trimId} className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 py-3">
-              <span>
-                {watch.name} · <strong>{formatVND(watch.lastObservedVnd)}</strong>
-              </span>
-              <button
-                type="button"
-                disabled={busy}
-                className={`text-red-700 ${FOCUS}`}
-                onClick={() => void stop(watch)}
-              >
-                Ngừng theo dõi
-              </button>
-            </div>
-          ))}
-          <a className={`mt-2 inline-block text-xs font-semibold underline ${FOCUS}`} href="/me?tab=notifications">
+        <div className="mt-3 space-y-4">
+          <section aria-label="Đang theo dõi" className="space-y-2">
+            <p className="text-xs text-slate-600">Đang theo dõi · {active.length}</p>
+            {active.length === 0 ? (
+              <p className="text-xs text-slate-500">Chưa theo dõi phiên bản nào đang được bán.</p>
+            ) : (
+              active.map((watch) => (
+                <div
+                  key={watch.trimId}
+                  className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 py-3"
+                >
+                  <span className="min-w-0 break-words">
+                    {watch.name} · <strong>{formatVND(watch.lastObservedVnd)}</strong>
+                  </span>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    className={`inline-flex min-h-11 items-center rounded-full px-2 text-xs font-semibold text-red-700 disabled:opacity-60 ${FOCUS}`}
+                    onClick={() => void stop(watch)}
+                  >
+                    {busy && busyWatchId === watch.trimId ? "Đang xử lý..." : "Ngừng theo dõi"}
+                  </button>
+                </div>
+              ))
+            )}
+          </section>
+          {paused.length > 0 && (
+            <section aria-label="Tạm ngưng theo dõi" className="space-y-2">
+              <p className="text-xs font-semibold text-amber-800">Tạm ngưng theo dõi · {paused.length}</p>
+              {paused.map((watch) => (
+                <div
+                  key={watch.trimId}
+                  className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 py-3"
+                >
+                  <div className="min-w-0">
+                    <p className="break-words text-sm text-slate-900">
+                      {watch.name} · <strong>{formatVND(watch.lastObservedVnd)}</strong>
+                    </p>
+                    <p className="mt-1 text-xs font-semibold text-amber-800">{watchPauseReasonVi(watch.pausedReason)}</p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={busy}
+                      className={`inline-flex min-h-11 items-center rounded-full bg-slate-950 px-4 text-xs font-semibold text-white disabled:opacity-60 disabled:cursor-wait ${FOCUS}`}
+                      onClick={() => void resume(watch)}
+                    >
+                      {busy && busyWatchId === watch.trimId ? "Đang xử lý..." : "Bật lại theo dõi"}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      className={`inline-flex min-h-11 items-center rounded-full px-2 text-xs font-semibold text-red-700 disabled:opacity-60 ${FOCUS}`}
+                      onClick={() => void stop(watch)}
+                    >
+                      Ngừng theo dõi
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </section>
+          )}
+          <a className={`mt-2 inline-flex min-h-11 items-center text-xs font-semibold underline ${FOCUS}`} href="/me?tab=notifications">
             Xem thông báo giá
           </a>
         </div>

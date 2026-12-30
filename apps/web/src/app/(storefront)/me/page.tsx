@@ -42,6 +42,11 @@ import { RoleConsultGate } from "@/components/consult/RoleConsultGate";
 import { SavedVehicles } from "@/components/customer/SavedVehicles";
 import { OrderTimeline } from "@/components/customer/OrderTimeline";
 import { apiErrorMessageVi } from "@/lib/api-error-vi";
+import {
+  NOTIFICATIONS_PAGE_SIZE,
+  normalizeNotificationPage,
+  type NotificationPageMeta,
+} from "@/lib/lifecycle-ui";
 import { DELIVERY_MODE_LABEL, formatHomeAddress, type TestDriveDeliveryMode } from "@/lib/test-drive-home";
 import {
   canCancelServiceAppointment,
@@ -307,6 +312,9 @@ const CUSTOMER_TABS: readonly CustomerTab[] = [
   "club",
 ];
 
+const FOCUS_RING =
+  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-2";
+
 /**
  * Keeps the active tab in sync with the ?tab= query param. Unlike the old
  * mount-only window.location read, useSearchParams re-fires on in-place
@@ -526,6 +534,26 @@ export default function CustomerPortalPage() {
   const [tradeIns, setTradeIns] = useState<TradeInRequestItem[]>([]);
   const [referral, setReferral] = useState<ReferralSummary | null>(null);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+  const [notificationsPage, setNotificationsPage] = useState(1);
+  const [notificationsMeta, setNotificationsMeta] = useState<NotificationPageMeta>({
+    page: 1,
+    limit: NOTIFICATIONS_PAGE_SIZE,
+    total: 0,
+    pages: 0,
+  });
+  const [notificationsUnreadCount, setNotificationsUnreadCount] = useState(0);
+  const [notificationsLoading, setNotificationsLoading] = useState(true);
+  const [notificationsReloadKey, setNotificationsReloadKey] = useState(0);
+  const [markAllReadBusy, setMarkAllReadBusy] = useState(false);
+  const [markingNotificationIds, setMarkingNotificationIds] = useState<ReadonlySet<string>>(new Set());
+  const markingNotificationIdsRef = useRef<Set<string>>(new Set());
+  const markAllReadInFlightRef = useRef(false);
+  const markAllReadRequestRef = useRef(0);
+  const notificationsFetchVersionRef = useRef(0);
+  const tokenRef = useRef(token);
+  tokenRef.current = token;
+  const notificationsPageRef = useRef(notificationsPage);
+  notificationsPageRef.current = notificationsPage;
   const [reviews, setReviews] = useState<OwnedReviewListItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [selectedOrderForCert, setSelectedOrderForCert] = useState<OrderItem | null>(null);
@@ -601,7 +629,6 @@ export default function CustomerPortalPage() {
     setServiceBookingsError(false);
     setTradeInsError(false);
     setReferralError("");
-    setNotificationsError(false);
     setReviewsError(false);
     setFinanceError("");
     Promise.all([
@@ -642,16 +669,6 @@ export default function CustomerPortalPage() {
           setFinance(null);
           setFinanceError(apiErrorMessageVi(err));
         }),
-      apiFetch<{ data?: NotificationItem[]; unreadCount?: number } | NotificationItem[]>("/me/notifications?limit=50", { token })
-        .then((res) => {
-          const rows = Array.isArray(res) ? res : Array.isArray(res?.data) ? res.data : [];
-          // `readAt` is the canonical server state; legacy rows may only carry the boolean.
-          setNotifications(rows.map((n) => ({ ...n, read: n.read ?? n.readAt != null })));
-        })
-        .catch((err) => {
-          onAuthFailure(err);
-          setNotificationsError(true);
-        }),
       apiFetch<OwnedReviewListItem[]>("/me/reviews", { token })
         .then((res) => setReviews(Array.isArray(res) ? res : []))
         .catch((err) => {
@@ -677,6 +694,47 @@ export default function CustomerPortalPage() {
     loadAll();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token, logout]);
+
+  useEffect(() => {
+    setNotificationsPage(1);
+    setNotificationsMeta({ page: 1, limit: NOTIFICATIONS_PAGE_SIZE, total: 0, pages: 0 });
+    setNotificationsUnreadCount(0);
+    setNotifications([]);
+    setNotificationsError(false);
+    markingNotificationIdsRef.current.clear();
+    setMarkingNotificationIds(new Set());
+    markAllReadRequestRef.current += 1;
+    markAllReadInFlightRef.current = false;
+    setMarkAllReadBusy(false);
+  }, [token]);
+
+  useEffect(() => {
+    if (!token) return;
+    let live = true;
+    notificationsFetchVersionRef.current += 1;
+    setNotificationsLoading(true);
+    setNotificationsError(false);
+    apiFetch<unknown>(`/me/notifications?page=${notificationsPage}&limit=${NOTIFICATIONS_PAGE_SIZE}`, { token })
+      .then((res) => {
+        if (!live) return;
+        const page = normalizeNotificationPage(res, notificationsPage, NOTIFICATIONS_PAGE_SIZE);
+        setNotifications(page.rows);
+        setNotificationsMeta(page.meta);
+        setNotificationsUnreadCount(page.unreadCount);
+        if (page.meta.page !== notificationsPage) setNotificationsPage(page.meta.page);
+      })
+      .catch((err) => {
+        if (!live) return;
+        if (err instanceof ApiError && err.status === 401) logout();
+        setNotificationsError(true);
+      })
+      .finally(() => {
+        if (live) setNotificationsLoading(false);
+      });
+    return () => {
+      live = false;
+    };
+  }, [token, logout, notificationsPage, notificationsReloadKey]);
 
   async function cancelTestDrive(id: string) {
     if (!token) return;
@@ -842,11 +900,69 @@ export default function CustomerPortalPage() {
 
   async function markNotificationRead(id: string) {
     if (!token) return;
+    if (markingNotificationIdsRef.current.has(id)) return;
+    const row = notifications.find((n) => n.id === id);
+    if (row && row.read) return;
+    const requestToken = token;
+    const requestPage = notificationsPage;
+    const requestFetchVersion = notificationsFetchVersionRef.current;
+    markingNotificationIdsRef.current.add(id);
+    setMarkingNotificationIds((prev) => new Set(prev).add(id));
     try {
       await apiFetch(`/me/notifications/${id}/read`, { method: "POST", token });
-      setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, read: true } : n)));
+      // Ignore stale responses after a page/session change or a newer inbox
+      // fetch: the winning fetch already reflects server read state.
+      if (
+        tokenRef.current !== requestToken ||
+        notificationsPageRef.current !== requestPage ||
+        notificationsFetchVersionRef.current !== requestFetchVersion
+      ) {
+        return;
+      }
+      setNotifications((prev) =>
+        prev.map((n) =>
+          n.id === id ? { ...n, read: true, readAt: n.readAt ?? new Date().toISOString() } : n,
+        ),
+      );
+      if (row && !row.read) setNotificationsUnreadCount((count) => Math.max(0, count - 1));
     } catch {
       // ignore non-critical UI read error
+    } finally {
+      markingNotificationIdsRef.current.delete(id);
+      setMarkingNotificationIds((prev) => {
+        if (!prev.has(id)) return prev;
+        const next = new Set(prev);
+        next.delete(id);
+        return next;
+      });
+    }
+  }
+
+  async function markAllNotificationsRead() {
+    if (!token || markAllReadInFlightRef.current) return;
+    const requestToken = token;
+    const requestId = ++markAllReadRequestRef.current;
+    markAllReadInFlightRef.current = true;
+    setMarkAllReadBusy(true);
+    setBanner(null);
+    try {
+      const result = await apiFetch<{ updatedCount?: number; unreadCount?: number }>(
+        "/me/notifications/read-all",
+        { method: "POST", token },
+      );
+      if (tokenRef.current !== requestToken || markAllReadRequestRef.current !== requestId) return;
+      const now = new Date().toISOString();
+      setNotifications((prev) => prev.map((n) => (n.read ? n : { ...n, read: true, readAt: n.readAt ?? now })));
+      setNotificationsUnreadCount(typeof result?.unreadCount === "number" ? result.unreadCount : 0);
+    } catch (e) {
+      if (tokenRef.current !== requestToken || markAllReadRequestRef.current !== requestId) return;
+      if (e instanceof ApiError && e.status === 401) logout();
+      setBanner({ type: "error", text: "Không thể đánh dấu tất cả thông báo. " + apiErrorMessageVi(e) });
+    } finally {
+      if (markAllReadRequestRef.current === requestId) {
+        markAllReadInFlightRef.current = false;
+        setMarkAllReadBusy(false);
+      }
     }
   }
 
@@ -945,7 +1061,7 @@ export default function CustomerPortalPage() {
     );
   }
 
-  const unreadCount = notifications.filter((n) => !n.read).length;
+  const unreadCount = notificationsUnreadCount;
   const referralShareText = referral
     ? `Mã giới thiệu Lạc Việt EV của tôi: ${referral.referralCode}. Nhập mã này ở bước thanh toán đặt cọc trên Lạc Việt EV.`
     : "";
@@ -1151,7 +1267,7 @@ export default function CustomerPortalPage() {
                 activeTab === "notifications" ? "bg-white text-slate-950 shadow" : "text-slate-300 hover:bg-white/10"
               }`}
             >
-              <span>Thông báo ({notifications.length})</span>
+              <span>Thông báo ({notificationsMeta.total})</span>
               {unreadCount > 0 && (
                 <span className="bg-rose-600 text-white text-[10px] font-black px-1.5 py-0.2 rounded-full">
                   {unreadCount}
@@ -2029,11 +2145,16 @@ export default function CustomerPortalPage() {
                 </p>
                 <button
                   type="button"
-                  onClick={loadAll}
-                  className="bg-slate-950 text-white text-xs font-semibold px-6 py-3 rounded-full hover:bg-[#0066CC] transition-colors cursor-pointer"
+                  onClick={() => setNotificationsReloadKey((value) => value + 1)}
+                  className={`bg-slate-950 text-white text-xs font-semibold px-6 py-3 rounded-full hover:bg-[#0066CC] transition-colors cursor-pointer ${FOCUS_RING}`}
                 >
                   Thử lại
                 </button>
+              </div>
+            ) : notificationsLoading ? (
+              <div role="status" aria-live="polite" className="bg-white rounded-3xl p-12 text-center border border-slate-200">
+                <Loader2 className="w-8 h-8 animate-spin text-[#0066CC] mx-auto" />
+                <p className="text-xs text-slate-500 mt-2">Đang tải thông báo...</p>
               </div>
             ) : notifications.length === 0 ? (
               <div className="bg-white rounded-3xl p-12 text-center border border-slate-200">
@@ -2044,44 +2165,88 @@ export default function CustomerPortalPage() {
                 </p>
               </div>
             ) : (
-              notifications.map((n) => (
-                <div
-                  key={n.id}
-                  className={`bg-white rounded-2xl p-5 border transition-all flex items-start justify-between gap-4 ${
-                    n.read ? "border-slate-200" : "border-[#0066CC]/40 bg-blue-50/30 shadow-sm"
-                  }`}
-                >
-                  <div className="space-y-1">
-                    <div className="flex items-center gap-2">
-                      {!n.read && <span className="w-2 h-2 rounded-full bg-[#0066CC]" />}
-                      {n.href ? (
-                        <Link
-                          href={n.href}
-                          onClick={() => void markNotificationRead(n.id)}
-                          className="text-sm font-bold text-slate-900 hover:text-[#0066CC] transition-colors"
-                        >
-                          {n.title}
-                        </Link>
-                      ) : (
-                        <h2 className="text-sm font-bold text-slate-900">{n.title}</h2>
-                      )}
-                      <span className="text-[10px] text-slate-500">
-                        {new Date(n.createdAt).toLocaleString("vi-VN")}
-                      </span>
-                    </div>
-                    <p className="text-xs text-slate-600">{n.body}</p>
-                  </div>
-                  {!n.read && (
+              <>
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-3">
+                  <p role="status" aria-live="polite" className="text-xs text-slate-600">
+                    Trang {notificationsMeta.page} / {Math.max(1, notificationsMeta.pages)} · {notificationsMeta.total} thông báo
+                  </p>
+                  {notificationsUnreadCount > 0 && (
                     <button
                       type="button"
-                      onClick={() => void markNotificationRead(n.id)}
-                      className="text-[11px] font-bold text-[#0066CC] hover:underline whitespace-nowrap cursor-pointer"
+                      disabled={markAllReadBusy}
+                      onClick={() => void markAllNotificationsRead()}
+                      className={`inline-flex min-h-11 items-center rounded-full border border-slate-300 px-4 text-xs font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-60 cursor-pointer ${FOCUS_RING}`}
                     >
-                      Đánh dấu đã đọc
+                      {markAllReadBusy ? "Đang cập nhật..." : "Đánh dấu tất cả đã đọc"}
                     </button>
                   )}
                 </div>
-              ))
+                {notifications.map((n) => (
+                  <div
+                    key={n.id}
+                    className={`bg-white rounded-2xl p-5 border transition-all flex flex-wrap items-start justify-between gap-4 ${
+                      n.read ? "border-slate-200" : "border-[#0066CC]/40 bg-blue-50/30 shadow-sm"
+                    }`}
+                  >
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        {!n.read && <span className="w-2 h-2 rounded-full bg-[#0066CC]" />}
+                        {n.href ? (
+                          <Link
+                            href={n.href}
+                            onClick={() => void markNotificationRead(n.id)}
+                            className={`text-sm font-bold text-slate-900 hover:text-[#0066CC] transition-colors ${FOCUS_RING}`}
+                          >
+                            {n.title}
+                          </Link>
+                        ) : (
+                          <h2 className="text-sm font-bold text-slate-900">{n.title}</h2>
+                        )}
+                        <span className="text-[10px] text-slate-500">
+                          {new Date(n.createdAt).toLocaleString("vi-VN")}
+                        </span>
+                      </div>
+                      <p className="text-xs text-slate-600">{n.body}</p>
+                    </div>
+                    {!n.read && (
+                      <button
+                        type="button"
+                        disabled={markingNotificationIds.has(n.id)}
+                        onClick={() => void markNotificationRead(n.id)}
+                        className={`inline-flex min-h-11 items-center rounded-full px-2 text-[11px] font-bold text-[#0066CC] hover:underline whitespace-nowrap cursor-pointer disabled:opacity-60 disabled:cursor-wait ${FOCUS_RING}`}
+                      >
+                        {markingNotificationIds.has(n.id) ? "Đang đánh dấu..." : "Đánh dấu đã đọc"}
+                      </button>
+                    )}
+                  </div>
+                ))}
+                {notificationsMeta.pages > 1 && (
+                  <nav
+                    aria-label="Phân trang thông báo"
+                    className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-3"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setNotificationsPage((page) => Math.max(1, page - 1))}
+                      disabled={notificationsLoading || notificationsMeta.page <= 1}
+                      className={`inline-flex min-h-11 items-center rounded-full border border-slate-300 px-4 text-xs font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer ${FOCUS_RING}`}
+                    >
+                      Trang trước
+                    </button>
+                    <span className="text-xs font-semibold text-slate-600">
+                      Trang {notificationsMeta.page} / {notificationsMeta.pages}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setNotificationsPage((page) => Math.min(notificationsMeta.pages, page + 1))}
+                      disabled={notificationsLoading || notificationsMeta.page >= notificationsMeta.pages}
+                      className={`inline-flex min-h-11 items-center rounded-full border border-slate-300 px-4 text-xs font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer ${FOCUS_RING}`}
+                    >
+                      Trang sau
+                    </button>
+                  </nav>
+                )}
+              </>
             )}
           </div>
         ) : (
