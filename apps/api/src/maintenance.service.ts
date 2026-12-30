@@ -1,4 +1,6 @@
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { Optional } from '@nestjs/common';
+import { GrowthMaintenanceService } from './analytics/growth-maintenance.service';
 import { InventoryService } from './inventory/inventory.service';
 import { NotificationsService } from './notifications/notifications.service';
 
@@ -13,6 +15,7 @@ export class MaintenanceService implements OnModuleInit, OnModuleDestroy {
   constructor(
     private readonly inventory: InventoryService,
     private readonly notifications: NotificationsService,
+    @Optional() private readonly growth?: GrowthMaintenanceService,
   ) {}
 
   onModuleInit() {
@@ -33,8 +36,11 @@ export class MaintenanceService implements OnModuleInit, OnModuleDestroy {
     try {
       const inventory = await this.inventory.releaseExpired();
       const outbox = await this.notifications.dispatch();
-      if (inventory.released > 0 || outbox.processed > 0) {
-        this.logger.log(`maintenance: released=${inventory.released} outbox=${outbox.processed}`);
+      const growthRan = await this.growth?.runIfDue();
+      if (inventory.released > 0 || outbox.processed > 0 || growthRan) {
+        this.logger.log(
+          `maintenance: released=${inventory.released} outbox=${outbox.processed} growth=${growthRan ? 1 : 0}`,
+        );
       }
     } catch (error) {
       this.logger.error('maintenance tick failed', error instanceof Error ? error.stack : String(error));

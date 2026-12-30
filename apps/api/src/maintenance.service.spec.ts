@@ -1,4 +1,5 @@
 import { MaintenanceService } from './maintenance.service';
+import type { GrowthMaintenanceService } from './analytics/growth-maintenance.service';
 import type { InventoryService } from './inventory/inventory.service';
 import type { NotificationsService } from './notifications/notifications.service';
 
@@ -27,10 +28,12 @@ describe('MaintenanceService', () => {
   function makeService(
     releaseExpired = jest.fn().mockResolvedValue({ expired: 0, released: 0, remaining: 0 }),
     dispatch = jest.fn().mockResolvedValue({ pending: 0, processed: 0 }),
+    growth?: { runIfDue: jest.Mock },
   ) {
     const service = new MaintenanceService(
       { releaseExpired } as unknown as InventoryService,
       { dispatch } as unknown as NotificationsService,
+      growth as unknown as GrowthMaintenanceService | undefined,
     );
     return { service, releaseExpired, dispatch };
   }
@@ -92,6 +95,17 @@ describe('MaintenanceService', () => {
     await jest.advanceTimersByTimeAsync(15_000); // second tick fails -> swallowed
     expect(releaseExpired).toHaveBeenCalledTimes(2);
     expect(errorSpy).toHaveBeenCalledWith('maintenance tick failed', expect.stringContaining('db blip'));
+    service.onModuleDestroy();
+  });
+
+  it('runs the growth/price sweep when due in the embedded production loop', async () => {
+    process.env.MAINTENANCE_ENABLED = 'true';
+    process.env.MAINTENANCE_INTERVAL_MS = '60000';
+    const runIfDue = jest.fn().mockResolvedValue(true);
+    const { service } = makeService(undefined, undefined, { runIfDue });
+    service.onModuleInit();
+    await jest.advanceTimersByTimeAsync(60_000);
+    expect(runIfDue).toHaveBeenCalledTimes(1);
     service.onModuleDestroy();
   });
 });

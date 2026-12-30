@@ -1,3 +1,4 @@
+import {GarageController} from './garage.controller';
 import { Module } from '@nestjs/common';
 import { AuditModule } from '../audit/audit.module';
 import { AuthModule } from '../auth/auth.module';
@@ -10,7 +11,7 @@ import { ShortlistService } from './shortlist.service';
 
 @Module({
   imports: [AuthModule, AuditModule],
-  controllers: [CatalogController, AccessoriesController, AdminCatalogController, ShortlistController],
+  controllers: [GarageController, CatalogController, AccessoriesController, AdminCatalogController, ShortlistController],
   providers: [AdminCatalogService, ShortlistService],
 })
 export class CatalogModule {}

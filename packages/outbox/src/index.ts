@@ -8,6 +8,16 @@ export { renderTransactionalEmail } from './email-templates';
 export type { RenderedTransactionalEmail } from './email-templates';
 export { releaseExpiredReservations } from './inventory-expiry';
 export type { ReleaseExpiredHooks, ReleaseExpiredOptions, ReleaseExpiredResult } from './inventory-expiry';
+export {
+  DEFAULT_GROWTH_SWEEP_MS,
+  MIN_GROWTH_SWEEP_MS,
+  MAX_GROWTH_SWEEP_MS,
+  clampGrowthSweepMs,
+  shouldAlert,
+  observe,
+  deliver,
+  growthTick,
+} from './price-watch';
 
 type OutboxEvent = { id: string; type: string; payload: unknown; attempts?: number };
 type Payload = Record<string, unknown>;

@@ -4,7 +4,13 @@ import { resolve } from 'node:path';
 import { Logger } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
 
-import { createEmailSenderFromEnv, dispatchOutbox, releaseExpiredReservations } from '@autonova/outbox';
+import {
+  clampGrowthSweepMs,
+  createEmailSenderFromEnv,
+  dispatchOutbox,
+  growthTick,
+  releaseExpiredReservations,
+} from '@autonova/outbox';
 import {
   clampInventorySweepMs,
   clampOutboxPollMs,
@@ -71,12 +77,24 @@ const inventoryRunner = createWorkerRunner({
   },
 });
 
+const GROWTH_INTERVAL_MS = clampGrowthSweepMs(process.env.GROWTH_SWEEP_MS);
+const GROWTH_JITTER_MS = Math.max(1, Math.min(1_000, Math.floor(GROWTH_INTERVAL_MS / 10)));
+const growthRunner = createWorkerRunner({
+  intervalMs: GROWTH_INTERVAL_MS,
+  jitterMs: GROWTH_JITTER_MS,
+  onTick: async () => {
+    await growthTick(prisma);
+  },
+  onError: (error) => {
+    logger.error('[worker] growth/price sweep failed', error instanceof Error ? error.stack : String(error));
+  },
+});
 let shuttingDown = false;
 async function shutdown(signal: string) {
   if (shuttingDown) return;
   shuttingDown = true;
   logger.log(`[worker] ${signal} received, draining in-flight work`);
-  await Promise.all([outboxRunner.stop(), inventoryRunner.stop()]);
+  await Promise.all([outboxRunner.stop(), inventoryRunner.stop(), growthRunner.stop()]);
   await prisma.$disconnect();
   process.exit(0);
 }
@@ -85,10 +103,10 @@ async function main() {
   process.on('SIGTERM', () => void shutdown('SIGTERM'));
   process.on('SIGINT', () => void shutdown('SIGINT'));
 
-  await Promise.all([outboxRunner.run(), inventoryRunner.run()]);
   logger.log(
-    `[worker] polling outbox every ${OUTBOX_INTERVAL_MS}ms (+0-${OUTBOX_JITTER_MS}ms) and inventory expiry every ${INVENTORY_INTERVAL_MS}ms (+0-${INVENTORY_JITTER_MS}ms)`,
+    `[worker] polling outbox every ${OUTBOX_INTERVAL_MS}ms, inventory expiry every ${INVENTORY_INTERVAL_MS}ms, growth/price sweep every ${GROWTH_INTERVAL_MS}ms`,
   );
+  await Promise.all([outboxRunner.run(), inventoryRunner.run(), growthRunner.run()]);
 }
 
 void main();

@@ -20,6 +20,8 @@ import { ColorStage } from "@/components/vehicles/ColorStage";
 import { FinancingCalculator } from "@/components/vehicles/FinancingCalculator";
 import { PaintStage3D } from "@/components/vehicles/PaintStage3D";
 import { RelatedVehicles } from "@/components/vehicles/RelatedVehicles";
+import {useFeatureFlag} from "@/lib/feature-flags";
+import {GarageActions} from "@/components/customer/Garage";
 import { SaveVehicleButton } from "@/components/vehicles/SaveVehicleButton";
 import { ReviewsSection } from "@/components/reviews/ReviewsSection";
 import { swatchInk } from "@/lib/color-stage";
@@ -37,6 +39,7 @@ export function VehicleDetailClient({ vehicle }: VehicleDetailClientProps) {
   const sketchfabEmbed = getSketchfabEmbed(vehicle.slug);
   const hasInteractiveModel = hasGlbModel(vehicle.slug) || sketchfabEmbed !== null;
 
+  const costPreview=useFeatureFlag("costPreview");
   const [selectedTrimId, setSelectedTrimId] = useState(vehicle.trims[0]?.id ?? "");
   const [selectedColorId, setSelectedColorId] = useState(vehicle.trims[0]?.colors[0]?.id ?? "");
   const [specsOpen, setSpecsOpen] = useState(false);
@@ -165,6 +168,16 @@ export function VehicleDetailClient({ vehicle }: VehicleDetailClientProps) {
                   <ArrowRight className="h-4 w-4" />
                 </Link>
                 <SaveVehicleButton slug={vehicle.slug} />
+                {activeTrim && (
+                  <GarageActions
+                    key={activeTrim.id}
+                    detail
+                    returnTo={`/vehicles/${vehicle.slug}`}
+                    title={vehicle.name + " · " + activeTrim.name}
+                    selection={{ model: vehicle.slug, trimId: activeTrim.id }}
+                  />
+                )}
+                {costPreview&&activeTrim&&<a className="text-sm font-semibold underline" href={`/finance?model=${vehicle.slug}&trimId=${activeTrim.id}#cost`}>So chi phí sở hữu</a>}
                 <Link
                   href={`/compare?models=${vehicle.slug}`}
                   className="inline-flex min-h-9 items-center text-xs font-bold uppercase tracking-[0.1em] text-[#111111] underline-offset-4 transition hover:text-[#D01828] hover:underline"

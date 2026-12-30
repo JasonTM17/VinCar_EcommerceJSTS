@@ -56,6 +56,13 @@ const ERROR_CODE_MESSAGES: Readonly<Record<string, string>> = {
   SERVICE_SLOT_DATE_INVALID: "Ngày hẹn không hợp lệ. Chọn lại ngày.",
   SERVICE_BOOKING_CANCEL_TOO_LATE: "Đã quá mốc được phép huỷ lịch hẹn này. Vui lòng liên hệ đại lý.",
   REVIEW_NOT_ELIGIBLE: "Chỉ khách đã nhận xe mới được đánh giá mẫu xe này.",
+  // Garage drafts + price watches.
+  GARAGE_SELECTION_INVALID: "Cấu hình không còn phù hợp. Hãy chọn lại xe và tùy chọn.",
+  GARAGE_NAME_INVALID: "Tên cấu hình cần từ 1 đến 60 ký tự.",
+  GARAGE_DRAFT_LIMIT: "Gara đã đủ 20 cấu hình. Hãy xóa bớt trước khi lưu thêm.",
+  GARAGE_VERSION_CONFLICT: "Cấu hình đã thay đổi ở nơi khác. Hãy tải lại gara rồi thử lại.",
+  PRICE_WATCH_TRIM_UNAVAILABLE: "Mẫu xe này hiện không bán hoặc chưa có giá niêm yết.",
+  PRICE_WATCH_LIMIT: "Bạn đã theo dõi tối đa 100 phiên bản.",
 };
 
 /**

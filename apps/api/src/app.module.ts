@@ -35,6 +35,7 @@ import { CustomerInsightsModule } from './customer-insights/customer-insights.mo
 import { ReviewsModule } from './reviews/reviews.module';
 import { SeoModule } from './seo/seo.module';
 import { MaintenanceService } from './maintenance.service';
+import { GrowthMaintenanceService } from './analytics/growth-maintenance.service';
 import { RedisModule } from './common/redis.module';
 import { RedisService } from './common/redis.service';
 import { RedisThrottlerStorage } from './common/redis-throttler.storage';
@@ -87,6 +88,6 @@ import { RedisThrottlerStorage } from './common/redis-throttler.storage';
     AdminModule,
   ],
   controllers: [HealthController],
-  providers: [MaintenanceService, { provide: APP_GUARD, useClass: ThrottlerGuard }],
+  providers: [GrowthMaintenanceService, MaintenanceService, { provide: APP_GUARD, useClass: ThrottlerGuard }],
 })
 export class AppModule {}
