@@ -31,7 +31,8 @@ Node 24, pnpm 11, TypeScript 5.9. API: NestJS 11 + Prisma 6 + PostgreSQL 16
   The seed refuses `NODE_ENV=production` or a non-local `DATABASE_URL` unless
   `ALLOW_PRODUCTION_SEED=true` is set for an intentional one-time bootstrap.
 - `pnpm dev` — API :4000 + web :3000 (+ worker).
-- `pnpm typecheck` / `pnpm test` / `pnpm build` — the exact CI gates;
+- `pnpm perf:budget` - after `pnpm build`, checks first-load JS gzip budgets from `apps/web/.next` (storefront <=350 KB, admin/seller <=600 KB, shared base <=220 KB, single chunk <=220 KB); exits 2 with NOT_RUN if `.next` is absent. CI runs this step immediately after `pnpm build`.
+- `pnpm typecheck` / `pnpm test` / `pnpm build` - the exact CI gates;
   `pnpm lint` — ESLint flat-config gate over plain JS/MJS (scripts, configs);
   TS is covered by typecheck. All four run in the CI `quality` job.
 - CI also has an `e2e` job: fresh postgres+redis services, `prisma generate` +
@@ -54,8 +55,17 @@ Node 24, pnpm 11, TypeScript 5.9. API: NestJS 11 + Prisma 6 + PostgreSQL 16
   price-watch/outbox/opt-out check against the same isolated database (it also
   restores its fixture rows in `finally`). Never point either script at a shared
   or deployed database.
-- `GROWTH_SWEEP_MS` — cadence for the shared price-watch observe/deliver and
-  90-day `GrowthSession` retention sweep, default 15 minutes clamped 60s..24h.
+- `scripts/e2e-conversion-phase2.mjs` (`pnpm e2e:conversion-phase2`) - isolated
+  acceptance fixture for the conversion-phase2 work using the same fixed
+  localhost database/ports guard: reviews summary + SSR JSON-LD/card badges,
+  notification preferences, consent-gated price-drop email + paused watch/stop,
+  24h test-drive reminder, admin paging/funnel/experiments, web_vital allowlist,
+  and headless browser checks at 360/1440 (PDP CTA/sticky bar, listing badge,
+  inbox pagination, admin analytics/dashboard). It cleans its fixture rows and
+  restores flags/preferences in `finally`.
+- `GROWTH_SWEEP_MS` - cadence for the shared price-watch observe/deliver,
+  24h test-drive reminder sweep and 90-day `GrowthSession` retention sweep,
+  default 15 minutes clamped 60s..24h.
   It runs in the standalone worker and in the API's in-process maintenance loop
   (the production single-service topology), so price alerts still deliver when no
   worker container is deployed.
@@ -216,8 +226,11 @@ T2 — public product; chat stores user messages; money as BigInt VND.
   change/consent withdrawal; the queue retries at most once with the same event
   IDs and stops on any non-5xx response. Payloads are allowlisted (event kind,
   bounded position/duration/count, enum result/group, model/trim id, sanitized
-  utm source/medium and verified campaign code) — never raw URLs, free text, IPs,
-  tokens, voice transcripts, phone numbers or addresses. `POST /growth/events`
+  utm source/medium and verified campaign code; `web_vital` only adds allowlisted
+  metric lcp/inp/cls/fcp/ttfb, integer value 0..120000 (CLS milli-units) and rating
+  good/needs_improvement/poor, captured only while consent + growth flag are active
+  with `buffered:false`; delayed consent/route changes never replay old entries) -
+  never raw URLs, free text, IPs, tokens, voice transcripts, phone numbers or addresses. `POST /growth/events`
   enforces UUIDs, 1..20 events, enum/field bounds, active session within 30 min,
   and 90 requests/min; the API rejects the three commerce kinds
   (`test_drive_booked`, `order_created`, `deposit_paid`) from the browser.
@@ -236,9 +249,18 @@ T2 — public product; chat stores user messages; money as BigInt VND.
   `WATCH_PENDING` outbox row keyed `price:<watchId>:<version>` in the same
   transaction as the conditional version update; delivery re-checks enabled +
   version + current published price + owner before one idempotent inbox row.
-  Hidden/unpriced models pause the watch (no catch-up alert); turning `priceAlerts`
+  Hidden/unpriced models pause the watch (`paused=true`, shown with a reason on
+  `/me`, resumable via PUT and stoppable; no catch-up alert); the 100-watch quota
+  counts non-stopped rows (enabled or paused) and active/paused list queries are
+  bounded separately so paused rows cannot hide active ones; turning `priceAlerts`
   OFF blocks both creation and delivery and drops stale queued events without
-  catch-up when re-enabled.
+  catch-up when re-enabled. `GET/PUT /me/notification-preferences` controls the default-OFF
+  `User.priceAlertEmail` opt-in; opted-in drops also enqueue a deterministic
+  email-only `PRICE_DROP_ALERT` outbox row while the inbox row stays unchanged;
+  dispatch re-checks current opt-out before emailing. Confirmed test drives due
+  within 24h (Vietnam local slot time) get one atomic `reminderSentAt` claim,
+  one inbox row and one email-only reminder outbox row (dispatch re-checks the
+  booking is still CONFIRMED and future; rebooking clears/removes the old row).
 - Every admin-only endpoint is protected declaratively with
   `@UseGuards(AuthGuard, RolesGuard)` + `@Roles(...)` (and keeps handler-level
   `assertRole` checks as defense in depth); `admin-routes-authz.spec.ts` scans
