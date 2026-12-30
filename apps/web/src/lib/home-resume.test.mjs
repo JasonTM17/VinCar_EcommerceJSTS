@@ -72,16 +72,43 @@ test("priority: consented draft beats two recent models, otherwise compare/recen
   assert.equal(suggestion(true, false, []), "default");
 });
 
-test("HomeResume uses 50% visible for 1s, fires once per session, and omits group outside eligible consent", () => {
+test("HomeResume uses 50% visible for 1s, fires once per session/mode, and omits group outside eligible consent", () => {
   const source = readFileSync(new URL("../components/home/HomeResume.tsx", import.meta.url), "utf8");
   assert.match(source, /threshold: 0\.5/);
   assert.match(source, /entry\.intersectionRatio >= 0\.5/);
   assert.match(source, /1000/);
-  assert.match(source, /sessionStorage\.getItem\("ev\.resume"\) !== sid/);
+  assert.match(source, /const impressionMode = experimentGroup \?\? UNGROUPED_IMPRESSION;/);
+  assert.match(source, /if \(!hasResumeImpression\(sid, impressionMode\) && growthSession\(\) === sid\)/);
+  assert.match(source, /recordResumeImpression\(sid, impressionMode\);/);
+  assert.match(source, /sessionStorage\.setItem\("ev\.resume", JSON\.stringify\(\{ sid, modes \}\)\)/);
   assert.match(source, /eligible !== "default" && sid \?/);
   assert.match(source, /\.\.\.\(experimentGroup \? \{ group: experimentGroup \} : \{\}\)/);
   assert.match(source, /!flag \|\| !allowed\("personal"\) \|\| hidden/);
   assert.match(source, /GROWTH_READY_EVENT/);
+});
+
+test("an ungrouped default impression cannot suppress a later grouped impression in the same session", () => {
+  const source = readFileSync(new URL("../components/home/HomeResume.tsx", import.meta.url), "utf8");
+  // The marker stores the session id plus the set of impression modes already sent.
+  assert.match(source, /type ResumeImpressionMark = \{ sid: string; modes: string\[\] \};/);
+  assert.match(source, /const UNGROUPED_IMPRESSION = "ungrouped";/);
+  assert.match(source, /const impressionMode = experimentGroup \?\? UNGROUPED_IMPRESSION;/);
+  assert.match(
+    source,
+    /const modes = current\?\.sid === sid \? \[\.\.\.new Set\(\[\.\.\.current\.modes, mode\]\)\] : \[mode\];/,
+  );
+  assert.match(source, /return mark\?\.sid === sid && mark\.modes\.includes\(mode\);/);
+  // A legacy sid-only marker counts only as an ungrouped impression, so a
+  // later control/personal impression is still sent once for this session.
+  assert.match(source, /return \{ sid: raw, modes: \[UNGROUPED_IMPRESSION\] \};/);
+  // A new session id starts a fresh mode list; malformed markers are ignored.
+  assert.match(source, /if \(!parsed \|\| typeof parsed !== "object"\) return null;/);
+  assert.match(source, /if \(typeof sid !== "string" \|\| !Array\.isArray\(modes\)\) return null;/);
+  assert.doesNotMatch(source, /sessionStorage\.getItem\("ev\.resume"\) !== sid/);
+  assert.doesNotMatch(source, /sessionStorage\.setItem\("ev\.resume", sid\)/);
+  // The storage key is unchanged so clearJourney() still removes the marker.
+  assert.match(source, /sessionStorage\.getItem\("ev\.resume"\)/);
+  assert.match(source, /sessionStorage\.setItem\("ev\.resume"/);
 });
 
 test("HomeResume persists hidden state for the session and resyncs on reset", () => {

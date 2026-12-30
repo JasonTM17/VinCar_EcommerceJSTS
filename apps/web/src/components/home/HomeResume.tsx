@@ -20,6 +20,43 @@ type ResumeState = {
 const FOCUS =
   "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-2";
 const RESUME_HIDDEN_KEY = "ev.resume_hidden";
+const UNGROUPED_IMPRESSION = "ungrouped";
+
+type ResumeImpressionMark = { sid: string; modes: string[] };
+
+/**
+ * `ev.resume` marks which impression modes were already sent in this session.
+ * Modes are tracked separately (ungrouped/control/personal) so an ungrouped
+ * baseline impression can never suppress a later eligible experiment arm.
+ */
+function readResumeImpressionMark(): ResumeImpressionMark | null {
+  const raw = sessionStorage.getItem("ev.resume");
+  if (!raw) return null;
+  if (!raw.startsWith("{")) {
+    // Legacy marker was just the session id and represented one ungrouped impression.
+    return { sid: raw, modes: [UNGROUPED_IMPRESSION] };
+  }
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object") return null;
+    const { sid, modes } = parsed as { sid?: unknown; modes?: unknown };
+    if (typeof sid !== "string" || !Array.isArray(modes)) return null;
+    return { sid, modes: modes.filter((mode): mode is string => typeof mode === "string") };
+  } catch {
+    return null;
+  }
+}
+
+function hasResumeImpression(sid: string, mode: string): boolean {
+  const mark = readResumeImpressionMark();
+  return mark?.sid === sid && mark.modes.includes(mode);
+}
+
+function recordResumeImpression(sid: string, mode: string): void {
+  const current = readResumeImpressionMark();
+  const modes = current?.sid === sid ? [...new Set([...current.modes, mode])] : [mode];
+  sessionStorage.setItem("ev.resume", JSON.stringify({ sid, modes }));
+}
 
 function readResumeHidden(): boolean {
   try {
@@ -151,10 +188,11 @@ export function HomeResume() {
         clearTimeout(timer);
         if (entry.intersectionRatio >= 0.5) {
           timer = window.setTimeout(() => {
+            const impressionMode = experimentGroup ?? UNGROUPED_IMPRESSION;
             try {
-              if (sessionStorage.getItem("ev.resume") !== sid && growthSession() === sid) {
+              if (!hasResumeImpression(sid, impressionMode) && growthSession() === sid) {
                 track("resume_impression", info);
-                sessionStorage.setItem("ev.resume", sid);
+                recordResumeImpression(sid, impressionMode);
               }
             } catch {
               // Storage unavailable: still render the block, skip the impression marker.

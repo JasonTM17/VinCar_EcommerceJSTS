@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {JourneyDashboard} from "@/components/admin/JourneyDashboard";
+import {ExperimentPanel} from "@/components/admin/ExperimentPanel";
 import { Alert, App, Card, Segmented, Skeleton, Table, Typography } from "antd";
 import type { TableProps } from "antd";
 import { apiFetch } from "@/lib/api";
@@ -239,6 +240,7 @@ export default function AdminAnalytics() {
       </Typography.Title>
 
       <JourneyDashboard/>
+      <ExperimentPanel/>
       {!loaded ? (
         <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4" aria-hidden="true">
           {Array.from({ length: 8 }, (_, i) => (

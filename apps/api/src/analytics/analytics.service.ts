@@ -1,7 +1,25 @@
-import {journey} from "./journey";
-import { Injectable } from '@nestjs/common';
+import {journey, period} from "./journey";
+import { BadRequestException, Injectable } from '@nestjs/common';
 import { eventBatchCount, MARKETING_EVENT_TYPES, windowedMarketingTotals } from '../marketing/windowed-marketing';
 import { PrismaService } from '../prisma/prisma.service';
+import { requireGrowth } from './growth-events';
+import {
+  DEFAULT_ALPHA,
+  DEFAULT_MDE_RELATIVE,
+  DEFAULT_POWER,
+  evaluateExperiment,
+} from './experiments';
+
+export type ExperimentRequestOptions = {
+  experiment?: 'home_resume';
+  baselineRate?: number;
+  mdeRelative?: number;
+  alpha?: number;
+  power?: number;
+  end?: string;
+};
+
+type ExperimentArmRow = { groupKey: string; visitors: number | bigint; conversions: number | bigint };
 
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
@@ -29,6 +47,91 @@ export class AnalyticsService {
    * dashboard cannot drift from the underlying orders.
    */
   journey(days:number,q:Record<string,string>){return journey(this.prisma,days,q)}
+
+  /**
+   * Cohort experiment evaluation for the home-resume A/B test in a bounded
+   * Vietnam-day window (`days` clamped by the controller, `end` optional).
+   * Gated by `funnelDashboard` like the journey report. One aggregate SQL
+   * query counts, per group, distinct sessions with a `resume_impression`
+   * (visitors) and distinct sessions that also have a `resume_click`
+   * (conversions, restricted to sessions with an impression in the same
+   * group). The raw SQL result is at most two rows, so the read stays bounded.
+   */
+  async experiments(days: number, options: ExperimentRequestOptions = {}) {
+    const experiment = options.experiment ?? 'home_resume';
+    if (experiment !== 'home_resume') throw new BadRequestException('Unsupported experiment');
+    const mdeRelative = options.mdeRelative ?? DEFAULT_MDE_RELATIVE;
+    const alpha = options.alpha ?? DEFAULT_ALPHA;
+    const power = options.power ?? DEFAULT_POWER;
+
+    await requireGrowth(this.prisma, 'funnelDashboard');
+    const window = period(days, options.end);
+
+    const rows = await this.prisma.$queryRaw<ExperimentArmRow[]>`
+      WITH exposure AS (
+        SELECT
+          e."sessionId" AS "sessionId",
+          e.detail ->> 'group' AS "groupKey",
+          bool_or(e.kind = 'resume_impression') AS impressed,
+          bool_or(e.kind = 'resume_click') AS clicked
+        FROM "GrowthEvent" e
+        WHERE e."createdAt" >= ${window.gte}
+          AND e."createdAt" < ${window.lt}
+          AND e.kind IN ('resume_impression', 'resume_click')
+          AND e.detail ->> 'group' IN ('control', 'personal')
+        GROUP BY e."sessionId", e.detail ->> 'group'
+      )
+      SELECT
+        "groupKey",
+        COUNT(*) FILTER (WHERE impressed)::int AS visitors,
+        COUNT(*) FILTER (WHERE impressed AND clicked)::int AS conversions
+      FROM exposure
+      GROUP BY "groupKey"
+    `;
+
+    const observed = new Map<string, { visitors: number; conversions: number }>();
+    for (const row of rows) {
+      observed.set(row.groupKey, {
+        visitors: Number(row.visitors) || 0,
+        conversions: Number(row.conversions) || 0,
+      });
+    }
+
+    const arms = (['control', 'personal'] as const).map((group) => {
+      const counts = observed.get(group) ?? { visitors: 0, conversions: 0 };
+      return {
+        group,
+        visitors: counts.visitors,
+        conversions: counts.conversions,
+        rate: counts.visitors === 0 ? 0 : counts.conversions / counts.visitors,
+      };
+    });
+
+    const evaluation = evaluateExperiment({
+      control: { visitors: arms[0].visitors, conversions: arms[0].conversions },
+      variant: { visitors: arms[1].visitors, conversions: arms[1].conversions },
+      baselineRate: options.baselineRate,
+      mdeRelative,
+      alpha,
+      power,
+    });
+
+    return {
+      experiment,
+      days,
+      from: window.gte,
+      toExclusive: window.lt,
+      baselineRate: evaluation.baselineRate,
+      baselineSource: evaluation.baselineSource,
+      mdeRelative,
+      alpha,
+      power,
+      requiredPerArm: evaluation.requiredPerArm,
+      totalRequired: evaluation.totalRequired,
+      arms,
+      evaluation,
+    };
+  }
 
   async dashboard() {
     const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);

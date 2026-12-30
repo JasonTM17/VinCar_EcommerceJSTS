@@ -1,6 +1,6 @@
 import { BadRequestException, ForbiddenException } from '@nestjs/common';
 
-import { AnalyticsController } from './analytics.controller';
+import { AnalyticsController, parseExperimentQuery } from './analytics.controller';
 
 import { AnalyticsService } from './analytics.service';
 
@@ -8,22 +8,26 @@ describe('AnalyticsController', () => {
   const dashboard = jest.fn();
   const exportOrders = jest.fn();
   const series = jest.fn();
-  const analytics = { dashboard, exportOrders, series } as unknown as AnalyticsService;
+  const experiments = jest.fn();
+  const analytics = { dashboard, exportOrders, series, experiments } as unknown as AnalyticsService;
   const controller = new AnalyticsController(analytics);
 
   beforeEach(() => {
     dashboard.mockReset();
     exportOrders.mockReset();
     series.mockReset();
+    experiments.mockReset();
   });
 
   it.each(['CUSTOMER', 'SELLER', 'DEALER_MANAGER'])('denies %s on every route and reads nothing', async (role) => {
     expect(() => controller.dashboard({ role })).toThrow(ForbiddenException);
     await expect(controller.exportOrders({ role })).rejects.toBeInstanceOf(ForbiddenException);
     expect(() => controller.series({ role }, '30')).toThrow(ForbiddenException);
+    expect(() => controller.experiments({ role }, {})).toThrow(ForbiddenException);
     expect(dashboard).not.toHaveBeenCalled();
     expect(exportOrders).not.toHaveBeenCalled();
     expect(series).not.toHaveBeenCalled();
+    expect(experiments).not.toHaveBeenCalled();
   });
 
   it('serves the dashboard to ADMIN', async () => {
@@ -80,5 +84,116 @@ describe('AnalyticsController', () => {
     expect(lines[0]).toBe('order_id,status,amount_vnd,deposit_vnd,dealer_id,created_at');
     expect(lines[1]).toBe('o1,DEPOSIT_PAID,900000000,90000000,d1,2026-01-02T00:00:00.000Z');
     expect(exportOrders).toHaveBeenCalledWith('DEPOSIT_PAID');
+  });
+
+  it('serves experiments to ADMIN with clamped days and parsed defaults', async () => {
+    experiments.mockResolvedValue({ experiment: 'home_resume', days: 7, arms: [] });
+    const result = await controller.experiments({ role: 'ADMIN' }, { days: '7' });
+    expect(result).toEqual({ experiment: 'home_resume', days: 7, arms: [] });
+    expect(experiments).toHaveBeenCalledWith(7, {
+      experiment: 'home_resume',
+      baselineRate: undefined,
+      mdeRelative: 0.1,
+      alpha: 0.05,
+      power: 0.8,
+      end: undefined,
+    });
+  });
+
+  it('clamps out-of-range days for experiments before querying', async () => {
+    experiments.mockResolvedValue({ days: 90 });
+    await controller.experiments({ role: 'ADMIN' }, { days: '999' });
+    expect(experiments).toHaveBeenCalledWith(90, expect.objectContaining({ experiment: 'home_resume' }));
+    experiments.mockResolvedValue({ days: 1 });
+    await controller.experiments({ role: 'ADMIN' }, { days: '0' });
+    expect(experiments).toHaveBeenCalledWith(1, expect.objectContaining({ experiment: 'home_resume' }));
+  });
+
+  it('parses bounded decimals and a validated end day', async () => {
+    experiments.mockResolvedValue({ ok: true });
+    await controller.experiments(
+      { role: 'ADMIN' },
+      {
+        days: '30',
+        experiment: 'home_resume',
+        baselineRate: '0.05',
+        mdeRelative: '0.25',
+        alpha: '0.01',
+        power: '0.9',
+        end: '2026-12-30',
+      },
+    );
+    expect(experiments).toHaveBeenCalledWith(30, {
+      experiment: 'home_resume',
+      baselineRate: 0.05,
+      mdeRelative: 0.25,
+      alpha: 0.01,
+      power: 0.9,
+      end: '2026-12-30',
+    });
+  });
+
+  it.each([
+    ['unknown experiment', { experiment: 'pricing' }],
+    ['baseline 0', { baselineRate: '0' }],
+    ['baseline 1', { baselineRate: '1' }],
+    ['baseline negative', { baselineRate: '-0.1' }],
+    ['baseline junk', { baselineRate: 'abc' }],
+    ['baseline exponent', { baselineRate: '1e-2' }],
+    ['mde 0', { mdeRelative: '0' }],
+    ['mde above bound', { mdeRelative: '2.01' }],
+    ['mde junk', { mdeRelative: 'ten-percent' }],
+    ['alpha 0', { alpha: '0' }],
+    ['alpha 0.5', { alpha: '0.5' }],
+    ['alpha junk', { alpha: 'x' }],
+    ['power 0.5', { power: '0.5' }],
+    ['power 1', { power: '1' }],
+    ['variant rate 1 with default mde', { baselineRate: '0.95' }],
+    ['variant rate above 1', { baselineRate: '0.8', mdeRelative: '0.5' }],
+    ['malformed end date', { end: '2026-2-3' }],
+    ['impossible end pattern', { end: '30/12/2026' }],
+    ['repeated experiment', { experiment: ['home_resume', 'pricing'] }],
+    ['repeated baselineRate', { baselineRate: ['0.05', '0.1'] }],
+    ['repeated mdeRelative', { mdeRelative: ['0.1', '0.2'] }],
+    ['repeated alpha', { alpha: ['0.05', '0.1'] }],
+    ['repeated power', { power: ['0.8', '0.9'] }],
+    ['repeated end', { end: ['2026-12-30', '2026-12-29'] }],
+    ['object-valued alpha', { alpha: { value: '0.05' } }],
+  ])('rejects %s before querying the service', (_label, query) => {
+    expect(() => controller.experiments({ role: 'ADMIN' }, query as unknown as Record<string, string>)).toThrow(
+      BadRequestException,
+    );
+    expect(experiments).not.toHaveBeenCalled();
+  });
+
+  it('rejects repeated days params on analytics routes before querying while keeping valid journey behavior', () => {
+    expect(() => controller.series({ role: 'ADMIN' }, ['7', '30'] as unknown as string)).toThrow(
+      BadRequestException,
+    );
+    expect(series).not.toHaveBeenCalled();
+
+    expect(() =>
+      controller.experiments({ role: 'ADMIN' }, { days: ['1', '2'] } as unknown as Record<string, string>),
+    ).toThrow(BadRequestException);
+    expect(experiments).not.toHaveBeenCalled();
+
+    const journey = jest.fn().mockReturnValue({ ok: true });
+    const journeyController = new AnalyticsController({ journey } as unknown as AnalyticsService);
+    expect(() =>
+      journeyController.journey({ role: 'ADMIN' }, { days: ['1', '2'] } as unknown as Record<string, string>),
+    ).toThrow(BadRequestException);
+    expect(journey).not.toHaveBeenCalled();
+
+    const query = { days: '7', source: 'fb' };
+    expect(journeyController.journey({ role: 'ADMIN' }, query)).toEqual({ ok: true });
+    expect(journey).toHaveBeenCalledWith(7, query);
+  });
+
+  it('exposes a defensive assertRole for the experiments route (controller guard is not enough)', async () => {
+    experiments.mockResolvedValue({});
+    const result = await controller.experiments({ role: 'ADMIN' }, {});
+    expect(result).toEqual({});
+    expect(experiments).toHaveBeenCalledTimes(1);
+    expect(() => parseExperimentQuery({ experiment: 'home_resume' })).not.toThrow();
   });
 });
