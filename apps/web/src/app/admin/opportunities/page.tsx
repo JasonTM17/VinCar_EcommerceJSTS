@@ -14,6 +14,18 @@ import { formatCount, formatVnd, shortDateTimeVi } from "@/lib/admin-finance-ins
 
 type OpportunityType = "QUOTE_EXPIRING" | "TEST_DRIVE_FOLLOW_UP" | "AT_RISK_CUSTOMER";
 type FilterType = "ALL" | OpportunityType;
+type RfmSegment = "CHAMPIONS" | "LOYAL" | "NEW" | "AT_RISK" | "HIBERNATING" | "PROMISING" | "NO_ORDERS";
+
+type SuggestedCoupon = {
+  code: string;
+  name: string;
+  discountType: string;
+  discountValueVnd: string;
+  minOrderVnd: string;
+  maxDiscountVnd: string | null;
+  endsAt: string;
+  reason: string;
+};
 
 type Opportunity = {
   id: string;
@@ -32,6 +44,9 @@ type Opportunity = {
   bookingDate: string | null;
   expiresAt: string | null;
   lastOrderAt: string | null;
+  rfmSegment?: RfmSegment | string | null;
+  rfmLabel?: string | null;
+  suggestedCoupon?: SuggestedCoupon | null;
 };
 
 type OpportunitiesResponse = {
@@ -70,6 +85,40 @@ const TYPE_TONE: Record<OpportunityType, string> = {
   TEST_DRIVE_FOLLOW_UP: "CONFIRMED",
   AT_RISK_CUSTOMER: "ACTIVE",
 };
+
+const RFM_LABELS: Record<RfmSegment, string> = {
+  CHAMPIONS: "Khách hàng vàng",
+  LOYAL: "Trung thành",
+  NEW: "Mới mua",
+  AT_RISK: "Có nguy cơ rời bỏ",
+  HIBERNATING: "Tạm ngưng",
+  PROMISING: "Tiềm năng",
+  NO_ORDERS: "Chưa mua hàng",
+};
+
+const RFM_TONE: Record<RfmSegment, string> = {
+  CHAMPIONS: "ACTIVE",
+  LOYAL: "CONVERTED",
+  NEW: "CONFIRMED",
+  PROMISING: "PUBLISHED",
+  AT_RISK: "PENDING_DEPOSIT",
+  HIBERNATING: "PAUSED",
+  NO_ORDERS: "INACTIVE",
+};
+
+function rfmLabelVi(row: Opportunity): string | null {
+  const fromApi = typeof row.rfmLabel === "string" ? row.rfmLabel.trim() : "";
+  if (fromApi) return fromApi;
+  const segment = row.rfmSegment;
+  if (!segment) return null;
+  return RFM_LABELS[segment as RfmSegment] ?? segment;
+}
+
+function rfmTone(row: Opportunity): string {
+  const segment = row.rfmSegment;
+  if (!segment) return "PAUSED";
+  return RFM_TONE[segment as RfmSegment] ?? "PAUSED";
+}
 
 const TYPE_OPTIONS: Array<{ label: string; value: FilterType }> = [
   { label: "Tất cả", value: "ALL" },
@@ -131,6 +180,7 @@ export default function AdminOpportunitiesPage() {
 
   const loadSeqRef = useRef(0);
   const couponsSeqRef = useRef(0);
+  const couponTouchedRef = useRef(false);
 
   const loadOpportunities = useCallback(async () => {
     const seq = ++loadSeqRef.current;
@@ -183,12 +233,40 @@ export default function AdminOpportunitiesPage() {
   }, [loadCoupons]);
 
   function openOffer(row: Opportunity) {
+    const suggestedCode = row.suggestedCoupon?.code;
+    const preselected =
+      suggestedCode && coupons.some((coupon) => coupon.code === suggestedCode) ? suggestedCode : NO_COUPON;
+    couponTouchedRef.current = false;
     setOfferTarget(row);
-    setCouponCode(NO_COUPON);
+    setCouponCode(preselected);
     setMessageText("");
     setSendError("");
     setSuccess("");
   }
+
+  function handleCouponChange(value: string) {
+    couponTouchedRef.current = true;
+    setCouponCode(value);
+  }
+
+  const offerSuggestion = offerTarget?.suggestedCoupon ?? null;
+  const offerSuggestionAvailable =
+    !!offerSuggestion?.code && coupons.some((coupon) => coupon.code === offerSuggestion.code);
+  const offerRfmLabel = offerTarget ? rfmLabelVi(offerTarget) : null;
+  const couponsSettled = couponsLoaded && !couponsLoading;
+
+  // If the modal opens before coupons finish loading (or while retrying), apply the
+  // suggestion once the list settles, unless the admin already changed the select.
+  useEffect(() => {
+    if (!offerTarget || couponTouchedRef.current) return;
+    const suggestedCode = offerTarget.suggestedCoupon?.code;
+    if (suggestedCode && coupons.some((coupon) => coupon.code === suggestedCode)) {
+      setCouponCode((current) => (current === suggestedCode ? current : suggestedCode));
+      return;
+    }
+    if (couponsLoading) return;
+    setCouponCode((current) => (current === NO_COUPON ? current : NO_COUPON));
+  }, [offerTarget, coupons, couponsLoading]);
 
   const trimmedMessage = messageText.trim();
   const messageInvalid = trimmedMessage.length > 0 && (trimmedMessage.length < 3 || trimmedMessage.length > 280);
@@ -232,12 +310,20 @@ export default function AdminOpportunitiesPage() {
     {
       title: "Khách hàng",
       dataIndex: "customerName",
-      render: (_value, row) => (
-        <div className="min-w-[160px]">
-          <div className="font-semibold">{row.customerName}</div>
-          <div className="text-xs opacity-70">{row.maskedEmail}</div>
-        </div>
-      ),
+      render: (_value, row) => {
+        const segmentLabel = rfmLabelVi(row);
+        return (
+          <div className="min-w-[160px]">
+            <div className="font-semibold">{row.customerName}</div>
+            <div className="text-xs opacity-70">{row.maskedEmail}</div>
+            {segmentLabel ? (
+              <div className="mt-1">
+                <StatusDotChip status={rfmTone(row)} label={segmentLabel} />
+              </div>
+            ) : null}
+          </div>
+        );
+      },
     },
     {
       title: "Loại",
@@ -252,11 +338,20 @@ export default function AdminOpportunitiesPage() {
       render: (_value, row) => {
         const timeline = timeLabel(row);
         const context = [row.modelName, row.dealerName].filter(Boolean).join(" · ");
+        const suggestion = row.suggestedCoupon;
         return (
           <div className="min-w-[260px]">
             <div>{row.reason}</div>
             {context ? <div className="mt-1 text-xs opacity-70">{context}</div> : null}
             {timeline ? <div className="mt-1 text-xs opacity-70">{timeline}</div> : null}
+            {suggestion?.code ? (
+              <div className="mt-1 text-xs">
+                <span className="font-semibold">Gợi ý: {suggestion.code}</span>
+                {suggestion.reason ? <span className="opacity-70"> — {suggestion.reason}</span> : null}
+              </div>
+            ) : row.rfmSegment ? (
+              <div className="mt-1 text-xs opacity-70">Chưa có mã gợi ý</div>
+            ) : null}
           </div>
         );
       },
@@ -435,6 +530,41 @@ export default function AdminOpportunitiesPage() {
 
             {sendError ? <Alert type="error" showIcon title={sendError} /> : null}
 
+            {offerSuggestion ? (
+              <div
+                role="note"
+                aria-label="Gợi ý mã giảm giá theo RFM"
+                className="rounded-md border border-white/10 bg-white/[0.04] p-3 text-sm"
+              >
+                <div className="font-medium">Gợi ý theo RFM: {offerRfmLabel ?? "Chưa phân khúc"}</div>
+                <div className="mt-1">
+                  <span className="font-semibold">{offerSuggestion.code}</span>
+                  {offerSuggestion.name ? <span> — {offerSuggestion.name}</span> : null}
+                </div>
+                {offerSuggestion.reason ? (
+                  <div className="mt-1 text-xs opacity-70">{offerSuggestion.reason}</div>
+                ) : null}
+                {!couponsSettled ? (
+                  <div className="mt-1 text-xs opacity-70" role="status">
+                    Đang tải danh sách mã giảm giá để kiểm tra mã gợi ý…
+                  </div>
+                ) : offerSuggestionAvailable ? (
+                  couponCode === offerSuggestion.code ? (
+                    <div className="mt-1 text-xs opacity-70">Đã chọn sẵn mã gợi ý; có thể đổi hoặc bỏ chọn.</div>
+                  ) : null
+                ) : couponsError ? (
+                  <div className="mt-1 text-xs">
+                    Chưa tải được danh sách mã giảm giá nên không tự chọn mã gợi ý. Thử lại hoặc chọn mã khác.
+                  </div>
+                ) : (
+                  <div className="mt-1 text-xs">
+                    Mã gợi ý không có trong danh sách mã giảm giá đang hoạt động; không tự chọn. Chọn mã khác hoặc gửi
+                    không kèm mã.
+                  </div>
+                )}
+              </div>
+            ) : null}
+
             <div>
               <label htmlFor="offer-coupon" className="mb-1 block text-sm font-medium">
                 Mã giảm giá (không bắt buộc)
@@ -446,7 +576,7 @@ export default function AdminOpportunitiesPage() {
                 style={{ width: "100%", minHeight: 44 }}
                 value={couponCode}
                 loading={couponsLoading}
-                onChange={(value) => setCouponCode(value)}
+                onChange={handleCouponChange}
                 options={[
                   { value: NO_COUPON, label: "Không kèm mã giảm giá" },
                   ...coupons.map((coupon) => ({ value: coupon.code, label: couponLabel(coupon) })),

@@ -52,6 +52,60 @@ export const LOYALTY_BENEFITS: Record<LoyaltyTier, readonly string[]> = {
   ],
 };
 
+export type LoyaltyRewardKey = 'VOUCHER_1M' | 'VOUCHER_3M' | 'VOUCHER_6M';
+
+export interface LoyaltyReward {
+  readonly key: LoyaltyRewardKey;
+  readonly label: string;
+  readonly description: string;
+  readonly pointsCost: number;
+  readonly discountVnd: bigint;
+  readonly expiresInDays: number;
+}
+
+/** Personal, one-time voucher rewards; points are deducted from available balance. */
+export const LOYALTY_REWARDS = [
+  {
+    key: 'VOUCHER_1M',
+    label: 'Voucher 1 triệu',
+    description: 'Giảm trực tiếp 1.000.000đ cho đơn hàng tiếp theo; dùng một lần, không quy đổi tiền mặt.',
+    pointsCost: 300,
+    discountVnd: 1_000_000n,
+    expiresInDays: 30,
+  },
+  {
+    key: 'VOUCHER_3M',
+    label: 'Voucher 3 triệu',
+    description: 'Giảm trực tiếp 3.000.000đ cho đơn hàng tiếp theo; dùng một lần, không quy đổi tiền mặt.',
+    pointsCost: 800,
+    discountVnd: 3_000_000n,
+    expiresInDays: 45,
+  },
+  {
+    key: 'VOUCHER_6M',
+    label: 'Voucher 6 triệu',
+    description: 'Giảm trực tiếp 6.000.000đ cho đơn hàng tiếp theo; dùng một lần, không quy đổi tiền mặt.',
+    pointsCost: 1500,
+    discountVnd: 6_000_000n,
+    expiresInDays: 60,
+  },
+] as const satisfies readonly LoyaltyReward[];
+
+export const LOYALTY_REWARD_KEYS: readonly LoyaltyRewardKey[] = LOYALTY_REWARDS.map((reward) => reward.key);
+
+export function findLoyaltyReward(key: string | null | undefined): LoyaltyReward | undefined {
+  if (typeof key !== 'string') return undefined;
+  return LOYALTY_REWARDS.find((reward) => reward.key === key);
+}
+
+/** Spendable points: lifetime points minus points already redeemed, never negative. */
+export function loyaltyAvailablePoints(lifetimePoints: number, redeemedPoints: number): number {
+  const lifetime = Number.isFinite(lifetimePoints) ? Math.max(0, Math.trunc(lifetimePoints)) : 0;
+  const redeemed = Number.isFinite(redeemedPoints) ? Math.max(0, Math.trunc(redeemedPoints)) : 0;
+  return Math.max(0, lifetime - redeemed);
+}
+
+export const LOYALTY_REDEMPTIONS_LIMIT = 20;
 export const LOYALTY_CUSTOMER_UNIVERSE_LIMIT = 5000;
 export const LOYALTY_DEFAULT_PAGE = 1;
 export const LOYALTY_MAX_PAGE = 1_000_000;
@@ -66,6 +120,9 @@ export const LOYALTY_ERRORS = {
   queryInvalid: `LOYALTY_QUERY_INVALID: Từ khóa tìm kiếm không hợp lệ (tối đa ${LOYALTY_QUERY_MAX_LENGTH} ký tự).`,
   paginationInvalid: `LOYALTY_PAGINATION_INVALID: Tham số phân trang không hợp lệ (trang tối thiểu 1, tối đa ${LOYALTY_MAX_LIMIT} mục mỗi trang).`,
   userNotFound: 'LOYALTY_USER_NOT_FOUND: Không tìm thấy tài khoản.',
+  rewardInvalid: 'LOYALTY_REWARD_INVALID: Mã quà tặng không hợp lệ.',
+  insufficientPoints: 'LOYALTY_INSUFFICIENT_POINTS: Bạn không đủ điểm để đổi quà này.',
+  voucherCodeConflict: 'LOYALTY_CODE_CONFLICT: Không thể tạo mã voucher hợp lệ, vui lòng thử lại.',
 } as const;
 
 export interface LoyaltyTierProgress {

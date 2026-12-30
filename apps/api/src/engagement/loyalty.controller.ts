@@ -1,6 +1,7 @@
-import { Controller, Get, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Post, UseGuards } from '@nestjs/common';
 import { AuthGuard } from '../auth/auth.guard';
 import { CurrentUser } from '../auth/current-user.decorator';
+import { RedeemLoyaltyRewardDto } from './engagement.dto';
 import type { AuthUser } from './engagement.types';
 import { LoyaltyService } from './loyalty.service';
 
@@ -12,5 +13,11 @@ export class LoyaltyController {
   @UseGuards(AuthGuard)
   mine(@CurrentUser() user: AuthUser) {
     return this.loyalty.mine(user.sub);
+  }
+
+  @Post('me/loyalty/redeem')
+  @UseGuards(AuthGuard)
+  redeem(@CurrentUser() user: AuthUser, @Body() dto: RedeemLoyaltyRewardDto) {
+    return this.loyalty.redeem(user.sub, { rewardKey: dto.rewardKey });
   }
 }

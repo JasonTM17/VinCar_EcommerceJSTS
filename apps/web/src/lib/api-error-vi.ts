@@ -63,6 +63,32 @@ const ERROR_CODE_MESSAGES: Readonly<Record<string, string>> = {
   GARAGE_VERSION_CONFLICT: "Cấu hình đã thay đổi ở nơi khác. Hãy tải lại gara rồi thử lại.",
   PRICE_WATCH_TRIM_UNAVAILABLE: "Mẫu xe này hiện không bán hoặc chưa có giá niêm yết.",
   PRICE_WATCH_LIMIT: "Bạn đã theo dõi tối đa 100 phiên bản.",
+  // Loyalty voucher redemption.
+  LOYALTY_REWARD_INVALID: "Mã quà tặng không hợp lệ. Vui lòng chọn lại.",
+  LOYALTY_INSUFFICIENT_POINTS: "Bạn không đủ điểm để đổi quà này.",
+  LOYALTY_CODE_CONFLICT: "Không tạo được voucher, vui lòng thử lại.",
+  LOYALTY_USER_NOT_FOUND: "Không tìm thấy tài khoản. Vui lòng đăng nhập lại.",
+  // Chat callback leads.
+  LEAD_NAME_INVALID: "Họ tên cần từ 2 đến 100 ký tự.",
+  LEAD_PHONE_INVALID: "Số điện thoại cần từ 8 đến 15 chữ số, chỉ gồm số và ký tự + ( ) . -.",
+  LEAD_EMAIL_INVALID: "Email không hợp lệ. Vui lòng kiểm tra lại.",
+  LEAD_MESSAGE_INVALID: "Nội dung tư vấn tối đa 1000 ký tự.",
+  LEAD_CONSENT_REQUIRED: "Bạn cần đồng ý để Lạc Việt EV liên hệ tư vấn.",
+  LEAD_MODEL_INVALID: "Mẫu xe quan tâm không hợp lệ. Vui lòng chọn lại.",
+  LEAD_SESSION_INVALID: "Phiên trò chuyện không hợp lệ. Vui lòng mở lại cửa sổ tư vấn.",
+  LEAD_NOTE_INVALID: "Ghi chú tối đa 1000 ký tự.",
+  LEAD_STATUS_INVALID: "Trạng thái lead không hợp lệ.",
+  LEAD_QUERY_INVALID: "Từ khóa tìm kiếm không hợp lệ.",
+  LEAD_PAGINATION_INVALID: "Tham số phân trang không hợp lệ.",
+  LEAD_UPDATE_EMPTY: "Chưa có thay đổi nào để lưu.",
+  LEAD_DEALER_INVALID: "Showroom đã chọn không hợp lệ hoặc đã ngừng hoạt động.",
+  LEAD_NOT_FOUND: "Không tìm thấy lead này. Vui lòng tải lại danh sách.",
+  // CRM offers.
+  CRM_USER_NOT_FOUND: "Không tìm thấy khách hàng cần gửi ưu đãi.",
+  CRM_TARGET_NOT_CUSTOMER: "Chỉ có thể gửi ưu đãi cho tài khoản khách hàng.",
+  CRM_USER_INVALID: "Mã khách hàng không hợp lệ.",
+  CRM_MESSAGE_INVALID: "Lời nhắn phải từ 3 đến 280 ký tự.",
+  CRM_COUPON_INVALID: "Mã giảm giá không hợp lệ, đã tắt, hết hạn hoặc hết lượt.",
 };
 
 /**

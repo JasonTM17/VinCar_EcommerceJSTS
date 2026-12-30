@@ -116,6 +116,12 @@ Node 24, pnpm 11, TypeScript 5.9. API: NestJS 11 + Prisma 6 + PostgreSQL 16
   overwrites non-seed watches, and attaches drafts/watches only to synthetic
   demo accounts (`demo.customer*@autonova.local` / `seed.customer.*@demo.lacviet.local`),
   never arbitrary real customers.
+  `scripts/seed-production-community.mjs` (`pnpm seed:community [--dry-run|--verify|--scale=N]`)
+  seeds deterministic `seed-community-waitlist-*` rows across all four waitlist
+  statuses (linked demo owners plus guests) and fills official replies on the
+  stable first 8 published reviews with body >=60 chars without overwriting any
+  existing adminReply; it reads only `DATABASE_URL`/`DATABASE_URL_UNPOOLED` and
+  is idempotent.
   Configuration: merges `SEED_*` keys across existing files in precedence order
   `.env.seed`, `.env`, `apps/api/.env` (or `SEED_ENV_FILE` / `--env-file=`;
   earlier files win over later ones, and a value exported in the shell wins over

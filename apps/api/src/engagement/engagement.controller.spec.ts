@@ -1,4 +1,4 @@
-import { ForbiddenException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, ValidationPipe } from '@nestjs/common';
 import { GUARDS_METADATA } from '@nestjs/common/constants';
 import { AuthGuard } from '../auth/auth.guard';
 import { OptionalAuthGuard } from '../auth/optional-auth.guard';
@@ -6,6 +6,7 @@ import { ROLES_KEY } from '../auth/roles.decorator';
 import { RolesGuard } from '../auth/roles.guard';
 import { AdminLoyaltyController } from './admin-loyalty.controller';
 import { AdminWaitlistController } from './admin-waitlist.controller';
+import { RedeemLoyaltyRewardDto } from './engagement.dto';
 import { LoyaltyController } from './loyalty.controller';
 import { WaitlistController } from './waitlist.controller';
 
@@ -44,6 +45,7 @@ describe('WaitlistController', () => {
     expect(Reflect.getMetadata(GUARDS_METADATA, WaitlistController.prototype.join)).toContain(OptionalAuthGuard);
     expect(Reflect.getMetadata(GUARDS_METADATA, WaitlistController.prototype.join)).not.toContain(AuthGuard);
     expect(Reflect.getMetadata(GUARDS_METADATA, LoyaltyController.prototype.mine)).toContain(AuthGuard);
+    expect(Reflect.getMetadata(GUARDS_METADATA, LoyaltyController.prototype.redeem)).toContain(AuthGuard);
   });
 });
 
@@ -98,5 +100,57 @@ describe('admin engagement controllers', () => {
     const controller = new LoyaltyController(loyalty as never);
     await expect(controller.mine({ sub: 'u-1' })).resolves.toEqual({ tier: 'BRONZE' });
     expect(loyalty.mine).toHaveBeenCalledWith('u-1');
+  });
+
+  it('delegates POST /me/loyalty/redeem to the authenticated subject with only the reward key', async () => {
+    const loyalty = {
+      redeem: jest.fn().mockResolvedValue({ redemption: { id: 'red-1', status: 'AVAILABLE' }, loyalty: {} }),
+    };
+    const controller = new LoyaltyController(loyalty as never);
+    const dto = new RedeemLoyaltyRewardDto();
+    dto.rewardKey = 'VOUCHER_1M';
+    await expect(controller.redeem({ sub: 'u-1' }, dto)).resolves.toEqual({
+      redemption: { id: 'red-1', status: 'AVAILABLE' },
+      loyalty: {},
+    });
+    expect(loyalty.redeem).toHaveBeenCalledWith('u-1', { rewardKey: 'VOUCHER_1M' });
+  });
+});
+
+describe('RedeemLoyaltyRewardDto validation', () => {
+  const pipe = new ValidationPipe({ whitelist: true, transform: true, forbidNonWhitelisted: true });
+  const transform = (payload: unknown) =>
+    pipe.transform(payload, { type: 'body', metatype: RedeemLoyaltyRewardDto });
+
+  it.each(['VOUCHER_1M', 'VOUCHER_3M', 'VOUCHER_6M'])('accepts allowlisted reward %s', async (rewardKey) => {
+    const dto = (await transform({ rewardKey })) as RedeemLoyaltyRewardDto;
+    expect(dto).toBeInstanceOf(RedeemLoyaltyRewardDto);
+    expect(dto.rewardKey).toBe(rewardKey);
+  });
+
+  it.each([
+    {},
+    { rewardKey: null },
+    { rewardKey: 1 },
+    { rewardKey: '' },
+    { rewardKey: ' VOUCHER_1M ' },
+    { rewardKey: 'voucher_1m' },
+    { rewardKey: 'VOUCHER_9M' },
+  ])('rejects invalid payload %p with LOYALTY_REWARD_INVALID', async (payload) => {
+    const error: unknown = await transform(payload).then(
+      () => null,
+      (thrown: unknown) => thrown,
+    );
+    expect(error).toBeInstanceOf(BadRequestException);
+    expect(JSON.stringify((error as BadRequestException).getResponse())).toContain('LOYALTY_REWARD_INVALID');
+  });
+
+  it('rejects extra properties such as a forged userId', async () => {
+    const error: unknown = await transform({ rewardKey: 'VOUCHER_1M', userId: 'forged' }).then(
+      () => null,
+      (thrown: unknown) => thrown,
+    );
+    expect(error).toBeInstanceOf(BadRequestException);
+    expect(JSON.stringify((error as BadRequestException).getResponse())).toContain('userId');
   });
 });

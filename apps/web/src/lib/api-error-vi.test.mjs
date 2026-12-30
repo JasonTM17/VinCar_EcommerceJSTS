@@ -60,6 +60,27 @@ test("the stable payment-unavailable code maps to actionable Vietnamese with zer
   assertNoServerWordsLeaked(output, serverMessage);
 });
 
+test("loyalty and chat-lead machine codes map to controlled Vietnamese copy", () => {
+  const cases = new Map([
+    ["LOYALTY_INSUFFICIENT_POINTS", "Bạn không đủ điểm để đổi quà này."],
+    ["LOYALTY_REWARD_INVALID", "Mã quà tặng không hợp lệ. Vui lòng chọn lại."],
+    ["LOYALTY_USER_NOT_FOUND", "Không tìm thấy tài khoản. Vui lòng đăng nhập lại."],
+    ["LEAD_NAME_INVALID", "Họ tên cần từ 2 đến 100 ký tự."],
+    ["LEAD_PHONE_INVALID", "Số điện thoại cần từ 8 đến 15 chữ số, chỉ gồm số và ký tự + ( ) . -."],
+    ["LEAD_EMAIL_INVALID", "Email không hợp lệ. Vui lòng kiểm tra lại."],
+    ["LEAD_MESSAGE_INVALID", "Nội dung tư vấn tối đa 1000 ký tự."],
+    ["LEAD_CONSENT_REQUIRED", "Bạn cần đồng ý để Lạc Việt EV liên hệ tư vấn."],
+    ["LEAD_MODEL_INVALID", "Mẫu xe quan tâm không hợp lệ. Vui lòng chọn lại."],
+    ["LEAD_SESSION_INVALID", "Phiên trò chuyện không hợp lệ. Vui lòng mở lại cửa sổ tư vấn."],
+    ["LEAD_NOTE_INVALID", "Ghi chú tối đa 1000 ký tự."],
+    ["CRM_COUPON_INVALID", "Mã giảm giá không hợp lệ, đã tắt, hết hạn hoặc hết lượt."],
+  ]);
+  for (const [code, expected] of cases) {
+    const err = new ApiError(400, "Bad Request", { message: `${code}: raw server wording` });
+    assert.equal(apiErrorMessageVi(err), expected, code);
+  }
+});
+
 test("5xx statuses (500/502/503) all map to the server-error line", () => {
   const expected = "Máy chủ đang tạm thời gặp sự cố. Vui lòng thử lại sau ít phút.";
   for (const status of [500, 502, 503, 599]) {

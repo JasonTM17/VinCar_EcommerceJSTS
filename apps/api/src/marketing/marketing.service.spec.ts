@@ -23,6 +23,7 @@ function coupon(overrides: Record<string, unknown> = {}) {
     perUserLimit: 1,
     status: 'ACTIVE',
     createdById: null,
+    assignedUserId: null,
     createdAt: new Date(),
     ...overrides,
   };
@@ -137,6 +138,30 @@ describe('MarketingService.validateCoupon', () => {
     const allowed = couponTx(coupon({ perUserLimit: 2 }), { total: 0, byUser: 1 });
     const result = await service.validateCoupon(allowed.tx, { code: 'SAVE10', userId: 'u1', grossAmountVnd: GROSS });
     expect(result.discountVnd).toBe(100_000n);
+  });
+
+  it('rejects a personal voucher presented by another account and allows its assigned owner', async () => {
+    const personal = coupon({
+      code: 'LOYAL-1A2B3C4D',
+      discountType: 'FIXED',
+      discountValue: 500_000n,
+      assignedUserId: 'owner-1',
+    });
+    const foreign = couponTx(personal);
+    const error: unknown = await service
+      .validateCoupon(foreign.tx, { code: 'LOYAL-1A2B3C4D', userId: 'u1', grossAmountVnd: GROSS })
+      .then(
+        () => null,
+        (thrown: unknown) => thrown,
+      );
+    expect(error).toBeInstanceOf(BadRequestException);
+    expect(JSON.stringify((error as BadRequestException).getResponse())).toContain('not available for this account');
+    expect(foreign.count).not.toHaveBeenCalled();
+
+    const owner = couponTx(personal);
+    const result = await service.validateCoupon(owner.tx, { code: 'LOYAL-1A2B3C4D', userId: 'owner-1', grossAmountVnd: GROSS });
+    expect(result.coupon).toBe(personal);
+    expect(result.discountVnd).toBe(500_000n);
   });
 });
 
@@ -549,6 +574,81 @@ describe('MarketingService.overview', () => {
     expect(prisma.marketingEvent.aggregate.mock.calls.map((call) => call[0].where)).toEqual([{ type: 'SPEND' }, { type: 'CONVERTED' }]);
     expect(overview.campaigns.totalSpendVnd).toBe('80');
     expect(overview.campaigns.attributedValueVnd).toBe('80');
+    expect(prisma.coupon.count).toHaveBeenCalledWith({
+      where: {
+        status: 'ACTIVE',
+        startsAt: { lte: expect.any(Date) },
+        endsAt: { gte: expect.any(Date) },
+        assignedUserId: null,
+      },
+    });
+  });
+});
+
+describe('MarketingService.listCoupons', () => {
+  it('marks personal vouchers and never exposes the assigned user id', async () => {
+    const started = new Date(Date.now() - 1_000);
+    const ended = new Date(Date.now() + 1_000);
+    const findMany = jest.fn().mockResolvedValue([
+      {
+        id: 'c-public',
+        code: 'PUBLIC10',
+        name: 'Public',
+        description: null,
+        discountType: 'PERCENTAGE',
+        discountValue: 1000n,
+        maxDiscountVnd: null,
+        minOrderVnd: 0n,
+        startsAt: started,
+        endsAt: ended,
+        usageLimit: null,
+        perUserLimit: 1,
+        status: 'ACTIVE',
+        createdById: 'admin-1',
+        assignedUserId: null,
+        createdAt: started,
+        _count: { redemptions: 2 },
+      },
+      {
+        id: 'c-personal',
+        code: 'LOYAL-1A2B3C4D',
+        name: 'Voucher 1 triệu',
+        description: 'Giảm trực tiếp 1.000.000đ cho đơn hàng tiếp theo; dùng một lần, không quy đổi tiền mặt.',
+        discountType: 'FIXED',
+        discountValue: 1_000_000n,
+        maxDiscountVnd: null,
+        minOrderVnd: 0n,
+        startsAt: started,
+        endsAt: ended,
+        usageLimit: 1,
+        perUserLimit: 1,
+        status: 'ACTIVE',
+        createdById: null,
+        assignedUserId: 'u-secret',
+        createdAt: ended,
+        _count: { redemptions: 0 },
+      },
+    ]);
+    const { service } = makeService({ coupon: { findMany } });
+
+    const result = await service.listCoupons();
+    expect(result).toEqual([
+      expect.objectContaining({ id: 'c-public', assigned: false, _count: { redemptions: 2 } }),
+      expect.objectContaining({ id: 'c-personal', assigned: true, _count: { redemptions: 0 } }),
+    ]);
+    expect(result[0]).not.toHaveProperty('assignedUserId');
+    expect(result[1]).not.toHaveProperty('assignedUserId');
+    expect(JSON.stringify(result, (_key, value) => (typeof value === 'bigint' ? value.toString() : value))).not.toContain('u-secret');
+    expect(findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        orderBy: { createdAt: 'desc' },
+        take: 200,
+        select: expect.objectContaining({
+          assignedUserId: true,
+          _count: { select: { redemptions: true } },
+        }),
+      }),
+    );
   });
 });
 
@@ -602,6 +702,34 @@ describe('MarketingService.previewCoupon', () => {
   it('rejects an unknown quote', async () => {
     const { service } = makeService(prismaFor(null));
     await expect(service.previewCoupon('u1', { code: 'SAVE10', quoteId: 'q-404' })).rejects.toThrow(NotFoundException);
+  });
+
+  it('rejects another account personal voucher and allows the owner to preview it', async () => {
+    const personal = coupon({
+      code: 'LOYAL-1A2B3C4D',
+      discountType: 'FIXED',
+      discountValue: 500_000n,
+      assignedUserId: 'owner-1',
+    });
+    const { service: foreign } = makeService(prismaFor(quote(), personal));
+    const error: unknown = await foreign.previewCoupon('u1', { code: 'LOYAL-1A2B3C4D', quoteId: 'q-1' }).then(
+      () => null,
+      (thrown: unknown) => thrown,
+    );
+    expect(error).toBeInstanceOf(BadRequestException);
+    expect(JSON.stringify((error as BadRequestException).getResponse())).toContain('not available for this account');
+
+    const { service: owner } = makeService(prismaFor(quote({ userId: 'owner-1' }), personal));
+    const result = await owner.previewCoupon('owner-1', { code: 'LOYAL-1A2B3C4D', quoteId: 'q-1' });
+    expect(result).toEqual({
+      code: 'LOYAL-1A2B3C4D',
+      name: 'Save 10%',
+      discountType: 'FIXED',
+      discountValueVnd: '500000',
+      discountVnd: '500000',
+      grossAmountVnd: '1000000',
+      netAmountVnd: '500000',
+    });
   });
 });
 
@@ -750,9 +878,12 @@ describe('MarketingService.campaignStats', () => {
     expect(stats.roas).toBe(2.5);
     expect(stats.couponRedemptions).toBe(3);
     expect(stats.couponDiscountVnd).toBe('150000');
-    // Redemptions attribute through the order's campaignCode, not a coupon FK.
+    // Redemptions attribute through the order's campaignCode, not a coupon FK;
+    // personal loyalty vouchers are excluded from marketing ROI.
     expect(prisma.couponRedemption.aggregate).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { order: { campaignCode: 'LAUNCH' } } }),
+      expect.objectContaining({
+        where: { order: { campaignCode: 'LAUNCH' }, coupon: { assignedUserId: null } },
+      }),
     );
   });
 

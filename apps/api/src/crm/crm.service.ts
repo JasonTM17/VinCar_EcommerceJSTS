@@ -1,6 +1,13 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { AuditService } from '../audit/audit.service';
-import { maskEmail } from '../customer-insights/customer-insights.service';
+import {
+  maskEmail,
+  rfmFrequencyScore,
+  rfmRecencyScore,
+  rfmSegment,
+  SEGMENT_LABELS_VI,
+  type CustomerSegment,
+} from '../customer-insights/customer-insights.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { CRM_COUPON_CODE_PATTERN } from './crm.dto';
@@ -43,6 +50,17 @@ export interface OpportunityQuery {
   days: number;
 }
 
+export interface SuggestedCoupon {
+  code: string;
+  name: string;
+  discountType: string;
+  discountValueVnd: string;
+  minOrderVnd: string;
+  maxDiscountVnd: string | null;
+  endsAt: string;
+  reason: string;
+}
+
 export interface OpportunityRow {
   id: string;
   type: OpportunityType;
@@ -61,6 +79,9 @@ export interface OpportunityRow {
   bookingDate: string | null;
   expiresAt: string | null;
   lastOrderAt: string | null;
+  rfmSegment: CustomerSegment;
+  rfmLabel: string;
+  suggestedCoupon: SuggestedCoupon | null;
 }
 
 export interface OpportunitiesResponse {
@@ -98,9 +119,29 @@ export interface SendOfferResult {
   couponCode: string | null;
 }
 
-interface OpportunityDraft extends OpportunityRow {
+type OpportunityDraft = Omit<OpportunityRow, 'rfmSegment' | 'rfmLabel' | 'suggestedCoupon'> & {
   sortValue: bigint;
   sortAt: number;
+};
+
+export interface SuggestedCouponCandidate {
+  code: string;
+  name: string;
+  discountType: string;
+  discountValueVnd: string;
+  minOrderVnd: string;
+  maxDiscountVnd: string | null;
+  endsAt: Date;
+}
+
+interface SuggestionCandidateInternal extends SuggestedCouponCandidate {
+  id: string;
+  perUserLimit: number;
+}
+
+interface SuggestionContext {
+  candidates: SuggestionCandidateInternal[];
+  perUserByCoupon: Map<string, Map<string, number>>;
 }
 
 interface QuoteRow {
@@ -124,6 +165,7 @@ interface TestDriveRow {
 interface OrderGroupRow {
   userId: string;
   _sum?: { amountVnd?: bigint | number | string | null } | null;
+  _count?: { _all?: number | bigint | string | null } | null;
   _max?: { createdAt?: Date | string | null } | null;
 }
 
@@ -143,6 +185,10 @@ interface CouponRow {
   maxDiscountVnd: bigint | number | string | null;
   endsAt: Date | string;
   usageLimit: number | null;
+  perUserLimit?: number | null;
+  assignedUserId?: string | null;
+  status?: string;
+  startsAt?: Date | string;
 }
 
 interface OfferCouponRow {
@@ -154,6 +200,7 @@ interface OfferCouponRow {
   endsAt: Date | string;
   usageLimit: number | null;
   perUserLimit: number;
+  assignedUserId?: string | null;
 }
 
 const OPPORTUNITY_PRIORITY: Record<OpportunityType, number> = {
@@ -176,6 +223,13 @@ function toBigInt(value: unknown): bigint {
   if (typeof value === 'number' && Number.isFinite(value)) return BigInt(Math.trunc(value));
   if (typeof value === 'string' && /^-?\d+$/.test(value.trim())) return BigInt(value.trim());
   return 0n;
+}
+
+function toCount(value: unknown): number {
+  if (typeof value === 'bigint') return value > 0n ? Number(value) : 0;
+  if (typeof value === 'number' && Number.isFinite(value)) return Math.max(0, Math.trunc(value));
+  if (typeof value === 'string' && /^\d+$/.test(value.trim())) return Number(value.trim());
+  return 0;
 }
 
 function cleanName(value: unknown): string {
@@ -252,7 +306,115 @@ function compareOpportunities(left: OpportunityDraft, right: OpportunityDraft): 
   return 0;
 }
 
-function toPublicOpportunity(row: OpportunityDraft): OpportunityRow {
+function compareCodeAsc(left: string, right: string): number {
+  if (left < right) return -1;
+  if (left > right) return 1;
+  return 0;
+}
+
+function compareEndsAtAsc(left: SuggestedCouponCandidate, right: SuggestedCouponCandidate): number {
+  const diff = left.endsAt.getTime() - right.endsAt.getTime();
+  if (diff !== 0) return diff < 0 ? -1 : 1;
+  return 0;
+}
+
+function compareDiscountDesc(left: SuggestedCouponCandidate, right: SuggestedCouponCandidate): number {
+  const leftValue = toBigInt(left.discountValueVnd);
+  const rightValue = toBigInt(right.discountValueVnd);
+  if (leftValue === rightValue) return 0;
+  return leftValue > rightValue ? -1 : 1;
+}
+
+function compareMinOrderAsc(left: SuggestedCouponCandidate, right: SuggestedCouponCandidate): number {
+  const leftValue = toBigInt(left.minOrderVnd);
+  const rightValue = toBigInt(right.minOrderVnd);
+  if (leftValue === rightValue) return 0;
+  return leftValue < rightValue ? -1 : 1;
+}
+
+function suggestionReason(segment: CustomerSegment): string {
+  switch (segment) {
+    case 'CHAMPIONS':
+      return 'Khách hàng vàng — ưu đãi giữ chân cao cấp';
+    case 'LOYAL':
+      return 'Khách trung thành — ưu đãi giữ chân ưu tiên';
+    case 'AT_RISK':
+    case 'HIBERNATING':
+      return 'Khách có nguy cơ rời bỏ — ưu tiên ưu đãi mạnh nhất';
+    default:
+      return 'Khách mới/tiềm năng — mã dễ áp dụng nhất';
+  }
+}
+
+/**
+ * Deterministic advisory coupon suggestion for a customer's RFM segment.
+ * Pure function: callers pass already-eligible coupons (active, public,
+ * within validity window, global limit available, per-user limit available).
+ */
+export function pickSuggestedCoupon(
+  segment: CustomerSegment,
+  candidates: readonly SuggestedCouponCandidate[],
+): SuggestedCoupon | null {
+  if (!Array.isArray(candidates) || candidates.length === 0) return null;
+  const pool = candidates.filter(
+    (candidate) =>
+      candidate &&
+      typeof candidate.code === 'string' &&
+      candidate.code.length > 0 &&
+      candidate.endsAt instanceof Date &&
+      Number.isFinite(candidate.endsAt.getTime()),
+  );
+  if (pool.length === 0) return null;
+
+  let best: SuggestedCouponCandidate;
+  if (segment === 'CHAMPIONS' || segment === 'LOYAL') {
+    const typeRank = (type: string) => (type === 'PERCENTAGE' ? 0 : type === 'FIXED' ? 1 : 2);
+    pool.sort(
+      (left, right) =>
+        typeRank(left.discountType) - typeRank(right.discountType) ||
+        compareDiscountDesc(left, right) ||
+        compareEndsAtAsc(left, right) ||
+        compareCodeAsc(left.code, right.code),
+    );
+    best = pool[0];
+  } else if (segment === 'AT_RISK' || segment === 'HIBERNATING') {
+    const typeRank = (type: string) => (type === 'FIXED' ? 0 : type === 'PERCENTAGE' ? 1 : 2);
+    pool.sort(
+      (left, right) =>
+        typeRank(left.discountType) - typeRank(right.discountType) ||
+        compareDiscountDesc(left, right) ||
+        compareEndsAtAsc(left, right) ||
+        compareCodeAsc(left.code, right.code),
+    );
+    best = pool[0];
+  } else {
+    pool.sort(
+      (left, right) =>
+        compareMinOrderAsc(left, right) ||
+        compareEndsAtAsc(left, right) ||
+        compareDiscountDesc(left, right) ||
+        compareCodeAsc(left.code, right.code),
+    );
+    best = pool[0];
+  }
+
+  return {
+    code: best.code,
+    name: best.name,
+    discountType: best.discountType,
+    discountValueVnd: best.discountValueVnd,
+    minOrderVnd: best.minOrderVnd,
+    maxDiscountVnd: best.maxDiscountVnd,
+    endsAt: best.endsAt.toISOString(),
+    reason: suggestionReason(segment),
+  };
+}
+
+function toPublicOpportunity(
+  row: OpportunityDraft,
+  rfmSegment: CustomerSegment,
+  suggestedCoupon: SuggestedCoupon | null,
+): OpportunityRow {
   return {
     id: row.id,
     type: row.type,
@@ -270,6 +432,9 @@ function toPublicOpportunity(row: OpportunityDraft): OpportunityRow {
     bookingDate: row.bookingDate,
     expiresAt: row.expiresAt,
     lastOrderAt: row.lastOrderAt,
+    rfmSegment,
+    rfmLabel: SEGMENT_LABELS_VI[rfmSegment],
+    suggestedCoupon,
   };
 }
 
@@ -328,7 +493,29 @@ export class CrmService {
       if (deduped.length >= query.limit) break;
     }
 
-    const data = deduped.map(toPublicOpportunity);
+    const customerIds = [
+      ...new Set(
+        deduped
+          .map((row) => row.customerId)
+          .filter((id): id is string => typeof id === 'string' && id.length > 0),
+      ),
+    ].sort();
+    const [segmentByCustomer, suggestionContext] =
+      customerIds.length > 0
+        ? await Promise.all([
+            this.loadCustomerSegments(customerIds, now),
+            this.loadSuggestionContext(customerIds, now),
+          ])
+        : [new Map<string, CustomerSegment>(), { candidates: [], perUserByCoupon: new Map() } as SuggestionContext];
+
+    const data: OpportunityRow[] = deduped.map((draft) => {
+      const rfmSegment = segmentByCustomer.get(draft.customerId) ?? 'NO_ORDERS';
+      const eligible = suggestionContext.candidates.filter((candidate) => {
+        const used = suggestionContext.perUserByCoupon.get(candidate.id)?.get(draft.customerId) ?? 0;
+        return used < candidate.perUserLimit;
+      });
+      return toPublicOpportunity(draft, rfmSegment, pickSuggestedCoupon(rfmSegment, eligible));
+    });
     const byType: Record<OpportunityType, number> = {
       QUOTE_EXPIRING: 0,
       TEST_DRIVE_FOLLOW_UP: 0,
@@ -336,6 +523,148 @@ export class CrmService {
     };
     for (const row of data) byType[row.type] += 1;
     return { summary: { total: data.length, byType }, data };
+  }
+
+  /** All-time RFM segment per customer using one bounded grouped order query. */
+  private async loadCustomerSegments(customerIds: string[], now: Date): Promise<Map<string, CustomerSegment>> {
+    const segments = new Map<string, CustomerSegment>();
+    const ids = [...new Set(customerIds.filter((id) => typeof id === 'string' && id.length > 0))].sort();
+    if (ids.length === 0) return segments;
+    const idSet = new Set(ids);
+    const groups = (await this.prisma.order.groupBy({
+      by: ['userId'],
+      where: { userId: { in: ids }, status: { not: 'CANCELLED' }, createdAt: { lte: now } },
+      _count: { _all: true },
+      _max: { createdAt: true },
+      orderBy: { userId: 'asc' },
+      take: ids.length,
+    })) as unknown as OrderGroupRow[];
+    for (const group of groups) {
+      if (!group || typeof group.userId !== 'string' || !idSet.has(group.userId)) continue;
+      const count = toCount(group._count?._all);
+      const lastOrderAt = count > 0 ? toDate(group._max?.createdAt) : null;
+      if (count <= 0 || !lastOrderAt) {
+        segments.set(group.userId, 'NO_ORDERS');
+        continue;
+      }
+      const daysSinceLastOrder = Math.max(0, Math.floor((now.getTime() - lastOrderAt.getTime()) / MS_PER_DAY));
+      const r = rfmRecencyScore(daysSinceLastOrder);
+      const f = rfmFrequencyScore(count);
+      segments.set(group.userId, rfmSegment(r, f));
+    }
+    return segments;
+  }
+
+  /**
+   * Loads active public coupons once plus bounded global and per-customer
+   * redemption counts. No per-row queries are issued.
+   */
+  private async loadSuggestionContext(customerIds: string[], now: Date): Promise<SuggestionContext> {
+    const userIds = [...new Set(customerIds.filter((id) => typeof id === 'string' && id.length > 0))].sort();
+    const rows = (await this.prisma.coupon.findMany({
+      where: {
+        status: 'ACTIVE',
+        assignedUserId: null,
+        startsAt: { lte: now },
+        endsAt: { gte: now },
+      },
+      select: {
+        id: true,
+        code: true,
+        name: true,
+        discountType: true,
+        discountValue: true,
+        minOrderVnd: true,
+        maxDiscountVnd: true,
+        startsAt: true,
+        endsAt: true,
+        usageLimit: true,
+        perUserLimit: true,
+        status: true,
+        assignedUserId: true,
+      },
+      orderBy: [{ endsAt: 'asc' }, { code: 'asc' }],
+      take: CRM_COUPON_LIST_LIMIT,
+    })) as unknown as CouponRow[];
+    const couponIds = [
+      ...new Set(
+        rows
+          .map((row) => row.id)
+          .filter((id): id is string => typeof id === 'string' && id.length > 0),
+      ),
+    ];
+    const globalUsage = new Map<string, number>();
+    const perUserByCoupon = new Map<string, Map<string, number>>();
+    if (couponIds.length > 0) {
+      const [globalGroups, perUserGroups] = await Promise.all([
+        this.prisma.couponRedemption.groupBy({
+          by: ['couponId'],
+          where: { couponId: { in: couponIds } },
+          _count: { _all: true },
+        }),
+        userIds.length > 0
+          ? this.prisma.couponRedemption.groupBy({
+              by: ['couponId', 'userId'],
+              where: { couponId: { in: couponIds }, userId: { in: userIds } },
+              _count: { _all: true },
+              orderBy: [{ couponId: 'asc' }, { userId: 'asc' }],
+              take: couponIds.length * userIds.length,
+            })
+          : Promise.resolve([]),
+      ]);
+      for (const group of (globalGroups ?? []) as unknown as Array<{ couponId: string; _count?: { _all?: number } }>) {
+        if (typeof group?.couponId === 'string') globalUsage.set(group.couponId, Number(group._count?._all ?? 0));
+      }
+      for (const group of (perUserGroups ?? []) as unknown as Array<{
+        couponId: string;
+        userId: string;
+        _count?: { _all?: number };
+      }>) {
+        if (typeof group?.couponId !== 'string' || typeof group?.userId !== 'string') continue;
+        let byUser = perUserByCoupon.get(group.couponId);
+        if (!byUser) {
+          byUser = new Map<string, number>();
+          perUserByCoupon.set(group.couponId, byUser);
+        }
+        byUser.set(group.userId, Number(group._count?._all ?? 0));
+      }
+    }
+
+    const candidates: SuggestionCandidateInternal[] = [];
+    for (const row of rows) {
+      if (!row || typeof row.id !== 'string' || typeof row.code !== 'string') continue;
+      if (row.status !== 'ACTIVE') continue;
+      if (row.assignedUserId !== null && row.assignedUserId !== undefined) continue;
+      const startsAt = toDate(row.startsAt);
+      const endsAt = toDate(row.endsAt);
+      if (!startsAt || !endsAt || startsAt > now || endsAt < now) continue;
+      if (
+        row.usageLimit !== null &&
+        row.usageLimit !== undefined &&
+        (globalUsage.get(row.id) ?? 0) >= row.usageLimit
+      ) {
+        continue;
+      }
+      const perUserLimit =
+        typeof row.perUserLimit === 'number' && Number.isFinite(row.perUserLimit) && row.perUserLimit > 0
+          ? Math.trunc(row.perUserLimit)
+          : 1;
+      candidates.push({
+        id: row.id,
+        code: row.code,
+        name: row.name,
+        discountType: row.discountType,
+        discountValueVnd: toBigInt(row.discountValue).toString(),
+        minOrderVnd: toBigInt(row.minOrderVnd).toString(),
+        maxDiscountVnd:
+          row.maxDiscountVnd === null || row.maxDiscountVnd === undefined
+            ? null
+            : toBigInt(row.maxDiscountVnd).toString(),
+        endsAt,
+        perUserLimit,
+      });
+    }
+    return { candidates, perUserByCoupon };
   }
 
   private async loadQuoteOpportunities(take: number, now: Date): Promise<OpportunityDraft[]> {
@@ -546,6 +875,7 @@ export class CrmService {
     const rows = (await this.prisma.coupon.findMany({
       where: {
         status: 'ACTIVE',
+        assignedUserId: null,
         startsAt: { lte: now },
         endsAt: { gte: now },
       },
@@ -642,6 +972,7 @@ export class CrmService {
           endsAt: true,
           usageLimit: true,
           perUserLimit: true,
+          assignedUserId: true,
         } as const;
         let found = (await tx.coupon.findUnique({
           where: { code: couponCode },
@@ -654,6 +985,9 @@ export class CrmService {
           })) as OfferCouponRow | null;
         }
         if (!found || found.status !== 'ACTIVE') throw new BadRequestException(CRM_ERRORS.couponInvalid);
+        // Personal vouchers are owned by one customer and must never be sent
+        // through the admin offer flow, even to their assigned owner.
+        if (found.assignedUserId) throw new BadRequestException(CRM_ERRORS.couponInvalid);
         const startsAt = toDate(found.startsAt);
         const endsAt = toDate(found.endsAt);
         if (!startsAt || !endsAt || startsAt > now || endsAt < now) {

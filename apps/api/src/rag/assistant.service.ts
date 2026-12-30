@@ -164,7 +164,9 @@ export class AssistantService {
         orderBy: { slug: 'asc' },
       }),
       this.prisma.refund.count({ where: { status: 'REQUESTED' } }),
-      this.prisma.coupon.count({ where: { status: 'ACTIVE', startsAt: { lte: new Date() }, endsAt: { gte: new Date() } } }),
+      this.prisma.coupon.count({
+        where: { status: 'ACTIVE', assignedUserId: null, startsAt: { lte: new Date() }, endsAt: { gte: new Date() } },
+      }),
       this.prisma.marketingCampaign.count({ where: { status: 'RUNNING' } }),
       // Server-side sums per type: the windowed totals below only ever summed
       // valueVnd by type, so scanning every row of the 30-day window was pure
@@ -287,7 +289,11 @@ export class AssistantService {
         GROUP BY 1, 2
         ORDER BY 1 NULLS LAST, 2 ASC
       `)(),
-      (async () => this.prisma.couponRedemption.aggregate({ where: { createdAt: { gte: since } }, _sum: { discountVnd: true } }))(),
+      (async () =>
+        this.prisma.couponRedemption.aggregate({
+          where: { createdAt: { gte: since }, coupon: { assignedUserId: null } },
+          _sum: { discountVnd: true },
+        }))(),
     ]);
 
     const previousTotals = this.settleBranch(previousTotalsResult, 'previousTotals', {

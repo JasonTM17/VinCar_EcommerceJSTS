@@ -124,7 +124,7 @@ test("customer loyalty panel renders tier, next-tier progressbar, stats, benefit
   assert.match(panelSource, /export type LoyaltyTier = "BRONZE" \| "SILVER" \| "GOLD" \| "PLATINUM";/);
   assert.match(panelSource, /tierLabelOf\(loyalty\.tier, loyalty\.tierLabel\)/);
   assert.match(panelSource, /tierLabelOf\(nextTier\.tier, nextTier\.tierLabel\)/);
-  assert.match(panelSource, /loyaltyProgressPercent\(points, requiredPoints\)/);
+  assert.match(panelSource, /loyaltyProgressPercent\(lifetimePoints, requiredPoints\)/);
   assert.match(panelSource, /nextTier\?\.requiredPoints/);
   assert.match(panelSource, /nextTier\.remainingPoints/);
   assert.match(panelSource, /role="progressbar"/);
@@ -177,4 +177,205 @@ test("/me integrates LoyaltyPanel with token and preserves existing tabs, loader
   assert.match(meSource, /id=\{`me-panel-\$\{activeTab\}`\}/);
   assert.match(meSource, /Đặc quyền Thành viên/);
   assert.match(meSource, /activeTab === "club"/);
+});
+
+test("customer loyalty panel displays available points and tracks tier progress by lifetime points", () => {
+  assert.match(panelSource, /lifetimePoints\?: number;/);
+  assert.match(panelSource, /redeemedPoints\?: number;/);
+  assert.match(panelSource, /rewards\?: LoyaltyReward\[\] \| null;/);
+  assert.match(panelSource, /redemptions\?: LoyaltyRedemption\[\] \| null;/);
+  assert.match(
+    panelSource,
+    /export interface LoyaltyReward \{[\s\S]*?key: string;[\s\S]*?label: string;[\s\S]*?description: string;[\s\S]*?pointsCost: number;[\s\S]*?discountVnd: string;[\s\S]*?expiresInDays: number;[\s\S]*?canRedeem: boolean;[\s\S]*?\}/,
+  );
+  assert.match(
+    panelSource,
+    /export interface LoyaltyRedemption \{[\s\S]*?id: string;[\s\S]*?rewardKey: string;[\s\S]*?rewardLabel: string;[\s\S]*?pointsCost: number;[\s\S]*?discountVnd: string;[\s\S]*?couponCode: string \| null;[\s\S]*?expiresAt: string \| null;[\s\S]*?status: LoyaltyRedemptionStatus;[\s\S]*?createdAt: string;[\s\S]*?\}/,
+  );
+  assert.match(panelSource, /export type LoyaltyRedemptionStatus = "AVAILABLE" \| "USED" \| "EXPIRED";/);
+  assert.match(panelSource, /export interface LoyaltyRedeemResponse \{[\s\S]*?redemption: LoyaltyRedemption;[\s\S]*?loyalty: CustomerLoyalty;[\s\S]*?\}/);
+  assert.match(panelSource, /const points = safeCount\(loyalty\.points\);/);
+  assert.match(panelSource, /const lifetimePoints = safeCount\(loyalty\.lifetimePoints \?\? loyalty\.points\);/);
+  assert.match(panelSource, /const redeemedPoints = safeCount\(loyalty\.redeemedPoints\);/);
+  assert.match(panelSource, /Điểm khả dụng/);
+  assert.match(panelSource, /loyaltyProgressPercent\(lifetimePoints, requiredPoints\)/);
+  assert.match(panelSource, /\{lifetimePoints\.toLocaleString\("vi-VN"\)\} \/ \{requiredPoints\.toLocaleString\("vi-VN"\)\} điểm/);
+  assert.match(panelSource, /const remainingPoints = Math\.max\([\s\S]*?requiredPoints - lifetimePoints/);
+  assert.match(panelSource, /lifetimePoints > 0/);
+  assert.match(panelSource, /redeemedPoints > 0/);
+  assert.match(panelSource, /Tổng điểm tích lũy/);
+  assert.match(panelSource, /Điểm đã dùng/);
+});
+
+test("customer loyalty panel lists rewards with disabled handling and renders optional sections defensively", () => {
+  assert.match(panelSource, /const rewards = Array\.isArray\(loyalty\.rewards\)/);
+  assert.match(panelSource, /const redemptions = Array\.isArray\(loyalty\.redemptions\)/);
+  assert.match(panelSource, /Đổi voucher bằng điểm/);
+  assert.match(panelSource, /reward\.label/);
+  assert.match(panelSource, /reward\.description/);
+  assert.match(panelSource, /formatVND\(reward\.discountVnd\)/);
+  assert.match(panelSource, /reward\.pointsCost/);
+  assert.match(panelSource, /const rewardCanRedeem = reward\.canRedeem === true;/);
+  assert.match(panelSource, /const rewardDisabled = !rewardCanRedeem \|\| points < rewardPointsCost \|\| redeemBusy;/);
+  assert.match(panelSource, /disabled=\{rewardDisabled\}/);
+  assert.match(panelSource, /onClick=\{\(\) => openRedeemDialog\(reward\)\}/);
+  assert.match(panelSource, /Đổi voucher/);
+  assert.match(panelSource, /Hiện chưa có voucher để đổi\./);
+  assert.match(panelSource, /\{rewards \? \(/);
+  assert.match(panelSource, /\{redemptions \? \(/);
+});
+
+test("redeem dialog is accessible, shows remaining points and honest voucher terms without native dialogs", () => {
+  assert.match(panelSource, /function RedeemConfirmDialog\(/);
+  assert.match(panelSource, /role="dialog"/);
+  assert.match(panelSource, /aria-modal="true"/);
+  assert.match(panelSource, /aria-labelledby=\{titleId\}/);
+  assert.match(panelSource, /aria-describedby=\{descriptionId\}/);
+  assert.match(panelSource, /tabIndex=\{-1\}/);
+  assert.match(panelSource, /event\.key === "Escape" && !busy/);
+  assert.match(panelSource, /document\.addEventListener\("keydown", onEscape\)/);
+  assert.match(panelSource, /document\.removeEventListener\("keydown", onEscape\)/);
+  assert.match(panelSource, /triggerRef\.current = document\.activeElement/);
+  assert.match(panelSource, /if \(trigger && trigger\.isConnected\) trigger\.focus\(\)/);
+  assert.match(panelSource, /data-autofocus/);
+  assert.match(panelSource, /event\.key !== "Tab"/);
+  assert.match(panelSource, /DIALOG_FOCUSABLE_SELECTOR/);
+  assert.match(panelSource, /event\.target === event\.currentTarget && !busy/);
+  assert.match(panelSource, /const remainingAfter = Math\.max\(0, availablePoints - rewardCost\);/);
+  assert.match(panelSource, /Điểm còn lại sau khi đổi/);
+  assert.match(panelSource, /Điểm khả dụng/);
+  assert.match(panelSource, /Voucher dùng một lần, gắn với tài khoản này và có hạn sử dụng/);
+  assert.match(panelSource, /Xác nhận đổi voucher/);
+  assert.match(panelSource, /Hủy/);
+  assert.match(panelSource, /Xác nhận đổi/);
+  assert.match(panelSource, /aria-disabled=\{busy\}/);
+  assert.match(panelSource, /aria-busy=\{busy\}/);
+  assert.match(panelSource, /Đang đổi\.\.\./);
+  assert.doesNotMatch(panelSource, /(?<!aria-)disabled=\{busy\}/);
+  assert.doesNotMatch(panelSource, /window\.(confirm|prompt|alert)/);
+  assert.doesNotMatch(panelSource, /\b(?:window\.)?confirm\(/);
+});
+
+test("redeem dialog stacks above chat widgets and traps focus at document level while busy", () => {
+  const zIndexMatch = panelSource.match(/fixed inset-0 z-\[(\d+)\]/);
+  assert.ok(zIndexMatch, "redeem backdrop has an explicit high z-index");
+  assert.ok(Number(zIndexMatch[1]) > 70, "redeem backdrop sits above z-[70] chat widgets");
+  assert.match(panelSource, /fixed inset-0 z-\[80\]/);
+  assert.match(panelSource, /relative z-10 w-full max-w-md/);
+  assert.doesNotMatch(panelSource, /fixed inset-0 z-50/);
+
+  assert.match(panelSource, /function onTabTrap\(event: KeyboardEvent\)/);
+  assert.match(panelSource, /document\.addEventListener\("keydown", onTabTrap\)/);
+  assert.match(panelSource, /document\.removeEventListener\("keydown", onTabTrap\)/);
+  assert.match(panelSource, /if \(!panel\.contains\(active\) \|\| active === panel\)/);
+  assert.match(panelSource, /\(event\.shiftKey \? last : first\)\.focus\(\)/);
+  assert.match(panelSource, /if \(!event\.shiftKey && active === last\)/);
+
+  assert.match(panelSource, /onClick=\{\(\) => \{\s*if \(busy\) return;\s*onConfirm\(\);\s*\}\}/);
+  assert.match(panelSource, /onClick=\{\(\) => \{\s*if \(busy\) return;\s*onClose\(\);\s*\}\}/);
+  assert.match(panelSource, /if \(error\) errorRef\.current\?\.focus\(\);/);
+  assert.match(panelSource, /ref=\{errorRef\}\s*role="alert"\s*tabIndex=\{-1\}/);
+});
+
+test("redeem dialog restores focus to the success card or a focusable fallback instead of a disabled trigger", () => {
+  assert.match(panelSource, /function isFocusableTrigger\(/);
+  assert.match(panelSource, /element\.hasAttribute\("disabled"\)/);
+  assert.match(panelSource, /element\.getAttribute\("aria-disabled"\) === "true"/);
+  assert.match(panelSource, /if \(trigger && isFocusableTrigger\(trigger\)\) \{\s*trigger\.focus\(\);/);
+  assert.match(panelSource, /const successTarget = successFocusRef\?\.current;/);
+  assert.match(panelSource, /if \(successTarget && successTarget\.isConnected\) \{\s*successTarget\.focus\(\);/);
+  assert.match(panelSource, /const sectionTarget = sectionFocusRef\?\.current;/);
+  assert.match(panelSource, /if \(sectionTarget && sectionTarget\.isConnected\) \{\s*sectionTarget\.focus\(\);/);
+  assert.match(panelSource, /ref=\{successFocusRef\}\s*role="status"\s*tabIndex=\{-1\}/);
+  assert.match(panelSource, /ref=\{redemptionsSectionRef\}\s*tabIndex=\{-1\}/);
+  assert.match(panelSource, /successFocusRef=\{successFocusRef\}/);
+  assert.match(panelSource, /sectionFocusRef=\{redemptionsSectionRef\}/);
+});
+
+test("redeem requests are guarded against stale token, unmount and newer reload generations", () => {
+  assert.match(panelSource, /const tokenRef = useRef\(token\);/);
+  assert.match(panelSource, /tokenRef\.current = token;/);
+  assert.match(panelSource, /const mountedRef = useRef\(true\);/);
+  assert.match(panelSource, /const redeemGenerationRef = useRef\(0\);/);
+  assert.match(panelSource, /const requestToken = token;/);
+  assert.match(panelSource, /const requestGeneration = \+\+redeemGenerationRef\.current;/);
+  assert.match(
+    panelSource,
+    /const isCurrent = \(\) =>\s*mountedRef\.current &&\s*tokenRef\.current === requestToken &&\s*redeemGenerationRef\.current === requestGeneration;/,
+  );
+  assert.match(panelSource, /token: requestToken,/);
+  assert.match(panelSource, /if \(!isCurrent\(\)\) return;/);
+  assert.match(panelSource, /catch \(err\) \{\s*if \(!isCurrent\(\)\) return;\s*setRedeemError\(apiErrorMessageVi\(err\)\);\s*\}/);
+  assert.match(panelSource, /finally \{\s*if \(isCurrent\(\)\) setRedeemBusy\(false\);\s*\}/);
+  assert.match(panelSource, /mountedRef\.current = false;\s*redeemGenerationRef\.current \+= 1;/);
+  assert.match(
+    panelSource,
+    /useEffect\(\(\) => \{\s*tokenRef\.current = token;\s*redeemGenerationRef\.current \+= 1;\s*setSelectedReward\(null\);\s*setRedeemBusy\(false\);\s*setRedeemError\(""\);\s*setRedeemSuccess\(null\);/,
+  );
+  assert.match(panelSource, /useEffect\(\(\) => \{\s*redeemGenerationRef\.current \+= 1;\s*setSelectedReward\(null\);\s*setRedeemBusy\(false\);\s*setRedeemError\(""\);[\s\S]*?\}, \[token, reloadKey\]\);/);
+  const generationBumps = panelSource.match(/redeemGenerationRef\.current \+= 1;/g) ?? [];
+  assert.ok(generationBumps.length >= 3, "invalidate redeem on unmount, token change and reload");
+});
+
+test("redeem POST uses bearer token and { rewardKey } body, updates loyalty from the response and shows coupon success", () => {
+  assert.match(
+    panelSource,
+    /apiFetch<LoyaltyRedeemResponse>\("\/me\/loyalty\/redeem", \{\s*method: "POST",\s*token: requestToken,\s*body: JSON\.stringify\(\{ rewardKey: target\.key \}\),\s*\}\)/,
+  );
+  assert.match(panelSource, /setRedeemBusy\(true\)/);
+  assert.match(panelSource, /setRedeemBusy\(false\)/);
+  assert.match(panelSource, /if \(res && typeof res === "object" && res\.loyalty && typeof res\.loyalty === "object"\)/);
+  assert.match(panelSource, /setLoyalty\(res\.loyalty\)/);
+  assert.match(panelSource, /setReloadKey\(\(key\) => key \+ 1\)/);
+  assert.match(panelSource, /const redemption = res && typeof res === "object" \? res\.redemption : null;/);
+  assert.match(panelSource, /setRedeemSuccess\(/);
+  assert.match(panelSource, /couponCode:/);
+  assert.match(panelSource, /expiresAt:/);
+  assert.match(panelSource, /setSelectedReward\(null\)/);
+  assert.match(panelSource, /\{redeemSuccess \? \(/);
+  assert.match(panelSource, /role="status"/);
+  assert.match(panelSource, /Đã đổi voucher/);
+  assert.match(panelSource, /Mã voucher/);
+  assert.match(panelSource, /Hạn sử dụng: \{formatDateVi\(redeemSuccess\.expiresAt\)\}/);
+});
+
+test("redeem errors map through apiErrorMessageVi in an inline alert and clear stale errors", () => {
+  assert.match(panelSource, /catch \(err\) \{\s*if \(!isCurrent\(\)\) return;\s*setRedeemError\(apiErrorMessageVi\(err\)\);\s*\}/);
+  assert.match(panelSource, /role="alert"/);
+  assert.match(panelSource, /\{error \? \(/);
+  assert.match(panelSource, /setRedeemError\(""\)/);
+  assert.match(panelSource, /setRedeemError\(apiErrorMessageVi\(err\)\)/);
+  assert.match(panelSource, /openRedeemDialog/);
+  assert.doesNotMatch(panelSource, /err\.message/);
+});
+
+test("redemption history copy button guards clipboard access and reports honest feedback", () => {
+  assert.match(panelSource, /async function copyCoupon\(id: string, code: string\)/);
+  assert.match(
+    panelSource,
+    /async function copyCoupon[\s\S]*?try \{[\s\S]*?typeof navigator === "undefined" \|\| !navigator\.clipboard\?\.writeText[\s\S]*?await navigator\.clipboard\.writeText\(code\);[\s\S]*?\} catch \{/,
+  );
+  assert.match(panelSource, /setCopyFeedback\(\{ id, ok: true \}\)/);
+  assert.match(panelSource, /setCopyFeedback\(\{ id, ok: false \}\)/);
+  assert.match(panelSource, /onClick=\{\(\) => void copyCoupon\(item\.id, couponCode\)\}/);
+  assert.match(panelSource, /Đã sao chép/);
+  assert.match(panelSource, /Không thể sao chép\. Vui lòng sao chép thủ công\./);
+  assert.match(panelSource, /aria-label=\{`Sao chép mã voucher \$\{item\.rewardLabel\}`\}/);
+});
+
+test("redemption history renders newest-first with vi-VN statuses, dates, safe wrapping and honest empty state", () => {
+  assert.match(panelSource, /\.sort\(\(a, b\) => \{/);
+  assert.match(panelSource, /new Date\(a\.createdAt\)\.getTime\(\)/);
+  assert.match(panelSource, /new Date\(b\.createdAt\)\.getTime\(\)/);
+  assert.match(panelSource, /AVAILABLE: \{[\s\S]*?label: "Có thể dùng"/);
+  assert.match(panelSource, /USED: \{[\s\S]*?label: "Đã sử dụng"/);
+  assert.match(panelSource, /EXPIRED: \{[\s\S]*?label: "Hết hạn"/);
+  assert.match(panelSource, /Bạn chưa đổi voucher nào\./);
+  assert.match(panelSource, /function formatDateVi\(/);
+  assert.match(panelSource, /date\.toLocaleDateString\("vi-VN"\)/);
+  assert.match(panelSource, /formatVND\(item\.discountVnd\)/);
+  assert.match(panelSource, /item\.rewardLabel/);
+  assert.match(panelSource, /Hạn sử dụng: \{expiresLabel\}/);
+  assert.match(panelSource, /break-all/);
+  assert.match(panelSource, /Lịch sử đổi voucher/);
 });

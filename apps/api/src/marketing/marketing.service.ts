@@ -193,6 +193,10 @@ export class MarketingService {
     if (coupon.status !== 'ACTIVE') throw new BadRequestException(`Coupon "${coupon.code}" is disabled`);
     const now = new Date();
     if (coupon.startsAt > now || coupon.endsAt < now) throw new BadRequestException(`Coupon "${coupon.code}" is not within its validity window`);
+    // Personal vouchers (e.g. loyalty rewards) are bound to their assigned account.
+    if (coupon.assignedUserId && coupon.assignedUserId !== input.userId) {
+      throw new BadRequestException(`Coupon "${coupon.code}" is not available for this account`);
+    }
     if (input.grossAmountVnd < coupon.minOrderVnd) {
       throw new BadRequestException(`Coupon "${coupon.code}" requires a minimum order of ${coupon.minOrderVnd.toString()} VND`);
     }
@@ -384,12 +388,36 @@ export class MarketingService {
 
   // ---------- Admin: coupons ----------
 
-  listCoupons() {
-    return this.prisma.coupon.findMany({
-      include: { _count: { select: { redemptions: true } } },
+  async listCoupons() {
+    const coupons = await this.prisma.coupon.findMany({
+      select: {
+        id: true,
+        code: true,
+        name: true,
+        description: true,
+        discountType: true,
+        discountValue: true,
+        maxDiscountVnd: true,
+        minOrderVnd: true,
+        startsAt: true,
+        endsAt: true,
+        usageLimit: true,
+        perUserLimit: true,
+        status: true,
+        createdById: true,
+        assignedUserId: true,
+        createdAt: true,
+        _count: { select: { redemptions: true } },
+      },
       orderBy: { createdAt: 'desc' },
       take: 200,
     });
+    // Personal vouchers stay visible to admins but are marked and never expose
+    // the owning customer's id; public coupon stats/listings exclude them.
+    return coupons.map(({ assignedUserId, ...coupon }) => ({
+      ...coupon,
+      assigned: assignedUserId !== null,
+    }));
   }
 
   async createCoupon(dto: CreateCouponDto, createdById?: string) {
@@ -499,6 +527,7 @@ export class MarketingService {
         COALESCE(SUM(cr."discountVnd"), 0)::bigint AS "discountVnd"
       FROM "CouponRedemption" cr
       JOIN "Order" o ON o."id" = cr."orderId"
+      JOIN "Coupon" c ON c."id" = cr."couponId" AND c."assignedUserId" IS NULL
       WHERE o."campaignCode" IN (${Prisma.join(codes)})
       GROUP BY o."campaignCode"
     `;
@@ -757,8 +786,9 @@ export class MarketingService {
       }),
       this.prisma.marketingEvent.count({ where: seriesWindow }),
       // A campaign has no coupon FK: redemptions attribute through the order's campaignCode.
+      // Personal loyalty vouchers are not public campaign coupons and stay out of marketing ROI.
       this.prisma.couponRedemption.aggregate({
-        where: { order: { campaignCode: campaign.code } },
+        where: { order: { campaignCode: campaign.code }, coupon: { assignedUserId: null } },
         _count: { _all: true },
         _sum: { discountVnd: true },
       }),
@@ -935,9 +965,9 @@ export class MarketingService {
     const now = new Date();
     const [activeCoupons, totalRedemptions, redemptionTotals, runningCampaigns, spendTotals, convertedTotals, subscribers, campaigns] =
       await Promise.all([
-        this.prisma.coupon.count({ where: { status: 'ACTIVE', startsAt: { lte: now }, endsAt: { gte: now } } }),
-        this.prisma.couponRedemption.count(),
-        this.prisma.couponRedemption.aggregate({ _sum: { discountVnd: true } }),
+        this.prisma.coupon.count({ where: { status: 'ACTIVE', startsAt: { lte: now }, endsAt: { gte: now }, assignedUserId: null } }),
+        this.prisma.couponRedemption.count({ where: { coupon: { assignedUserId: null } } }),
+        this.prisma.couponRedemption.aggregate({ where: { coupon: { assignedUserId: null } }, _sum: { discountVnd: true } }),
         this.prisma.marketingCampaign.count({
           where: { status: 'RUNNING', startsAt: { lte: now }, endsAt: { gte: now } },
         }),

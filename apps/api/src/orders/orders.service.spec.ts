@@ -316,14 +316,26 @@ describe('OrdersService', () => {
     const customer = { sub: 'customer-1', role: 'CUSTOMER' };
     const allocatedOrder = { id: 'ord-1', userId: 'buyer-1', dealerId: 'dealer-1', status: 'ALLOCATED' };
 
-    type DeliveryOrder = typeof allocatedOrder | null;
+    type DeliveryOrder = {
+      id: string;
+      userId: string;
+      dealerId: string;
+      status: string;
+      quote?: { config?: unknown; snapshot?: unknown } | null;
+    };
+
+    const reviewBody =
+      'Cảm ơn bạn đã nhận xe. Hãy chia sẻ trải nghiệm của bạn để giúp khách hàng khác chọn xe phù hợp.';
 
     function arrangeDelivery(options: {
-      order?: DeliveryOrder;
+      order?: DeliveryOrder | null;
       claimCount?: number;
       userRecord?: unknown;
       unitId?: string | null;
       unitCount?: number;
+      model?: unknown;
+      trim?: unknown;
+      review?: unknown;
     } = {}) {
       const order = options.order === undefined ? allocatedOrder : options.order;
       const unitId = options.unitId === undefined ? 'unit-1' : options.unitId;
@@ -335,6 +347,9 @@ describe('OrdersService', () => {
         },
         inventoryReservation: { findUnique: jest.fn().mockResolvedValue(unitId ? { vehicleUnitId: unitId } : null) },
         vehicleUnit: { updateMany: jest.fn().mockResolvedValue({ count: options.unitCount ?? 1 }) },
+        vehicleModel: { findUnique: jest.fn().mockResolvedValue(options.model ?? null) },
+        vehicleTrim: { findUnique: jest.fn().mockResolvedValue(options.trim ?? null) },
+        vehicleReview: { findUnique: jest.fn().mockResolvedValue(options.review ?? null) },
       };
       const prisma = {
         user: { findUnique: jest.fn().mockResolvedValue(options.userRecord === undefined ? { dealerId: 'dealer-1' } : options.userRecord) },
@@ -375,7 +390,8 @@ describe('OrdersService', () => {
           note: 'Khách đã kiểm tra và nhận xe',
         },
       });
-      expect(notifications.notify).toHaveBeenCalledWith(
+      expect(notifications.notify).toHaveBeenNthCalledWith(
+        1,
         'buyer-1',
         'ORDER_DELIVERED',
         'Đã bàn giao xe',
@@ -383,7 +399,204 @@ describe('OrdersService', () => {
         '/me?tab=orders',
         tx,
       );
+      // No quote context in this fixture: the review invite still fires, using
+      // the generic profile fallback and after ORDER_DELIVERED.
+      expect(notifications.notify).toHaveBeenNthCalledWith(
+        2,
+        'buyer-1',
+        'REVIEW_INVITE',
+        'Mời bạn đánh giá trải nghiệm nhận xe',
+        reviewBody,
+        '/me?tab=reviews',
+        tx,
+      );
       expect(updated).toEqual({ id: 'ord-1', status: 'DELIVERED' });
+    });
+
+    it('sends a model-specific review invite from a published snapshot slug after ORDER_DELIVERED', async () => {
+      const order: DeliveryOrder = {
+        ...allocatedOrder,
+        quote: {
+          config: { trimId: 'trim-1' },
+          snapshot: {
+            configuration: { modelSlug: 'lv-5-suv', modelName: 'LV-5 SUV' },
+          },
+        },
+      };
+      const model = { id: 'model-1', slug: 'lv-5-suv', name: 'LV-5 SUV', status: 'PUBLISHED' };
+      const { service, tx, notifications } = arrangeDelivery({ order, model });
+
+      await service.deliver(seller, 'ord-1');
+
+      expect(tx.order.findUnique).toHaveBeenCalledWith({
+        where: { id: 'ord-1' },
+        select: {
+          id: true,
+          userId: true,
+          dealerId: true,
+          status: true,
+          quote: { select: { config: true, snapshot: true } },
+        },
+      });
+      expect(tx.vehicleModel.findUnique).toHaveBeenCalledWith({
+        where: { slug: 'lv-5-suv' },
+        select: { id: true, slug: true, name: true, status: true },
+      });
+      expect(tx.vehicleTrim.findUnique).not.toHaveBeenCalled();
+      expect(tx.vehicleReview.findUnique).toHaveBeenCalledWith({
+        where: { userId_vehicleModelId: { userId: 'buyer-1', vehicleModelId: 'model-1' } },
+        select: { id: true },
+      });
+      expect(notifications.notify.mock.calls[0]).toEqual([
+        'buyer-1',
+        'ORDER_DELIVERED',
+        'Đã bàn giao xe',
+        'Đơn hàng ord-1 đã được bàn giao thành công.',
+        '/me?tab=orders',
+        tx,
+      ]);
+      expect(notifications.notify).toHaveBeenNthCalledWith(
+        2,
+        'buyer-1',
+        'REVIEW_INVITE',
+        'Mời bạn đánh giá LV-5 SUV',
+        reviewBody,
+        '/vehicles/lv-5-suv#reviews',
+        tx,
+      );
+    });
+
+    it('resolves the model through quote trimId when the snapshot has no slug', async () => {
+      const order: DeliveryOrder = {
+        ...allocatedOrder,
+        quote: {
+          config: { trimId: 'trim-1' },
+          snapshot: { configuration: { modelName: 'LV-7 SUV' } },
+        },
+      };
+      const trim = {
+        id: 'trim-1',
+        modelId: 'model-2',
+        model: { id: 'model-2', slug: 'lv-7-suv', name: 'LV-7 SUV', status: 'PUBLISHED' },
+      };
+      const { service, tx, notifications } = arrangeDelivery({ order, trim });
+
+      await service.deliver(seller, 'ord-1');
+
+      expect(tx.vehicleModel.findUnique).not.toHaveBeenCalled();
+      expect(tx.vehicleTrim.findUnique).toHaveBeenCalledWith({
+        where: { id: 'trim-1' },
+        select: {
+          id: true,
+          modelId: true,
+          model: { select: { id: true, slug: true, name: true, status: true } },
+        },
+      });
+      expect(notifications.notify).toHaveBeenNthCalledWith(
+        2,
+        'buyer-1',
+        'REVIEW_INVITE',
+        'Mời bạn đánh giá LV-7 SUV',
+        reviewBody,
+        '/vehicles/lv-7-suv#reviews',
+        tx,
+      );
+    });
+
+    it.each([
+      ['unpublished model', {
+        order: {
+          ...allocatedOrder,
+          quote: { config: null, snapshot: { configuration: { modelSlug: 'lv-5-suv' } } },
+        },
+        model: { id: 'model-1', slug: 'lv-5-suv', name: 'LV-5 SUV', status: 'DRAFT' },
+      }],
+      ['missing model', {
+        order: {
+          ...allocatedOrder,
+          quote: { config: null, snapshot: { configuration: { modelSlug: 'missing-model' } } },
+        },
+        model: null,
+      }],
+      ['no model context', { order: allocatedOrder }],
+    ])('falls back to the generic review invite for %s', async (_label, options) => {
+      const { service, notifications, tx } = arrangeDelivery(options);
+
+      const updated = await service.deliver(seller, 'ord-1');
+
+      expect(updated).toEqual({ id: 'ord-1', status: 'DELIVERED' });
+      expect(notifications.notify).toHaveBeenNthCalledWith(
+        1,
+        'buyer-1',
+        'ORDER_DELIVERED',
+        'Đã bàn giao xe',
+        'Đơn hàng ord-1 đã được bàn giao thành công.',
+        '/me?tab=orders',
+        tx,
+      );
+      expect(notifications.notify).toHaveBeenNthCalledWith(
+        2,
+        'buyer-1',
+        'REVIEW_INVITE',
+        'Mời bạn đánh giá trải nghiệm nhận xe',
+        reviewBody,
+        '/me?tab=reviews',
+        tx,
+      );
+    });
+
+    it('skips the review invite when the customer already reviewed the resolved model', async () => {
+      const order: DeliveryOrder = {
+        ...allocatedOrder,
+        quote: {
+          config: null,
+          snapshot: { configuration: { modelSlug: 'lv-5-suv', modelName: 'LV-5 SUV' } },
+        },
+      };
+      const model = { id: 'model-1', slug: 'lv-5-suv', name: 'LV-5 SUV', status: 'PUBLISHED' };
+      const { service, notifications } = arrangeDelivery({ order, model, review: { id: 'review-1' } });
+
+      await service.deliver(seller, 'ord-1');
+
+      expect(notifications.notify).toHaveBeenCalledTimes(1);
+      expect(notifications.notify).toHaveBeenCalledWith(
+        'buyer-1',
+        'ORDER_DELIVERED',
+        'Đã bàn giao xe',
+        'Đơn hàng ord-1 đã được bàn giao thành công.',
+        '/me?tab=orders',
+        notifications.notify.mock.calls[0][5],
+      );
+      expect(notifications.notify.mock.calls.some((call) => call[1] === 'REVIEW_INVITE')).toBe(false);
+    });
+
+    it.each([
+      ['null snapshot and config', { config: null, snapshot: null }],
+      ['primitive snapshot and config', { config: 42, snapshot: 'legacy' }],
+      ['odd configuration value', { config: { trimId: { bad: true } }, snapshot: { configuration: 'nope' } }],
+      ['invalid slug and non-string name', {
+        config: [],
+        snapshot: { configuration: { modelSlug: 'Bad Slug!', modelName: 123, trimId: null } },
+      }],
+    ])('never fails delivery for a malformed quote (%s) and uses the generic invite', async (_label, quote) => {
+      const order: DeliveryOrder = { ...allocatedOrder, quote };
+      const { service, tx, notifications } = arrangeDelivery({ order });
+
+      const updated = await service.deliver(seller, 'ord-1');
+
+      expect(updated).toEqual({ id: 'ord-1', status: 'DELIVERED' });
+      expect(tx.vehicleModel.findUnique).not.toHaveBeenCalled();
+      expect(tx.vehicleTrim.findUnique).not.toHaveBeenCalled();
+      expect(tx.vehicleReview.findUnique).not.toHaveBeenCalled();
+      expect(notifications.notify).toHaveBeenNthCalledWith(
+        2,
+        'buyer-1',
+        'REVIEW_INVITE',
+        'Mời bạn đánh giá trải nghiệm nhận xe',
+        reviewBody,
+        '/me?tab=reviews',
+        tx,
+      );
     });
 
     it('refuses to deliver when the physical unit is no longer ALLOCATED, leaving no audit row', async () => {

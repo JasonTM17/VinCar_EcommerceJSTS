@@ -34,6 +34,7 @@ import { ReferralModule } from './referral/referral.module';
 import { CustomerInsightsModule } from './customer-insights/customer-insights.module';
 import { CrmModule } from './crm/crm.module';
 import { EngagementModule } from './engagement/engagement.module';
+import { LeadsModule } from './leads/leads.module';
 import { ReviewsModule } from './reviews/reviews.module';
 import { SeoModule } from './seo/seo.module';
 import { MaintenanceService } from './maintenance.service';
@@ -87,6 +88,7 @@ import { RedisThrottlerStorage } from './common/redis-throttler.storage';
     CustomerInsightsModule,
     CrmModule,
     EngagementModule,
+    LeadsModule,
     ReviewsModule,
     SeoModule,
     AdminModule,

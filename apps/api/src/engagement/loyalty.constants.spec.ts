@@ -1,7 +1,12 @@
 import {
   computeLoyaltyScore,
+  findLoyaltyReward,
   LOYALTY_BENEFITS,
+  LOYALTY_ERRORS,
+  LOYALTY_REWARD_KEYS,
+  LOYALTY_REWARDS,
   LOYALTY_TIER_LABELS,
+  loyaltyAvailablePoints,
   loyaltyPoints,
   loyaltyTierForPoints,
   netSpendVnd,
@@ -60,5 +65,60 @@ describe('loyalty scoring helpers', () => {
     expect(netSpendVnd(100n, 500n)).toBe(0n);
     expect(netSpendVnd(null, null)).toBe(0n);
     expect(netSpendVnd(undefined, undefined)).toBe(0n);
+  });
+});
+
+describe('loyalty reward catalog', () => {
+  it('exposes exactly the three voucher rewards with honest vi-VN copy', () => {
+    expect(LOYALTY_REWARDS.map((reward) => reward.key)).toEqual(['VOUCHER_1M', 'VOUCHER_3M', 'VOUCHER_6M']);
+    expect(LOYALTY_REWARD_KEYS).toEqual(['VOUCHER_1M', 'VOUCHER_3M', 'VOUCHER_6M']);
+    expect(LOYALTY_REWARDS).toEqual([
+      {
+        key: 'VOUCHER_1M',
+        label: 'Voucher 1 triệu',
+        description: 'Giảm trực tiếp 1.000.000đ cho đơn hàng tiếp theo; dùng một lần, không quy đổi tiền mặt.',
+        pointsCost: 300,
+        discountVnd: 1_000_000n,
+        expiresInDays: 30,
+      },
+      {
+        key: 'VOUCHER_3M',
+        label: 'Voucher 3 triệu',
+        description: 'Giảm trực tiếp 3.000.000đ cho đơn hàng tiếp theo; dùng một lần, không quy đổi tiền mặt.',
+        pointsCost: 800,
+        discountVnd: 3_000_000n,
+        expiresInDays: 45,
+      },
+      {
+        key: 'VOUCHER_6M',
+        label: 'Voucher 6 triệu',
+        description: 'Giảm trực tiếp 6.000.000đ cho đơn hàng tiếp theo; dùng một lần, không quy đổi tiền mặt.',
+        pointsCost: 1500,
+        discountVnd: 6_000_000n,
+        expiresInDays: 60,
+      },
+    ]);
+  });
+
+  it('looks up rewards strictly by key and rejects unknown or non-string keys', () => {
+    expect(findLoyaltyReward('VOUCHER_3M')?.discountVnd).toBe(3_000_000n);
+    expect(findLoyaltyReward('voucher_3m')).toBeUndefined();
+    expect(findLoyaltyReward('UNKNOWN')).toBeUndefined();
+    expect(findLoyaltyReward('')).toBeUndefined();
+    expect(findLoyaltyReward(null)).toBeUndefined();
+    expect(findLoyaltyReward(123 as unknown as string)).toBeUndefined();
+  });
+
+  it('exposes machine-prefixed reward and insufficient-points errors', () => {
+    expect(LOYALTY_ERRORS.rewardInvalid).toBe('LOYALTY_REWARD_INVALID: Mã quà tặng không hợp lệ.');
+    expect(LOYALTY_ERRORS.insufficientPoints).toBe('LOYALTY_INSUFFICIENT_POINTS: Bạn không đủ điểm để đổi quà này.');
+  });
+
+  it('computes available points by clamping lifetime minus redeemed to zero', () => {
+    expect(loyaltyAvailablePoints(1000, 0)).toBe(1000);
+    expect(loyaltyAvailablePoints(1000, 300)).toBe(700);
+    expect(loyaltyAvailablePoints(300, 800)).toBe(0);
+    expect(loyaltyAvailablePoints(-5, 0)).toBe(0);
+    expect(loyaltyAvailablePoints(Number.NaN, 100)).toBe(0);
   });
 });

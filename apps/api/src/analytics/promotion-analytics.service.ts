@@ -352,6 +352,7 @@ export class PromotionAnalyticsService {
         orderBy: { code: 'asc' },
       }),
       this.prisma.coupon.findMany({
+        where: { assignedUserId: null },
         select: { id: true, code: true, name: true, status: true },
         orderBy: { code: 'asc' },
       }),
@@ -364,6 +365,7 @@ export class PromotionAnalyticsService {
           COALESCE(SUM(CASE WHEN o."status" <> 'CANCELLED' THEN o."amountVnd" ELSE 0 END), 0)::bigint AS "orderGmvVnd"
         FROM "CouponRedemption" r
         JOIN "Order" o ON o."id" = r."orderId"
+        JOIN "Coupon" c ON c."id" = r."couponId" AND c."assignedUserId" IS NULL
         WHERE r."createdAt" >= ${window.from} AND r."createdAt" < ${window.to}
         GROUP BY r."couponId"
       `,

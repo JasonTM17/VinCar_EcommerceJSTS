@@ -116,6 +116,96 @@ test("opportunities screen exposes loading, empty, retry and accessible controls
   assert.doesNotMatch(source, /\boutline-none\b/);
 });
 
+test("opportunities page types and renders RFM segment and suggested coupon defensively", () => {
+  const source = sourceOf("../app/admin/opportunities/page.tsx");
+
+  assert.match(
+    source,
+    /type RfmSegment = "CHAMPIONS" \| "LOYAL" \| "NEW" \| "AT_RISK" \| "HIBERNATING" \| "PROMISING" \| "NO_ORDERS";/,
+  );
+  assert.match(source, /type SuggestedCoupon = \{[\s\S]*?code: string;[\s\S]*?reason: string;[\s\S]*?\};/);
+  assert.match(source, /rfmSegment\?: RfmSegment \| string \| null;/);
+  assert.match(source, /rfmLabel\?: string \| null;/);
+  assert.match(source, /suggestedCoupon\?: SuggestedCoupon \| null;/);
+
+  // vi-VN fallback labels mirror the backend/customers segment labels.
+  for (const [key, label] of [
+    ["CHAMPIONS", "Khách hàng vàng"],
+    ["LOYAL", "Trung thành"],
+    ["NEW", "Mới mua"],
+    ["AT_RISK", "Có nguy cơ rời bỏ"],
+    ["HIBERNATING", "Tạm ngưng"],
+    ["PROMISING", "Tiềm năng"],
+    ["NO_ORDERS", "Chưa mua hàng"],
+  ]) {
+    assert.match(source, new RegExp(`${key}: "${label}"`));
+  }
+  assert.match(source, /function rfmLabelVi\(row: Opportunity\): string \| null/);
+  assert.match(source, /if \(fromApi\) return fromApi;/);
+  assert.match(source, /RFM_LABELS\[segment as RfmSegment\] \?\? segment/);
+  assert.match(source, /<StatusDotChip status=\{rfmTone\(row\)\} label=\{segmentLabel\} \/>/);
+
+  // Row shows concise suggestion when present and an honest empty note when evaluated but absent.
+  assert.match(source, /Gợi ý: \{suggestion\.code\}/);
+  assert.match(source, /suggestion\.reason/);
+  assert.match(source, /Chưa có mã gợi ý/);
+});
+
+test("offer modal pre-selects the suggested coupon only when it exists in the loaded coupons list", () => {
+  const source = sourceOf("../app/admin/opportunities/page.tsx");
+
+  assert.match(source, /const suggestedCode = row\.suggestedCoupon\?\.code;/);
+  assert.match(
+    source,
+    /suggestedCode && coupons\.some\(\(coupon\) => coupon\.code === suggestedCode\) \? suggestedCode : NO_COUPON;/,
+  );
+  assert.match(source, /setCouponCode\(preselected\);/);
+  assert.match(source, /const offerSuggestionAvailable =[\s\S]*?coupons\.some\(\(coupon\) => coupon\.code === offerSuggestion\.code\);/);
+  assert.match(source, /\{offerSuggestion \? \(/);
+  assert.match(source, /Gợi ý theo RFM: \{offerRfmLabel \?\? "Chưa phân khúc"\}/);
+  assert.match(source, /\{offerSuggestion\.code\}/);
+  assert.match(source, /\{offerSuggestion\.name\}/);
+  assert.match(source, /\{offerSuggestion\.reason\}/);
+  assert.match(source, /Mã gợi ý không có trong danh sách mã giảm giá đang hoạt động; không tự chọn/);
+  assert.match(source, /Đã chọn sẵn mã gợi ý; có thể đổi hoặc bỏ chọn\./);
+
+  // Manual override stays available and the admin's choice is never force-reset.
+  assert.match(source, /function handleCouponChange\(value: string\) \{\s*couponTouchedRef\.current = true;\s*setCouponCode\(value\);\s*\}/);
+  assert.match(source, /onChange=\{handleCouponChange\}/);
+  assert.equal((source.match(/setCouponCode\(NO_COUPON\)/g) ?? []).length, 1);
+
+  // POST body shape remains exactly optional couponCode/message.
+  assert.match(source, /const body: \{ couponCode\?: string; message\?: string \} = \{\};/);
+  assert.match(source, /if \(couponCode !== NO_COUPON\) body\.couponCode = couponCode;/);
+});
+
+test("suggested coupon lifecycle handles opening before coupons load and never overwrites a manual choice", () => {
+  const source = sourceOf("../app/admin/opportunities/page.tsx");
+
+  assert.match(source, /const couponTouchedRef = useRef\(false\);/);
+  // Opening resets the touched flag and still pre-selects when coupons are already loaded.
+  assert.match(
+    source,
+    /function openOffer\(row: Opportunity\) \{[\s\S]*?const suggestedCode = row\.suggestedCoupon\?\.code;[\s\S]*?couponTouchedRef\.current = false;[\s\S]*?setCouponCode\(preselected\);/,
+  );
+  // Select changes mark the modal choice as manual.
+  assert.match(source, /function handleCouponChange\(value: string\) \{\s*couponTouchedRef\.current = true;\s*setCouponCode\(value\);\s*\}/);
+
+  // Settling effect runs only for the open modal and only while untouched.
+  assert.match(
+    source,
+    /useEffect\(\(\) => \{\s*if \(!offerTarget \|\| couponTouchedRef\.current\) return;\s*const suggestedCode = offerTarget\.suggestedCoupon\?\.code;\s*if \(suggestedCode && coupons\.some\(\(coupon\) => coupon\.code === suggestedCode\)\) \{\s*setCouponCode\(\(current\) => \(current === suggestedCode \? current : suggestedCode\)\);\s*return;\s*\}\s*if \(couponsLoading\) return;\s*setCouponCode\(\(current\) => \(current === NO_COUPON \? current : NO_COUPON\)\);\s*\}, \[offerTarget, coupons, couponsLoading\]\);/,
+  );
+  assert.match(source, /const couponsSettled = couponsLoaded && !couponsLoading;/);
+
+  // Suggestion box shows loading copy until settled, then honest error/unavailable copy.
+  assert.match(source, /!couponsSettled \? \(/);
+  assert.match(source, /Đang tải danh sách mã giảm giá để kiểm tra mã gợi ý…/);
+  assert.match(source, /couponsError \? \(/);
+  assert.match(source, /Chưa tải được danh sách mã giảm giá nên không tự chọn mã gợi ý/);
+  assert.match(source, /Mã gợi ý không có trong danh sách mã giảm giá đang hoạt động; không tự chọn/);
+});
+
 test("AdminShell adds all three growth-toolkit nav entries to the shared mobile/desktop nav", () => {
   const shell = sourceOf("../components/admin/AdminShell.tsx");
 

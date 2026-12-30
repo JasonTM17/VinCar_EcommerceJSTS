@@ -12,6 +12,7 @@ import {
   Lock,
   LogOut,
   Menu,
+  PhoneCall,
   Search,
   ShoppingBag,
   Target,
@@ -49,6 +50,13 @@ const ADMIN_CRM_NAV_ITEMS: AdminNavItem[] = [
     href: "/admin/loyalty",
     label: "Khách hàng thân thiết",
     icon: Award,
+    group: "Khách hàng & bán hàng",
+    roles: ["ADMIN"],
+  },
+  {
+    href: "/admin/chat-leads",
+    label: "Lead tư vấn",
+    icon: PhoneCall,
     group: "Khách hàng & bán hàng",
     roles: ["ADMIN"],
   },
@@ -104,6 +112,7 @@ const NAV_SEARCH_ALIASES: Record<string, string> = {
   "/admin/opportunities": "crm co hoi chuyen doi co hoi ban hang báo giá lái thử ưu đãi",
   "/admin/waitlist": "waitlist danh sach cho khach dang ky nhan xe",
   "/admin/loyalty": "loyalty khach hang than thiet diem thuong hang",
+  "/admin/chat-leads": "chat lead lead tu van khach de lai so dien thoai goi lai lien he",
 };
 
 function navSearchText(item: AdminNavItem): string {

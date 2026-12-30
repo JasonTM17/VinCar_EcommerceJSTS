@@ -1,9 +1,13 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { randomBytes } from 'node:crypto';
 import { Prisma } from '@prisma/client';
+import { AuditService } from '../audit/audit.service';
 import { maskEmail } from '../customer-insights/customer-insights.service';
+import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   computeLoyaltyScore,
+  findLoyaltyReward,
   LOYALTY_CUSTOMER_UNIVERSE_LIMIT,
   LOYALTY_DEFAULT_LIMIT,
   LOYALTY_DEFAULT_PAGE,
@@ -13,14 +17,22 @@ import {
   LOYALTY_MIN_LIMIT,
   LOYALTY_PAID_ORDER_STATUSES,
   LOYALTY_QUERY_MAX_LENGTH,
+  LOYALTY_REDEMPTIONS_LIMIT,
   LOYALTY_REFERRAL_STATUSES,
+  LOYALTY_REWARDS,
   LOYALTY_TIER_LABELS,
   LOYALTY_TIERS,
   LOYALTY_TOP_REFERRERS_LIMIT,
+  loyaltyAvailablePoints,
   netSpendVnd,
+  type LoyaltyReward,
   type LoyaltyTier,
   type LoyaltyTierProgress,
 } from './loyalty.constants';
+
+const MS_PER_DAY = 24 * 60 * 60 * 1000;
+const LOYALTY_CODE_MAX_ATTEMPTS = 3;
+const LOYALTY_REDEEM_HREF = '/me?tab=club';
 
 export interface LoyaltyAdminQueryInput {
   tier?: unknown;
@@ -98,6 +110,80 @@ interface ReferralStat {
 
 const EMPTY_REFERRAL: ReferralStat = { qualified: 0, rewarded: 0, rewardVnd: 0n };
 
+type LoyaltyReadClient = Pick<Prisma.TransactionClient, 'user' | 'order' | 'vehicleReview' | 'referral' | 'loyaltyRedemption'>;
+
+interface LoyaltyRedemptionCouponRow {
+  status: string;
+  endsAt: Date;
+  redemptions: Array<{ id: string }>;
+}
+
+interface LoyaltyRedemptionRow {
+  id: string;
+  rewardKey: string;
+  rewardLabel: string;
+  pointsCost: number;
+  couponCode: string | null;
+  discountVnd: bigint;
+  expiresAt: Date | null;
+  createdAt: Date;
+  coupon: LoyaltyRedemptionCouponRow | null;
+}
+
+type LoyaltyRedemptionStatus = 'AVAILABLE' | 'USED' | 'EXPIRED';
+
+function redemptionStatus(row: LoyaltyRedemptionRow, now: Date): LoyaltyRedemptionStatus {
+  if (row.coupon && row.coupon.redemptions.length > 0) return 'USED';
+  if (!row.coupon || row.coupon.status !== 'ACTIVE') return 'EXPIRED';
+  const couponExpired = row.coupon.endsAt ? row.coupon.endsAt.getTime() < now.getTime() : false;
+  const redemptionExpired = row.expiresAt ? row.expiresAt.getTime() < now.getTime() : false;
+  if (couponExpired || redemptionExpired) return 'EXPIRED';
+  return 'AVAILABLE';
+}
+
+function serializeRedemption(row: LoyaltyRedemptionRow, now: Date) {
+  return {
+    id: row.id,
+    rewardKey: row.rewardKey,
+    rewardLabel: row.rewardLabel,
+    pointsCost: row.pointsCost,
+    discountVnd: row.discountVnd.toString(),
+    couponCode: row.couponCode ?? null,
+    expiresAt: row.expiresAt ? row.expiresAt.toISOString() : null,
+    status: redemptionStatus(row, now),
+    createdAt: row.createdAt.toISOString(),
+  };
+}
+
+function serializeReward(reward: LoyaltyReward, availablePoints: number) {
+  return {
+    key: reward.key,
+    label: reward.label,
+    description: reward.description,
+    pointsCost: reward.pointsCost,
+    discountVnd: reward.discountVnd.toString(),
+    expiresInDays: reward.expiresInDays,
+    canRedeem: availablePoints >= reward.pointsCost,
+  };
+}
+
+function generateVoucherCode(): string {
+  return `LOYAL-${randomBytes(4).toString('hex').toUpperCase()}`;
+}
+
+function formatDateVi(date: Date): string {
+  return date.toLocaleDateString('vi-VN', {
+    timeZone: 'Asia/Ho_Chi_Minh',
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+  });
+}
+
+function isUniqueViolation(error: unknown): boolean {
+  return error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002';
+}
+
 interface ComputedCustomer {
   userId: string;
   name: string;
@@ -139,25 +225,60 @@ function serializeCustomerRow(row: ComputedCustomer) {
 
 @Injectable()
 export class LoyaltyService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly notifications: NotificationsService,
+    private readonly audit: AuditService,
+  ) {}
 
   /** Customer loyalty snapshot computed on read; never writes or mints a referral code. */
   async mine(userId: string) {
-    const [user, orderAgg, reviews, referralAgg] = await Promise.all([
-      this.prisma.user.findUnique({
+    return this.loadSnapshot(this.prisma as unknown as LoyaltyReadClient, userId, new Date());
+  }
+
+  /** Bounded read-only aggregate snapshot shared by GET /me/loyalty and redeem. */
+  private async loadSnapshot(client: LoyaltyReadClient, userId: string, now: Date) {
+    const [user, orderAgg, reviews, referralAgg, redeemedAgg, redemptions] = await Promise.all([
+      client.user.findUnique({
         where: { id: userId },
         select: { id: true, referralCode: true },
       }),
-      this.prisma.order.aggregate({
+      client.order.aggregate({
         where: { userId, status: { in: [...LOYALTY_PAID_ORDER_STATUSES] } },
         _sum: { amountVnd: true, discountVnd: true },
         _count: { _all: true },
       }),
-      this.prisma.vehicleReview.count({ where: { userId, status: 'PUBLISHED' } }),
-      this.prisma.referral.aggregate({
+      client.vehicleReview.count({ where: { userId, status: 'PUBLISHED' } }),
+      client.referral.aggregate({
         where: { referrerUserId: userId, status: { in: [...LOYALTY_REFERRAL_STATUSES] } },
         _sum: { rewardVnd: true },
         _count: { _all: true },
+      }),
+      client.loyaltyRedemption.aggregate({
+        where: { userId },
+        _sum: { pointsCost: true },
+      }),
+      client.loyaltyRedemption.findMany({
+        where: { userId },
+        select: {
+          id: true,
+          rewardKey: true,
+          rewardLabel: true,
+          pointsCost: true,
+          couponCode: true,
+          discountVnd: true,
+          expiresAt: true,
+          createdAt: true,
+          coupon: {
+            select: {
+              status: true,
+              endsAt: true,
+              redemptions: { take: 1, select: { id: true } },
+            },
+          },
+        },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        take: LOYALTY_REDEMPTIONS_LIMIT,
       }),
     ]);
     if (!user) throw new NotFoundException(LOYALTY_ERRORS.userNotFound);
@@ -167,12 +288,17 @@ export class LoyaltyService {
     const referralCount = referralAgg._count._all;
     const referralRewardsVnd = referralAgg._sum.rewardVnd ?? 0n;
     const score = computeLoyaltyScore({ spendVnd, orders, reviews, referrals: referralCount });
+    const lifetimePoints = score.points;
+    const redeemedPoints = redeemedAgg._sum.pointsCost ?? 0;
+    const points = loyaltyAvailablePoints(lifetimePoints, redeemedPoints);
 
     const nextTier: LoyaltyTierProgress | null = score.nextTier;
     return {
       tier: score.tier,
       tierLabel: score.tierLabel,
-      points: score.points,
+      points,
+      lifetimePoints,
+      redeemedPoints,
       nextTier,
       spendVnd: spendVnd.toString(),
       stats: {
@@ -183,7 +309,136 @@ export class LoyaltyService {
       },
       benefits: score.benefits,
       referralCode: user.referralCode ?? null,
+      rewards: LOYALTY_REWARDS.map((reward) => serializeReward(reward, points)),
+      redemptions: (redemptions as LoyaltyRedemptionRow[]).map((row) => serializeRedemption(row, now)),
     };
+  }
+
+  /**
+   * Exchanges available loyalty points for a personal, one-time voucher. The
+   * user row is locked so concurrent redemptions serialize and cannot spend the
+   * same points twice.
+   */
+  async redeem(userId: string, input: { rewardKey: string }) {
+    const reward = findLoyaltyReward(input?.rewardKey);
+    if (!reward) throw new BadRequestException(LOYALTY_ERRORS.rewardInvalid);
+
+    for (let attempt = 1; attempt <= LOYALTY_CODE_MAX_ATTEMPTS; attempt += 1) {
+      try {
+        return await this.prisma.$transaction((tx) => this.redeemInTransaction(tx, userId, reward));
+      } catch (error) {
+        if (!isUniqueViolation(error)) throw error;
+        if (attempt >= LOYALTY_CODE_MAX_ATTEMPTS) throw new ConflictException(LOYALTY_ERRORS.voucherCodeConflict);
+      }
+    }
+    throw new ConflictException(LOYALTY_ERRORS.voucherCodeConflict);
+  }
+
+  private async redeemInTransaction(
+    tx: Prisma.TransactionClient,
+    userId: string,
+    reward: LoyaltyReward,
+  ) {
+    await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${userId} FOR UPDATE`;
+    const user = await tx.user.findUnique({
+      where: { id: userId },
+      select: { id: true },
+    });
+    if (!user) throw new NotFoundException(LOYALTY_ERRORS.userNotFound);
+
+    const orderAgg = await tx.order.aggregate({
+      where: { userId, status: { in: [...LOYALTY_PAID_ORDER_STATUSES] } },
+      _sum: { amountVnd: true, discountVnd: true },
+      _count: { _all: true },
+    });
+    const reviews = await tx.vehicleReview.count({ where: { userId, status: 'PUBLISHED' } });
+    const referralAgg = await tx.referral.aggregate({
+      where: { referrerUserId: userId, status: { in: [...LOYALTY_REFERRAL_STATUSES] } },
+      _sum: { rewardVnd: true },
+      _count: { _all: true },
+    });
+    const redeemedAgg = await tx.loyaltyRedemption.aggregate({
+      where: { userId },
+      _sum: { pointsCost: true },
+    });
+
+    const spendVnd = netSpendVnd(orderAgg._sum.amountVnd, orderAgg._sum.discountVnd);
+    const lifetimePoints = computeLoyaltyScore({
+      spendVnd,
+      orders: orderAgg._count._all,
+      reviews,
+      referrals: referralAgg._count._all,
+    }).points;
+    const redeemedPoints = redeemedAgg._sum.pointsCost ?? 0;
+    const availablePoints = loyaltyAvailablePoints(lifetimePoints, redeemedPoints);
+    if (availablePoints < reward.pointsCost) {
+      throw new BadRequestException(LOYALTY_ERRORS.insufficientPoints);
+    }
+
+    const now = new Date();
+    const expiresAt = new Date(now.getTime() + reward.expiresInDays * MS_PER_DAY);
+    const code = generateVoucherCode();
+    const coupon = await tx.coupon.create({
+      data: {
+        code,
+        name: reward.label,
+        description: reward.description,
+        discountType: 'FIXED',
+        discountValue: reward.discountVnd,
+        minOrderVnd: 0n,
+        maxDiscountVnd: null,
+        startsAt: now,
+        endsAt: expiresAt,
+        usageLimit: 1,
+        perUserLimit: 1,
+        status: 'ACTIVE',
+        assignedUserId: userId,
+        createdById: null,
+      },
+    });
+    const redemption = await tx.loyaltyRedemption.create({
+      data: {
+        userId,
+        rewardKey: reward.key,
+        rewardLabel: reward.label,
+        pointsCost: reward.pointsCost,
+        couponId: coupon.id,
+        couponCode: coupon.code,
+        discountVnd: reward.discountVnd,
+        expiresAt,
+      },
+    });
+
+    const expiryLabel = formatDateVi(expiresAt);
+    await this.notifications.notify(
+      userId,
+      'LOYALTY_VOUCHER_ISSUED',
+      'Bạn đã đổi voucher thành công',
+      `Bạn đã đổi ${reward.label} thành công. Mã voucher ${coupon.code} có hiệu lực đến hết ${expiryLabel}; dùng một lần cho đơn hàng tiếp theo trên tài khoản này, không quy đổi tiền mặt.`,
+      LOYALTY_REDEEM_HREF,
+      tx,
+    );
+    await this.audit.record(tx, {
+      actorId: userId,
+      action: 'LOYALTY_REDEEMED',
+      resource: 'LoyaltyRedemption',
+      resourceId: redemption.id,
+      meta: {
+        rewardKey: reward.key,
+        pointsCost: reward.pointsCost,
+        discountVnd: reward.discountVnd.toString(),
+      },
+    });
+
+    const loyalty = await this.loadSnapshot(tx as unknown as LoyaltyReadClient, userId, now);
+    const redemptionItem = serializeRedemption(
+      {
+        ...redemption,
+        coupon: { status: coupon.status, endsAt: coupon.endsAt, redemptions: [] },
+      },
+      now,
+    );
+    return { redemption: redemptionItem, loyalty };
   }
 
   /**

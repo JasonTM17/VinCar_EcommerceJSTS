@@ -148,7 +148,11 @@ export class AnalyticsService {
       this.prisma.order.groupBy({ by: ['dealerId'], _count: { _all: true }, _sum: { amountVnd: true }, where: { status: { not: 'CANCELLED' } } }),
       this.prisma.refund.groupBy({ by: ['status'], _count: { _all: true }, _sum: { amountVnd: true } }),
       this.prisma.marketingCampaign.groupBy({ by: ['status'], _count: { _all: true } }),
-      this.prisma.couponRedemption.aggregate({ where: { createdAt: { gte: thirtyDaysAgo } }, _count: { _all: true }, _sum: { discountVnd: true } }),
+      this.prisma.couponRedemption.aggregate({
+        where: { createdAt: { gte: thirtyDaysAgo }, coupon: { assignedUserId: null } },
+        _count: { _all: true },
+        _sum: { discountVnd: true },
+      }),
       this.prisma.newsletterSubscriber.groupBy({ by: ['status'], _count: { _all: true } }),
       // Platform commission comes from the order snapshots, never from the
       // ledger: a COMMISSION_ACCRUAL row stores the dealer's EARNING.

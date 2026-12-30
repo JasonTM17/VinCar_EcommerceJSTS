@@ -2,8 +2,9 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
-import { Bot, MessageCircle, Send, Trash2, X } from "lucide-react";
+import { Bot, MessageCircle, PhoneCall, Send, Trash2, X } from "lucide-react";
 import { ApiError, apiFetch } from "@/lib/api";
+import { ChatLeadForm } from "./ChatLeadForm";
 import { ChatMessageList } from "./ChatMessageList";
 import { ZaloEscalationRow, ZaloFab } from "./ZaloButton";
 import type { ChatHistoryResponse, ChatMessageResponse, ChatMessageView } from "./chat-types";
@@ -29,6 +30,7 @@ export function ChatWidget() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [leadFormOpen, setLeadFormOpen] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const fabRef = useRef<HTMLButtonElement>(null);
   const wasOpenRef = useRef(false);
@@ -98,18 +100,28 @@ export function ChatWidget() {
       return;
     }
     wasOpenRef.current = true;
-    inputRef.current?.focus();
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setOpen(false);
+      if (event.key !== "Escape") return;
+      // Escape returns to the chat first; the draft stays mounted and hidden.
+      if (leadFormOpen) {
+        setLeadFormOpen(false);
+        return;
+      }
+      setOpen(false);
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [open]);
+  }, [open, leadFormOpen]);
 
   useEffect(() => {
+    if (open && !leadFormOpen) inputRef.current?.focus();
+  }, [open, leadFormOpen]);
+
+  useEffect(() => {
+    if (!open || leadFormOpen) return;
     const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     bottomRef.current?.scrollIntoView({ block: "end", behavior: reduce ? "auto" : "smooth" });
-  }, [messages, loading, open]);
+  }, [messages, loading, open, leadFormOpen]);
 
   const resetConversation = useCallback(() => {
     historyAbortRef.current?.abort();
@@ -202,11 +214,13 @@ export function ChatWidget() {
 
   return (
     <>
-      {open && (
-        <section
-          aria-label="Tư vấn xe Lạc Việt EV"
-          className="fixed bottom-24 right-4 z-[70] flex h-[min(580px,calc(100dvh-11.5rem))] w-[min(420px,calc(100vw-2rem))] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-[#FAFAFA] shadow-2xl"
-        >
+      {/* Stay mounted while closed so chat and lead-form state survive toggling/close. */}
+      <section
+        aria-label="Tư vấn xe Lạc Việt EV"
+        className={`fixed bottom-24 right-4 z-[70] h-[min(580px,calc(100dvh-11.5rem))] w-[min(420px,calc(100vw-2rem))] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-[#FAFAFA] shadow-2xl ${
+          open ? "flex" : "hidden"
+        }`}
+      >
           <header className="flex items-center gap-3 bg-[#0B0B0C] px-4 py-3 text-[#F5F3EE]">
             <span className="flex h-9 w-9 items-center justify-center rounded-full bg-[#0066CC]">
               <Bot className="w-5 h-5 text-white" />
@@ -254,75 +268,100 @@ export function ChatWidget() {
             </button>
           </header>
 
-          <div
-            role="log"
-            aria-label="Hội thoại tư vấn"
-            className="custom-scrollbar flex-1 space-y-4 overflow-y-auto px-4 py-4"
-          >
-            <ChatMessageList messages={messages} />
-            {loading && (
-              <div className="flex justify-start" aria-live="polite">
-                <div className="rounded-2xl rounded-bl-md border border-slate-200 bg-white px-4 py-3 text-sm text-slate-500 shadow-sm">
-                  Đang trả lời<span className="animate-pulse">…</span>
-                </div>
+          <div className={leadFormOpen ? "hidden" : "flex min-h-0 flex-1 flex-col"}>
+            <div
+              role="log"
+              aria-label="Hội thoại tư vấn"
+              className="custom-scrollbar min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4"
+            >
+                <ChatMessageList messages={messages} />
+                {loading && (
+                  <div className="flex justify-start" aria-live="polite">
+                    <div className="rounded-2xl rounded-bl-md border border-slate-200 bg-white px-4 py-3 text-sm text-slate-500 shadow-sm">
+                      Đang trả lời<span className="animate-pulse">…</span>
+                    </div>
+                  </div>
+                )}
+                <div ref={bottomRef} />
               </div>
-            )}
-            <div ref={bottomRef} />
+
+              {error && (
+                <p role="alert" className="border-t border-red-100 bg-red-50 px-4 py-2 text-xs font-semibold text-red-700">
+                  {error}
+                </p>
+              )}
+
+              <div className="border-t border-slate-200 bg-white px-3 py-2">
+                <div className="mb-2 flex flex-wrap gap-1.5">
+                  {suggestions.map((suggestion, index) => (
+                    <button
+                      key={`${index}-${suggestion}`}
+                      type="button"
+                      onClick={() => void sendMessage(suggestion)}
+                      disabled={loading}
+                      className="shrink-0 rounded-full border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-[#0066CC] hover:border-[#0066CC] disabled:opacity-50 cursor-pointer"
+                    >
+                      {suggestion}
+                    </button>
+                  ))}
+                </div>
+                <form
+                  className="flex items-center gap-2"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    void sendMessage(input);
+                  }}
+                >
+                  <label htmlFor="chat-message-input" className="sr-only">
+                    Nội dung tin nhắn
+                  </label>
+                  <input
+                    id="chat-message-input"
+                    ref={inputRef}
+                    value={input}
+                    onChange={(event) => setInput(event.target.value)}
+                    maxLength={800}
+                    placeholder="Nhập câu hỏi…"
+                    className="h-11 min-w-0 flex-1 rounded-xl border border-slate-200 px-3 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-1 transition-colors focus:border-[#0066CC]"
+                  />
+                  <button
+                    type="submit"
+                    disabled={loading || input.trim().length === 0}
+                    aria-label="Gửi tin nhắn"
+                    className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#0066CC] text-white transition-colors hover:bg-[#0055B3] disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
+                  >
+                    <Send className="w-4 h-4" />
+                  </button>
+                </form>
+              </div>
           </div>
 
-          {error && (
-            <p role="alert" className="border-t border-red-100 bg-red-50 px-4 py-2 text-xs font-semibold text-red-700">
-              {error}
-            </p>
-          )}
+          <div
+            id="chat-lead-panel"
+            className={
+              leadFormOpen
+                ? "custom-scrollbar min-h-0 flex-1 overflow-y-auto bg-[#FAFAFA] px-4 py-4"
+                : "hidden"
+            }
+          >
+            <ChatLeadForm active={open && leadFormOpen} modelSlug={vehicleSlugFromPath(pathname)} sessionId={sessionId} />
+          </div>
 
-          <div className="border-t border-slate-200 bg-white px-3 py-2">
-            <div className="mb-2 flex flex-wrap gap-1.5">
-              {suggestions.map((suggestion, index) => (
-                <button
-                  key={`${index}-${suggestion}`}
-                  type="button"
-                  onClick={() => void sendMessage(suggestion)}
-                  disabled={loading}
-                  className="shrink-0 rounded-full border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-[#0066CC] hover:border-[#0066CC] disabled:opacity-50 cursor-pointer"
-                >
-                  {suggestion}
-                </button>
-              ))}
-            </div>
-            <form
-              className="flex items-center gap-2"
-              onSubmit={(event) => {
-                event.preventDefault();
-                void sendMessage(input);
-              }}
+          <div className="border-t border-slate-200 bg-white px-3 py-1.5">
+            <button
+              type="button"
+              onClick={() => setLeadFormOpen((value) => !value)}
+              aria-expanded={leadFormOpen}
+              aria-controls={leadFormOpen ? "chat-lead-panel" : undefined}
+              className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl px-3 text-xs font-semibold text-[#0066CC] hover:bg-slate-50 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-1"
             >
-              <label htmlFor="chat-message-input" className="sr-only">
-                Nội dung tin nhắn
-              </label>
-              <input
-                id="chat-message-input"
-                ref={inputRef}
-                value={input}
-                onChange={(event) => setInput(event.target.value)}
-                maxLength={800}
-                placeholder="Nhập câu hỏi…"
-                className="h-11 min-w-0 flex-1 rounded-xl border border-slate-200 px-3 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-1 transition-colors focus:border-[#0066CC]"
-              />
-              <button
-                type="submit"
-                disabled={loading || input.trim().length === 0}
-                aria-label="Gửi tin nhắn"
-                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#0066CC] text-white transition-colors hover:bg-[#0055B3] disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
-              >
-                <Send className="w-4 h-4" />
-              </button>
-            </form>
+              <PhoneCall aria-hidden="true" className="h-4 w-4" />
+              {leadFormOpen ? "Quay lại trò chuyện" : "Để lại thông tin tư vấn"}
+            </button>
           </div>
 
           <ZaloEscalationRow />
-        </section>
-      )}
+      </section>
 
       {/* Hidden while the panel is open: the panel would overlap this spot and
           the escalation row inside it already offers the same handoff. */}

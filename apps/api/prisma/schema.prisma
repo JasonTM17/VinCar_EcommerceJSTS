@@ -53,6 +53,9 @@ model User {
   vehicleReviews   VehicleReview[]
   notifications    Notification[]
   waitlistEntries  WaitlistEntry[]
+  loyaltyRedemptions LoyaltyRedemption[]
+  assignedCoupons  Coupon[]      @relation("CouponAssignedTo")
+  chatLeads        ChatLead[]
 
   @@index([role, createdAt])
   @@index([dealerId])
@@ -206,6 +209,7 @@ model Dealer {
   commissionRules CommissionRule[]
   ledgerEntries   LedgerEntry[]
   payouts         Payout[]
+  chatLeads       ChatLead[]
 
   @@index([status, province])
 }
@@ -543,8 +547,42 @@ model ChatSession {
   createdAt DateTime      @default(now())
   updatedAt DateTime      @updatedAt
   messages  ChatMessage[]
+  leads     ChatLead[]
 
   @@index([userId, updatedAt])
+}
+
+/// Showroom callback lead captured from the storefront chatbot. Contact
+/// details are staff-only operational data; public submit responses never echo
+/// them back. Consent is explicit and required at capture time.
+model ChatLead {
+  id        String        @id @default(cuid())
+  sessionId String?
+  session   ChatSession?  @relation(fields: [sessionId], references: [id], onDelete: SetNull)
+  userId    String?
+  user      User?         @relation(fields: [userId], references: [id], onDelete: SetNull)
+  name      String
+  phone     String
+  /// Canonical digits only (+84/0 normalized) used for exact bounded dedupe queries.
+  phoneKey  String
+  email     String?
+  message   String?       @db.Text
+  modelSlug String?
+  modelName String?
+  status    String        @default("NEW") // NEW | CONTACTED | QUALIFIED | CLOSED
+  dealerId  String?
+  dealer    Dealer?       @relation(fields: [dealerId], references: [id], onDelete: SetNull)
+  note      String?       @db.Text
+  consent   Boolean       @default(false)
+  contactedAt DateTime?
+  createdAt DateTime      @default(now())
+  updatedAt DateTime      @updatedAt
+
+  @@index([status, createdAt])
+  @@index([dealerId, status, createdAt])
+  @@index([userId, createdAt])
+  @@index([phoneKey, modelSlug, status, createdAt])
+  @@index([createdAt])
 }
 
 model ChatMessage {
@@ -724,10 +762,36 @@ model Coupon {
   status        String             @default("ACTIVE") // ACTIVE | DISABLED
   createdById   String?
   createdBy     User?              @relation("CouponCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  /// Personal vouchers (e.g. loyalty rewards) are only usable by this account
+  /// and excluded from public/admin offer lists. Null = ordinary public coupon.
+  assignedUserId String?
+  assignedUser  User?              @relation("CouponAssignedTo", fields: [assignedUserId], references: [id], onDelete: SetNull)
+  loyaltyRedemption LoyaltyRedemption?
   redemptions   CouponRedemption[]
   createdAt     DateTime           @default(now())
 
   @@index([status, endsAt])
+  @@index([assignedUserId, status, endsAt])
+}
+
+/// An atomic loyalty points -> personal voucher exchange. Points cost is
+/// deducted from the customer's available balance for the lifetime of the row.
+model LoyaltyRedemption {
+  id            String   @id @default(cuid())
+  userId        String
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  rewardKey     String
+  rewardLabel   String
+  pointsCost    Int
+  couponId      String?  @unique
+  coupon        Coupon?  @relation(fields: [couponId], references: [id], onDelete: SetNull)
+  couponCode    String?
+  discountVnd   BigInt
+  expiresAt     DateTime?
+  createdAt     DateTime @default(now())
+
+  @@index([userId, createdAt])
+  @@index([createdAt])
 }
 
 /// One row per order that consumed a coupon; the unique orderId guarantees a

@@ -15,6 +15,52 @@ import { TRADE_IN_CREDIT_APPLICATION_MODE, TRADE_IN_CREDIT_EXCESS_POLICY } from 
 
 const ADMIN_ROLES = ['ADMIN', 'DEALER_MANAGER'];
 
+const REVIEW_MODEL_SLUG_PATTERN = /^[a-z0-9-]{1,80}$/;
+const REVIEW_INVITE_BODY =
+  'Cảm ơn bạn đã nhận xe. Hãy chia sẻ trải nghiệm của bạn để giúp khách hàng khác chọn xe phù hợp.';
+const REVIEW_INVITE_FALLBACK_HREF = '/me?tab=reviews';
+const REVIEW_INVITE_GENERIC_TITLE = 'Mời bạn đánh giá trải nghiệm nhận xe';
+
+export type ReviewInviteHint = {
+  modelSlug: string | null;
+  modelName: string | null;
+  trimId: string | null;
+};
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+function trimmedNonEmptyString(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+/**
+ * Reads the immutable quote snapshot/config defensively. Legacy or malformed
+ * JSON must never fail delivery (or a rolled-back transaction); anything not
+ * matching the expected shape is ignored. The slug is validated here because it
+ * can end up in a notification href.
+ */
+export function extractReviewInviteHint(snapshot: unknown, config: unknown): ReviewInviteHint {
+  try {
+    const snapshotRecord = asRecord(snapshot);
+    const configuration = asRecord(snapshotRecord?.configuration);
+    const configRecord = asRecord(config);
+    const rawSlug = trimmedNonEmptyString(configuration?.modelSlug);
+    return {
+      modelSlug: rawSlug && REVIEW_MODEL_SLUG_PATTERN.test(rawSlug) ? rawSlug : null,
+      modelName: trimmedNonEmptyString(configuration?.modelName),
+      trimId: trimmedNonEmptyString(configuration?.trimId) ?? trimmedNonEmptyString(configRecord?.trimId),
+    };
+  } catch {
+    return { modelSlug: null, modelName: null, trimId: null };
+  }
+}
+
 @Injectable()
 export class OrdersService {
   constructor(
@@ -222,7 +268,15 @@ export class OrdersService {
     return this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
       const order = await tx.order.findUnique({
         where: { id },
-        select: { id: true, userId: true, dealerId: true, status: true },
+        select: {
+          id: true,
+          userId: true,
+          dealerId: true,
+          status: true,
+          // Immutable quote context used after the claim to resolve the
+          // purchased model for the review invitation (never a client input).
+          quote: { select: { config: true, snapshot: true } },
+        },
       });
       if (!order) throw new NotFoundException('Order not found');
       if (order.dealerId !== scopedDealerId) throw new ForbiddenException('Order belongs to another dealer');
@@ -268,6 +322,67 @@ export class OrdersService {
         '/me?tab=orders',
         tx,
       );
+
+      // Invite the customer to review the purchased vehicle in the same
+      // transaction. The conditional claim above is the idempotency boundary:
+      // only the request that actually transitioned the order reaches here, so
+      // replays/concurrent calls never emit a second invitation. Parsing the
+      // quote is defensive (legacy snapshots), while real DB errors propagate
+      // like every other query in this transaction.
+      const reviewHint = extractReviewInviteHint(order.quote?.snapshot, order.quote?.config);
+      let reviewModel: { id: string; slug: string; name: string; status: string } | null = null;
+      if (reviewHint.modelSlug) {
+        reviewModel = await tx.vehicleModel.findUnique({
+          where: { slug: reviewHint.modelSlug },
+          select: { id: true, slug: true, name: true, status: true },
+        });
+      }
+      if (!reviewModel && reviewHint.trimId) {
+        const trim = await tx.vehicleTrim.findUnique({
+          where: { id: reviewHint.trimId },
+          select: {
+            id: true,
+            modelId: true,
+            model: { select: { id: true, slug: true, name: true, status: true } },
+          },
+        });
+        reviewModel = trim?.model ?? null;
+      }
+
+      // One verified review per customer per model: if a review already exists
+      // (even before this invitation), skip it instead of nudging the customer.
+      const existingReview = reviewModel
+        ? await tx.vehicleReview.findUnique({
+            where: { userId_vehicleModelId: { userId: order.userId, vehicleModelId: reviewModel.id } },
+            select: { id: true },
+          })
+        : null;
+      if (!existingReview) {
+        const reviewSlug =
+          reviewModel && REVIEW_MODEL_SLUG_PATTERN.test(reviewModel.slug) ? reviewModel.slug : null;
+        if (reviewModel && reviewModel.status === 'PUBLISHED' && reviewSlug) {
+          const modelName = trimmedNonEmptyString(reviewModel.name) ?? reviewHint.modelName ?? 'mẫu xe';
+          await this.notifications.notify(
+            order.userId,
+            'REVIEW_INVITE',
+            `Mời bạn đánh giá ${modelName}`,
+            REVIEW_INVITE_BODY,
+            `/vehicles/${reviewSlug}#reviews`,
+            tx,
+          );
+        } else {
+          // Unpublished or unknown model: never link a hidden/missing detail
+          // page, still offer the generic review entry point.
+          await this.notifications.notify(
+            order.userId,
+            'REVIEW_INVITE',
+            REVIEW_INVITE_GENERIC_TITLE,
+            REVIEW_INVITE_BODY,
+            REVIEW_INVITE_FALLBACK_HREF,
+            tx,
+          );
+        }
+      }
 
       // Keep the seller-queue response shape identical to GET /selling/orders:
       // no customer user relation is exposed beyond the ids already owned by
