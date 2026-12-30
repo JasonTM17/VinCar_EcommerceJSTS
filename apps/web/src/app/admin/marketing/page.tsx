@@ -10,6 +10,7 @@ import { apiErrorMessageVi } from "@/lib/api-error-vi";
 import { STORAGE_KEYS } from "@/lib/storage-keys";
 import { AdminLegacyDarkSurface } from "@/components/admin/AdminLegacyDarkSurface";
 import { TableEmpty } from "@/components/admin/antd/TableEmpty";
+import { ModalFormError } from "@/components/admin/antd/ModalFormError";
 import { CockpitKpiCard as KpiCard } from "@/components/admin/cockpit/CockpitKpiCard";
 import { StatusDotChip } from "@/components/admin/cockpit/StatusDotChip";
 import { PromotionsSection } from "@/components/admin/marketing/PromotionsSection";
@@ -441,6 +442,7 @@ export default function AdminMarketing() {
   }
 
   function openCampaignEdit(row: Campaign) {
+    setError("");
     setEditCampaign(row);
     setEBudget(String(row.budgetVnd ?? "0"));
     setEStartsAt(dayjs(row.startsAt) as PickerValue);
@@ -564,6 +566,7 @@ export default function AdminMarketing() {
     setBPriority(String(row?.priority ?? 0));
     setBStartsAt(toDateTimeLocal(row?.startsAt ?? null));
     setBEndsAt(toDateTimeLocal(row?.endsAt ?? null));
+    setError("");
     setShowBannerForm(true);
   }
 
@@ -1018,7 +1021,7 @@ export default function AdminMarketing() {
                   : `${campaigns.length} chiến dịch`
                 : "Đang tải dữ liệu…"}
             </Typography.Text>
-            <Button type="primary" icon={<PlusOutlined />} onClick={() => setShowCampaignForm(true)}>
+            <Button type="primary" icon={<PlusOutlined />} onClick={() => { setError(""); setShowCampaignForm(true); }}>
               Tạo mới
             </Button>
           </Space>
@@ -1050,6 +1053,7 @@ export default function AdminMarketing() {
           onCancel={() => setShowCampaignForm(false)}
           width={720}
         >
+          <ModalFormError message={error} />
           <Typography.Paragraph type="secondary" style={{ fontSize: 12 }}>
             Điền thông tin rồi nhấn “Tạo chiến dịch” — form sẽ tự reset sau khi tạo.
           </Typography.Paragraph>
@@ -1104,6 +1108,7 @@ export default function AdminMarketing() {
           onCancel={() => setEditCampaign(null)}
           width={640}
         >
+          <ModalFormError message={error} />
           <Form layout="vertical" className="grid gap-x-6 sm:grid-cols-2">
             <Form.Item label="Ngân sách (₫)" className="sm:col-span-2">
               <Input
@@ -1206,7 +1211,7 @@ export default function AdminMarketing() {
                   : `${coupons.length} mã giảm giá`
                 : "Đang tải dữ liệu…"}
             </Typography.Text>
-            <Button type="primary" icon={<PlusOutlined />} onClick={() => setShowCouponForm(true)}>
+            <Button type="primary" icon={<PlusOutlined />} onClick={() => { setError(""); setShowCouponForm(true); }}>
               Tạo mới
             </Button>
           </Space>
@@ -1238,6 +1243,7 @@ export default function AdminMarketing() {
           onCancel={() => setShowCouponForm(false)}
           width={720}
         >
+          <ModalFormError message={error} />
           <Typography.Paragraph type="secondary" style={{ fontSize: 12 }}>
             Điền thông tin rồi nhấn “Tạo mã giảm giá” — form sẽ tự reset sau khi tạo.
           </Typography.Paragraph>
@@ -1450,6 +1456,7 @@ export default function AdminMarketing() {
           okText={bannerId ? "Lưu" : "Tạo"}
           cancelText="Hủy"
         >
+          <ModalFormError message={error} />
           <Form layout="vertical">
             <Form.Item label="Tiêu đề" required>
               <Input aria-label="Tiêu đề biểu ngữ" value={bTitle} onChange={(e) => setBTitle(e.target.value)} />

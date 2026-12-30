@@ -8,6 +8,7 @@ import { apiFetch } from "@/lib/api";
 import { apiErrorMessageVi } from "@/lib/api-error-vi";
 import { STORAGE_KEYS } from "@/lib/storage-keys";
 import { TableEmpty } from "@/components/admin/antd/TableEmpty";
+import { ModalFormError } from "@/components/admin/antd/ModalFormError";
 import { StatusDotChip } from "@/components/admin/cockpit/StatusDotChip";
 import { formatVnd, shortDateTimeVi } from "@/lib/admin-finance-insights";
 
@@ -93,6 +94,7 @@ export default function AdminFeesPage() {
     const nowLocal = toDateTimeLocal(new Date().toISOString());
     setEffectiveFrom(nowLocal);
     setEffectiveTo("");
+    setError("");
     setModalOpen(true);
   }
 
@@ -104,6 +106,7 @@ export default function AdminFeesPage() {
     setAmount(row.amountVnd);
     setEffectiveFrom(toDateTimeLocal(row.effectiveFrom));
     setEffectiveTo(toDateTimeLocal(row.effectiveTo));
+    setError("");
     setModalOpen(true);
   }
 
@@ -273,6 +276,7 @@ export default function AdminFeesPage() {
         onCancel={() => setModalOpen(false)}
         width={640}
       >
+        <ModalFormError message={error} />
         <Form layout="vertical" className="grid gap-x-4 sm:grid-cols-2">
           <Form.Item label="Tỉnh / thành" required>
             <Input

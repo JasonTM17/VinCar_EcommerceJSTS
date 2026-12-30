@@ -8,6 +8,7 @@ import { apiFetch } from "@/lib/api";
 import { apiErrorMessageVi } from "@/lib/api-error-vi";
 import { STORAGE_KEYS } from "@/lib/storage-keys";
 import { TableEmpty } from "@/components/admin/antd/TableEmpty";
+import { ModalFormError } from "@/components/admin/antd/ModalFormError";
 import { CockpitKpiCard } from "@/components/admin/cockpit/CockpitKpiCard";
 import { StatusDotChip } from "@/components/admin/cockpit/StatusDotChip";
 
@@ -200,7 +201,7 @@ export default function AdminSellers() {
               style={{ minWidth: 200 }}
               options={[{ label: "Tất cả Showroom", value: "" }, ...dealers.map((d) => ({ label: d.name, value: d.id }))]}
             />
-            <Button type="primary" icon={<PlusOutlined />} onClick={() => setShowSellerForm(true)}>
+            <Button type="primary" icon={<PlusOutlined />} onClick={() => { setError(""); setShowSellerForm(true); }}>
               Tạo mới
             </Button>
           </Space>
@@ -234,6 +235,7 @@ export default function AdminSellers() {
           onCancel={() => setShowSellerForm(false)}
           width={720}
         >
+          <ModalFormError message={error} />
           <Typography.Paragraph type="secondary" style={{ fontSize: 12 }}>
             Người bán mới đăng nhập bằng thư điện tử và mật khẩu dưới đây
           </Typography.Paragraph>
