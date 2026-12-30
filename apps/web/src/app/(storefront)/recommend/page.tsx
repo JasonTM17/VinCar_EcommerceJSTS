@@ -1,6 +1,10 @@
 "use client";
 
 import { useRef, useState, type FormEvent } from "react";
+import {GuidedFinder,type Answers} from "@/components/vehicles/GuidedFinder";
+import {SaveVehicleButton} from "@/components/vehicles/SaveVehicleButton";
+import {useFeatureFlag} from "@/lib/feature-flags";
+import {track} from "@/lib/growth-events";
 import Link from "next/link";
 import { Mic, MicOff } from "lucide-react";
 import { apiFetch, type RecommendationReasonCode, type VehicleRecommendationResponse } from "@/lib/api";
@@ -25,7 +29,10 @@ export default function RecommendPage() {
   // Monotonic sequence so a slow stale response can never overwrite a newer one.
   const requestSeq = useRef(0);
 
-  async function runSearch(requestNeed: string) {
+  const guided = useFeatureFlag("guidedFinder");
+  const costPreview = useFeatureFlag("costPreview");
+  async function runSearch(requestNeed: string,filters?:Answers,start=Date.now()) {
+    if(!filters)track("finder_start",{result:"text"});
     const seq = ++requestSeq.current;
     setLoading(true);
     setError("");
@@ -34,10 +41,12 @@ export default function RecommendPage() {
     try {
       const response = await apiFetch<VehicleRecommendationResponse>("/recommendations", {
         method: "POST",
-        body: JSON.stringify({ need: requestNeed }),
+        ...(filters?{body:JSON.stringify({filters})}:{body: JSON.stringify({ need: requestNeed })}),
       });
       if (seq !== requestSeq.current) return; // a newer search already started
       setResult(response);
+      track("finder_complete",{duration:Date.now()-start,count:response.recommendations.length,result:filters?"guided":"text"});
+      requestAnimationFrame(()=>document.getElementById("recommendation-results")?.scrollIntoView({block:"center"}));
     } catch (cause) {
       if (seq !== requestSeq.current) return;
       setError(messageFor(cause));
@@ -117,6 +126,7 @@ export default function RecommendPage() {
         </div>
 
         {/* Form Container */}
+        {guided&&<GuidedFinder busy={loading} submit={(filters,start)=>void runSearch("",filters,start)}/>}
         <form onSubmit={submit} noValidate className="mt-8 rounded-3xl border border-slate-200 bg-white p-6 sm:p-8 shadow-lg text-left">
           <label htmlFor="vehicle-need" className="block text-xs font-bold uppercase tracking-wider text-[#003F87] mb-2">
             Mô tả chiếc xe bạn mong muốn:
@@ -190,7 +200,13 @@ export default function RecommendPage() {
       {result && result.recommendations.length === 0 && (
         <div className="mx-auto mt-8 max-w-3xl rounded-3xl border border-slate-200 bg-white p-6 text-center text-xs text-slate-600 shadow-sm">
           <p className="font-semibold text-slate-800">Chưa tìm thấy mẫu xe phù hợp với toàn bộ các tiêu chí này.</p>
-          <p className="mt-1">Bạn có thể nới lỏng ngân sách, tầm hoạt động hoặc số chỗ ngồi để tìm thêm phương án.</p>
+          <p className="mt-1">Bạn có thể sửa lại một điều kiện ở trên để xem thêm phương án.</p>
+          <a
+            href={guided ? "#guided-finder" : "#vehicle-need"}
+            className="mt-3 inline-flex min-h-11 items-center rounded-full bg-slate-950 px-5 font-semibold text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-2"
+          >
+            Sửa một điều kiện
+          </a>
         </div>
       )}
 
@@ -206,7 +222,9 @@ export default function RecommendPage() {
           </div>
 
           <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
-            {result.recommendations.map((vehicle) => (
+            {result.recommendations.map((vehicle, position) => {
+              const trimId = vehicle.trimId ?? vehicle.trim.id;
+              return (
               <div
                 key={vehicle.vehicleId}
                 className="flex flex-col rounded-3xl border border-slate-200 bg-white overflow-hidden shadow-sm hover:shadow-lg transition-all"
@@ -260,7 +278,31 @@ export default function RecommendPage() {
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-2 text-xs pt-4 border-t border-slate-100">
+                  <div
+                    onClickCapture={() => track("finder_result_click", { position: position + 1, model: vehicle.slug, trimId })}
+                    className="grid grid-cols-2 gap-2 text-xs pt-4 border-t border-slate-100"
+                  >
+                    {guided && (
+                      <>
+                        {costPreview === true && (
+                          <Link
+                            className="inline-flex min-h-11 items-center justify-center p-3 text-center font-semibold text-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-2"
+                            href={`/finance?model=${vehicle.slug}&trimId=${trimId}#cost`}
+                          >
+                            So chi phí
+                          </Link>
+                        )}
+                        <Link
+                          className="inline-flex min-h-11 items-center justify-center p-3 text-center font-semibold text-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-2"
+                          href={`/test-drive?model=${vehicle.slug}`}
+                        >
+                          Lái thử
+                        </Link>
+                        <div className="col-span-2">
+                          <SaveVehicleButton slug={vehicle.slug} />
+                        </div>
+                      </>
+                    )}
                     <Link
                       href={`/vehicles/${vehicle.slug}`}
                       className="border border-slate-300 hover:bg-slate-50 text-slate-700 font-semibold py-2.5 rounded-full text-center transition-colors"
@@ -268,7 +310,7 @@ export default function RecommendPage() {
                       Chi tiết xe
                     </Link>
                     <Link
-                      href={`/configurator?model=${vehicle.slug}`}
+                      href={`/configurator?model=${vehicle.slug}&trimId=${trimId}`}
                       className="bg-slate-950 hover:bg-[#0066CC] text-white font-semibold py-2.5 rounded-full text-center transition-colors shadow-sm"
                     >
                       Đặt cọc ngay
@@ -276,7 +318,8 @@ export default function RecommendPage() {
                   </div>
                 </div>
               </div>
-            ))}
+              );
+            })}
           </div>
         </section>
       )}

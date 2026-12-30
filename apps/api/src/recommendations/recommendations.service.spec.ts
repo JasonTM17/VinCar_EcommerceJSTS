@@ -1,4 +1,4 @@
-import { BadRequestException, ServiceUnavailableException } from '@nestjs/common';
+import { BadRequestException, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { CHAT_EXCLUDED_MODEL_SLUGS } from '../chat/chat.constants';
 import { PrismaService } from '../prisma/prisma.service';
 import { RagIndexService } from '../rag/rag-index.service';
@@ -14,6 +14,17 @@ describe('RecommendationsService', () => {
   const service = new RecommendationsService(prisma, longCat, ragIndex);
   const facets = [{ category: 'SUV', powertrain: 'Electric' }];
 
+  it("keeps guided constraints together on one trim without a provider",async()=>{
+ const db={vehicleModel:{findMany},featureFlag:{findUnique:async()=>({enabled:true})}} as unknown as PrismaService;
+ const guided=new RecommendationsService(db,longCat,ragIndex);
+ findMany.mockResolvedValueOnce(facets).mockResolvedValueOnce([]);
+ await expect(guided.recommend(undefined as never,{minRangeKm:400,maxBudgetVnd:500000000})).resolves.toEqual({recommendations:[]});
+ expect(findMany.mock.calls[1][0].where.trims.some).toEqual({basePriceVnd:{lte:500000000n},rangeKm:{gte:400}});
+ expect(longCat.extractPreferences).not.toHaveBeenCalled();
+ await expect(guided.recommend("SUV",{minSeats:4})).rejects.toThrow(BadRequestException);
+ findMany.mockResolvedValueOnce(facets);
+ await expect(guided.recommend(undefined as never,{minSeats:-1})).rejects.toThrow(BadRequestException);
+ });
   beforeEach(() => {
     findMany.mockReset();
     retrieve.mockReset();
@@ -59,6 +70,7 @@ describe('RecommendationsService', () => {
       category: 'SUV',
       seats: 5,
       powertrain: 'Electric',
+      trimId: 'matched-trim',
       trim: { id: 'matched-trim', name: 'Standard', basePriceVnd: '800000000', rangeKm: 500 },
       reasonCodes: [
         'WITHIN_BASE_PRICE_BUDGET',
@@ -287,6 +299,65 @@ describe('RecommendationsService', () => {
     expect(findMany).not.toHaveBeenCalled();
     expect(longCat.extractPreferences).not.toHaveBeenCalled();
     expect(retrieve).not.toHaveBeenCalled();
+  });
+
+  it('guided filters keep all constraints on one trim, skip provider/RAG and return trimId', async () => {
+    const db = { vehicleModel: { findMany }, featureFlag: { findUnique: async () => ({ enabled: true }) } } as unknown as PrismaService;
+    const guided = new RecommendationsService(db, longCat, ragIndex);
+    findMany.mockResolvedValueOnce(facets).mockResolvedValueOnce([
+      vehicle('family', 'family', 900_000_000n, 500, [
+        { id: 'family-ok', name: 'Long range', basePriceVnd: 700_000_000n, rangeKm: 500 },
+      ], 7),
+    ]);
+
+    const response = await guided.recommend(undefined as never, {
+      maxBudgetVnd: 800_000_000,
+      minRangeKm: 450,
+      minSeats: 7,
+      category: 'SUV',
+    });
+
+    expect(findMany.mock.calls[1][0].where).toMatchObject({
+      status: 'PUBLISHED',
+      category: 'SUV',
+      seats: { gte: 7 },
+      trims: { some: { basePriceVnd: { lte: 800_000_000n }, rangeKm: { gte: 450 } } },
+    });
+    expect(findMany.mock.calls[1][0].select.trims.where).toEqual({
+      basePriceVnd: { lte: 800_000_000n },
+      rangeKm: { gte: 450 },
+    });
+    expect(response.recommendations[0]).toMatchObject({
+      trimId: 'family-ok',
+      trim: { id: 'family-ok' },
+      reasonCodes: ['WITHIN_BASE_PRICE_BUDGET', 'MEETS_MINIMUM_RANGE', 'MEETS_MINIMUM_SEATS', 'MATCHES_VEHICLE_TYPE'],
+    });
+    expect(longCat.extractPreferences).not.toHaveBeenCalled();
+    expect(retrieve).not.toHaveBeenCalled();
+  });
+
+  it('guided filters reject unsupported values, empty objects, a second branch and missing filters', async () => {
+    const db = { vehicleModel: { findMany }, featureFlag: { findUnique: async () => ({ enabled: true }) } } as unknown as PrismaService;
+    const guided = new RecommendationsService(db, longCat, ragIndex);
+    await expect(guided.recommend('SUV', { minSeats: 4 })).rejects.toThrow(BadRequestException);
+    findMany.mockResolvedValueOnce(facets);
+    await expect(guided.recommend(undefined as never, { category: 'Bus' })).rejects.toThrow(BadRequestException);
+    findMany.mockResolvedValueOnce(facets);
+    await expect(guided.recommend(undefined as never, {})).rejects.toThrow(BadRequestException);
+    findMany.mockResolvedValueOnce(facets).mockResolvedValueOnce([]);
+    await expect(guided.recommend(undefined as never, { maxBudgetVnd: 100_000_000_000 })).resolves.toEqual({
+      recommendations: [],
+    });
+  });
+
+  it('guided filters fail closed when guidedFinder is disabled', async () => {
+    const db = {
+      vehicleModel: { findMany },
+      featureFlag: { findUnique: async () => ({ enabled: false }) },
+    } as unknown as PrismaService;
+    const guided = new RecommendationsService(db, longCat, ragIndex);
+    await expect(guided.recommend(undefined as never, { minSeats: 5 })).rejects.toThrow(NotFoundException);
+    expect(findMany).not.toHaveBeenCalled();
   });
 });
 

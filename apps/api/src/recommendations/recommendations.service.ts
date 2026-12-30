@@ -1,3 +1,4 @@
+import {requireGrowth} from '../analytics/growth-events';
 import { BadRequestException, Injectable, ServiceUnavailableException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { CHAT_EXCLUDED_MODEL_SLUGS } from '../chat/chat.constants';
@@ -27,9 +28,13 @@ export class RecommendationsService {
     private readonly ragIndex: RagIndexService,
   ) {}
 
-  async recommend(need: string) {
+  async recommend(need: string,filters?:Record<string,unknown>) {
+    if(filters!==undefined){
+      if(need!==undefined || !filters || Array.isArray(filters))throw new BadRequestException();
+      await requireGrowth(this.prisma,"guidedFinder");
+    }
     const normalizedNeed = typeof need === 'string' ? need.trim() : '';
-    if (!normalizedNeed || normalizedNeed.length > MAX_NEED_LENGTH) {
+    if (filters===undefined && (!normalizedNeed || normalizedNeed.length > MAX_NEED_LENGTH)) {
       throw new BadRequestException(`Please provide a vehicle need of 1-${MAX_NEED_LENGTH} characters.`);
     }
 
@@ -46,7 +51,11 @@ export class RecommendationsService {
       categories: [...new Set(publishedFacets.map((vehicle) => vehicle.category))].sort(),
       powertrains: [...new Set(publishedFacets.map((vehicle) => vehicle.powertrain))].sort(),
     };
-    const preferences = await this.extractPreferences(normalizedNeed, supported);
+    let preferences:VehiclePreferences;
+    if(filters){
+      try{preferences=parseVehiclePreferences(JSON.stringify(filters),supported)}
+      catch{throw new BadRequestException("Invalid filters")}
+    }else preferences = await this.extractPreferences(normalizedNeed, supported);
 
     const trimWhere: Prisma.VehicleTrimWhereInput = {
       ...(preferences.maxBudgetVnd === undefined
@@ -92,7 +101,7 @@ export class RecommendationsService {
         const trim = vehicle.trims[0];
         return trim ? [{ vehicle, trim }] : [];
       });
-    const ragScores = await this.loadRagScores(
+    const ragScores = filters?new Map<string,number>():await this.loadRagScores(
       normalizedNeed,
       ranked.map(({ vehicle }) => vehicle.slug),
     );
@@ -115,6 +124,7 @@ export class RecommendationsService {
         category: vehicle.category,
         seats: vehicle.seats,
         powertrain: vehicle.powertrain,
+        trimId: trim.id,
         trim: {
           id: trim.id,
           name: trim.name,

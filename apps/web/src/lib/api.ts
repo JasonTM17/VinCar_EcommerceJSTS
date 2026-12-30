@@ -251,6 +251,8 @@ export type VehicleRecommendation = {
   category: string;
   seats: number;
   powertrain: string;
+  /** Preferred trim id exposed directly for new clients; `trim.id` stays for backward compatibility. */
+  trimId?: string;
   trim: {
     id: string;
     name: string;

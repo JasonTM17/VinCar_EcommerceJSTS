@@ -29,3 +29,24 @@ test("quick prompts, explicit needs, voice input and the API contract remain int
   assert.match(source, /body: JSON\.stringify\(\{ need: requestNeed \}\)/);
   assert.match(source, /result\.recommendations\.map/);
 });
+
+test("guided results preserve trimId, gate cost links on costPreview and use existing saves", () => {
+  assert.match(source, /const trimId = vehicle\.trimId \?\? vehicle\.trim\.id/);
+  assert.match(source, /finance\?model=\$\{vehicle\.slug\}&trimId=\$\{trimId\}#cost/);
+  assert.match(source, /const costPreview = useFeatureFlag\("costPreview"\)/);
+  assert.match(source, /costPreview === true/);
+  assert.match(source, /test-drive\?model=\$\{vehicle\.slug\}/);
+  assert.match(source, /SaveVehicleButton slug=\{vehicle\.slug\}/);
+  assert.match(source, /seq !== requestSeq\.current/);
+  assert.match(source, /Sửa một điều kiện/);
+});
+
+test("guided finder is accessible, keeps one aria-live and exposes explicit button types", () => {
+  const guided = readFileSync(new URL("../components/vehicles/GuidedFinder.tsx", import.meta.url), "utf8");
+  assert.match(guided, /aria-pressed=\{answers\[key\] === choice\}/);
+  assert.match(guided, /headingRef\.current\?\.focus\(\)/);
+  assert.match(guided, /type="button"/);
+  assert.match(guided, /id="guided-finder"/);
+  assert.match(guided, /GROWTH_READY_EVENT/);
+  assert.match(guided, /min-h-11/);
+});
