@@ -12,7 +12,9 @@ import { formatVND, toBigIntOrNull } from "@/lib/formatters";
 import {
   absoluteUrl,
   breadcrumbJsonLd as buildBreadcrumbJsonLd,
+  normalizeReviewAggregate,
   vehicleProductJsonLd,
+  type VehicleReviewAggregate,
 } from "@/lib/seo";
 
 export const revalidate = 60;
@@ -39,6 +41,29 @@ function trimHighlights(vehicle: Vehicle): { lowestPriceVnd: string | null; maxR
 const getVehicle = cache(async (slug: string) =>
   apiFetch<Vehicle>(`/vehicles/${slug}`, { next: { revalidate: 60 } }),
 );
+
+type ReviewSummaryResponse = {
+  data?: Array<{ modelId?: unknown; averageRating?: unknown; count?: unknown }>;
+};
+
+/**
+ * Server-side published-review aggregate for Product JSON-LD and the hero badge.
+ * Fail-closed: any API/parse failure or invalid aggregate returns null so the
+ * detail page still renders without reviews and never fabricates a rating.
+ */
+async function fetchReviewAggregate(modelId: string): Promise<VehicleReviewAggregate | null> {
+  try {
+    const payload = await apiFetch<ReviewSummaryResponse>(
+      `/vehicles/reviews/summary?modelIds=${encodeURIComponent(modelId)}`,
+      { next: { revalidate: 60 } },
+    );
+    const rows = Array.isArray(payload?.data) ? payload.data : [];
+    const match = rows.find((row) => row?.modelId === modelId);
+    return normalizeReviewAggregate(match);
+  } catch {
+    return null;
+  }
+}
 
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
   const { slug } = await params;
@@ -125,7 +150,9 @@ export default async function Detail({ params }: { params: Promise<{ slug: strin
     notFound();
   }
 
-  // Active promotions for this model; a failed fetch must not break the page.
+  // Active promotions and review aggregate for this model; either fetch failing
+  // must not break the page or invent ratings.
+  const reviewAggregatePromise = fetchReviewAggregate(vehicle.id);
   let promotions: VehiclePromotion[] = [];
   try {
     const rows = await apiFetch<VehiclePromotion[]>(`/promotions?modelId=${vehicle.id}`, {
@@ -135,6 +162,7 @@ export default async function Detail({ params }: { params: Promise<{ slug: strin
   } catch {
     promotions = [];
   }
+  const reviewAggregate = await reviewAggregatePromise;
 
   const displayName = getDisplayVehicleName(vehicle.slug, vehicle.name);
   const heroImage = vehicle.heroImage || vehicle.cardImage || getHeroImage(vehicle.slug)?.src;
@@ -151,6 +179,7 @@ export default async function Detail({ params }: { params: Promise<{ slug: strin
       category: `${vehicle.category} ${vehicle.seats} chỗ`,
       imageUrls: [...realGalleryImages, heroImage, vehicle.heroImage, vehicle.cardImage, ...galleryImages],
       priceVnd: offerPrice,
+      reviewAggregate,
     },
     SITE_URL,
   );
@@ -166,7 +195,7 @@ export default async function Detail({ params }: { params: Promise<{ slug: strin
       <JsonLd data={breadcrumbLd} />
       <VehiclePromotions promotions={promotions} />
       <MarketingBannerStrip placement="VEHICLE_DETAIL" heading="Ưu đãi dành cho dòng xe này" showSkeleton={false} />
-      <VehicleDetailClient vehicle={vehicle} />
+      <VehicleDetailClient vehicle={vehicle} initialReviewAggregate={reviewAggregate} />
     </main>
   );
 }

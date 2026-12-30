@@ -1,15 +1,19 @@
 import Link from "next/link";
-import { ArrowUpRight } from "lucide-react";
+import { ArrowUpRight, Star } from "lucide-react";
 import { type Vehicle } from "@/types";
 import { getDisplayVehicleName, getEditorialVehicle, getResponsiveImageSrcSet, getVehicleCardImage } from "@/lib/car-assets";
 import { formatVND } from "@/lib/formatters";
+import { normalizeReviewAggregate, type VehicleReviewAggregate } from "@/lib/seo";
+import { formatRatingVi } from "@/components/reviews/review-utils";
 import { VehicleSpecsStrip } from "./VehicleSpecsStrip";
 
 interface VehicleCardProps {
   vehicle: Vehicle;
+  /** Real published-review aggregate; omitted badge unless count > 0 and 1..5 average. */
+  reviewAggregate?: VehicleReviewAggregate | null;
 }
 
-export function VehicleCard({ vehicle }: VehicleCardProps) {
+export function VehicleCard({ vehicle, reviewAggregate = null }: VehicleCardProps) {
   const editorial = getEditorialVehicle(vehicle.slug);
   const displayName = getDisplayVehicleName(vehicle.slug, vehicle.name);
   const minTrim = vehicle.trims[0];
@@ -17,6 +21,9 @@ export function VehicleCard({ vehicle }: VehicleCardProps) {
   const maxRange = Math.max(editorial?.rangeKm ?? 0, ...vehicle.trims.map((t) => t.rangeKm), 0);
   const cardImage = getVehicleCardImage(vehicle);
   const cardSrcSet = getResponsiveImageSrcSet(cardImage);
+  const rating = normalizeReviewAggregate(reviewAggregate);
+  const ratingText = rating ? formatRatingVi(rating.averageRating) : "";
+  const reviewCountText = rating ? rating.count.toLocaleString("vi-VN") : "";
 
   return (
     <div className="bg-white rounded-3xl border border-slate-200 overflow-hidden shadow-sm hover:border-[#0066CC] hover:shadow-xl transition-all duration-300 flex flex-col group">
@@ -50,6 +57,20 @@ export function VehicleCard({ vehicle }: VehicleCardProps) {
               {displayName}
             </h2>
           </div>
+
+          {rating && (
+            <div
+              role="img"
+              aria-label={`Đánh giá ${ratingText} trên 5 từ ${reviewCountText} nhận xét`}
+              className="mb-2 inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-[11px] font-semibold text-amber-900"
+            >
+              <Star aria-hidden="true" className="h-3.5 w-3.5 fill-amber-500 text-amber-500" />
+              <span aria-hidden="true">{ratingText}</span>
+              <span aria-hidden="true" className="font-normal text-amber-800">
+                ({reviewCountText} đánh giá)
+              </span>
+            </div>
+          )}
 
           <p className="text-xs text-slate-500 mb-4 leading-relaxed">
             {editorial?.posterSummary ?? `${vehicle.brand.name} • Động cơ điện thông minh • Bảo hành 10 năm`}

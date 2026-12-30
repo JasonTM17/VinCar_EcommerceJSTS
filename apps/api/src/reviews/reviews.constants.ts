@@ -10,6 +10,10 @@ export const REVIEW_OWNED_MAX_ITEMS = 100;
 /** Moderation-queue excerpt length: enough to judge tone at a glance; the full body always rides along for the expand view. */
 export const REVIEW_ADMIN_EXCERPT_LENGTH = 160;
 export const REVIEW_MODERATION_STATUSES = ['PUBLISHED', 'HIDDEN'] as const;
+/** Batch summary cap so one public storefront request bounds the grouped query. */
+export const REVIEW_SUMMARY_MAX_MODELS = 20;
+/** Allowlisted model-id token: cuid/seed-style ids only, no paths, spaces or SQL metacharacters. */
+export const REVIEW_MODEL_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 
 export const REVIEW_ERRORS = {
   vehicleNotFound: 'REVIEW_VEHICLE_NOT_FOUND: Không tìm thấy mẫu xe.',
@@ -25,4 +29,5 @@ export const REVIEW_ERRORS = {
   paginationInvalid: `REVIEW_PAGINATION_INVALID: Tham số phân trang không hợp lệ (trang tối thiểu 1, tối đa ${REVIEW_MAX_PAGE_SIZE} mục mỗi trang).`,
   statusFilterInvalid: 'REVIEW_STATUS_FILTER_INVALID: Bộ lọc trạng thái chỉ chấp nhận PUBLISHED hoặc HIDDEN.',
   reasonRequired: 'REVIEW_REASON_REQUIRED: Cần ghi lý do ẩn đánh giá (tối thiểu 3 ký tự) để thông báo cho người viết.',
+  modelIdsInvalid: `REVIEW_MODEL_IDS_INVALID: Danh sách mã mẫu xe không hợp lệ (tối đa ${REVIEW_SUMMARY_MAX_MODELS} mã, phân tách bằng dấu phẩy).`,
 } as const;

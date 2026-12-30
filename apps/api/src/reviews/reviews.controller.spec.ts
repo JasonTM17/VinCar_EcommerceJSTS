@@ -3,10 +3,22 @@ import { GUARDS_METADATA } from '@nestjs/common/constants';
 
 import { AuthGuard } from '../auth/auth.guard';
 
-import { CreateReviewDto, ListAdminReviewsQueryDto, ListReviewsQueryDto, UpdateReviewDto } from './dto';
+import {
+  CreateReviewDto,
+  ListAdminReviewsQueryDto,
+  ListReviewsQueryDto,
+  ReviewSummaryQueryDto,
+  UpdateReviewDto,
+} from './dto';
 import { AdminReviewsController } from './reviews-admin.controller';
 import { ReviewsController } from './reviews.controller';
-import { REVIEW_BODY_MAX_LENGTH, REVIEW_ERRORS, REVIEW_MAX_PAGE_SIZE, REVIEW_TITLE_MAX_LENGTH } from './reviews.constants';
+import {
+  REVIEW_BODY_MAX_LENGTH,
+  REVIEW_ERRORS,
+  REVIEW_MAX_PAGE_SIZE,
+  REVIEW_SUMMARY_MAX_MODELS,
+  REVIEW_TITLE_MAX_LENGTH,
+} from './reviews.constants';
 import { ReviewsService } from './reviews.service';
 
 const pipe = new ValidationPipe({ whitelist: true, transform: true, forbidNonWhitelisted: true });
@@ -179,6 +191,46 @@ describe('ListAdminReviewsQueryDto validation', () => {
   });
 });
 
+describe('ReviewSummaryQueryDto validation', () => {
+  it('splits comma-separated modelIds, trims tokens and dedupes duplicates', async () => {
+    const transformed = (await transform(
+      { modelIds: ' model-1 , model-2,model-1 ' },
+      ReviewSummaryQueryDto,
+      'query',
+    )) as ReviewSummaryQueryDto;
+    expect(transformed).toBeInstanceOf(ReviewSummaryQueryDto);
+    expect(transformed.modelIds).toEqual(['model-1', 'model-2']);
+  });
+
+  it('accepts exactly the cap of unique ids', async () => {
+    const ids = Array.from({ length: REVIEW_SUMMARY_MAX_MODELS }, (_, index) => `model-${index}`);
+    const transformed = (await transform({ modelIds: ids.join(',') }, ReviewSummaryQueryDto, 'query')) as ReviewSummaryQueryDto;
+    expect(transformed.modelIds).toHaveLength(REVIEW_SUMMARY_MAX_MODELS);
+  });
+
+  it.each([
+    [{}],
+    [{ modelIds: '' }],
+    [{ modelIds: '   ' }],
+    [{ modelIds: 'model-1,' }],
+    [{ modelIds: 'model 1' }],
+    [{ modelIds: '../etc/passwd' }],
+    [{ modelIds: 'model-1;DROP TABLE' }],
+    [{ modelIds: 42 }],
+    [{ modelIds: ['model-1', 'model-2'] }],
+    [{ modelIds: 'x'.repeat(65) }],
+  ])('rejects invalid or empty modelIds %j with REVIEW_MODEL_IDS_INVALID', async (query) => {
+    const error = await expectBadRequest(query, ReviewSummaryQueryDto, 'query');
+    expect(JSON.stringify(error.getResponse())).toContain('REVIEW_MODEL_IDS_INVALID');
+  });
+
+  it('rejects more than the cap with REVIEW_MODEL_IDS_INVALID', async () => {
+    const ids = Array.from({ length: REVIEW_SUMMARY_MAX_MODELS + 1 }, (_, index) => `model-${index}`);
+    const error = await expectBadRequest({ modelIds: ids.join(',') }, ReviewSummaryQueryDto, 'query');
+    expect(JSON.stringify(error.getResponse())).toContain('REVIEW_MODEL_IDS_INVALID');
+  });
+});
+
 describe('reviews controllers forward the authenticated user and validated input', () => {
   const customer = { sub: 'customer-1', email: 'customer@example.vn', role: 'CUSTOMER' };
   const admin = { sub: 'admin-1', email: 'admin@example.vn', role: 'ADMIN' };
@@ -192,6 +244,7 @@ describe('reviews controllers forward the authenticated user and validated input
     const service = {
       create: jest.fn().mockResolvedValue({ id: 'review-1' }),
       listPublic: jest.fn().mockResolvedValue({ data: [] }),
+      modelSummaries: jest.fn().mockResolvedValue({ data: [] }),
       listOwn: jest.fn().mockResolvedValue([]),
       updateOwn: jest.fn().mockResolvedValue({ id: 'review-1' }),
       deleteOwn: jest.fn().mockResolvedValue({ id: 'review-1', deleted: true }),
@@ -203,6 +256,8 @@ describe('reviews controllers forward the authenticated user and validated input
     expect(service.create).toHaveBeenCalledWith(customer.sub, 'model-1', validCreatePayload);
     await controller.listPublic('model-1', { page: 2, limit: 20 } as ListReviewsQueryDto);
     expect(service.listPublic).toHaveBeenCalledWith('model-1', 2, 20);
+    await controller.summary({ modelIds: ['model-1', 'model-2'] } as ReviewSummaryQueryDto);
+    expect(service.modelSummaries).toHaveBeenCalledWith(['model-1', 'model-2']);
     await controller.listOwn(customer);
     expect(service.listOwn).toHaveBeenCalledWith(customer.sub);
     await controller.updateOwn(customer, 'review-1', patch);

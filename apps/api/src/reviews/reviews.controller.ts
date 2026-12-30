@@ -1,7 +1,7 @@
 import { Body, Controller, Delete, Get, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import { AuthGuard } from '../auth/auth.guard';
 import { CurrentUser } from '../auth/current-user.decorator';
-import { CreateReviewDto, ListReviewsQueryDto, UpdateReviewDto } from './dto';
+import { CreateReviewDto, ListReviewsQueryDto, ReviewSummaryQueryDto, UpdateReviewDto } from './dto';
 import { ReviewsService } from './reviews.service';
 
 @Controller()
@@ -12,6 +12,16 @@ export class ReviewsController {
   @UseGuards(AuthGuard)
   create(@CurrentUser() user: { sub: string }, @Param('modelId') modelId: string, @Body() dto: CreateReviewDto) {
     return this.reviews.create(user.sub, modelId, dto);
+  }
+
+  /**
+   * Public batch review summaries for storefront cards/JSON-LD. Three path
+   * segments (`vehicles/reviews/summary`) cannot collide with `GET vehicles/:slug`
+   * (one segment) or `GET vehicles/:modelId/reviews` (literal `reviews` tail).
+   */
+  @Get('vehicles/reviews/summary')
+  summary(@Query() query: ReviewSummaryQueryDto) {
+    return this.reviews.modelSummaries(query.modelIds);
   }
 
   @Get('vehicles/:modelId/reviews')

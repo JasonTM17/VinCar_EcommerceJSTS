@@ -121,6 +121,42 @@ export function breadcrumbJsonLd(items: Array<{ name: string; url: string }>) {
   };
 }
 
+export type VehicleReviewAggregate = {
+  averageRating: number;
+  count: number;
+};
+
+/**
+ * Single honesty gate for review aggregates used by JSON-LD and storefront
+ * badges: a positive integer review count and a finite 1..5 average are
+ * required, otherwise the aggregate is treated as absent (never a fake 0-star).
+ */
+export function normalizeReviewAggregate(input: unknown): VehicleReviewAggregate | null {
+  if (!input || typeof input !== "object") return null;
+  const { averageRating, count } = input as { averageRating?: unknown; count?: unknown };
+  if (typeof count !== "number" || !Number.isInteger(count) || count <= 0) return null;
+  if (typeof averageRating !== "number" || !Number.isFinite(averageRating) || averageRating < 1 || averageRating > 5) {
+    return null;
+  }
+  return { averageRating, count };
+}
+
+/** schema.org AggregateRating, omitted unless the aggregate is real and valid. */
+function vehicleAggregateRatingJsonLd(input: unknown) {
+  const aggregate = normalizeReviewAggregate(input);
+  if (!aggregate) return null;
+  // At most 2 decimals, rounded numerically rather than string-truncated.
+  const ratingValue = Math.round(aggregate.averageRating * 100) / 100;
+  if (!Number.isFinite(ratingValue) || ratingValue < 1 || ratingValue > 5) return null;
+  return {
+    "@type": "AggregateRating",
+    ratingValue,
+    reviewCount: aggregate.count,
+    bestRating: 5,
+    worstRating: 1,
+  };
+}
+
 export type VehicleProductSeoInput = {
   name: string;
   slug: string;
@@ -129,18 +165,22 @@ export type VehicleProductSeoInput = {
   imageUrls?: Array<string | null | undefined>;
   /** Integer VND digit string; anything else omits the Offer. */
   priceVnd?: string | null;
+  /** Published-review aggregate; omitted from JSON-LD unless count > 0 and 1..5 average. */
+  reviewAggregate?: VehicleReviewAggregate | null;
 };
 
 /**
  * Product + Offer structured data for a published vehicle detail page.
  * Availability is intentionally omitted: the public API does not expose
- * per-dealer stock, so claiming InStock would be untrue.
+ * per-dealer stock, so claiming InStock would be untrue. AggregateRating is
+ * likewise omitted unless real published reviews exist.
  */
 export function vehicleProductJsonLd(input: VehicleProductSeoInput, siteUrl: string) {
   const base = siteUrl.replace(/\/+$/, "");
   const url = `${base}/vehicles/${input.slug}`;
   const images = dedupeAbsoluteUrls(input.imageUrls ?? [], base).slice(0, 8);
   const price = input.priceVnd && /^\d+$/.test(input.priceVnd) && input.priceVnd !== "0" ? input.priceVnd : null;
+  const aggregateRating = vehicleAggregateRatingJsonLd(input.reviewAggregate);
   return {
     "@context": "https://schema.org",
     "@type": "Product",
@@ -151,6 +191,7 @@ export function vehicleProductJsonLd(input: VehicleProductSeoInput, siteUrl: str
     ...(input.category ? { category: input.category } : {}),
     ...(images.length > 0 ? { image: images } : {}),
     brand: { "@type": "Brand", name: SEO_BRAND },
+    ...(aggregateRating ? { aggregateRating } : {}),
     ...(price
       ? {
           offers: {

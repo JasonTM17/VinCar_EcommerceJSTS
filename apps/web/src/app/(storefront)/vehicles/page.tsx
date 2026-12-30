@@ -4,7 +4,14 @@ import { apiFetch, type Vehicle } from "@/lib/api";
 import { VehicleCard } from "@/components/vehicles/VehicleCard";
 import { JsonLd } from "@/components/seo/JsonLd";
 import { getDisplayVehicleName, isShowroomVehicle } from "@/lib/car-assets";
-import { breadcrumbJsonLd as buildBreadcrumbJsonLd, vehicleCollectionJsonLd } from "@/lib/seo";
+import {
+  breadcrumbJsonLd as buildBreadcrumbJsonLd,
+  normalizeReviewAggregate,
+  vehicleCollectionJsonLd,
+  type VehicleReviewAggregate,
+} from "@/lib/seo";
+
+const REVIEW_SUMMARY_MAX_MODELS = 20;
 
 export const revalidate = 60;
 
@@ -32,6 +39,30 @@ export default async function Vehicles({
     vehicles = data.data.filter((v) => isShowroomVehicle(v.slug));
   } catch {
     loadError = true;
+  }
+
+  // Batch published-review summaries for the showroom cards. Fail-closed: a
+  // summary failure leaves every card without a rating badge, never at 0 stars.
+  const reviewAggregates = new Map<string, VehicleReviewAggregate>();
+  if (vehicles.length > 0) {
+    try {
+      const modelIds = vehicles.map((vehicle) => vehicle.id).filter(Boolean).slice(0, REVIEW_SUMMARY_MAX_MODELS);
+      if (modelIds.length > 0) {
+        const payload = await apiFetch<{
+          data?: Array<{ modelId?: unknown; averageRating?: unknown; count?: unknown }>;
+        }>(`/vehicles/reviews/summary?modelIds=${modelIds.map((id) => encodeURIComponent(id)).join(",")}`, {
+          next: { revalidate: 60 },
+        });
+        const rows = Array.isArray(payload?.data) ? payload.data : [];
+        for (const row of rows) {
+          if (typeof row?.modelId !== "string") continue;
+          const aggregate = normalizeReviewAggregate(row);
+          if (aggregate) reviewAggregates.set(row.modelId, aggregate);
+        }
+      }
+    } catch {
+      reviewAggregates.clear();
+    }
   }
 
   const retryParams = new URLSearchParams({ ...(sp.q ? { q: sp.q } : {}), ...(sp.category ? { category: sp.category } : {}) });
@@ -136,7 +167,7 @@ export default async function Vehicles({
       ) : (
         <div className="mt-8 grid gap-8 sm:grid-cols-2 lg:grid-cols-3">
           {vehicles.map((v) => (
-            <VehicleCard key={v.id} vehicle={v} />
+            <VehicleCard key={v.id} vehicle={v} reviewAggregate={reviewAggregates.get(v.id) ?? null} />
           ))}
         </div>
       )}

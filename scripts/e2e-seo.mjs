@@ -95,6 +95,45 @@ check("vehicle detail never claims stock availability", !detail.text.includes("s
 check("vehicle detail canonical is self", canonicalOf(detail.text) === `${SITE}/vehicles/lv-5-suv`, canonicalOf(detail.text));
 check("vehicle detail has OG image + Twitter card", metaContent(detail.text, "property", "og:image").startsWith("http") && metaContent(detail.text, "name", "twitter:card") === "summary_large_image");
 
+// 4b. Public batch review summary + honest SSR aggregate wiring (no fabricated ratings)
+const summaryEmpty = await callApi("/vehicles/reviews/summary?modelIds=");
+check("batch review summary rejects empty modelIds with 400", summaryEmpty.status === 400, String(summaryEmpty.status));
+const detailModel = await callApi("/vehicles/lv-5-suv");
+const detailModelId = detailModel.json?.id;
+if (typeof detailModelId === "string") {
+  const summary = await callApi(`/vehicles/reviews/summary?modelIds=${encodeURIComponent(detailModelId)}`);
+  const summaryRow =
+    summary.status === 200 && Array.isArray(summary.json?.data)
+      ? summary.json.data.find((row) => row.modelId === detailModelId)
+      : null;
+  check("batch review summary returns a data array", summary.status === 200 && Array.isArray(summary.json?.data), JSON.stringify(summary.json).slice(0, 120));
+  if (summaryRow && summaryRow.count > 0) {
+    check(
+      "vehicle detail JSON-LD includes real AggregateRating",
+      detail.text.includes('"@type":"AggregateRating"') && detail.text.includes(`"reviewCount":${summaryRow.count}`),
+      detail.text.match(/"aggregateRating":\{[^}]+\}/)?.[0] ?? "",
+    );
+  } else {
+    check("vehicle detail omits AggregateRating without published reviews", !detail.text.includes('"@type":"AggregateRating"'));
+  }
+} else {
+  check("vehicle detail API exposes an id for review summaries", false, String(detailModel.status));
+}
+
+const listingApi = await callApi("/vehicles?limit=50");
+const showroomIds = Array.isArray(listingApi.json?.data)
+  ? listingApi.json.data.filter((v) => v.slug !== "lv-sedan-s8").map((v) => v.id).slice(0, 20)
+  : [];
+if (showroomIds.length > 0) {
+  const listingSummary = await callApi(`/vehicles/reviews/summary?modelIds=${showroomIds.map((id) => encodeURIComponent(id)).join(",")}`);
+  const hasListingReviews =
+    listingSummary.status === 200 &&
+    Array.isArray(listingSummary.json?.data) &&
+    listingSummary.json.data.some((row) => row.count > 0);
+  const listingHasBadge = /aria-label="Đánh giá [^"]* nhận xét"/.test(vehicles.text);
+  check("vehicles listing rating badge matches real review data", hasListingReviews ? listingHasBadge : !listingHasBadge);
+}
+
 // 5. CMS hub + article
 const cmsHub = await fetchText(`${WEB}/cms`);
 check("CMS hub responds 200", cmsHub.status === 200, String(cmsHub.status));

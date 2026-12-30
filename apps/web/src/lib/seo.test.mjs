@@ -70,6 +70,51 @@ test("vehicleProductJsonLd publishes absolute deduped images and an honest Offer
   assert.equal(noPrice.image, undefined);
 });
 
+test("vehicleProductJsonLd emits AggregateRating only for real published reviews and rounds safely", () => {
+  const base = { name: "Lạc Việt LV-5 SUV", slug: "lv-5-suv", description: "Mô tả" };
+  const withReviews = seo.vehicleProductJsonLd(
+    { ...base, reviewAggregate: { averageRating: 4.256789, count: 12 } },
+    "https://autonova.vn",
+  );
+  assert.deepEqual(withReviews.aggregateRating, {
+    "@type": "AggregateRating",
+    ratingValue: 4.26,
+    reviewCount: 12,
+    bestRating: 5,
+    worstRating: 1,
+  });
+
+  const roundedEdge = seo.vehicleProductJsonLd(
+    { ...base, reviewAggregate: { averageRating: 4.999, count: 3 } },
+    "https://autonova.vn",
+  );
+  assert.equal(roundedEdge.aggregateRating.ratingValue, 5);
+
+  for (const reviewAggregate of [
+    null,
+    undefined,
+    { averageRating: 0, count: 0 },
+    { averageRating: 4.5, count: 0 },
+    { averageRating: 0, count: 5 },
+    { averageRating: 5.4, count: 5 },
+    { averageRating: Number.NaN, count: 5 },
+    { averageRating: 4.5, count: -1 },
+    { averageRating: 4.5, count: 1.5 },
+  ]) {
+    const product = seo.vehicleProductJsonLd({ ...base, reviewAggregate }, "https://autonova.vn");
+    assert.equal(product.aggregateRating, undefined, JSON.stringify(reviewAggregate));
+  }
+});
+
+test("normalizeReviewAggregate rejects fabricated or malformed aggregates", () => {
+  assert.deepEqual(seo.normalizeReviewAggregate({ averageRating: 4.5, count: 2 }), { averageRating: 4.5, count: 2 });
+  assert.equal(seo.normalizeReviewAggregate({ averageRating: 4, count: 0 }), null);
+  assert.equal(seo.normalizeReviewAggregate({ averageRating: 0, count: 0 }), null);
+  assert.equal(seo.normalizeReviewAggregate({ averageRating: 6, count: 2 }), null);
+  assert.equal(seo.normalizeReviewAggregate({ averageRating: Number.POSITIVE_INFINITY, count: 2 }), null);
+  assert.equal(seo.normalizeReviewAggregate(undefined), null);
+});
+
 test("breadcrumbJsonLd numbers items in order", () => {
   const ld = seo.breadcrumbJsonLd([
     { name: "Trang chủ", url: "https://autonova.vn/" },

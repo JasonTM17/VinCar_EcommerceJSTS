@@ -13,8 +13,10 @@ import {
   REVIEW_ELIGIBLE_ORDER_STATUSES,
   REVIEW_ERRORS,
   REVIEW_MAX_PAGE_SIZE,
+  REVIEW_MODEL_ID_PATTERN,
   REVIEW_MODERATION_STATUSES,
   REVIEW_OWNED_MAX_ITEMS,
+  REVIEW_SUMMARY_MAX_MODELS,
   REVIEW_TITLE_MAX_LENGTH,
 } from './reviews.constants';
 
@@ -220,6 +222,25 @@ function summarizeRatingGroups(groups: Array<{ rating: number; _count: { _all: n
   };
 }
 
+/** Service-boundary validation mirroring the DTO: allowlisted ids, deduped, non-empty, bounded. */
+function normalizeSummaryModelIds(modelIds: unknown): string[] {
+  if (!Array.isArray(modelIds)) throw new BadRequestException(REVIEW_ERRORS.modelIdsInvalid);
+  const unique: string[] = [];
+  const seen = new Set<string>();
+  for (const raw of modelIds) {
+    if (typeof raw !== 'string') throw new BadRequestException(REVIEW_ERRORS.modelIdsInvalid);
+    const id = raw.trim();
+    if (!REVIEW_MODEL_ID_PATTERN.test(id)) throw new BadRequestException(REVIEW_ERRORS.modelIdsInvalid);
+    if (seen.has(id)) continue;
+    seen.add(id);
+    unique.push(id);
+  }
+  if (unique.length === 0 || unique.length > REVIEW_SUMMARY_MAX_MODELS) {
+    throw new BadRequestException(REVIEW_ERRORS.modelIdsInvalid);
+  }
+  return unique;
+}
+
 @Injectable()
 export class ReviewsService {
   constructor(
@@ -316,6 +337,47 @@ export class ReviewsService {
       aggregate: summarizeRatingGroups(ratingGroups),
       meta: { page, limit, total, pages: Math.ceil(total / limit) },
     };
+  }
+
+  /**
+   * Public batch aggregates for storefront cards and Product JSON-LD. One grouped
+   * query covers every requested model; only PUBLISHED models with at least one
+   * PUBLISHED review are returned (missing/unpublished/zero-review models omitted,
+   * never a fabricated 0-star rating).
+   */
+  async modelSummaries(modelIds: string[]) {
+    const normalized = normalizeSummaryModelIds(modelIds);
+    const groups = await this.prisma.vehicleReview.groupBy({
+      by: ['vehicleModelId', 'rating'],
+      where: {
+        status: 'PUBLISHED',
+        vehicleModelId: { in: normalized },
+        vehicleModel: { status: 'PUBLISHED' },
+      },
+      _count: { _all: true },
+    });
+
+    const groupsByModel = new Map<string, Array<{ rating: number; _count: { _all: number } }>>();
+    for (const group of groups) {
+      const bucket = groupsByModel.get(group.vehicleModelId) ?? [];
+      bucket.push({ rating: group.rating, _count: group._count });
+      groupsByModel.set(group.vehicleModelId, bucket);
+    }
+
+    const data: Array<{
+      modelId: string;
+      averageRating: number;
+      count: number;
+      distribution: Record<'1' | '2' | '3' | '4' | '5', number>;
+    }> = [];
+    for (const modelId of normalized) {
+      const modelGroups = groupsByModel.get(modelId);
+      if (!modelGroups) continue;
+      const aggregate = summarizeRatingGroups(modelGroups);
+      if (aggregate.count === 0) continue;
+      data.push({ modelId, ...aggregate });
+    }
+    return { data };
   }
 
   /**

@@ -10,6 +10,7 @@ import {
   REVIEW_ELIGIBLE_ORDER_STATUSES,
   REVIEW_ERRORS,
   REVIEW_OWNED_MAX_ITEMS,
+  REVIEW_SUMMARY_MAX_MODELS,
   REVIEW_TITLE_MAX_LENGTH,
 } from './reviews.constants';
 import { ReviewsService } from './reviews.service';
@@ -359,6 +360,101 @@ describe('ReviewsService public listing, masking and aggregation', () => {
     expect(error).toBeInstanceOf(BadRequestException);
     expect((error as Error).message).toBe(REVIEW_ERRORS.paginationInvalid);
     expect(prisma.vehicleModel.findUnique).not.toHaveBeenCalled();
+  });
+});
+
+describe('ReviewsService public batch model summaries', () => {
+  function arrangeSummary(
+    groups: Array<{ vehicleModelId: string; rating: number; _count: { _all: number } }>,
+  ) {
+    const { service, prisma } = makeService();
+    (prisma.vehicleReview.groupBy as unknown as jest.Mock).mockResolvedValue(groups);
+    return { service, prisma };
+  }
+
+  it('uses one bounded grouped query filtered to published models and published reviews only', async () => {
+    const { service, prisma } = arrangeSummary([
+      { vehicleModelId: 'model-1', rating: 5, _count: { _all: 2 } },
+      { vehicleModelId: 'model-1', rating: 4, _count: { _all: 1 } },
+      // model-2 has no groups (hidden/unpublished/zero) and must be omitted.
+    ]);
+
+    const result = await service.modelSummaries(['model-1', 'model-2']);
+
+    expect(prisma.vehicleReview.groupBy).toHaveBeenCalledTimes(1);
+    expect(prisma.vehicleReview.groupBy).toHaveBeenCalledWith({
+      by: ['vehicleModelId', 'rating'],
+      where: {
+        status: 'PUBLISHED',
+        vehicleModelId: { in: ['model-1', 'model-2'] },
+        vehicleModel: { status: 'PUBLISHED' },
+      },
+      _count: { _all: true },
+    });
+    expect(prisma.vehicleReview.findMany).not.toHaveBeenCalled();
+    expect(prisma.vehicleReview.count).not.toHaveBeenCalled();
+    expect(result).toEqual({
+      data: [
+        {
+          modelId: 'model-1',
+          averageRating: 14 / 3,
+          count: 3,
+          distribution: { 1: 0, 2: 0, 3: 0, 4: 1, 5: 2 },
+        },
+      ],
+    });
+    expect(result.data.map((row: { modelId: string }) => row.modelId)).toEqual(['model-1']);
+  });
+
+  it('returns an empty list when requested models have no published reviews', async () => {
+    const { service, prisma } = arrangeSummary([]);
+
+    const result = await service.modelSummaries(['missing-model', 'draft-model']);
+
+    expect(result).toEqual({ data: [] });
+    expect(prisma.vehicleReview.groupBy).toHaveBeenCalledTimes(1);
+  });
+
+  it('trims and dedupes ids before the single grouped query', async () => {
+    const { service, prisma } = arrangeSummary([
+      { vehicleModelId: 'model-1', rating: 3, _count: { _all: 1 } },
+      { vehicleModelId: 'model-2', rating: 5, _count: { _all: 1 } },
+    ]);
+
+    const result = await service.modelSummaries([' model-1 ', 'model-1', 'model-2']);
+
+    expect(prisma.vehicleReview.groupBy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ vehicleModelId: { in: ['model-1', 'model-2'] } }),
+      }),
+    );
+    expect(result.data.map((row: { modelId: string }) => row.modelId)).toEqual(['model-1', 'model-2']);
+  });
+
+  it.each([
+    ['empty', []],
+    ['invalid id', ['model 1']],
+    ['path-like id', ['../secret']],
+    ['non-string', [42]],
+  ])('fails closed on %s input before querying', async (_label, ids) => {
+    const { service, prisma } = makeService();
+
+    const error = await captureError(service.modelSummaries(ids as string[]));
+
+    expect(error).toBeInstanceOf(BadRequestException);
+    expect((error as Error).message).toBe(REVIEW_ERRORS.modelIdsInvalid);
+    expect(prisma.vehicleReview.groupBy).not.toHaveBeenCalled();
+  });
+
+  it('rejects more than the 20-model cap before querying', async () => {
+    const { service, prisma } = makeService();
+    const ids = Array.from({ length: REVIEW_SUMMARY_MAX_MODELS + 1 }, (_, index) => `model-${index}`);
+
+    const error = await captureError(service.modelSummaries(ids));
+
+    expect(error).toBeInstanceOf(BadRequestException);
+    expect((error as Error).message).toBe(REVIEW_ERRORS.modelIdsInvalid);
+    expect(prisma.vehicleReview.groupBy).not.toHaveBeenCalled();
   });
 });
 
