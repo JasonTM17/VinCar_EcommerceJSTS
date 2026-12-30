@@ -28,6 +28,9 @@ model User {
   /// Nullable by design: pre-referral users are backfilled lazily on their first
   /// /me/referral read, never by a table-scanning data backfill in the additive migration.
   referralCode     String?       @unique
+  /// Explicit opt-in for price-drop email alerts. Defaults OFF; the in-app
+  /// price-drop notification is independent and always delivered.
+  priceAlertEmail  Boolean       @default(false)
   createdAt        DateTime      @default(now())
   orders           Order[]
   referralsMade    Referral[]    @relation("ReferralReferrer")
@@ -234,6 +237,8 @@ model TestDrive {
   homeWard     String?
   homeDistrict String?
   homeCity     String?
+  /// Set atomically when the 24h-before reminder is claimed; null means not yet reminded.
+  reminderSentAt DateTime?
   createdAt DateTime       @default(now())
 
   @@unique([slotId, userId])
@@ -241,6 +246,7 @@ model TestDrive {
   @@index([dealerId, status])
   @@index([createdAt])
   @@index([status, createdAt])
+  @@index([status, reminderSentAt])
 }
 
 /// One service capacity bucket at a dealer. Like test-drive slots, `date` is
@@ -972,6 +978,9 @@ model PriceWatch {
  trimId String
  trim VehicleTrim @relation(fields:[trimId],references:[id],onDelete:Cascade)
  enabled Boolean @default(true)
+ /// True when the system paused the watch (hidden model or missing price), as
+ /// opposed to the customer stopping it; re-enabling clears it on next observe.
+ paused Boolean @default(false)
  baselineVnd BigInt
  lastObservedVnd BigInt
  version Int @default(1)

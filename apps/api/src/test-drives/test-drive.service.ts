@@ -209,9 +209,14 @@ export class TestDriveService {
       if (existing) {
         const claimed = await tx.testDrive.updateMany({
           where: { id: existing.id, status: 'CANCELLED' },
-          data: { status: 'CONFIRMED', modelSlug: input.modelSlug, ...delivery },
+          // Clear the previous reminder claim so the rebooked slot can receive
+          // a fresh 24h reminder; old deterministic reminder rows are removed
+          // in the same transaction below.
+          data: { status: 'CONFIRMED', modelSlug: input.modelSlug, reminderSentAt: null, ...delivery },
         });
         if (claimed.count === 0) throw new ConflictException('You already have a booking for this slot');
+        await tx.notification.deleteMany({ where: { id: `test_drive_reminder:${existing.id}` } });
+        await tx.outboxEvent.deleteMany({ where: { id: `test_drive_reminder:${existing.id}:email` } });
         const reactivated = await tx.testDrive.findUniqueOrThrow({
           where: { id: existing.id },
           include: { slot: true, dealer: true },

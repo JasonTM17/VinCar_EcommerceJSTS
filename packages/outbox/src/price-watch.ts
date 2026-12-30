@@ -1,7 +1,28 @@
 import type { Prisma, PrismaClient } from "@prisma/client";
+import { remindTestDrives } from "./test-drive-reminders";
 
 type Db = Prisma.TransactionClient;
 type WatchPayload = { watchId: string; version: number; old: string; price: string };
+
+/**
+ * Email-only companion to the in-app PRICE_DROP notification. Written to the
+ * outbox only when the watch owner explicitly opted into `priceAlertEmail`;
+ * `channels: ['email']` keeps dispatch from writing a duplicate inbox row.
+ */
+type PriceDropAlertPayload = {
+  userId: string;
+  watchId: string;
+  version: number;
+  model: string;
+  trim: string;
+  modelSlug: string;
+  trimId: string;
+  old: string;
+  new: string;
+  price: string;
+  href: string;
+  channels: ["email"];
+};
 
 export const DEFAULT_GROWTH_SWEEP_MS = 900_000;
 export const MIN_GROWTH_SWEEP_MS = 60_000;
@@ -57,11 +78,12 @@ export async function observe(db: PrismaClient) {
           const price = row.trim.basePriceVnd;
           // Missing price or a hidden model pauses the watch. Re-enabling via
           // PUT /me/price-watches/:trimId takes a fresh baseline, so no catch-up
-          // alert can leak across the paused interval.
+          // alert can leak across the paused interval. `paused` distinguishes
+          // this system pause from a customer-stopped watch (enabled=false).
           if (row.trim.model.status !== "PUBLISHED" || price <= 0n) {
             await tx.priceWatch.updateMany({
               where: { id: row.id, enabled: true, version: row.version },
-              data: { enabled: false, version: { increment: 1 } },
+              data: { enabled: false, paused: true, version: { increment: 1 } },
             });
             continue;
           }
@@ -72,7 +94,8 @@ export async function observe(db: PrismaClient) {
 
           const { count } = await tx.priceWatch.updateMany({
             where: { id: row.id, enabled: true, version: row.version },
-            data: { lastObservedVnd: price, version: { increment: 1 } },
+            // A successfully processed enabled watch is never system-paused.
+            data: { lastObservedVnd: price, paused: false, version: { increment: 1 } },
           });
           if (!count) continue;
 
@@ -148,10 +171,18 @@ export async function deliver(db: PrismaClient) {
 
       if (event.createdAt >= activated) {
         const [watch] = await tx.$queryRaw<
-          { ownerId: string; slug: string; model: string; trim: string; trimId: string }[]
+          {
+            ownerId: string;
+            priceAlertEmail: boolean;
+            slug: string;
+            model: string;
+            trim: string;
+            trimId: string;
+          }[]
         >`
-          SELECT w."ownerId", m.slug, m.name AS model, t.name AS trim, t.id AS "trimId"
+          SELECT w."ownerId", u."priceAlertEmail", m.slug, m.name AS model, t.name AS trim, t.id AS "trimId"
           FROM "PriceWatch" w
+          JOIN "User" u ON u.id = w."ownerId"
           JOIN "VehicleTrim" t ON t.id = w."trimId"
           JOIN "VehicleModel" m ON m.id = t."modelId"
           WHERE w.id = ${payload.watchId}
@@ -163,6 +194,9 @@ export async function deliver(db: PrismaClient) {
         `;
         if (watch) {
           const money = (value: string) => BigInt(value).toLocaleString("vi-VN") + " ₫";
+          // Keep the watched trim in the return link so the detail page
+          // preselects it and attributes the conversion to that trim.
+          const href = "/vehicles/" + watch.slug + "?from=price-alert&trim=" + encodeURIComponent(watch.trimId);
           await tx.notification.createMany({
             data: [
               {
@@ -171,13 +205,43 @@ export async function deliver(db: PrismaClient) {
                 userId: watch.ownerId,
                 title: watch.model + " · " + watch.trim + " giảm giá",
                 body: "Giá niêm yết từ " + money(payload.old) + " xuống " + money(payload.price),
-                // Keep the watched trim in the return link so the detail page
-                // preselects it and attributes the conversion to that trim.
-                href: "/vehicles/" + watch.slug + "?from=price-alert&trim=" + encodeURIComponent(watch.trimId),
+                href,
               },
             ],
             skipDuplicates: true,
           });
+
+          // Explicit opt-in only (default false). The email-only outbox row is
+          // created in the same transaction as the inbox notification, keyed
+          // deterministically under the watch-version prefix so replays and
+          // concurrent deliveries cannot mint a second email event.
+          if (watch.priceAlertEmail) {
+            const emailPayload: PriceDropAlertPayload = {
+              userId: watch.ownerId,
+              watchId: payload.watchId,
+              version: payload.version,
+              model: watch.model,
+              trim: watch.trim,
+              modelSlug: watch.slug,
+              trimId: watch.trimId,
+              old: payload.old,
+              new: payload.price,
+              price: payload.price,
+              href,
+              channels: ["email"],
+            };
+            await tx.outboxEvent.createMany({
+              data: [
+                {
+                  id: `price:${payload.watchId}:${payload.version}:email`,
+                  type: "PRICE_DROP_ALERT",
+                  status: "PENDING",
+                  payload: emailPayload satisfies PriceDropAlertPayload,
+                },
+              ],
+              skipDuplicates: true,
+            });
+          }
         }
       }
 
@@ -192,7 +256,11 @@ export async function deliver(db: PrismaClient) {
   }
 }
 
-/** 15-minute maintenance tick: retention cleanup plus price-watch observe/deliver. */
+/**
+ * 15-minute maintenance tick: retention cleanup, price-watch observe/deliver,
+ * and the 24h test-drive reminder sweep. Shared by the API's embedded
+ * production maintenance loop and the standalone worker growth runner.
+ */
 export async function growthTick(db: PrismaClient) {
   await db.growthSession.deleteMany({
     where: { createdAt: { lt: new Date(Date.now() - 90 * 86400000) } },
@@ -200,4 +268,5 @@ export async function growthTick(db: PrismaClient) {
   await deliver(db);
   await observe(db);
   await deliver(db);
+  await remindTestDrives(db);
 }

@@ -3,10 +3,11 @@ import { clampGrowthSweepMs, growthTick } from '@autonova/outbox';
 import { PrismaService } from '../prisma/prisma.service';
 
 /**
- * Runs the growth retention + price-watch maintenance from the API's in-process
- * maintenance loop as well as from the standalone worker. Production renders
- * the API service alone, so this is what actually delivers price-drop alerts
- * and prunes >90-day growth sessions there.
+ * Runs the growth retention + price-watch maintenance + 24h test-drive
+ * reminder sweep from the API's in-process maintenance loop as well as from
+ * the standalone worker. Production renders the API service alone, so this is
+ * what actually delivers price-drop alerts, test-drive reminders and prunes
+ * >90-day growth sessions there.
  */
 @Injectable()
 export class GrowthMaintenanceService {

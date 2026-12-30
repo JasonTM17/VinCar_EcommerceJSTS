@@ -1,6 +1,7 @@
 import type { PrismaClient } from '@prisma/client';
 import { EmailProviderError, type EmailSender } from './email';
 import { renderTransactionalEmail } from './email-templates';
+import { slotStartAt } from './test-drive-reminders';
 
 export type { EmailSender, EmailLogSink, EmailSendResult, TransactionalEmailMessage } from './email';
 export { DisabledEmailSender, EmailProviderError, NoopEmailSender, ResendEmailSender, createEmailSenderFromEnv, emailConfigurationProblems, emailConfigurationWarnings, parseEmailEnabled } from './email';
@@ -18,6 +19,12 @@ export {
   deliver,
   growthTick,
 } from './price-watch';
+export {
+  TEST_DRIVE_REMINDER_WINDOW_MS,
+  slotStartAt,
+  isTestDriveReminderDue,
+  remindTestDrives,
+} from './test-drive-reminders';
 
 type OutboxEvent = { id: string; type: string; payload: unknown; attempts?: number };
 type Payload = Record<string, unknown>;
@@ -41,6 +48,18 @@ const TITLES: Record<string, (payload: Payload) => { title: string; body: string
   TEST_DRIVE_BOOKED: (p) => ({
     title: 'Đăng ký lái thử thành công',
     body: `Lịch hẹn ${p.bookingId ?? ''} của bạn đã được xác nhận.`,
+  }),
+  // Email-only reminders are written with an immediate inbox row by the
+  // reminder sweep; this builder exists so dispatch can process the event
+  // without creating a duplicate inbox notification.
+  TEST_DRIVE_REMINDER: (p) => ({
+    title: `Nhắc lịch lái thử ${p.modelSlug ?? ''}`.trim(),
+    body: `Lịch lái thử ${p.modelSlug ?? ''} tại ${p.dealerName ?? ''} sắp bắt đầu.`,
+  }),
+  // Email-only price alert companion to the in-app PRICE_DROP notification.
+  PRICE_DROP_ALERT: (p) => ({
+    title: 'Giá xe bạn theo dõi vừa giảm',
+    body: `${[p.model, p.trim].filter(Boolean).join(' · ')} vừa giảm giá.`,
   }),
   ORDER_CREATED: (p) => ({
     title: 'Đơn đặt cọc đã tạo',
@@ -124,8 +143,41 @@ async function sendEventEmail(prisma: PrismaClient, event: OutboxEvent, payload:
 
   const userId = typeof payload.userId === 'string' && payload.userId.trim() ? payload.userId : null;
   if (!userId) throw new PermanentOutboxError(`Outbox event ${event.id} cannot be emailed without payload.userId`);
-  const recipient = await prisma.user.findUnique({ where: { id: userId }, select: { email: true } });
+  const recipient = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { email: true, priceAlertEmail: true },
+  });
   if (!recipient?.email) throw new PermanentOutboxError(`Outbox event ${event.id} recipient user is missing or has no email`);
+
+  // Queued lifecycle emails can be delayed or retried. Re-check consent at send
+  // time: a user who opted out after enqueue must not receive the email, and the
+  // event still completes PROCESSED without writing an inbox row.
+  if (event.type === 'PRICE_DROP_ALERT' && recipient.priceAlertEmail !== true) {
+    return;
+  }
+
+  // Reminders are also state-checked at send time: cancelled or already-past
+  // bookings are skipped instead of emailing stale reminder copy.
+  if (event.type === 'TEST_DRIVE_REMINDER') {
+    const bookingId =
+      typeof payload.bookingId === 'string' && payload.bookingId.trim() ? payload.bookingId.trim() : null;
+    if (!bookingId) return;
+    const booking = await prisma.testDrive.findUnique({
+      where: { id: bookingId },
+      select: { status: true, slot: { select: { date: true, startTime: true } } },
+    });
+    if (!booking || booking.status !== 'CONFIRMED') return;
+    const slotDate =
+      booking.slot?.date ??
+      (typeof payload.slotDate === 'string' && payload.slotDate ? new Date(payload.slotDate) : null);
+    const startTime =
+      booking.slot?.startTime ??
+      (typeof payload.startTime === 'string' ? payload.startTime : '');
+    if (slotDate && startTime) {
+      const start = slotStartAt(slotDate, startTime);
+      if (start && start.getTime() <= Date.now()) return;
+    }
+  }
 
   await emailSender.send({
     to: recipient.email,

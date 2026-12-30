@@ -90,6 +90,8 @@ describe('TestDriveService transactional flows', () => {
       updateMany: jest.fn(),
       findUniqueOrThrow: jest.fn(),
     },
+    notification: { deleteMany: jest.fn() },
+    outboxEvent: { deleteMany: jest.fn() },
     $executeRaw: jest.fn(),
   };
   const prisma = {
@@ -236,6 +238,8 @@ describe('TestDriveService home delivery validation matrix', () => {
       updateMany: jest.fn(),
       findUniqueOrThrow: jest.fn(),
     },
+    notification: { deleteMany: jest.fn() },
+    outboxEvent: { deleteMany: jest.fn() },
     $executeRaw: jest.fn(),
   };
   const transaction = jest.fn((cb: (txArg: typeof tx) => unknown) => cb(tx));
@@ -417,6 +421,7 @@ describe('TestDriveService home delivery validation matrix', () => {
       data: expect.objectContaining({
         status: 'CONFIRMED',
         modelSlug: 'nova-gt',
+        reminderSentAt: null,
         deliveryMode: 'AT_HOME',
         homeAddress: 'Số 12 ngõ 34 đường Láng',
         homeWard: 'Phường Láng Thượng',
@@ -445,12 +450,39 @@ describe('TestDriveService home delivery validation matrix', () => {
       data: expect.objectContaining({
         status: 'CONFIRMED',
         modelSlug: 'nova-gt',
+        reminderSentAt: null,
         deliveryMode: 'AT_DEALER',
         homeAddress: null,
         homeWard: null,
         homeDistrict: null,
         homeCity: null,
       }),
+    });
+  });
+
+  it('resets reminderSentAt and removes old deterministic reminder rows when reactivating', async () => {
+    arrangeBookableSlot();
+    tx.testDrive.findUnique.mockResolvedValue({ id: 'b-old', userId: 'u1', slotId: 'slot-1', status: 'CANCELLED' });
+    tx.testDrive.updateMany.mockResolvedValue({ count: 1 });
+    tx.testDrive.findUniqueOrThrow.mockResolvedValue({
+      id: 'b-old',
+      status: 'CONFIRMED',
+      modelSlug: 'nova-gt',
+      dealer: { name: 'Lạc Việt Hà Nội', address: '1 Đường Láng', city: 'Hà Nội' },
+      slot: { date: new Date('2030-01-01T00:00:00.000Z'), startTime: '09:00' },
+    });
+
+    await service.book('u1', baseInput);
+
+    expect(tx.testDrive.updateMany).toHaveBeenCalledWith({
+      where: { id: 'b-old', status: 'CANCELLED' },
+      data: expect.objectContaining({ reminderSentAt: null }),
+    });
+    expect(tx.notification.deleteMany).toHaveBeenCalledWith({
+      where: { id: 'test_drive_reminder:b-old' },
+    });
+    expect(tx.outboxEvent.deleteMany).toHaveBeenCalledWith({
+      where: { id: 'test_drive_reminder:b-old:email' },
     });
   });
 });

@@ -23,6 +23,7 @@ type Owner = { sub: string };
 const KEY_PATTERN = /^[a-z0-9][a-z0-9_-]{0,63}$/i;
 const MAX_DRAFTS = 20;
 const MAX_WATCHES = 100;
+const MAX_WATCH_LIST_ROWS = 200;
 
 const errors = {
   selection: 'GARAGE_SELECTION_INVALID: Cấu hình không còn phù hợp. Hãy chọn lại xe và tùy chọn.',
@@ -137,6 +138,15 @@ export type AvailabilityReason =
   | 'COLOR_UNAVAILABLE'
   | 'OPTION_UNAVAILABLE'
   | 'RENTAL_PLAN_UNAVAILABLE';
+
+type WatchPausedReason = 'MODEL_UNAVAILABLE' | 'PRICE_UNAVAILABLE' | 'PAUSED';
+
+/** Explains why a paused watch can no longer be priced, falling back to a generic pause. */
+function watchPausedReason(trim: { model: { status: string }; basePriceVnd: bigint }): WatchPausedReason {
+  if (trim.model.status !== 'PUBLISHED') return 'MODEL_UNAVAILABLE';
+  if (trim.basePriceVnd <= 0n) return 'PRICE_UNAVAILABLE';
+  return 'PAUSED';
+}
 
 function availabilityReason(
   selections: GarageSelection,
@@ -325,18 +335,58 @@ export class GarageController {
   @Get('price-watches')
   async watches(@CurrentUser() user: Owner) {
     await requireGrowth(this.db, 'priceAlerts');
-    const rows = await this.db.priceWatch.findMany({
-      where: { ownerId: user.sub, enabled: true },
-      include: { trim: { include: { model: true } } },
-      orderBy: { updatedAt: 'desc' },
-      take: MAX_WATCHES,
-    });
-    return rows.map(({ trimId, trim, baselineVnd, lastObservedVnd }) => ({
-      trimId,
-      name: trim.model.status === 'PUBLISHED' ? `${trim.model.name} · ${trim.name}` : 'Tạm ngừng bán',
-      baselineVnd: baselineVnd.toString(),
-      lastObservedVnd: lastObservedVnd.toString(),
-    }));
+    // Query active and paused rows independently so many paused pauses can never
+    // crowd active watches out of the response.
+    const [activeRows, pausedRows] = await Promise.all([
+      this.db.priceWatch.findMany({
+        where: { ownerId: user.sub, enabled: true },
+        include: { trim: { include: { model: true } } },
+        orderBy: { updatedAt: 'desc' },
+        take: MAX_WATCHES,
+      }),
+      this.db.priceWatch.findMany({
+        where: { ownerId: user.sub, enabled: false, paused: true },
+        include: { trim: { include: { model: true } } },
+        orderBy: { updatedAt: 'desc' },
+        take: MAX_WATCH_LIST_ROWS,
+      }),
+    ]);
+    const result: Array<{
+      trimId: string;
+      name: string;
+      baselineVnd: string;
+      lastObservedVnd: string;
+      enabled: boolean;
+      paused: boolean;
+      pausedReason: WatchPausedReason | null;
+    }> = [];
+    const watchName = (trim: { name: string; model: { name: string; status: string } }) =>
+      trim.model.status === 'PUBLISHED' ? `${trim.model.name} · ${trim.name}` : 'Tạm ngưng bán';
+    for (const { trimId, trim, baselineVnd, lastObservedVnd } of activeRows.slice(0, MAX_WATCHES)) {
+      result.push({
+        trimId,
+        name: watchName(trim),
+        baselineVnd: baselineVnd.toString(),
+        lastObservedVnd: lastObservedVnd.toString(),
+        enabled: true,
+        paused: false,
+        pausedReason: null,
+      });
+    }
+    for (const { trimId, trim, baselineVnd, lastObservedVnd, paused } of pausedRows.slice(0, MAX_WATCH_LIST_ROWS)) {
+      // Defensive: stopped rows (enabled=false, paused=false) are never listed.
+      if (!paused) continue;
+      result.push({
+        trimId,
+        name: watchName(trim),
+        baselineVnd: baselineVnd.toString(),
+        lastObservedVnd: lastObservedVnd.toString(),
+        enabled: false,
+        paused: true,
+        pausedReason: watchPausedReason(trim),
+      });
+    }
+    return result;
   }
 
   @Put('price-watches/:trimId')
@@ -360,22 +410,37 @@ export class GarageController {
         // PUT is idempotent while already watching: never rebase/suppress a pending alert.
         return { id: existing.id, already: true };
       }
-      // Re-enabling a paused/stopped row counts toward the same quota as new
-      // watches; checking only on create let a 101st active watch slip in.
-      if ((await tx.priceWatch.count({ where: { ownerId: user.sub, enabled: true } })) >= MAX_WATCHES) {
-        throw new ConflictException(errors.watchLimit);
-      }
+      // Both active and paused rows are non-stopped watches and share the same
+      // 100-watch quota; a stopped row (enabled=false, paused=false) does not.
       if (existing) {
+        const otherNonStopped = await tx.priceWatch.count({
+          where: {
+            ownerId: user.sub,
+            id: { not: existing.id },
+            OR: [{ enabled: true }, { paused: true }],
+          },
+        });
+        if (otherNonStopped >= MAX_WATCHES) {
+          throw new ConflictException(errors.watchLimit);
+        }
         await tx.priceWatch.update({
           where: { id: existing.id },
           data: {
             enabled: true,
+            paused: false,
             baselineVnd: trim.basePriceVnd,
             lastObservedVnd: trim.basePriceVnd,
             version: { increment: 1 },
           },
         });
         return { id: existing.id, already: false };
+      }
+      if (
+        (await tx.priceWatch.count({
+          where: { ownerId: user.sub, OR: [{ enabled: true }, { paused: true }] },
+        })) >= MAX_WATCHES
+      ) {
+        throw new ConflictException(errors.watchLimit);
       }
       const created = await tx.priceWatch.create({
         data: {
@@ -394,8 +459,8 @@ export class GarageController {
   async stop(@CurrentUser() user: Owner, @Param('trimId') trimId: string) {
     await requireGrowth(this.db, 'priceAlerts');
     return this.db.priceWatch.updateMany({
-      where: { ownerId: user.sub, trimId, enabled: true },
-      data: { enabled: false, version: { increment: 1 } },
+      where: { ownerId: user.sub, trimId, OR: [{ enabled: true }, { paused: true }] },
+      data: { enabled: false, paused: false, version: { increment: 1 } },
     });
   }
 }

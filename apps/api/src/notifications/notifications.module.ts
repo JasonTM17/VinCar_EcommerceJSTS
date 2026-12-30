@@ -4,6 +4,7 @@ import { AuthModule } from '../auth/auth.module';
 import { PrismaModule } from '../prisma/prisma.module';
 import { AdminOutboxController } from './admin-outbox.controller';
 import { EMAIL_SENDER } from './notifications.constants';
+import { NotificationPreferencesController } from './notification-preferences.controller';
 import { NotificationsController } from './notifications.controller';
 import { NotificationsService } from './notifications.service';
 
@@ -11,7 +12,7 @@ const emailLogger = new Logger('TransactionalEmail');
 
 @Module({
   imports: [PrismaModule, AuthModule],
-  controllers: [NotificationsController, AdminOutboxController],
+  controllers: [NotificationsController, NotificationPreferencesController, AdminOutboxController],
   providers: [
     NotificationsService,
     {

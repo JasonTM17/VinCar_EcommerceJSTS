@@ -23,8 +23,9 @@ type TemplateBody = {
   cta: string;
 };
 
-const ACCOUNT_BASE_URL = 'https://lacviet-ev.vercel.app/me';
-const LOGIN_URL = 'https://lacviet-ev.vercel.app/login';
+const SITE_BASE_URL = 'https://lacviet-ev.vercel.app';
+const ACCOUNT_BASE_URL = `${SITE_BASE_URL}/me`;
+const LOGIN_URL = `${SITE_BASE_URL}/login`;
 
 function stringValue(value: unknown): string | null {
   return typeof value === 'string' && value.trim().length > 0 ? value.trim() : null;
@@ -45,6 +46,25 @@ function safeHttpUrl(value: unknown, fallback: string = LOGIN_URL): string {
     // fall through to the fallback
   }
   return fallback;
+}
+
+/**
+ * Renders a safe absolute storefront link for payloads that carry the app's
+ * relative path (e.g. `/vehicles/<slug>?from=price-alert&trim=<id>`). Relative
+ * traversal, protocol-relative URLs, backslashes and non-http(s) schemes are
+ * rejected and replaced with the safe account fallback.
+ */
+function storefrontUrl(value: unknown, fallback: string = ACCOUNT_BASE_URL): string {
+  const raw = stringValue(value);
+  if (raw && raw.startsWith('/') && !raw.startsWith('//') && !raw.includes('\\')) {
+    try {
+      const resolved = new URL(raw, SITE_BASE_URL);
+      if (resolved.origin === new URL(SITE_BASE_URL).origin) return resolved.toString();
+    } catch {
+      // fall through to the fallback
+    }
+  }
+  return safeHttpUrl(raw, fallback);
 }
 
 function moneyValue(value: unknown): string | null {
@@ -216,6 +236,47 @@ function testDriveBooked(payload: Payload): RenderedTransactionalEmail {
   });
 }
 
+function priceDropAlert(payload: Payload): RenderedTransactionalEmail {
+  const model = stringValue(payload.model) ?? stringValue(payload.modelSlug);
+  const trim = stringValue(payload.trim);
+  const oldPrice = moneyValue(payload.old);
+  const newPrice = moneyValue(payload.new ?? payload.price);
+  const name = [model, trim].filter(Boolean).join(' · ') || 'Mẫu xe bạn theo dõi';
+  return finish({
+    subject: `${name} vừa giảm giá`,
+    title: 'Giá xe bạn theo dõi vừa giảm',
+    intro: 'Giá niêm yết của mẫu xe bạn đang theo dõi vừa được điều chỉnh giảm.',
+    lines: [
+      ...line('Mẫu xe', model),
+      ...line('Phiên bản', trim),
+      ...line('Giá cũ', oldPrice),
+      ...line('Giá mới', newPrice),
+    ],
+    href: storefrontUrl(payload.href),
+    cta: 'Xem giá xe',
+  });
+}
+
+function testDriveReminder(payload: Payload): RenderedTransactionalEmail {
+  const atHome = payload.deliveryMode === 'AT_HOME';
+  return finish({
+    subject: 'Nhắc lịch lái thử sắp diễn ra',
+    title: 'Lịch lái thử của bạn sắp bắt đầu',
+    intro: atHome
+      ? 'Lịch lái thử tại nhà của bạn sẽ diễn ra trong vòng 24 giờ tới. Nhân viên đại lý sẽ liên hệ để xác nhận thời gian và khu vực phục vụ.'
+      : 'Lịch lái thử tại đại lý của bạn sẽ diễn ra trong vòng 24 giờ tới. Vui lòng có mặt đúng giờ.',
+    lines: [
+      ...line('Mã lịch hẹn', stringValue(payload.bookingId)),
+      ...line('Mẫu xe', stringValue(payload.modelSlug)),
+      ...line('Đại lý', dealerValue(payload)),
+      ...line('Thời gian', testDriveTime(payload)),
+      ...line('Hình thức', atHome ? 'Lái thử tại nhà' : 'Lái thử tại đại lý'),
+    ],
+    href: `${ACCOUNT_BASE_URL}?tab=testdrives`,
+    cta: 'Xem lịch lái thử',
+  });
+}
+
 function orderCancelled(payload: Payload): RenderedTransactionalEmail {
   const orderId = orderReference(payload);
   const refund = moneyValue(payload.refundVnd);
@@ -297,6 +358,8 @@ const TEMPLATES: Record<string, (payload: Payload) => RenderedTransactionalEmail
   ORDER_CREATED: orderCreated,
   PAYMENT_SUCCEEDED: depositPaid,
   TEST_DRIVE_BOOKED: testDriveBooked,
+  TEST_DRIVE_REMINDER: testDriveReminder,
+  PRICE_DROP_ALERT: priceDropAlert,
   ORDER_CANCELLED: orderCancelled,
   REFUND_REQUESTED: refundRequested,
   REFUND_PROCESSED: refundProcessed,

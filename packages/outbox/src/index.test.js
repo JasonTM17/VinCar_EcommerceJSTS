@@ -43,21 +43,29 @@ function lazy(fn) {
   };
 }
 
-function createFakePrisma(seedEvents, seedUsers = [{ id: 'u1', email: 'khach@example.vn' }]) {
+function createFakePrisma(seedEvents, seedUsers = [{ id: 'u1', email: 'khach@example.vn' }], seedTestDrives = []) {
   const events = new Map();
   for (const e of seedEvents) {
     events.set(e.id, { attempts: 0, processedAt: null, createdAt: new Date(), ...e });
   }
   const users = new Map(seedUsers.map((user) => [user.id, user]));
+  const testDrives = new Map(seedTestDrives.map((booking) => [booking.id, booking]));
   const notifications = [];
   const prisma = {
     __failNotifications: false,
     __events: events,
     __notifications: notifications,
+    __testDrives: testDrives,
     user: {
       findUnique: async ({ where }) => {
         const user = users.get(where.id);
         return user ? { ...user } : null;
+      },
+    },
+    testDrive: {
+      findUnique: async ({ where }) => {
+        const booking = testDrives.get(where.id);
+        return booking ? { ...booking } : null;
       },
     },
     outboxEvent: {
@@ -571,4 +579,152 @@ test('transient failures are quarantined as FAILED once maxAttempts is reached',
   assert.deepEqual(result, { pending: 1, processed: 0 });
   assert.equal(prisma.__events.get('e-poison').status, 'FAILED');
   assert.equal(prisma.__events.get('e-poison').attempts, 10);
+});
+
+test('vi-VN price-drop alert email renders model/trim, old and new prices and the vehicle deep link', () => {
+  const email = renderTransactionalEmail('PRICE_DROP_ALERT', {
+    model: 'VF 9',
+    trim: 'Plus',
+    modelSlug: 'vf-9',
+    trimId: 'trim-1',
+    old: '600000000',
+    new: '550000000',
+    href: '/vehicles/vf-9?from=price-alert&trim=trim-1',
+  });
+
+  assert.match(email.subject, /VF 9 · Plus vừa giảm giá/);
+  assert.match(email.text, /Giá cũ: 600\.000\.000 ₫/);
+  assert.match(email.text, /Giá mới: 550\.000\.000 ₫/);
+  assert.match(email.text, /https:\/\/lacviet-ev\.vercel\.app\/vehicles\/vf-9\?from=price-alert&trim=trim-1/);
+  assert.match(email.html, /Giá xe bạn theo dõi vừa giảm/);
+
+  const unsafe = renderTransactionalEmail('PRICE_DROP_ALERT', {
+    model: 'VF <9>',
+    old: '600000000',
+    new: '550000000',
+    href: 'javascript:alert(1)',
+  });
+  assert.equal(unsafe.html.includes('javascript:'), false);
+  assert.match(unsafe.html, /VF &lt;9&gt;/);
+  assert.match(unsafe.html, /href="https:\/\/lacviet-ev\.vercel\.app\/me"/);
+});
+
+test('vi-VN test-drive reminder email renders booking facts and links to the test-drive tab', () => {
+  const email = renderTransactionalEmail('TEST_DRIVE_REMINDER', {
+    userId: 'u1',
+    bookingId: 'b1',
+    modelSlug: 'vf-9',
+    dealerName: 'Lạc Việt Hà Nội',
+    slotDate: '2030-01-01T00:00:00.000Z',
+    startTime: '09:00',
+    deliveryMode: 'AT_DEALER',
+  });
+
+  assert.equal(email.subject, 'Nhắc lịch lái thử sắp diễn ra');
+  assert.match(email.text, /Mẫu xe: vf-9/);
+  assert.match(email.text, /Đại lý: Lạc Việt Hà Nội/);
+  assert.match(email.text, /Thời gian: 09:00 ngày 01\/01\/2030/);
+  assert.match(email.text, /Hình thức: Lái thử tại đại lý/);
+  assert.match(email.text, /https:\/\/lacviet-ev\.vercel\.app\/me\?tab=testdrives/);
+  assert.match(email.html, /Lịch lái thử của bạn sắp bắt đầu/);
+});
+
+const PRICE_DROP_ALERT_EVENT = {
+  id: 'price:w1:2:email',
+  type: 'PRICE_DROP_ALERT',
+  payload: {
+    userId: 'u1',
+    model: 'VF 9',
+    trim: 'Plus',
+    modelSlug: 'vf-9',
+    trimId: 'trim-1',
+    old: '600000000',
+    new: '550000000',
+    href: '/vehicles/vf-9?from=price-alert&trim=trim-1',
+    channels: ['email'],
+  },
+  status: 'PENDING',
+};
+
+test('price-drop alert outbox events are email-only and send only with current opt-in', async () => {
+  const prisma = createFakePrisma(
+    [PRICE_DROP_ALERT_EVENT],
+    [{ id: 'u1', email: 'khach@example.vn', priceAlertEmail: true }],
+  );
+  const sender = createEmailSender();
+
+  assert.deepEqual(await dispatch(prisma, sender), { pending: 1, processed: 1 });
+  assert.equal(prisma.__notifications.length, 0);
+  assert.equal(sender.messages.length, 1);
+  assert.equal(sender.messages[0].to, 'khach@example.vn');
+  assert.match(sender.messages[0].subject, /VF 9 · Plus vừa giảm giá/);
+  assert.match(sender.messages[0].html, /vehicles\/vf-9\?from=price-alert&amp;trim=trim-1/);
+  assert.equal(prisma.__events.get('price:w1:2:email').status, 'PROCESSED');
+});
+
+test('a queued price-drop email is skipped silently after the user opts out before dispatch', async () => {
+  const prisma = createFakePrisma(
+    [PRICE_DROP_ALERT_EVENT],
+    [{ id: 'u1', email: 'khach@example.vn', priceAlertEmail: false }],
+  );
+  const sender = createEmailSender();
+
+  assert.deepEqual(await dispatch(prisma, sender), { pending: 1, processed: 1 });
+  assert.equal(sender.messages.length, 0);
+  assert.equal(prisma.__notifications.length, 0);
+  assert.equal(prisma.__events.get('price:w1:2:email').status, 'PROCESSED');
+});
+
+const REMINDER_BOOKING = {
+  id: 'b1',
+  status: 'CONFIRMED',
+  slot: { date: new Date('2030-01-01T00:00:00.000Z'), startTime: '09:00' },
+};
+
+const TEST_DRIVE_REMINDER_EVENT = {
+  id: 'test_drive_reminder:b1:email',
+  type: 'TEST_DRIVE_REMINDER',
+  payload: {
+    userId: 'u1',
+    bookingId: 'b1',
+    modelSlug: 'vf-9',
+    dealerName: 'Lạc Việt Hà Nội',
+    slotDate: '2030-01-01T00:00:00.000Z',
+    startTime: '09:00',
+    deliveryMode: 'AT_HOME',
+    channels: ['email'],
+  },
+  status: 'PENDING',
+};
+
+test('test-drive reminder outbox events are email-only and send for a confirmed future booking', async () => {
+  const prisma = createFakePrisma(
+    [TEST_DRIVE_REMINDER_EVENT],
+    undefined,
+    [REMINDER_BOOKING],
+  );
+  const sender = createEmailSender();
+
+  assert.deepEqual(await dispatch(prisma, sender), { pending: 1, processed: 1 });
+  assert.equal(prisma.__notifications.length, 0);
+  assert.equal(sender.messages.length, 1);
+  assert.match(sender.messages[0].subject, /Nhắc lịch lái thử sắp diễn ra/);
+  assert.match(sender.messages[0].text, /Thời gian: 09:00 ngày 01\/01\/2030/);
+  assert.match(sender.messages[0].text, /Hình thức: Lái thử tại nhà/);
+  assert.match(sender.messages[0].text, /https:\/\/lacviet-ev\.vercel\.app\/me\?tab=testdrives/);
+  assert.equal(prisma.__events.get('test_drive_reminder:b1:email').status, 'PROCESSED');
+});
+
+test('a queued test-drive reminder is skipped silently after the booking is cancelled', async () => {
+  const prisma = createFakePrisma(
+    [TEST_DRIVE_REMINDER_EVENT],
+    undefined,
+    [{ ...REMINDER_BOOKING, status: 'CANCELLED' }],
+  );
+  const sender = createEmailSender();
+
+  assert.deepEqual(await dispatch(prisma, sender), { pending: 1, processed: 1 });
+  assert.equal(sender.messages.length, 0);
+  assert.equal(prisma.__notifications.length, 0);
+  assert.equal(prisma.__events.get('test_drive_reminder:b1:email').status, 'PROCESSED');
 });

@@ -83,10 +83,12 @@ const growthRunner = createWorkerRunner({
   intervalMs: GROWTH_INTERVAL_MS,
   jitterMs: GROWTH_JITTER_MS,
   onTick: async () => {
+    // growthTick also runs the 24h test-drive reminder sweep, matching the
+    // API's embedded GrowthMaintenanceService topology.
     await growthTick(prisma);
   },
   onError: (error) => {
-    logger.error('[worker] growth/price sweep failed', error instanceof Error ? error.stack : String(error));
+    logger.error('[worker] growth/price/reminder sweep failed', error instanceof Error ? error.stack : String(error));
   },
 });
 let shuttingDown = false;
@@ -104,7 +106,7 @@ async function main() {
   process.on('SIGINT', () => void shutdown('SIGINT'));
 
   logger.log(
-    `[worker] polling outbox every ${OUTBOX_INTERVAL_MS}ms, inventory expiry every ${INVENTORY_INTERVAL_MS}ms, growth/price sweep every ${GROWTH_INTERVAL_MS}ms`,
+    `[worker] polling outbox every ${OUTBOX_INTERVAL_MS}ms, inventory expiry every ${INVENTORY_INTERVAL_MS}ms, growth/price/reminder sweep every ${GROWTH_INTERVAL_MS}ms`,
   );
   await Promise.all([outboxRunner.run(), inventoryRunner.run(), growthRunner.run()]);
 }
