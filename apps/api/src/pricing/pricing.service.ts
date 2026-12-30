@@ -10,7 +10,7 @@ export interface ResolvedConfiguration {
     id: string;
     name: string;
     basePriceVnd: bigint;
-    model: { id: string; name: string; category: string };
+    model: { id: string; name: string; slug: string; category: string };
   };
   color: { id: string; name: string; surchargeVnd: bigint } | null;
   options: { id: string; name: string; priceVnd: bigint; category: string }[];
@@ -127,7 +127,7 @@ export class PricingService {
     return {
       errors,
       config: {
-        trim: { id: trim.id, name: trim.name, basePriceVnd: trim.basePriceVnd, model: { id: trim.model.id, name: trim.model.name, category: trim.model.category } },
+        trim: { id: trim.id, name: trim.name, basePriceVnd: trim.basePriceVnd, model: { id: trim.model.id, name: trim.model.name, slug: trim.model.slug, category: trim.model.category } },
         color: color ? { id: color.id, name: color.name, surchargeVnd: color.surchargeVnd } : null,
         options: options.map((o) => ({ id: o.id, name: o.name, priceVnd: o.priceVnd, category: o.category })),
       },
@@ -240,6 +240,7 @@ export class PricingService {
       configuration: {
         trimId: config.trim.id,
         trimName: config.trim.name,
+        modelSlug: config.trim.model.slug,
         modelName: config.trim.model.name,
         colorId: config.color?.id ?? null,
         colorName: config.color?.name ?? null,

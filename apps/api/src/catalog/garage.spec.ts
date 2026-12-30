@@ -62,17 +62,68 @@ describe('garage isolation and versioning', () => {
   it('scopes destructive writes to the authenticated owner', async () => {
     const db = {
       featureFlag: { findUnique: async () => ({ enabled: true }) },
-      garageDraft: { deleteMany: jest.fn() },
+      garageDraft: { deleteMany: jest.fn().mockResolvedValue({ count: 1 }) },
       priceWatch: { updateMany: jest.fn() },
     };
     const api = new GarageController(db as never);
-    await api.remove({ sub: 'A' }, 'B');
+    db.garageDraft.deleteMany.mockResolvedValue({ count: 1 });
+    await api.remove({ sub: 'A' }, 'B', '1');
     await api.stop({ sub: 'A' }, 'trim');
-    expect(db.garageDraft.deleteMany).toHaveBeenCalledWith({ where: { ownerId: 'A', id: 'B' } });
+    expect(db.garageDraft.deleteMany).toHaveBeenCalledWith({ where: { ownerId: 'A', id: 'B', version: 1 } });
     expect(db.priceWatch.updateMany).toHaveBeenCalledWith({
       where: { ownerId: 'A', trimId: 'trim', enabled: true },
       data: { enabled: false, version: { increment: 1 } },
     });
+  });
+
+  it('requires a matching optimistic version to delete a draft', async () => {
+    const db = {
+      featureFlag: { findUnique: async () => ({ enabled: true }) },
+      garageDraft: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
+    };
+    const api = new GarageController(db as never);
+    await expect(api.remove({ sub: 'A' }, 'draft-1', '1')).rejects.toBeInstanceOf(ConflictException);
+    await expect(api.remove({ sub: 'A' }, 'draft-1')).rejects.toBeInstanceOf(BadRequestException);
+    await expect(api.remove({ sub: 'A' }, 'draft-1', 'abc')).rejects.toBeInstanceOf(BadRequestException);
+    expect(db.garageDraft.deleteMany).toHaveBeenCalledWith({ where: { id: 'draft-1', ownerId: 'A', version: 1 } });
+  });
+
+  it('rejects partial selection edits instead of silently dropping supplied fields', async () => {
+    const db = { featureFlag: { findUnique: async () => ({ enabled: true }) } };
+    const api = new GarageController(db as never);
+    await expect(
+      api.edit({ sub: 'A' }, 'draft-1', { name: 'ok', version: 1, colorId: 'color-1' }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    await expect(
+      api.edit({ sub: 'A' }, 'draft-1', { name: 'ok', version: 1, model: 'lv-5-suv' }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('rejects draft selections that stack two distinct insurance options', async () => {
+    const db = {
+      featureFlag: { findUnique: async () => ({ enabled: true }) },
+      vehicleTrim: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: 'trim-1',
+            modelId: 'm1',
+            basePriceVnd: 500_000_000n,
+            rangeKm: 400,
+            model: { slug: 'lv-5-suv', status: 'PUBLISHED' },
+            colors: [],
+            options: [
+              { id: 'ins-a', category: 'INSURANCE' },
+              { id: 'ins-b', category: 'INSURANCE' },
+            ],
+          },
+        ]),
+      },
+      batteryRentalPlan: { findMany: jest.fn().mockResolvedValue([]) },
+    };
+    const api = new GarageController(db as never);
+    await expect(
+      api.save({ sub: 'A' }, { ...base, optionIds: ['ins-a', 'ins-b'], name: 'Two insurance' }),
+    ).rejects.toBeInstanceOf(BadRequestException);
   });
 
   it('reports version conflicts without leaking another owner draft', async () => {
@@ -183,14 +234,14 @@ describe('garage quota and price watches', () => {
   });
 
   it('treats repeated PUT as idempotent and re-enables disabled watches with a fresh baseline', async () => {
-    const make = (existing: { id: string; enabled: boolean } | null) => {
+    const make = (existing: { id: string; enabled: boolean } | null, activeCount = 0) => {
       const tx = {
         $queryRaw: jest.fn(),
         priceWatch: {
           findUnique: jest.fn().mockResolvedValue(existing),
           update: jest.fn(),
           create: jest.fn().mockResolvedValue({ id: 'w-new' }),
-          count: jest.fn().mockResolvedValue(0),
+          count: jest.fn().mockResolvedValue(activeCount),
         },
       };
       const db = {
@@ -217,6 +268,14 @@ describe('garage quota and price watches', () => {
         version: { increment: 1 },
       },
     });
+
+    const fullPaused = make({ id: 'w1', enabled: false }, 100);
+    await expect(fullPaused.api.watch({ sub: 'A' }, 'trim-1')).rejects.toBeInstanceOf(ConflictException);
+    expect(fullPaused.tx.priceWatch.update).not.toHaveBeenCalled();
+
+    const fullFresh = make(null, 100);
+    await expect(fullFresh.api.watch({ sub: 'A' }, 'trim-1')).rejects.toBeInstanceOf(ConflictException);
+    expect(fullFresh.tx.priceWatch.create).not.toHaveBeenCalled();
 
     const fresh = make(null);
     await expect(fresh.api.watch({ sub: 'A' }, 'trim-1')).resolves.toEqual({ id: 'w-new', already: false });

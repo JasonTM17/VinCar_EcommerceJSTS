@@ -201,17 +201,22 @@ export class AnalyticsService {
             CASE
               WHEN jsonb_typeof(q."snapshot" -> 'configuration' -> 'modelName') = 'string'
                    AND btrim(q."snapshot" -> 'configuration' ->> 'modelName') <> ''
-              THEN q."snapshot" -> 'configuration' ->> 'modelName'
+              THEN btrim(q."snapshot" -> 'configuration' ->> 'modelName')
               ELSE 'Không xác định'
             END AS "modelName",
-            CASE
-              WHEN jsonb_typeof(q."snapshot" -> 'configuration' -> 'modelSlug') = 'string'
-                   AND btrim(q."snapshot" -> 'configuration' ->> 'modelSlug') <> ''
-              THEN q."snapshot" -> 'configuration' ->> 'modelSlug'
-              ELSE NULL
-            END AS "modelSlug"
+            COALESCE(
+              CASE
+                WHEN jsonb_typeof(q."snapshot" -> 'configuration' -> 'modelSlug') = 'string'
+                     AND btrim(q."snapshot" -> 'configuration' ->> 'modelSlug') <> ''
+                THEN btrim(q."snapshot" -> 'configuration' ->> 'modelSlug')
+                ELSE NULL
+              END,
+              vm.slug
+            ) AS "modelSlug"
           FROM "Order" o
           JOIN "Quote" q ON q."id" = o."quoteId"
+          LEFT JOIN "VehicleTrim" vt ON vt.id = q."snapshot" -> 'configuration' ->> 'trimId'
+          LEFT JOIN "VehicleModel" vm ON vm.id = vt."modelId"
           WHERE o."createdAt" >= ${from} AND o."createdAt" <= ${to} AND o."status" <> 'CANCELLED'
         ) labeled
         GROUP BY COALESCE(labeled."modelSlug", labeled."modelName")

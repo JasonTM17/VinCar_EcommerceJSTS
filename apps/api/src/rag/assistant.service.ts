@@ -263,21 +263,26 @@ export class AssistantService {
       // cancelled orders never count as demand.
       (async () => this.prisma.$queryRaw<ModelDemandRow[]>`
         SELECT
-          CASE
-            WHEN jsonb_typeof(q."snapshot" -> 'configuration' -> 'modelSlug') = 'string'
-                 AND btrim(q."snapshot" -> 'configuration' ->> 'modelSlug') <> ''
-            THEN q."snapshot" -> 'configuration' ->> 'modelSlug'
-            ELSE NULL
-          END AS "modelSlug",
+          COALESCE(
+            CASE
+              WHEN jsonb_typeof(q."snapshot" -> 'configuration' -> 'modelSlug') = 'string'
+                   AND btrim(q."snapshot" -> 'configuration' ->> 'modelSlug') <> ''
+              THEN btrim(q."snapshot" -> 'configuration' ->> 'modelSlug')
+              ELSE NULL
+            END,
+            vm.slug
+          ) AS "modelSlug",
           CASE
             WHEN jsonb_typeof(q."snapshot" -> 'configuration' -> 'modelName') = 'string'
                  AND btrim(q."snapshot" -> 'configuration' ->> 'modelName') <> ''
-            THEN q."snapshot" -> 'configuration' ->> 'modelName'
+            THEN btrim(q."snapshot" -> 'configuration' ->> 'modelName')
             ELSE 'Không xác định'
           END AS "modelName",
           COUNT(*)::int AS "orders"
         FROM "Order" o
         JOIN "Quote" q ON q."id" = o."quoteId"
+        LEFT JOIN "VehicleTrim" vt ON vt.id = q."snapshot" -> 'configuration' ->> 'trimId'
+        LEFT JOIN "VehicleModel" vm ON vm.id = vt."modelId"
         WHERE o."createdAt" >= ${since} AND o."status" <> 'CANCELLED'
         GROUP BY 1, 2
         ORDER BY 1 NULLS LAST, 2 ASC

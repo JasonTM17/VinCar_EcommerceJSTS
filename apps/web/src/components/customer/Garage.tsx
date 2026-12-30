@@ -374,7 +374,7 @@ export function GarageDrafts({ token }: { token: string }) {
                   className={`text-red-700 ${FOCUS}`}
                   onClick={() =>
                     void mutate(
-                      DRAFTS_PATH + "/" + encodeURIComponent(draft.id),
+                      DRAFTS_PATH + "/" + encodeURIComponent(draft.id) + "?version=" + encodeURIComponent(String(draft.version)),
                       "DELETE",
                       `Xóa cấu hình "${draft.name}"?`,
                     )

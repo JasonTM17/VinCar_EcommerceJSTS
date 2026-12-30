@@ -192,33 +192,33 @@ export async function journey(db: PrismaService, days: number, query: Record<str
            SUM(cancellations)::int AS cancellations,
            SUM(refunds)::int AS refunds
     FROM (
-      SELECT to_char((o."createdAt" AT TIME ZONE 'Asia/Ho_Chi_Minh')::date, 'YYYY-MM-DD') AS day,
+      SELECT to_char(((o."createdAt" AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Ho_Chi_Minh')::date, 'YYYY-MM-DD') AS day,
              1 AS orders, 0 AS bookings, 0 AS cancellations, 0 AS refunds
       FROM "Order" o
       WHERE o."createdAt" >= ${createdAt.gte} AND o."createdAt" < ${createdAt.lt}
         AND NOT EXISTS (SELECT FROM "GrowthEvent" e WHERE e.id = 'order_created:' || o.id)
       UNION ALL
-      SELECT to_char((t."createdAt" AT TIME ZONE 'Asia/Ho_Chi_Minh')::date, 'YYYY-MM-DD'),
+      SELECT to_char(((t."createdAt" AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Ho_Chi_Minh')::date, 'YYYY-MM-DD'),
              0, 1, 0, 0
       FROM "TestDrive" t
       WHERE t."createdAt" >= ${createdAt.gte} AND t."createdAt" < ${createdAt.lt}
         AND NOT EXISTS (SELECT FROM "GrowthEvent" e WHERE e.id = 'test_drive_booked:' || t.id)
       UNION ALL
-      SELECT to_char((o."createdAt" AT TIME ZONE 'Asia/Ho_Chi_Minh')::date, 'YYYY-MM-DD'),
+      SELECT to_char(((o."createdAt" AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Ho_Chi_Minh')::date, 'YYYY-MM-DD'),
              0, 0, 1, 0
       FROM "Order" o
       WHERE o."createdAt" >= ${createdAt.gte} AND o."createdAt" < ${createdAt.lt}
         AND o.status = 'CANCELLED'
         AND NOT EXISTS (SELECT FROM "GrowthEvent" e WHERE e.id = 'order_cancelled:' || o.id)
       UNION ALL
-      SELECT to_char((t."createdAt" AT TIME ZONE 'Asia/Ho_Chi_Minh')::date, 'YYYY-MM-DD'),
+      SELECT to_char(((t."createdAt" AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Ho_Chi_Minh')::date, 'YYYY-MM-DD'),
              0, 0, 1, 0
       FROM "TestDrive" t
       WHERE t."createdAt" >= ${createdAt.gte} AND t."createdAt" < ${createdAt.lt}
         AND t.status = 'CANCELLED'
         AND NOT EXISTS (SELECT FROM "GrowthEvent" e WHERE e.id = 'booking_cancelled:' || t.id)
       UNION ALL
-      SELECT to_char((r."createdAt" AT TIME ZONE 'Asia/Ho_Chi_Minh')::date, 'YYYY-MM-DD'),
+      SELECT to_char(((r."createdAt" AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Ho_Chi_Minh')::date, 'YYYY-MM-DD'),
              0, 0, 0, 1
       FROM "Refund" r
       WHERE r."createdAt" >= ${createdAt.gte} AND r."createdAt" < ${createdAt.lt}

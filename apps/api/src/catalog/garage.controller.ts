@@ -10,12 +10,14 @@ import {
   Patch,
   Post,
   Put,
+  Query,
   UseGuards,
 } from '@nestjs/common';
 import { AuthGuard } from '../auth/auth.guard';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { requireGrowth } from '../analytics/growth-events';
 import { PrismaService } from '../prisma/prisma.service';
+import { TRIM_OPTION_CATEGORY_INSURANCE } from './trim-option-categories';
 
 type Owner = { sub: string };
 const KEY_PATTERN = /^[a-z0-9][a-z0-9_-]{0,63}$/i;
@@ -124,8 +126,9 @@ type TrimRow = {
   rangeKm: number;
   model: { slug: string; status: string };
   colors: { id: string }[];
-  options: { id: string }[];
+  options: { id: string; category: string }[];
 };
+const SELECTION_FIELDS = ['model', 'trimId', 'colorId', 'optionIds', 'batteryMode', 'rentalPlanKey'] as const;
 type PlanRow = { id: string; code: string | null; minRangeKm: number | null; maxRangeKm: number | null };
 export type AvailabilityReason =
   | 'INVALID'
@@ -144,7 +147,17 @@ function availabilityReason(
   if (!trim || trim.model.slug !== selections.model) return 'TRIM_UNAVAILABLE';
   if (trim.model.status !== 'PUBLISHED') return 'MODEL_UNAVAILABLE';
   if (selections.colorId && !trim.colors.some((color) => color.id === selections.colorId)) return 'COLOR_UNAVAILABLE';
-  if (selections.optionIds.some((id) => !trim.options.some((option) => option.id === id))) return 'OPTION_UNAVAILABLE';
+  const selectedOptions = selections.optionIds.map((id) => trim.options.find((option) => option.id === id));
+  if (selectedOptions.some((option) => !option)) return 'OPTION_UNAVAILABLE';
+  // Mirrors the pricing invariant: one configuration may include at most one
+  // distinct INSURANCE option, otherwise the draft looks available but cannot
+  // be quoted/checked out.
+  const insuranceIds = new Set(
+    selectedOptions
+      .filter((option) => option?.category === TRIM_OPTION_CATEGORY_INSURANCE)
+      .map((option) => option!.id),
+  );
+  if (insuranceIds.size > 1) return 'OPTION_UNAVAILABLE';
   if (selections.batteryMode === 'RENTAL') {
     const plan = plans.get(selections.rentalPlanKey ?? '');
     if (
@@ -183,7 +196,7 @@ export class GarageController {
               rangeKm: true,
               model: { select: { slug: true, status: true } },
               colors: { select: { id: true } },
-              options: { select: { id: true } },
+              options: { select: { id: true, category: true } },
             },
           })
         : Promise.resolve([]),
@@ -274,7 +287,10 @@ export class GarageController {
     if (!input || !Number.isSafeInteger(input.version)) failSelection();
     const version = input.version as number;
     const name = cleanLabel(input.name);
-    const changingSelection = input.trimId !== undefined;
+    const changingSelection = SELECTION_FIELDS.some((field) => input[field] !== undefined);
+    // Partial selection edits were silently ignored; require the complete
+    // selection (anchored by trimId) whenever any selection field is sent.
+    if (changingSelection && input.trimId === undefined) failSelection();
     const selections = changingSelection ? selection(input) : undefined;
     const trim = selections ? await this.validateOne(selections) : null;
     if (changingSelection && !trim) failSelection();
@@ -293,9 +309,17 @@ export class GarageController {
   }
 
   @Delete('garage/drafts/:id')
-  async remove(@CurrentUser() user: Owner, @Param('id') id: string) {
+  async remove(
+    @CurrentUser() user: Owner,
+    @Param('id') id: string,
+    @Query('version') rawVersion?: string,
+  ) {
     await requireGrowth(this.db, 'garageDrafts');
-    return this.db.garageDraft.deleteMany({ where: { id, ownerId: user.sub } });
+    const version = Number(rawVersion);
+    if (!rawVersion || !Number.isSafeInteger(version) || version < 1) failSelection();
+    const result = await this.db.garageDraft.deleteMany({ where: { id, ownerId: user.sub, version } });
+    if (!result.count) throw new ConflictException(errors.version);
+    return result;
   }
 
   @Get('price-watches')
@@ -336,6 +360,11 @@ export class GarageController {
         // PUT is idempotent while already watching: never rebase/suppress a pending alert.
         return { id: existing.id, already: true };
       }
+      // Re-enabling a paused/stopped row counts toward the same quota as new
+      // watches; checking only on create let a 101st active watch slip in.
+      if ((await tx.priceWatch.count({ where: { ownerId: user.sub, enabled: true } })) >= MAX_WATCHES) {
+        throw new ConflictException(errors.watchLimit);
+      }
       if (existing) {
         await tx.priceWatch.update({
           where: { id: existing.id },
@@ -347,9 +376,6 @@ export class GarageController {
           },
         });
         return { id: existing.id, already: false };
-      }
-      if ((await tx.priceWatch.count({ where: { ownerId: user.sub, enabled: true } })) >= MAX_WATCHES) {
-        throw new ConflictException(errors.watchLimit);
       }
       const created = await tx.priceWatch.create({
         data: {

@@ -131,8 +131,26 @@ export class TestDriveService {
   }
 
   async listSlots(dealerId: string, date?: string) {
-    const day = date ? new Date(`${date}T00:00:00.000Z`) : undefined;
-    if (day && Number.isNaN(day.getTime())) throw new NotFoundException('Invalid date');
+    let day: Date | undefined;
+    if (date !== undefined) {
+      const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
+      if (!match) throw new BadRequestException('Invalid date');
+      const year = Number(match[1]);
+      const month = Number(match[2]);
+      const dayOfMonth = Number(match[3]);
+      const parsed = new Date(Date.UTC(year, month - 1, dayOfMonth));
+      // A round-trip check rejects impossible calendar dates like 2026-02-30
+      // instead of letting Date silently normalize them to March 2.
+      if (
+        Number.isNaN(parsed.getTime()) ||
+        parsed.getUTCFullYear() !== year ||
+        parsed.getUTCMonth() !== month - 1 ||
+        parsed.getUTCDate() !== dayOfMonth
+      ) {
+        throw new BadRequestException('Invalid date');
+      }
+      day = parsed;
+    }
     const nextDay = day ? new Date(day.getTime() + 24 * 60 * 60 * 1000) : undefined;
     // Without an explicit day the list is "what can I book", so it must start
     // today: a past slot sorts first (date asc) and the storefront preselects it,
@@ -161,6 +179,12 @@ export class TestDriveService {
     return this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
       const dealer = await tx.dealer.findUnique({ where: { id: input.dealerId }, select: { id: true, status: true } });
       if (!dealer || dealer.status !== 'ACTIVE') throw new BadRequestException('Dealer unavailable');
+
+      const model = await tx.vehicleModel.findUnique({
+        where: { slug: input.modelSlug },
+        select: { status: true },
+      });
+      if (!model || model.status !== 'PUBLISHED') throw new BadRequestException('Vehicle model unavailable');
 
       const slot = await tx.testDriveSlot.findUnique({ where: { id: input.slotId } });
       if (!slot || slot.dealerId !== input.dealerId) throw new NotFoundException('Slot not found for this dealer');

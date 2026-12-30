@@ -705,6 +705,7 @@ async function upsertQuotesAndOrders(prisma: PrismaClient, plans: OrderPlan[]): 
       configuration: {
         trimId: plan.trim.id,
         trimName: plan.trim.name,
+        modelSlug: plan.trim.model.slug,
         modelName: plan.trim.model.name,
         colorId: plan.color?.id ?? null,
         colorName: plan.color?.name ?? null,

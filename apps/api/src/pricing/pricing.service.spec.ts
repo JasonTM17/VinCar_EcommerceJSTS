@@ -17,7 +17,7 @@ const TRIM = {
   id: 'trim-1',
   name: 'Plus',
   basePriceVnd: 850_000_000n,
-  model: { id: 'model-1', name: 'LV-Sport GT', category: 'SUV' },
+  model: { id: 'model-1', name: 'LV-Sport GT', slug: 'lv-sport-gt', category: 'SUV' },
   colors: [{ id: 'color-1', name: 'Đỏ Đậm', surchargeVnd: 8_000_000n }],
   options: [{ id: 'opt-1', name: 'Gói An Toàn', priceVnd: 15_000_000n, category: 'ACCESSORY' }],
 };
@@ -85,10 +85,11 @@ describe('PricingService.onRoad disclaimer', () => {
     expect(Object.keys(result).sort()).toEqual(['breakdown', 'configuration', 'disclaimer', 'estimated', 'fees', 'promotions']);
     expect(result.estimated).toBe(true);
 
-    expect(Object.keys(result.configuration).sort()).toEqual(['colorId', 'colorName', 'modelName', 'optionIds', 'trimId', 'trimName']);
+    expect(Object.keys(result.configuration).sort()).toEqual(['colorId', 'colorName', 'modelName', 'modelSlug', 'optionIds', 'trimId', 'trimName']);
     expect(result.configuration).toEqual({
       trimId: 'trim-1',
       trimName: 'Plus',
+      modelSlug: 'lv-sport-gt',
       modelName: 'LV-Sport GT',
       colorId: 'color-1',
       colorName: 'Đỏ Đậm',

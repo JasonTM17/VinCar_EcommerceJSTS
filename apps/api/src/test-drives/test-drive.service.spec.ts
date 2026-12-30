@@ -31,6 +31,13 @@ describe('TestDriveService list caps', () => {
     expect((call.where.date?.gte as Date).getTime()).toBeLessThanOrEqual(Date.now());
   });
 
+  it('rejects malformed or impossible dates instead of normalizing them', async () => {
+    for (const bad of ['2026-02-30', '2030-13-01', '01/01/2030', '2030-1-1', '']) {
+      await expect(service.listSlots('dealer-1', bad)).rejects.toThrow('Invalid date');
+    }
+    expect(slotFindMany).not.toHaveBeenCalled();
+  });
+
   it('keeps the exact half-open day window when a date is given', async () => {
     await service.listSlots('dealer-1', '2030-01-01');
     const call = slotFindMany.mock.calls[0][0] as { where: { date?: { gte?: Date; lt?: Date } } };
@@ -74,6 +81,7 @@ describe('TestDriveService list caps', () => {
 describe('TestDriveService transactional flows', () => {
   const tx = {
     dealer: { findUnique: jest.fn() },
+    vehicleModel: { findUnique: jest.fn() },
     testDriveSlot: { findUnique: jest.fn() },
     testDrive: {
       findUnique: jest.fn(),
@@ -99,6 +107,15 @@ describe('TestDriveService transactional flows', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     tx.dealer.findUnique.mockResolvedValue({ id: 'dealer-1', status: 'ACTIVE' });
+    tx.vehicleModel.findUnique.mockResolvedValue({ status: 'PUBLISHED' });
+  });
+
+  it('rejects hidden or unknown vehicle models before claiming a seat', async () => {
+    tx.vehicleModel.findUnique.mockResolvedValue({ status: 'HIDDEN' });
+    await expect(
+      service.book('u1', { dealerId: 'dealer-1', slotId: 'slot-1', modelSlug: 'hidden-model' }),
+    ).rejects.toThrow('Vehicle model unavailable');
+    expect(tx.$executeRaw).not.toHaveBeenCalled();
   });
 
   it('books a slot stamped at UTC midnight today', async () => {
@@ -210,6 +227,7 @@ describe('TestDriveService transactional flows', () => {
 describe('TestDriveService home delivery validation matrix', () => {
   const tx = {
     dealer: { findUnique: jest.fn() },
+    vehicleModel: { findUnique: jest.fn() },
     testDriveSlot: { findUnique: jest.fn() },
     testDrive: {
       findUnique: jest.fn(),
@@ -251,6 +269,15 @@ describe('TestDriveService home delivery validation matrix', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     tx.dealer.findUnique.mockResolvedValue({ id: 'dealer-1', status: 'ACTIVE' });
+    tx.vehicleModel.findUnique.mockResolvedValue({ status: 'PUBLISHED' });
+  });
+
+  it('rejects hidden or unknown vehicle models before claiming a seat', async () => {
+    tx.vehicleModel.findUnique.mockResolvedValue({ status: 'HIDDEN' });
+    await expect(
+      service.book('u1', { dealerId: 'dealer-1', slotId: 'slot-1', modelSlug: 'hidden-model' }),
+    ).rejects.toThrow('Vehicle model unavailable');
+    expect(tx.$executeRaw).not.toHaveBeenCalled();
   });
 
   it('rejects AT_HOME without a street address with the machine-prefixed code and never opens a transaction', async () => {
