@@ -111,6 +111,55 @@ test("a 4xx/404 rejection stops retrying and never blocks later UI work", async 
   assert.equal(calls, 1);
 });
 
+test("a 400 rejection drops the local session so the next event bootstraps session_start", async () => {
+  choose("measure", true);
+  enableMeasurement(true);
+  globalThis.fetch = async (_url, options) => {
+    sent.push(JSON.parse(options.body));
+    return { status: 400 };
+  };
+  track("vehicle_view", { model: "lv-5-suv" });
+  await flush();
+  await flush();
+  assert.equal(growthSession(), undefined);
+
+  track("finder_start", { result: "text" });
+  await flush();
+  assert.equal(sent.length, 2);
+  assert.notEqual(sent[1].session, sent[0].session);
+  assert.deepEqual(
+    sent[1].events.map((event) => event.kind),
+    ["session_start", "finder_start"],
+  );
+});
+
+test("a first send that exhausts retries resets the session for the next event", async () => {
+  choose("measure", true);
+  enableMeasurement(true);
+  let calls = 0;
+  globalThis.fetch = async () => {
+    calls += 1;
+    throw new Error("offline");
+  };
+  track("vehicle_view", { model: "lv-5-suv" });
+  await flush();
+  await flush();
+  assert.equal(calls, 2);
+  assert.equal(growthSession(), undefined);
+
+  globalThis.fetch = async (_url, options) => {
+    sent.push(JSON.parse(options.body));
+    return { status: 204 };
+  };
+  track("finder_start", { result: "text" });
+  await flush();
+  assert.equal(sent.length, 1);
+  assert.deepEqual(
+    sent[0].events.map((event) => event.kind),
+    ["session_start", "finder_start"],
+  );
+});
+
 test("free text, raw URLs and unknown info fields never enter the event payload", async () => {
   choose("measure", true);
   enableMeasurement(true);
@@ -128,6 +177,42 @@ test("free text, raw URLs and unknown info fields never enter the event payload"
   assert.equal(JSON.stringify(sent[0]).includes("utm_source"), false);
 });
 
+test("price-alert return kinds are allowlisted and free text stays out of the payload", async () => {
+  choose("measure", true);
+  enableMeasurement(true);
+  assert.equal(track("price_alert_unknown", { model: "lv-5-suv" }), false);
+  assert.equal(
+    track("price_alert_open", {
+      model: "lv-5-suv",
+      trimId: "trim_1",
+      note: "Bạn đến từ thông báo giảm giá",
+      phone: "0900000000",
+    }),
+    true,
+  );
+  assert.equal(
+    track("price_alert_test_drive_click", {
+      model: "lv-5-suv",
+      trimId: "trim_1",
+      result: "malicious",
+      url: location.search,
+    }),
+    true,
+  );
+  await flush();
+  const events = sent.flatMap((body) => body.events);
+  const open = events.find((event) => event.kind === "price_alert_open");
+  const click = events.find((event) => event.kind === "price_alert_test_drive_click");
+  assert.ok(open);
+  assert.deepEqual(Object.keys(open).sort(), ["id", "kind", "model", "trimId"]);
+  assert.ok(click);
+  assert.deepEqual(Object.keys(click).sort(), ["id", "kind", "model", "trimId"]);
+  const payload = JSON.stringify(sent);
+  assert.equal(payload.includes("0900000000"), false);
+  assert.equal(payload.includes("malicious"), false);
+  assert.equal(payload.includes("note"), false);
+});
+
 test("withdrawing measurement aborts the inflight request and removes session/resume ids", async () => {
   choose("measure", true);
   enableMeasurement(true);
@@ -143,18 +228,26 @@ test("withdrawing measurement aborts the inflight request and removes session/re
   const id = growthSession();
   assert.ok(id);
   sessionStorage.setItem("ev.resume", id);
+  sessionStorage.setItem("ev.finder", JSON.stringify({ minSeats: 5 }));
+  sessionStorage.setItem("ev.resume_hidden", "1");
   choose("measure", false);
   assert.equal(signal.aborted, true);
   assert.equal(growthSession(), undefined);
   assert.equal(sessionStorage.getItem("ev.journey"), null);
   assert.equal(sessionStorage.getItem("ev.resume"), null);
+  assert.equal(sessionStorage.getItem("ev.finder"), null);
+  assert.equal(sessionStorage.getItem("ev.resume_hidden"), null);
   await flush();
   assert.equal(sent.length, 0);
 
   choose("personal", true);
   localStorage.setItem("ev.recent", JSON.stringify([{ slug: "lv-5-suv", time: Date.now() }]));
+  sessionStorage.setItem("ev.finder", JSON.stringify({ minSeats: 5 }));
+  sessionStorage.setItem("ev.resume_hidden", "1");
   choose("personal", false);
   assert.equal(localStorage.getItem("ev.recent"), null);
+  assert.equal(sessionStorage.getItem("ev.finder"), null);
+  assert.equal(sessionStorage.getItem("ev.resume_hidden"), null);
 });
 
 test("personalization consent is independent from measurement consent", () => {
@@ -174,6 +267,8 @@ test("logout/account switch clears session, resume marker, recent history and se
   await flush();
   const id = growthSession();
   sessionStorage.setItem("ev.resume", id);
+  sessionStorage.setItem("ev.finder", JSON.stringify({ maxBudgetVnd: 700000000, minSeats: 5 }));
+  sessionStorage.setItem("ev.resume_hidden", "1");
   localStorage.setItem("ev.recent", JSON.stringify([{ slug: "lv-5-suv", time: Date.now() }]));
   sent = [];
   let resetEvents = 0;
@@ -184,6 +279,8 @@ test("logout/account switch clears session, resume marker, recent history and se
   assert.equal(growthSession(), undefined);
   assert.equal(journeyHeaders()["x-growth-session"], undefined);
   assert.equal(sessionStorage.getItem("ev.resume"), null);
+  assert.equal(sessionStorage.getItem("ev.finder"), null);
+  assert.equal(sessionStorage.getItem("ev.resume_hidden"), null);
   assert.equal(localStorage.getItem("ev.recent"), null);
   assert.equal(resetEvents, 1);
   await flush();
@@ -216,5 +313,6 @@ test("login/registration and logout paths call clearJourney before persisting an
   const tokenIndex = login.indexOf("localStorage.setItem(STORAGE_KEYS.token, res.token)");
   assert.ok(clearIndex > 0 && clearIndex < tokenIndex);
   const auth = read("../hooks/useAuth.ts");
-  assert.match(auth, /clearJourney\(\);\s*\n\s*localStorage\.setItem\(STORAGE_KEYS\.token, res\.token\)/);
+  assert.match(auth, /clearJourney\(\);[\s\S]{0,200}localStorage\.setItem\(STORAGE_KEYS\.token, res\.token\)/);
+  assert.ok(auth.indexOf("clearJourney();") < auth.indexOf("localStorage.setItem(STORAGE_KEYS.token, res.token)"));
 });

@@ -148,9 +148,9 @@ export async function deliver(db: PrismaClient) {
 
       if (event.createdAt >= activated) {
         const [watch] = await tx.$queryRaw<
-          { ownerId: string; slug: string; model: string; trim: string }[]
+          { ownerId: string; slug: string; model: string; trim: string; trimId: string }[]
         >`
-          SELECT w."ownerId", m.slug, m.name AS model, t.name AS trim
+          SELECT w."ownerId", m.slug, m.name AS model, t.name AS trim, t.id AS "trimId"
           FROM "PriceWatch" w
           JOIN "VehicleTrim" t ON t.id = w."trimId"
           JOIN "VehicleModel" m ON m.id = t."modelId"
@@ -171,7 +171,9 @@ export async function deliver(db: PrismaClient) {
                 userId: watch.ownerId,
                 title: watch.model + " · " + watch.trim + " giảm giá",
                 body: "Giá niêm yết từ " + money(payload.old) + " xuống " + money(payload.price),
-                href: "/vehicles/" + watch.slug + "?from=price-alert",
+                // Keep the watched trim in the return link so the detail page
+                // preselects it and attributes the conversion to that trim.
+                href: "/vehicles/" + watch.slug + "?from=price-alert&trim=" + encodeURIComponent(watch.trimId),
               },
             ],
             skipDuplicates: true,

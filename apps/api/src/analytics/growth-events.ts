@@ -35,6 +35,8 @@ const EVENT_KINDS = new Set([
   'alert_enabled',
   'resume_impression',
   'resume_click',
+  'price_alert_open',
+  'price_alert_test_drive_click',
 ]);
 const RESULT_VALUES = new Set([
   'draft',

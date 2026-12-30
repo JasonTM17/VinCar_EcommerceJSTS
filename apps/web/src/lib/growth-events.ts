@@ -5,6 +5,8 @@ const CONSENT_PERSONAL = "ev.personal";
 const JOURNEY_KEY = "ev.journey";
 const RECENT_KEY = "ev.recent";
 const RESUME_KEY = "ev.resume";
+const RESUME_HIDDEN_KEY = "ev.resume_hidden";
+const FINDER_KEY = "ev.finder";
 
 export const GROWTH_SESSION_IDLE_MS = 30 * 60 * 1000;
 export const GROWTH_READY_EVENT = "ev-growth-enabled";
@@ -40,6 +42,8 @@ const TRACK_KINDS = new Set([
   "alert_enabled",
   "resume_impression",
   "resume_click",
+  "price_alert_open",
+  "price_alert_test_drive_click",
 ]);
 
 let measurementEnabled = false;
@@ -94,6 +98,8 @@ export function clearJourney(): void {
   abortInflight();
   removeStorage("session", JOURNEY_KEY);
   removeStorage("session", RESUME_KEY);
+  removeStorage("session", RESUME_HIDDEN_KEY);
+  removeStorage("session", FINDER_KEY);
   removeStorage("local", RECENT_KEY);
   try {
     window.dispatchEvent(new Event("ev-reset"));
@@ -109,9 +115,13 @@ export function choose(type: "measure" | "personal", yes: boolean): void {
     abortInflight();
     removeStorage("session", JOURNEY_KEY);
     removeStorage("session", RESUME_KEY);
+    removeStorage("session", RESUME_HIDDEN_KEY);
+    removeStorage("session", FINDER_KEY);
   }
   if (!yes && type === "personal") {
     removeStorage("local", RECENT_KEY);
+    removeStorage("session", RESUME_HIDDEN_KEY);
+    removeStorage("session", FINDER_KEY);
   }
   try {
     window.dispatchEvent(new Event("ev-preferences"));
@@ -244,7 +254,16 @@ export function track(kind: string, info: Record<string, unknown> = {}): boolean
               keepalive: true,
               signal: controller.signal,
             });
-            if (response.status < 500) return;
+            if (response.status < 500) {
+              // A 400 means the server does not know this session (for example
+              // it was created locally while growthEvents was off, or the first
+              // send never reached the server). Drop it so the next event starts
+              // fresh with session_start instead of repeating 400s until idle.
+              if (response.status === 400 && growthSession() === session) {
+                removeStorage("session", JOURNEY_KEY);
+              }
+              return;
+            }
           } catch {
             // Offline/timeout/aborted: retry once only if consent and session still match.
           } finally {
@@ -252,6 +271,9 @@ export function track(kind: string, info: Record<string, unknown> = {}): boolean
             if (inflight === controller) inflight = null;
           }
         }
+        // The initial event of a fresh session never reached the server: clear
+        // the local id so the next event can bootstrap with session_start.
+        if (!prior && growthSession() === session) removeStorage("session", JOURNEY_KEY);
       })
       .catch(() => undefined);
     return true;
@@ -268,6 +290,8 @@ export function resetGrowthRuntimeForTests(): void {
   measurementEnabled = false;
   removeStorage("session", JOURNEY_KEY);
   removeStorage("session", RESUME_KEY);
+  removeStorage("session", RESUME_HIDDEN_KEY);
+  removeStorage("session", FINDER_KEY);
   removeStorage("local", CONSENT_MEASURE);
   removeStorage("local", CONSENT_PERSONAL);
   removeStorage("local", RECENT_KEY);

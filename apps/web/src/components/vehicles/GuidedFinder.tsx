@@ -2,7 +2,15 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useStorefront } from "@/components/storefront/storefront-context";
+import { isShowroomVehicle } from "@/lib/car-assets";
 import { allowed, GROWTH_READY_EVENT, track } from "@/lib/growth-events";
+import {
+  clearFinderAnswers,
+  finderStep,
+  loadFinderAnswers,
+  sanitizeFinderAnswers,
+  saveFinderAnswers,
+} from "@/lib/finder-state";
 
 export type Answers = Record<string, string | number>;
 
@@ -20,11 +28,41 @@ export function GuidedFinder({ busy, submit }: { busy: boolean; submit: (answers
 
   const categories = useMemo(
     () =>
-      [...new Set(vehicles.map((vehicle) => vehicle.category))].filter(
-        (value): value is string => typeof value === "string" && value.length > 0,
-      ),
+      [
+        ...new Set(
+          vehicles
+            .filter((vehicle) => isShowroomVehicle(vehicle.slug))
+            .map((vehicle) => vehicle.category),
+        ),
+      ].filter((value): value is string => typeof value === "string" && value.length > 0),
     [vehicles],
   );
+  const restoredRef = useRef(false);
+
+  // Finder answers are personalization data: restore and persist only with
+  // explicit personal consent, and drop them when that consent is withdrawn.
+  useEffect(() => {
+    if (restoredRef.current) return;
+    if (!allowed("personal")) {
+      restoredRef.current = true;
+      return;
+    }
+    if (vehiclesStatus === "loading") return;
+    restoredRef.current = true;
+    const restored = loadFinderAnswers();
+    if (restored.category && !categories.includes(String(restored.category))) delete restored.category;
+    if (!Object.keys(restored).length) return;
+    setAnswers(restored);
+    setIndex(finderStep(restored));
+  }, [categories, vehiclesStatus]);
+
+  useEffect(() => {
+    const onPreferences = () => {
+      if (!allowed("personal")) clearFinderAnswers();
+    };
+    window.addEventListener("ev-preferences", onPreferences);
+    return () => window.removeEventListener("ev-preferences", onPreferences);
+  }, []);
 
   useEffect(() => {
     const begin = () => {
@@ -61,21 +99,23 @@ export function GuidedFinder({ busy, submit }: { busy: boolean; submit: (answers
     const next = { ...answers };
     if (value === undefined) delete next[key];
     else next[key] = value;
-    setAnswers(next);
+    const cleaned = allowed("personal") ? saveFinderAnswers(next) : sanitizeFinderAnswers(next);
+    setAnswers(cleaned);
     track("finder_step", { position: index + 1 });
     if (index < 3) {
       moved.current = true;
       setIndex(index + 1);
       return;
     }
-    if (Object.keys(next).length) {
-      submit(next, startedAt.current);
+    if (Object.keys(cleaned).length) {
+      submit(cleaned, startedAt.current);
     } else {
       location.assign("/vehicles");
     }
   }
 
   function reset() {
+    clearFinderAnswers();
     setAnswers({});
     setIndex(0);
     moved.current = true;

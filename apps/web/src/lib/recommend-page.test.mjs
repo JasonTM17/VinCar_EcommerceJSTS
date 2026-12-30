@@ -50,3 +50,11 @@ test("guided finder is accessible, keeps one aria-live and exposes explicit butt
   assert.match(guided, /GROWTH_READY_EVENT/);
   assert.match(guided, /min-h-11/);
 });
+
+test("guided finder restores same-session answers, persists selections and resets stored state", () => {
+  const guided = readFileSync(new URL("../components/vehicles/GuidedFinder.tsx", import.meta.url), "utf8");
+  assert.match(guided, /loadFinderAnswers\(\)/);
+  assert.match(guided, /finderStep\(restored\)/);
+  assert.match(guided, /saveFinderAnswers\(next\)/);
+  assert.match(guided, /clearFinderAnswers\(\)/);
+});

@@ -19,6 +19,24 @@ type ResumeState = {
 
 const FOCUS =
   "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-2";
+const RESUME_HIDDEN_KEY = "ev.resume_hidden";
+
+function readResumeHidden(): boolean {
+  try {
+    return sessionStorage.getItem(RESUME_HIDDEN_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function writeResumeHidden(hidden: boolean): void {
+  try {
+    if (hidden) sessionStorage.setItem(RESUME_HIDDEN_KEY, "1");
+    else sessionStorage.removeItem(RESUME_HIDDEN_KEY);
+  } catch {
+    // Storage unavailable: hiding still applies for the current render.
+  }
+}
 
 export function HomeResume() {
   const flag = useFeatureFlag("homeResume");
@@ -32,7 +50,9 @@ export function HomeResume() {
   const box = useRef<HTMLElement>(null);
 
   useEffect(() => {
+    hide(readResumeHidden());
     const reset = () => {
+      hide(readResumeHidden());
       update(null);
       refresh((value) => value + 1);
     };
@@ -41,6 +61,7 @@ export function HomeResume() {
         event.key === null ||
         event.key === "ev.personal" ||
         event.key === "ev.measure" ||
+        event.key === RESUME_HIDDEN_KEY ||
         (event.key === "ev.recent" && !event.newValue)
       ) {
         reset();
@@ -59,7 +80,7 @@ export function HomeResume() {
   }, []);
 
   useEffect(() => {
-    if (!flag || !allowed("personal") || hidden) return;
+    if (!flag || !allowed("personal") || hidden || readResumeHidden()) return;
     const controller = new AbortController();
     const recent = recordRecent();
     const next: ResumeState = { token, version, slugs: recent.map((item) => item.slug) };
@@ -199,7 +220,10 @@ export function HomeResume() {
         <button
           type="button"
           className={`inline-flex min-h-11 items-center px-2 ${FOCUS}`}
-          onClick={() => hide(true)}
+          onClick={() => {
+            writeResumeHidden(true);
+            hide(true);
+          }}
         >
           Ẩn gợi ý
         </button>

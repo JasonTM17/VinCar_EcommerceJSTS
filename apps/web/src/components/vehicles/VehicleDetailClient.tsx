@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, ArrowRight, Check, ChevronLeft, ChevronRight } from "lucide-react";
+import { useSearchParams } from "next/navigation";
+import { ArrowLeft, ArrowRight, Check, ChevronLeft, ChevronRight, X } from "lucide-react";
 import type { Vehicle } from "@/lib/api";
 import { getDisplayColorName, getDisplayVehicleName, getEditorialVehicle, getResponsiveImageSrcSet } from "@/lib/car-assets";
 import { buildConfiguratorQuery } from "@/lib/configurator-share";
@@ -27,9 +28,43 @@ import { ReviewsSection } from "@/components/reviews/ReviewsSection";
 import { swatchInk } from "@/lib/color-stage";
 import { hasGlbModel } from "@/lib/vehicle-3d";
 import { getSketchfabEmbed } from "@/lib/vehicle-embeds";
+import { GROWTH_READY_EVENT, track } from "@/lib/growth-events";
 
 interface VehicleDetailClientProps {
   vehicle: Vehicle;
+}
+
+/** Reads the return source inside Suspense so hydration never misses the query param. */
+function PriceAlertParam({
+  onFromChange,
+  onTrimChange,
+}: {
+  onFromChange: (fromPriceAlert: boolean) => void;
+  onTrimChange: (trimId: string) => void;
+}) {
+  const searchParams = useSearchParams();
+  useEffect(() => {
+    let from = false;
+    let trimId = "";
+    try {
+      from = searchParams?.get("from") === "price-alert";
+      trimId = searchParams?.get("trim") ?? "";
+    } catch {
+      from = false;
+    }
+    if ((!from || !trimId) && typeof window !== "undefined") {
+      try {
+        const params = new URLSearchParams(window.location.search);
+        if (!from) from = params.get("from") === "price-alert";
+        if (!trimId) trimId = params.get("trim") ?? "";
+      } catch {
+        // Ignore malformed query strings.
+      }
+    }
+    onFromChange(from);
+    onTrimChange(trimId);
+  }, [searchParams, onFromChange, onTrimChange]);
+  return null;
 }
 
 export function VehicleDetailClient({ vehicle }: VehicleDetailClientProps) {
@@ -43,6 +78,10 @@ export function VehicleDetailClient({ vehicle }: VehicleDetailClientProps) {
   const [selectedTrimId, setSelectedTrimId] = useState(vehicle.trims[0]?.id ?? "");
   const [selectedColorId, setSelectedColorId] = useState(vehicle.trims[0]?.colors[0]?.id ?? "");
   const [specsOpen, setSpecsOpen] = useState(false);
+  const [fromPriceAlert, setFromPriceAlert] = useState(false);
+  const [alertTrimId, setAlertTrimId] = useState("");
+  const [alertDismissed, setAlertDismissed] = useState(false);
+  const alertTracked = useRef(false);
 
   // Local WebGL repaint is driven by the hex passed to PaintStage3D. Embed
   // viewers keep the author's paint and label catalog photos separately.
@@ -115,6 +154,30 @@ export function VehicleDetailClient({ vehicle }: VehicleDetailClientProps) {
     }
   }, [activeTrim?.id]);
 
+  const alertTrim = vehicle.trims.find((trim) => trim.id === alertTrimId) ?? null;
+  const alertTrackedTrimId = alertTrim?.id ?? activeTrim?.id;
+
+  useEffect(() => {
+    if (alertTrim && alertTrim.id !== selectedTrimId) setSelectedTrimId(alertTrim.id);
+  }, [alertTrim, selectedTrimId]);
+
+  useEffect(() => {
+    if (!fromPriceAlert || !vehicle.slug || !alertTrackedTrimId) return;
+    const send = () => {
+      if (alertTracked.current) return;
+      if (track("price_alert_open", { model: vehicle.slug, trimId: alertTrackedTrimId })) {
+        alertTracked.current = true;
+      }
+    };
+    send();
+    window.addEventListener(GROWTH_READY_EVENT, send);
+    window.addEventListener("ev-preferences", send);
+    return () => {
+      window.removeEventListener(GROWTH_READY_EVENT, send);
+      window.removeEventListener("ev-preferences", send);
+    };
+  }, [fromPriceAlert, vehicle.slug, alertTrackedTrimId]);
+
   const cycleColor = (delta: number) => {
     if (colors.length === 0) return;
     const next = (colorIndex + delta + colors.length) % colors.length;
@@ -123,12 +186,31 @@ export function VehicleDetailClient({ vehicle }: VehicleDetailClientProps) {
 
   return (
     <div className="min-h-screen overflow-x-clip bg-[#FAFAFA] text-[#111111]">
+      <Suspense fallback={null}>
+        <PriceAlertParam onFromChange={setFromPriceAlert} onTrimChange={setAlertTrimId} />
+      </Suspense>
       <section className="relative bg-[#FAFAFA] px-4 pb-12 pt-24 sm:px-6 lg:px-8 lg:pb-16 lg:pt-28">
         <div className="mx-auto max-w-[1280px]">
           <Link href="/vehicles" className="-my-1 mb-4 inline-flex min-h-9 items-center gap-2 py-1.5 text-[11px] font-bold uppercase tracking-[0.18em] text-[#666666] hover:text-[#D01828]">
             <ArrowLeft className="h-3.5 w-3.5" />
             Danh mục
           </Link>
+          {fromPriceAlert && !alertDismissed && (
+            <div
+              role="status"
+              className="mb-4 flex items-center justify-between gap-3 rounded-xl border border-[#D01828]/20 bg-[#FFF5F5] px-4 py-4 text-xs font-medium text-[#7A121C]"
+            >
+              <p>Bạn đến từ thông báo giảm giá — giá niêm yết hiện tại có thể đã thay đổi.</p>
+              <button
+                type="button"
+                aria-label="Đóng thông báo giảm giá"
+                onClick={() => setAlertDismissed(true)}
+                className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-full hover:bg-[#D01828]/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-2"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+          )}
           <div className="relative grid grid-cols-1 items-center gap-8 lg:grid-cols-12 lg:gap-6">
             <div className="pointer-events-none absolute -top-6 left-0 z-10 hidden select-none lg:block">
               <span aria-hidden="true" className="text-[120px] font-extrabold leading-none tracking-[-0.04em] text-[#E2E2E2]">01</span>
@@ -162,6 +244,11 @@ export function VehicleDetailClient({ vehicle }: VehicleDetailClientProps) {
               <div className="mt-8 flex flex-wrap items-center gap-4">
                 <Link
                   href={`/test-drive?model=${vehicle.slug}`}
+                  onClick={() => {
+                    if (fromPriceAlert) {
+                      track("price_alert_test_drive_click", { model: vehicle.slug, trimId: alertTrackedTrimId });
+                    }
+                  }}
                   className="inline-flex items-center gap-4 rounded-full bg-[#D01828] px-8 py-4 text-xs font-bold uppercase tracking-[0.14em] text-white shadow-[0_14px_30px_-10px_rgba(208,24,40,0.55)] transition hover:-translate-y-0.5 hover:bg-[#D91122]"
                 >
                   Đăng ký lái thử

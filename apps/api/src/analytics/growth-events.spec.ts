@@ -41,6 +41,29 @@ describe('parseGrowth', () => {
     (kind) => expect(() => parseGrowth(event(kind))).toThrow(BadRequestException),
   );
 
+  it('accepts price-alert return kinds and keeps only allowlisted metadata', () => {
+    const parsed = parseGrowth({
+      session,
+      events: [
+        { id: eventId, kind: 'price_alert_open', model: 'lv-5-suv', trimId: 'trim_1', note: 'free text' },
+        {
+          id: 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee',
+          kind: 'price_alert_test_drive_click',
+          model: 'lv-5-suv',
+          trimId: 'trim_1',
+          result: 'malicious',
+          url: 'https://example.test/?phone=0900000000',
+        },
+      ],
+    });
+    expect(parsed.rows.map((row) => row.kind)).toEqual(['price_alert_open', 'price_alert_test_drive_click']);
+    expect(parsed.rows[0]).toEqual(expect.objectContaining({ model: 'lv-5-suv', trimId: 'trim_1', detail: {} }));
+    expect(parsed.rows[1]).toEqual(expect.objectContaining({ model: 'lv-5-suv', trimId: 'trim_1', detail: {} }));
+    expect(JSON.stringify(parsed)).not.toContain('free text');
+    expect(JSON.stringify(parsed)).not.toContain('malicious');
+    expect(JSON.stringify(parsed)).not.toContain('0900000000');
+  });
+
   it('bounds batch size, detail counters and event ids', () => {
     const row = event().events[0];
     expect(() => parseGrowth({ session, events: Array(21).fill(row) })).toThrow(BadRequestException);
