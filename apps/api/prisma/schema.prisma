@@ -45,6 +45,8 @@ model User {
   flagsUpdated     FeatureFlag[] @relation("FeatureFlagUpdatedBy")
   consults         AssistantConsult[]
   savedVehicles    SavedVehicle[]
+  garageDrafts GarageDraft[]
+  watches PriceWatch[]
   vehicleReviews   VehicleReview[]
   notifications    Notification[]
 
@@ -135,6 +137,7 @@ model VehicleTrim {
   accelLabel   String?
   colors       ExteriorColor[]
   options      TrimOption[]
+  watches PriceWatch[]
   excludedFrom PromotionExcludedTrim[]
   units        VehicleUnit[]
 
@@ -919,4 +922,60 @@ model AssistantConsult {
 
   @@index([userId, createdAt])
   @@index([createdAt])
+}
+
+model GrowthSession {
+  id String @id
+  source String
+  medium String
+  campaign String
+  device String
+  createdAt DateTime @default(now())
+  lastSeen DateTime @default(now())
+  events GrowthEvent[]
+  @@index([createdAt])
+  @@index([source, createdAt])
+  @@index([campaign, createdAt])
+  @@index([device, createdAt])
+}
+model GrowthEvent {
+  id String @id
+  sessionId String
+  session GrowthSession @relation(fields:[sessionId],references:[id],onDelete:Cascade)
+  kind String
+  model String?
+  trimId String?
+  detail Json?
+  createdAt DateTime @default(now())
+  @@index([sessionId,createdAt])
+  @@index([kind,createdAt])
+  @@index([model,createdAt])
+  @@index([createdAt])
+}
+
+model GarageDraft {
+ id String @id @default(cuid())
+ ownerId String
+ owner User @relation(fields:[ownerId],references:[id],onDelete:Cascade)
+ modelId String
+ trimId String
+ name String
+ selections Json
+ version Int @default(1)
+ updatedAt DateTime @updatedAt
+ @@index([ownerId,updatedAt])
+}
+model PriceWatch {
+ id String @id @default(cuid())
+ ownerId String
+ owner User @relation(fields:[ownerId],references:[id],onDelete:Cascade)
+ trimId String
+ trim VehicleTrim @relation(fields:[trimId],references:[id],onDelete:Cascade)
+ enabled Boolean @default(true)
+ baselineVnd BigInt
+ lastObservedVnd BigInt
+ version Int @default(1)
+ updatedAt DateTime @updatedAt
+ @@unique([ownerId,trimId])
+ @@index([enabled,id])
 }

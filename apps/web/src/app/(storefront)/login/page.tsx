@@ -9,6 +9,7 @@ import { apiErrorMessageVi } from "@/lib/api-error-vi";
 import { BRAND_MARK_IMAGE } from "@/lib/car-assets";
 import { STORAGE_KEYS } from "@/lib/storage-keys";
 import { notifyAuthChanged } from "@/hooks/useAuth";
+import { clearJourney } from "@/lib/growth-events";
 import { isSafeInternalPath } from "@/lib/formatters";
 
 export default function Login() {
@@ -93,6 +94,8 @@ export default function Login() {
         method: "POST",
         body: JSON.stringify(payload),
       });
+      // Never carry an anonymous or previous-account session/history into this account.
+      clearJourney();
       localStorage.setItem(STORAGE_KEYS.token, res.token);
       localStorage.setItem(STORAGE_KEYS.user, JSON.stringify(res.user));
       notifyAuthChanged();

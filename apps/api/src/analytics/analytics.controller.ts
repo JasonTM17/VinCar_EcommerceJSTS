@@ -26,6 +26,12 @@ export class AnalyticsController {
     if (user.role !== 'ADMIN') throw new ForbiddenException('Admin only');
   }
 
+  @Get("analytics/journey")
+  journey(@CurrentUser() user:{role:string},@Query() q:Record<string,string>){
+    this.requireAdmin(user);
+    return this.analytics.journey(parseSeriesDays(q.days),q);
+  }
+
   @Get('analytics')
   dashboard(@CurrentUser() user: { role: string }) {
     this.requireAdmin(user);

@@ -1,5 +1,6 @@
 import { Suspense, type ReactNode } from "react";
 import type { Metadata } from "next";
+import {JourneyPreferences} from "@/components/common/JourneyPreferences";
 import { CampaignCapture } from "@/components/common/CampaignCapture";
 import { Footer } from "@/components/common/Footer";
 import { ChatWidgetGate } from "@/components/chat/ChatWidgetGate";
@@ -28,7 +29,7 @@ export default function StorefrontLayout({ children }: { children: ReactNode }) 
       <Suspense fallback={null}>
         <CampaignCapture />
       </Suspense>
-      <StorefrontShell>{children}</StorefrontShell>
+      <StorefrontShell>{children}<JourneyPreferences/></StorefrontShell>
       <Footer />
       <ChatWidgetGate />
     </div>

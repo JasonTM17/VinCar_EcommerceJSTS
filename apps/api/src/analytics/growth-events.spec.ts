@@ -1,0 +1,145 @@
+import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { GrowthController, parseGrowth } from './growth-events';
+
+const session = 'fcd7aa01-97a4-4859-ae91-b71329ea3570';
+const eventId = '11111111-2222-4333-8444-555555555555';
+const event = (kind = 'vehicle_view', extra: Record<string, unknown> = {}) => ({
+  session,
+  events: [{ id: eventId, kind, model: 'lv-a', chat: 'secret text', position: 2, ...extra }],
+  source: 'private@example.test',
+  medium: 'cpc',
+  campaign: 'launch',
+  device: 'mobile',
+});
+
+describe('parseGrowth', () => {
+  it('drops free text, unverified fields and normalizes allowed metadata', () => {
+    const parsed = parseGrowth(event());
+    expect(parsed.source).toBe('direct');
+    expect(parsed.campaign).toBe('LAUNCH');
+    expect(parsed.rows[0].detail).toEqual({ position: 2 });
+    expect(parsed.rows[0].id).toBe(eventId);
+    expect(JSON.stringify(parsed)).not.toContain('secret text');
+    expect(JSON.stringify(parsed)).not.toContain('private@example.test');
+  });
+
+  it('normalizes session_start to one stable id and ignores client free-form result/group values', () => {
+    const parsed = parseGrowth(
+      event('session_start', {
+        kind: 'session_start',
+        id: 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee',
+        result: 'malicious',
+        group: 'hacker',
+      }),
+    );
+    expect(parsed.rows[0].id).toBe('start:' + session);
+    expect(parsed.rows[0].detail).toEqual({ position: 2 });
+  });
+
+  it.each(['deposit_paid', 'test_drive_booked', 'order_created', 'order_cancelled', ''])(
+    'rejects server-only or unknown event kind %s from the browser',
+    (kind) => expect(() => parseGrowth(event(kind))).toThrow(BadRequestException),
+  );
+
+  it('bounds batch size, detail counters and event ids', () => {
+    const row = event().events[0];
+    expect(() => parseGrowth({ session, events: Array(21).fill(row) })).toThrow(BadRequestException);
+    expect(parseGrowth(event('finder_result_click', { position: 101 })).rows[0].detail).toEqual({});
+    expect(parseGrowth(event('finder_complete', { count: 101, duration: 500 })).rows[0].detail).toEqual({
+      position: 2,
+      duration: 500,
+    });
+    expect(() => parseGrowth(event('vehicle_view', { id: 'not-a-uuid' }))).toThrow(BadRequestException);
+    expect(() =>
+      parseGrowth({
+        session,
+        events: [
+          { id: eventId, kind: 'vehicle_view' },
+          { id: eventId, kind: 'finance_calculated' },
+        ],
+      }),
+    ).toThrow(BadRequestException);
+  });
+
+  it('requires session_start to be the first event when present and rejects unknown devices as desktop', () => {
+    expect(() =>
+      parseGrowth({
+        session,
+        events: [
+          { id: eventId, kind: 'vehicle_view' },
+          { id: 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee', kind: 'session_start' },
+        ],
+      }),
+    ).toThrow(BadRequestException);
+    expect(parseGrowth({ ...event(), device: 'tablet' }).device).toBe('desktop');
+    expect(parseGrowth({ ...event(), device: 'mobile' }).device).toBe('mobile');
+    expect(parseGrowth(event('vehicle_view', { model: 'bad slug!' })).rows[0].model).toBeNull();
+  });
+});
+
+describe('GrowthController.ingest', () => {
+  function makeDb(options: { enabled?: boolean; campaign?: { code: string } | null; active?: number } = {}) {
+    const tx = {
+      growthSession: {
+        createMany: jest.fn().mockResolvedValue({ count: 1 }),
+        updateMany: jest.fn().mockResolvedValue({ count: options.active ?? 1 }),
+      },
+      growthEvent: { createMany: jest.fn().mockResolvedValue({ count: 1 }) },
+    };
+    const db = {
+      featureFlag: {
+        findUnique: jest.fn().mockResolvedValue({ enabled: options.enabled ?? true }),
+      },
+      marketingCampaign: {
+        findUnique: jest.fn().mockResolvedValue(options.campaign ?? null),
+      },
+      $transaction: jest.fn(async (fn: (client: unknown) => Promise<unknown>) => fn(tx)),
+    };
+    return { db, tx };
+  }
+
+  it('fails closed with 404 when growthEvents is disabled and writes nothing', async () => {
+    const { db, tx } = makeDb({ enabled: false });
+    const controller = new GrowthController(db as never);
+    await expect(controller.ingest(event())).rejects.toBeInstanceOf(NotFoundException);
+    expect(db.marketingCampaign.findUnique).not.toHaveBeenCalled();
+    expect(tx.growthEvent.createMany).not.toHaveBeenCalled();
+  });
+
+  it('keeps a session without a known campaign and records only verified campaign codes', async () => {
+    const { db, tx } = makeDb({ campaign: null });
+    const controller = new GrowthController(db as never);
+    await expect(controller.ingest(event())).resolves.toEqual({ ok: true });
+    expect(tx.growthSession.createMany).not.toHaveBeenCalled(); // no session_start first
+    expect(tx.growthSession.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ id: session, lastSeen: expect.objectContaining({ gte: expect.any(Date) }) }),
+      }),
+    );
+
+    const verified = makeDb({ campaign: { code: 'LAUNCH' } });
+    const start = new GrowthController(verified.db as never);
+    await start.ingest(event('session_start'));
+    expect(verified.tx.growthSession.createMany).toHaveBeenCalledWith({
+      data: [expect.objectContaining({ id: session, campaign: 'LAUNCH', device: 'mobile', source: 'direct' })],
+      skipDuplicates: true,
+    });
+  });
+
+  it('rotates expired sessions instead of accepting events into an inactive id', async () => {
+    const { db } = makeDb({ active: 0 });
+    const controller = new GrowthController(db as never);
+    await expect(controller.ingest(event())).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('is idempotent through createMany skipDuplicates with the same event id', async () => {
+    const { db, tx } = makeDb();
+    const controller = new GrowthController(db as never);
+    await controller.ingest(event());
+    await controller.ingest(event());
+    expect(tx.growthEvent.createMany).toHaveBeenCalledWith({
+      data: [expect.objectContaining({ id: eventId, sessionId: session, kind: 'vehicle_view' })],
+      skipDuplicates: true,
+    });
+  });
+});

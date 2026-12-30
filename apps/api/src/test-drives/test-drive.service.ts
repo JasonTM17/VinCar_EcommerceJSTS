@@ -1,3 +1,4 @@
+import { attachGrowth } from '../analytics/growth-events';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
@@ -49,9 +50,11 @@ export class TestDriveService {
     private readonly audit: AuditService,
   ) {}
 
+  /** Today's Vietnam (UTC+7) service day, stored as UTC midnight like every slot. */
   private startOfTodayUtc() {
     const now = new Date();
-    return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+    const vietnam = new Date(now.getTime() + 7 * 3_600_000);
+    return new Date(Date.UTC(vietnam.getUTCFullYear(), vietnam.getUTCMonth(), vietnam.getUTCDate()));
   }
 
   /**
@@ -131,10 +134,14 @@ export class TestDriveService {
     const day = date ? new Date(`${date}T00:00:00.000Z`) : undefined;
     if (day && Number.isNaN(day.getTime())) throw new NotFoundException('Invalid date');
     const nextDay = day ? new Date(day.getTime() + 24 * 60 * 60 * 1000) : undefined;
+    // Without an explicit day the list is "what can I book", so it must start
+    // today: a past slot sorts first (date asc) and the storefront preselects it,
+    // then every booking attempt fails with 409 "Cannot book a past slot".
+    const fromDay = day ?? this.startOfTodayUtc();
     return this.prisma.testDriveSlot.findMany({
       where: {
         dealerId,
-        ...(day ? { date: { gte: day, lt: nextDay } } : {}),
+        ...(day ? { date: { gte: day, lt: nextDay } } : { date: { gte: fromDay } }),
       },
       orderBy: [{ date: 'asc' }, { startTime: 'asc' }],
       take: 500,
@@ -146,7 +153,7 @@ export class TestDriveService {
    * requests cannot both take the last seat. A unique (slotId, userId) constraint
    * additionally blocks the same user from double-booking.
    */
-  async book(userId: string, input: BookTestDriveInput) {
+  async book(userId: string, input: BookTestDriveInput, session?: string) {
     // Validated before opening the transaction: a malformed home-address
     // payload must not hold a transaction open or touch slot capacity.
     const delivery = this.resolveDeliveryFields(input);
@@ -201,6 +208,7 @@ export class TestDriveService {
           resourceId: reactivated.id,
           meta: { deliveryMode: delivery.deliveryMode, rebooked: true },
         });
+        await attachGrowth(tx,session,'test_drive_booked',reactivated.id,reactivated.modelSlug);
         return reactivated;
       }
 
@@ -225,6 +233,7 @@ export class TestDriveService {
           resourceId: booking.id,
           meta: { deliveryMode: delivery.deliveryMode, rebooked: false },
         });
+        await attachGrowth(tx,session,'test_drive_booked',booking.id,booking.modelSlug);
         return booking;
       } catch (error) {
         if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {

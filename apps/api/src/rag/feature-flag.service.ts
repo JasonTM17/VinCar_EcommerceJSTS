@@ -1,10 +1,11 @@
+import { growthKeys } from '../analytics/growth-events';
 import { Injectable, NotFoundException, OnModuleDestroy, OnModuleInit, Optional } from '@nestjs/common';
 import { AuditService } from '../audit/audit.service';
 import { RedisService } from '../common/redis.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { FLAG_CACHE_TTL_MS, RAG_ASSISTANT_FLAG, RAG_CHAT_FLAG, RAG_ROLE_CONSULT_FLAG } from './rag.constants';
 
-/** Only these keys may exist or be toggled; arbitrary key writes are rejected. */
+/** RAG flag keys; growth flag keys are allowlisted separately from analytics/growth-events. Arbitrary key writes are rejected. */
 export const FEATURE_FLAG_KEYS: ReadonlySet<string> = new Set([RAG_CHAT_FLAG, RAG_ASSISTANT_FLAG, RAG_ROLE_CONSULT_FLAG]);
 export const FEATURE_FLAG_INVALIDATION_CHANNEL = 'autonova:feature-flags:invalidate';
 
@@ -64,7 +65,7 @@ export class FeatureFlagService implements OnModuleInit, OnModuleDestroy {
   }
 
   async setEnabled(key: string, enabled: boolean, actorId?: string) {
-    if (!FEATURE_FLAG_KEYS.has(key)) throw new NotFoundException(`Unknown feature flag "${key}"`);
+    if (!FEATURE_FLAG_KEYS.has(key) && !growthKeys.includes(key)) throw new NotFoundException(`Unknown feature flag "${key}"`);
     const existing = await this.prisma.featureFlag.findUnique({ where: { key }, select: { key: true } });
     if (!existing) throw new NotFoundException(`Feature flag "${key}" is not configured`);
     const updated = await this.prisma.$transaction(async (tx) => {

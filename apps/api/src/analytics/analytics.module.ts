@@ -1,3 +1,4 @@
+import { GrowthController } from './growth-events';
 import { Module } from '@nestjs/common';
 import { AuthModule } from '../auth/auth.module';
 import { AnalyticsController } from './analytics.controller';
@@ -7,7 +8,7 @@ import { PromotionAnalyticsService } from './promotion-analytics.service';
 
 @Module({
   imports: [AuthModule],
-  controllers: [AnalyticsController, PromotionAnalyticsController],
+  controllers: [GrowthController, AnalyticsController, PromotionAnalyticsController],
   providers: [AnalyticsService, PromotionAnalyticsService],
 })
 export class AnalyticsModule {}

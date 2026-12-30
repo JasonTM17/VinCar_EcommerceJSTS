@@ -1,3 +1,4 @@
+import { attachGrowth } from '../analytics/growth-events';
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
@@ -43,6 +44,7 @@ export class OrdersService {
       referralCode?: string;
       tradeInRequestId?: string;
     },
+    session?: string,
   ) {
     const existing = await this.prisma.order.findUnique({ where: { idempotencyKey: input.idempotencyKey }, include: { payments: true } });
     if (existing) {
@@ -111,6 +113,7 @@ export class OrdersService {
         },
         include: { payments: true },
       });
+      await attachGrowth(tx,session,'order_created',order.id,null,(quote.config as {trimId?:string})?.trimId ?? null);
       if (tradeInCredit) {
         // The foreign key requires the order row first. Because both writes are
         // in this transaction, losing the atomic consumption race rolls back

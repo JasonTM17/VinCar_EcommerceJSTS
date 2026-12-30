@@ -1,5 +1,6 @@
 "use client";
 
+import {journeyHeaders} from "@/lib/growth-events";
 import { use, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AlertCircle, Building2, CheckCircle2, Home, Loader2, UserCheck } from "lucide-react";
@@ -166,6 +167,7 @@ export default function TestDrive({
       }
 
       const booking = await apiFetch<{ id: string; status: string; deliveryMode?: string }>("/test-drives", {
+        headers:journeyHeaders(),
         method: "POST",
         token,
         body: JSON.stringify({

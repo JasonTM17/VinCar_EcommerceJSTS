@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Get, Param, Post, Query, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, Headers, Controller, Get, Param, Post, Query, UseGuards } from '@nestjs/common';
 import { Transform } from 'class-transformer';
 import { IsIn, IsOptional, IsString, MaxLength } from 'class-validator';
 import { AuthGuard } from '../auth/auth.guard';
@@ -78,8 +78,8 @@ export class TestDriveController {
 
   @Post('test-drives')
   @UseGuards(AuthGuard)
-  book(@CurrentUser() user: { sub: string }, @Body() dto: BookTestDriveDto) {
-    return this.testDrives.book(user.sub, dto);
+  book(@CurrentUser() user: { sub: string }, @Body() dto: BookTestDriveDto, @Headers('x-growth-session') session?: string) {
+    return this.testDrives.book(user.sub, dto, session);
   }
 
   @Post('test-drives/:id/cancel')

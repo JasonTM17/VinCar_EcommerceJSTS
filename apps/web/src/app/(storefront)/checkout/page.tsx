@@ -1,5 +1,6 @@
 "use client";
 
+import {journeyHeaders} from "@/lib/growth-events";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -355,6 +356,7 @@ export default function Checkout() {
       let orderRes: any;
       try {
         orderRes = await apiFetch<any>("/orders", {
+          headers:journeyHeaders(),
           method: "POST",
           token,
           body: JSON.stringify({

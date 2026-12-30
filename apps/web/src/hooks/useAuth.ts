@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback } from "react";
 import { apiFetch } from "@/lib/api";
+import {clearJourney} from "@/lib/growth-events";
 import { STORAGE_KEYS } from "@/lib/storage-keys";
 
 export interface User {
@@ -53,6 +54,9 @@ export function useAuth() {
       method: "POST",
       body: JSON.stringify({ email, password }),
     });
+    // Anonymous browsing history/session must never follow a new sign-in, and
+    // switching accounts in the same tab must rotate the growth session.
+    clearJourney();
     localStorage.setItem(STORAGE_KEYS.token, res.token);
     localStorage.setItem(STORAGE_KEYS.user, JSON.stringify(res.user));
     setToken(res.token);
@@ -69,6 +73,7 @@ export function useAuth() {
       // immediately when the request fails or the token is already invalid.
       void apiFetch("/auth/logout", { method: "POST", token: currentToken }).catch(() => undefined);
     }
+    clearJourney();
     localStorage.removeItem(STORAGE_KEYS.token);
     localStorage.removeItem(STORAGE_KEYS.user);
     localStorage.removeItem(STORAGE_KEYS.chatSessionId);

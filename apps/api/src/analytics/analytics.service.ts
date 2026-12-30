@@ -1,3 +1,4 @@
+import {journey} from "./journey";
 import { Injectable } from '@nestjs/common';
 import { eventBatchCount, MARKETING_EVENT_TYPES, windowedMarketingTotals } from '../marketing/windowed-marketing';
 import { PrismaService } from '../prisma/prisma.service';
@@ -27,6 +28,8 @@ export class AnalyticsService {
    * Every figure here is derived from the database with an explicit formula, so the
    * dashboard cannot drift from the underlying orders.
    */
+  journey(days:number,q:Record<string,string>){return journey(this.prisma,days,q)}
+
   async dashboard() {
     const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
     const [orderGroups, paymentGroups, testDriveGroups, dealerGroups, refundGroups, campaignGroups, redemptionGroups, subscriberGroups, commissionTotals, ledgerDirectionGroups, payoutGroups, marketingByType] = await Promise.all([

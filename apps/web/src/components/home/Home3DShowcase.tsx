@@ -1,5 +1,6 @@
 "use client";
 
+import {track} from "@/lib/growth-events";
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { ArrowUpRight, Box, Calendar, Palette } from "lucide-react";
@@ -124,7 +125,7 @@ export function Home3DShowcase() {
               <button
                 key={slug}
                 type="button"
-                onClick={() => selectSlug(slug)}
+                onClick={() => {selectSlug(slug);track("showroom_3d_open",{model:slug})}}
                 aria-pressed={active}
                 className={
                   active

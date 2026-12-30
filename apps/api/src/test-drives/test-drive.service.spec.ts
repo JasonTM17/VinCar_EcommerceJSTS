@@ -23,6 +23,21 @@ describe('TestDriveService list caps', () => {
     expect(slotFindMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ dealerId: 'dealer-1' }), take: 500 }));
   });
 
+  it('only lists bookable days when no date is given, so a past slot can never be preselected', async () => {
+    await service.listSlots('dealer-1');
+    const call = slotFindMany.mock.calls[0][0] as { where: { date?: { gte?: Date; lt?: Date } } };
+    expect(call.where.date?.gte).toBeInstanceOf(Date);
+    expect(call.where.date?.lt).toBeUndefined();
+    expect((call.where.date?.gte as Date).getTime()).toBeLessThanOrEqual(Date.now());
+  });
+
+  it('keeps the exact half-open day window when a date is given', async () => {
+    await service.listSlots('dealer-1', '2030-01-01');
+    const call = slotFindMany.mock.calls[0][0] as { where: { date?: { gte?: Date; lt?: Date } } };
+    expect(call.where.date?.gte?.toISOString()).toBe('2030-01-01T00:00:00.000Z');
+    expect(call.where.date?.lt?.toISOString()).toBe('2030-01-02T00:00:00.000Z');
+  });
+
   it('scopes bookings to the owner and caps them', async () => {
     await service.listForUser('u1');
     expect(bookingFindMany).toHaveBeenCalledWith(expect.objectContaining({ where: { userId: 'u1' }, take: 100 }));
