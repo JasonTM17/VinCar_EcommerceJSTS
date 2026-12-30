@@ -7,6 +7,7 @@ import { SendOutlined } from "@ant-design/icons";
 import Link from "next/link";
 import { apiFetch } from "@/lib/api";
 import { apiErrorMessageVi } from "@/lib/api-error-vi";
+import { isSafeInternalPath } from "@/lib/formatters";
 import { STORAGE_KEYS } from "@/lib/storage-keys";
 import { TableEmpty } from "@/components/admin/antd/TableEmpty";
 import { StatusDotChip } from "@/components/admin/cockpit/StatusDotChip";
@@ -16,6 +17,18 @@ import { useFeatureFlag } from "@/lib/feature-flags";
 const token = () => localStorage.getItem(STORAGE_KEYS.token);
 
 type Citation = { sourceType: string; sourceKey: string; title: string; href: string | null };
+
+/** Every opportunity is computed server-side with exact BigInt money; the UI
+ * only formats it, so the screen and the assistant can never disagree. */
+type Opportunity = {
+  code: string;
+  severity: "HIGH" | "MEDIUM" | "LOW";
+  title: string;
+  detail: string;
+  impactVnd: string;
+  action: string;
+  href: string;
+};
 
 type ConsultResult = {
   id: string;
@@ -53,6 +66,12 @@ type Snapshot = {
   marketingSpendVnd: string;
   attributedValueVnd: string;
   marketingRoas?: number | null;
+  /** Non-cancelled order value of the equal-length window before this one. */
+  previousGrossValueVnd?: string | null;
+  openQuotes?: { count: number; valueVnd: string };
+  couponDiscountVnd?: string;
+  revenueOpportunities?: Opportunity[];
+  asOfIso?: string;
   testDriveBookings: number;
   chatMessages: number;
   chatbotUsage?: ChatbotUsage;
@@ -69,9 +88,9 @@ type ConsultRow = {
 };
 
 const EXAMPLES = [
+  "Cơ hội tăng doanh thu nào đáng làm trước?",
   "Nên ưu tiên dòng xe nào đang thiếu tồn kho?",
   "Chi tiếp thị so với giá trị đơn quy đổi thế nào?",
-  "Số hoàn cọc chờ duyệt và các rủi ro cần theo dõi?",
 ];
 
 /** Only the flag-off 503 should point the admin at the feature-flag screen. */
@@ -130,6 +149,63 @@ function CitationList({ citations }: { citations: Citation[] | null | undefined 
   );
 }
 
+const SEVERITY_UI: Record<Opportunity["severity"], { color: string; label: string }> = {
+  HIGH: { color: "#ffb4ab", label: "Ưu tiên cao" },
+  MEDIUM: { color: "#fbbf24", label: "Trung bình" },
+  LOW: { color: "#c0c7d4", label: "Thấp" },
+};
+
+const asOfText = (iso: string | undefined) => {
+  if (!iso) return null;
+  const parsed = new Date(iso);
+  return Number.isNaN(parsed.getTime()) ? null : parsed.toLocaleString("vi-VN");
+};
+
+/** Ranked money-at-stake list. No LLM involved: the numbers come from the
+ * server's deterministic engine, so they are auditable and free to load. */
+function OpportunityList({ items, windowDays }: { items: Opportunity[]; windowDays: number }) {
+  if (items.length === 0) {
+    return <p className="text-xs text-[#8a919e]">Chưa có cơ hội nào vượt ngưỡng trong {windowDays} ngày gần nhất.</p>;
+  }
+  return (
+    <ul className="divide-y divide-white/10">
+      {items.map((entry) => {
+        const ui = SEVERITY_UI[entry.severity] ?? SEVERITY_UI.LOW;
+        return (
+          <li
+            key={`${entry.code}-${entry.title}`}
+            className="flex flex-col gap-2 py-3 first:pt-0 last:pb-0 sm:flex-row sm:items-start sm:justify-between sm:gap-6"
+          >
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <span
+                  className="admin-status-chip"
+                  style={{ color: ui.color, backgroundColor: `${ui.color}1a`, borderColor: `${ui.color}40` }}
+                >
+                  <span aria-hidden className="admin-status-chip__dot" style={{ backgroundColor: ui.color }} />
+                  <span>{ui.label}</span>
+                </span>
+                <strong className="text-sm text-[#e2e6ee]">{entry.title}</strong>
+                <span className="text-sm font-semibold tabular-nums text-[#a2c9ff]">{vnd(entry.impactVnd)}</span>
+              </div>
+              <p className="mt-1 text-xs text-[#8a919e]">{entry.detail}</p>
+              <p className="mt-1 text-xs text-[#c0c7d4]">{entry.action}</p>
+            </div>
+            <Button
+              type="link"
+              href={isSafeInternalPath(entry.href) && entry.href.startsWith("/admin") ? entry.href : "/admin"}
+              aria-label={`Mở trang xử lý: ${entry.title}`}
+              className="shrink-0 px-0 sm:px-2"
+            >
+              Xử lý
+            </Button>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
 export default function AdminAssistantPage() {
   const { message } = App.useApp();
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
@@ -143,11 +219,12 @@ export default function AdminAssistantPage() {
   const assistantEnabled = useFeatureFlag("RAG_ADMIN_ASSISTANT_ENABLED");
 
   const load = useCallback(async () => {
-    if (assistantEnabled !== true) {
-      if (assistantEnabled === false) {
-        setError("");
-        setLoaded(true);
-      }
+    // Only an explicit OFF skips the load. "Unknown" (null) still fetches: the
+    // API enforces the flag fail-closed, and returning early there left the
+    // page spinning forever whenever /feature-flags failed.
+    if (assistantEnabled === false) {
+      setError("");
+      setLoaded(true);
       return;
     }
     setError("");
@@ -263,6 +340,20 @@ export default function AdminAssistantPage() {
         </Space>
         )}
       </Card>
+
+      {snapshot?.revenueOpportunities ? (
+        <Card
+          title="Cơ hội tăng doanh thu"
+          extra={
+            <span className="text-xs text-[#8a919e]">
+              {snapshot.windowDays} ngày
+              {asOfText(snapshot.asOfIso) ? ` · số liệu lúc ${asOfText(snapshot.asOfIso)}` : ""}
+            </span>
+          }
+        >
+          <OpportunityList items={snapshot.revenueOpportunities} windowDays={snapshot.windowDays} />
+        </Card>
+      ) : null}
 
       {loaded && error && !snapshot ? (
         isAssistantDisabled(error) ? (

@@ -26,7 +26,22 @@ function makePrisma() {
       groupBy: jest.fn().mockResolvedValue([{ status: 'PENDING_DEPOSIT', _count: { _all: 2 } }]),
       aggregate: jest.fn().mockResolvedValue({ _sum: { amountVnd: 2_000_000_000n, depositVnd: 200_000_000n } }),
     },
-    vehicleUnit: { groupBy: jest.fn().mockResolvedValue([{ status: 'IN_STOCK', _count: { _all: 5 } }]) },
+    quote: {
+      count: jest.fn().mockResolvedValue(0),
+      aggregate: jest.fn().mockResolvedValue({ _sum: { totalVnd: 0n } }),
+    },
+    couponRedemption: { aggregate: jest.fn().mockResolvedValue({ _sum: { discountVnd: 0n } }) },
+    // Per-model demand is a raw SQL aggregate; the default returns no rows.
+    $queryRaw: jest.fn().mockResolvedValue([]),
+    vehicleUnit: {
+      groupBy: jest.fn((args: { by?: string[] }) =>
+        Promise.resolve(
+          args?.by?.includes('modelId')
+            ? []
+            : [{ status: 'IN_STOCK', _count: { _all: 5 } }],
+        ),
+      ),
+    },
     vehicleModel: { findMany: jest.fn().mockResolvedValue([]) },
     refund: { count: jest.fn().mockResolvedValue(1) },
     coupon: { count: jest.fn().mockResolvedValue(2) },
@@ -373,5 +388,117 @@ describe('AssistantService', () => {
     expect(tx.assistantConsult.create).toHaveBeenCalledWith(
       expect.objectContaining({ data: expect.objectContaining({ citations: undefined }) }),
     );
+  });
+
+  it('excludes cancelled orders from the revenue aggregates that feed the advice', async () => {
+    const { service, prisma } = makeService({ flagEnabled: true, llm: 'ok' });
+    const db = prisma as unknown as { order: { aggregate: jest.Mock } };
+
+    await service.buildSnapshot();
+
+    const calls = db.order.aggregate.mock.calls.map((call) => call[0] as { where: Record<string, unknown> });
+    expect(calls).toHaveLength(2);
+    for (const call of calls) expect(call.where).toMatchObject({ status: { not: 'CANCELLED' } });
+  });
+
+  it('quantifies stock-out demand, open quotes and discounts into ranked opportunities', async () => {
+    const { service, prisma } = makeService({ flagEnabled: true, llm: 'ok' });
+    const db = prisma as unknown as {
+      vehicleModel: { findMany: jest.Mock };
+      vehicleUnit: { groupBy: jest.Mock };
+      quote: { count: jest.Mock; aggregate: jest.Mock };
+      $queryRaw: jest.Mock;
+      couponRedemption: { aggregate: jest.Mock };
+    };
+    db.vehicleModel.findMany.mockResolvedValue([
+      { id: 'model-5', name: 'LV 5 SUV', slug: 'lv-5-suv', trims: [{ basePriceVnd: 500_000_000n }] },
+    ]);
+    db.vehicleUnit.groupBy.mockImplementation((args: { by?: string[] }) =>
+      Promise.resolve(args?.by?.includes('modelId') ? [] : [{ status: 'IN_STOCK', _count: { _all: 5 } }]),
+    );
+    db.$queryRaw.mockResolvedValue([{ modelSlug: 'lv-5-suv', modelName: 'LV 5 SUV', orders: 3 }]);
+    db.quote.count.mockResolvedValue(2);
+    db.quote.aggregate.mockResolvedValue({ _sum: { totalVnd: 400_000_000n } });
+    db.couponRedemption.aggregate.mockResolvedValue({ _sum: { discountVnd: 300_000_000n } });
+
+    const snapshot = await service.buildSnapshot();
+
+    const codes = snapshot.revenueOpportunities.map((entry) => entry.code);
+    expect(codes).toEqual(['STOCK_OUT_DEMAND', 'ABANDONED_QUOTES', 'DISCOUNT_BURDEN']);
+    expect(snapshot.revenueOpportunities.map((entry) => entry.impactVnd)).toEqual([
+      '1500000000',
+      '100000000',
+      '60000000',
+    ]);
+    expect(snapshot.openQuotes).toEqual({ count: 2, valueVnd: '400000000' });
+    expect(snapshot.couponDiscountVnd).toBe('300000000');
+    expect(snapshot.revenueOpportunities[0].href).toBe('/admin/inventory');
+    expect(db.quote.count).toHaveBeenCalledWith({
+      where: expect.objectContaining({
+        status: 'ACTIVE',
+        orders: { none: { status: { not: 'CANCELLED' } } },
+      }),
+    });
+  });
+
+  it('disables the stock rules when the per-model demand read fails, so no dead stock is invented', async () => {
+    const { service, prisma } = makeService({ flagEnabled: true, llm: 'ok' });
+    const db = prisma as unknown as {
+      vehicleModel: { findMany: jest.Mock };
+      vehicleUnit: { groupBy: jest.Mock };
+      $queryRaw: jest.Mock;
+    };
+    db.vehicleModel.findMany.mockResolvedValue([
+      { id: 'model-7', name: 'LV 7 MPV', slug: 'lv-7-mpv', trims: [{ basePriceVnd: 400_000_000n }] },
+    ]);
+    db.vehicleUnit.groupBy.mockImplementation((args: { by?: string[] }) =>
+      Promise.resolve(args?.by?.includes('modelId') ? [{ modelId: 'model-7', _count: { _all: 1 } }] : []),
+    );
+    db.$queryRaw.mockRejectedValue(new Error('jsonb path down'));
+    const logger = (service as unknown as { logger: { warn: (...args: unknown[]) => void } }).logger;
+    const warn = jest.spyOn(logger, 'warn').mockImplementation(() => undefined);
+
+    const snapshot = await service.buildSnapshot();
+
+    expect(snapshot.revenueOpportunities).toEqual([]);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('modelDemand'), expect.anything());
+  });
+
+  it('skips stock rules and revenue-decline advice when the underlying aggregate fails', async () => {
+    const { service, prisma } = makeService({ flagEnabled: true, llm: 'ok' });
+    const db = prisma as unknown as {
+      order: { aggregate: jest.Mock };
+      $queryRaw: jest.Mock;
+    };
+    // First aggregate (current gross) fails; second (previous window) succeeds.
+    db.order.aggregate.mockReset();
+    db.order.aggregate.mockRejectedValueOnce(new Error('order sum unavailable')).mockResolvedValueOnce({
+      _sum: { amountVnd: 1_000_000_000n },
+    });
+    db.$queryRaw.mockResolvedValue([]);
+    const logger = (service as unknown as { logger: { warn: (...args: unknown[]) => void } }).logger;
+    const warn = jest.spyOn(logger, 'warn').mockImplementation(() => undefined);
+
+    const snapshot = await service.buildSnapshot();
+
+    expect(snapshot.revenueOpportunities.some((entry) => entry.code === 'REVENUE_DECLINE')).toBe(false);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('orderTotals'), expect.anything());
+  });
+
+  it('leads the offline answer with quantified opportunities so advice exists without an LLM key', async () => {
+    const { service, prisma } = makeService({ flagEnabled: true, llm: 'fail' });
+    (prisma as unknown as { couponRedemption: { aggregate: jest.Mock } }).couponRedemption.aggregate.mockResolvedValue({
+      _sum: { discountVnd: 300_000_000n },
+    });
+
+    const result = await service.consult('admin-1', 'Làm sao tăng doanh thu?');
+
+    expect(result.mode).toBe('extractive');
+    expect(result.answer.startsWith('Cơ hội tăng doanh thu (30 ngày):')).toBe(true);
+    expect(result.answer).toContain('1. Ưu đãi đang ăn vào doanh thu thuần');
+    expect(result.snapshot.revenueOpportunities[0]).toMatchObject({
+      code: 'DISCOUNT_BURDEN',
+      impactVnd: '60000000',
+    });
   });
 });
