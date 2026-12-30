@@ -135,9 +135,9 @@ describe('AdminController dealer scoping', () => {
     expect(mocks.userFindUnique).not.toHaveBeenCalled();
   });
 
-  it('paginates orders with bounded skip/take and keeps the legacy default', async () => {
+  it('paginates orders with strict skip/take and keeps the legacy default', async () => {
     const { controller, mocks } = makeController();
-    await controller.orders(ADMIN, '120', '9999');
+    await controller.orders(ADMIN, '120', '200');
     expect(mocks.orderFindMany).toHaveBeenLastCalledWith(
       expect.objectContaining({
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
@@ -145,8 +145,52 @@ describe('AdminController dealer scoping', () => {
         take: 200,
       }),
     );
-    await controller.orders(ADMIN, '-5', 'not-a-number');
+    await controller.orders(ADMIN);
     expect(mocks.orderFindMany).toHaveBeenLastCalledWith(expect.objectContaining({ skip: 0, take: 100 }));
+    await controller.orders(ADMIN, '0', '1');
+    expect(mocks.orderFindMany).toHaveBeenLastCalledWith(expect.objectContaining({ skip: 0, take: 1 }));
+  });
+
+  it('allows skip beyond 20k so older orders stay reachable', async () => {
+    const { controller, mocks } = makeController();
+    await controller.orders(ADMIN, '25000', '100');
+    expect(mocks.orderFindMany).toHaveBeenLastCalledWith(
+      expect.objectContaining({ skip: 25_000, take: 100, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }] }),
+    );
+  });
+
+  it('rejects malformed or out-of-range skip/take with 400 instead of silently rewriting them', async () => {
+    const { controller, mocks } = makeController();
+    for (const [skip, take] of [
+      ['12abc', undefined],
+      ['-5', undefined],
+      ['1.5', undefined],
+      ['', undefined],
+      [' ', undefined],
+      [undefined, '12abc'],
+      [undefined, '-1'],
+      [undefined, '1.5'],
+      [undefined, ''],
+      [undefined, '0'],
+      [undefined, '201'],
+      ['1000001', undefined],
+    ] as Array<[string | undefined, string | undefined]>) {
+      await expect(controller.orders(ADMIN, skip, take)).rejects.toMatchObject({ status: 400 });
+    }
+    expect(mocks.orderFindMany).not.toHaveBeenCalled();
+  });
+
+  it('keeps dealer scope when paging deep into the order book', async () => {
+    const { controller, mocks } = makeController();
+    mocks.userFindUnique.mockResolvedValue({ dealerId: 'dealer-hcm' });
+    await controller.orders(MANAGER, '25000', '100');
+    expect(mocks.orderFindMany).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        where: { dealerId: 'dealer-hcm' },
+        skip: 25_000,
+        take: 100,
+      }),
+    );
   });
 
   it('summarises the order count for the same scope the list uses', async () => {

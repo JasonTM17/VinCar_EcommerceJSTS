@@ -39,6 +39,23 @@ const SERVICE_DAY_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
  * with a 200 instead of rejecting the filter. */
 const REFUND_STATUSES = ['REQUESTED', 'PROCESSED', 'REJECTED'];
 
+/**
+ * Strict integer query param in an inclusive range. A missing param takes the
+ * documented default; a present but malformed value (decimals, signs, trailing
+ * text, empty string) is rejected instead of being clamped or silently ignored,
+ * so an operator paging past 20k rows never receives a different slice than the
+ * one they requested.
+ */
+function parseBoundedInt(raw: string | undefined, name: string, fallback: number, min: number, max: number): number {
+  if (raw === undefined) return fallback;
+  if (!/^\d+$/.test(raw)) throw new BadRequestException(`${name} không hợp lệ`);
+  const parsed = Number(raw);
+  if (!Number.isSafeInteger(parsed) || parsed < min || parsed > max) {
+    throw new BadRequestException(`${name} phải trong khoảng ${min}..${max}`);
+  }
+  return parsed;
+}
+
 /** Strict YYYY-MM-DD → UTC midnight, rejecting impossible calendar dates. */
 function parseServiceDay(value: string): Date {
   const match = SERVICE_DAY_PATTERN.exec(value);
@@ -123,13 +140,13 @@ export class AdminController {
   @Get('orders')
   async orders(@CurrentUser() user: any, @Query('skip') skip?: string, @Query('take') take?: string) {
     this.requireAdmin(user);
-    const scope = await this.dealerScope(user);
     // Bounded pagination keeps the legacy 100-row default for the admin hub
-    // while letting audits and seeders walk the whole history in stable pages.
-    const parsedSkip = Number.parseInt(skip ?? '', 10);
-    const parsedTake = Number.parseInt(take ?? '', 10);
-    const safeSkip = Number.isSafeInteger(parsedSkip) && parsedSkip > 0 ? Math.min(parsedSkip, 20_000) : 0;
-    const safeTake = Number.isSafeInteger(parsedTake) && parsedTake > 0 ? Math.min(parsedTake, 200) : 100;
+    // while letting operators walk the whole order book beyond 20k in stable
+    // pages. Skip is a bounded offset (not a silent cap): malformed or
+    // out-of-range values are rejected with 400 instead of being rewritten.
+    const safeSkip = parseBoundedInt(skip, 'skip', 0, 0, 1_000_000);
+    const safeTake = parseBoundedInt(take, 'take', 100, 1, 200);
+    const scope = await this.dealerScope(user);
     return this.prisma.order.findMany({
       where: scope.scoped ? { dealerId: scope.dealerId } : {},
       // Never include the full user relation here: it carries passwordHash.

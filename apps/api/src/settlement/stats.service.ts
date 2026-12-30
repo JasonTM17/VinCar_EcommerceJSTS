@@ -103,6 +103,16 @@ export interface SettlementStatsFunnel {
   allocatedValueVnd: string;
   deliveredValueVnd: string;
   cancelledValueVnd: string;
+  /** All orders created in the same window, every status included (matches cancelRateBps). */
+  totalCount: number;
+  pendingCount: number;
+  depositPaidCount: number;
+  /** Cumulative count of DEPOSIT_PAID + ALLOCATED + DELIVERED orders. */
+  paidCumulativeCount: number;
+  /** Cumulative count of ALLOCATED + DELIVERED orders. */
+  allocatedCount: number;
+  deliveredCount: number;
+  cancelledCount: number;
 }
 
 export interface SettlementStatsDealerRow {
@@ -278,13 +288,23 @@ export class SettlementStatsService {
     const refundsVnd = refundTotals._sum.amountVnd ?? 0n;
 
     const funnelByStatus = new Map<string, bigint>();
+    const funnelCountByStatus = new Map<string, number>();
     let totalOrderCount = 0;
     let cancelledCount = 0;
     for (const group of statusGroups) {
       funnelByStatus.set(group.status, group._sum.amountVnd ?? 0n);
+      funnelCountByStatus.set(group.status, group._count._all);
       totalOrderCount += group._count._all;
       if (group.status === 'CANCELLED') cancelledCount = group._count._all;
     }
+    // Funnel card counts come from the same window GROUP BY as the funnel
+    // money values, so changing the period moves counts and value together.
+    const pendingCount = funnelCountByStatus.get('PENDING_DEPOSIT') ?? 0;
+    const depositPaidCount = funnelCountByStatus.get('DEPOSIT_PAID') ?? 0;
+    const allocatedStageCount =
+      (funnelCountByStatus.get('ALLOCATED') ?? 0) + (funnelCountByStatus.get('DELIVERED') ?? 0);
+    const deliveredCount = funnelCountByStatus.get('DELIVERED') ?? 0;
+    const paidCumulativeCount = depositPaidCount + allocatedStageCount;
 
     const buckets = this.seedBuckets(from, to, granularity);
     for (const row of orderSeries) {
@@ -382,6 +402,13 @@ export class SettlementStatsService {
         ),
         deliveredValueVnd: toStr(funnelByStatus.get('DELIVERED') ?? 0n),
         cancelledValueVnd: toStr(funnelByStatus.get('CANCELLED') ?? 0n),
+        totalCount: totalOrderCount,
+        pendingCount,
+        depositPaidCount,
+        paidCumulativeCount,
+        allocatedCount: allocatedStageCount,
+        deliveredCount,
+        cancelledCount,
       },
       dealers: dealerGroups.map((group) => {
         const dealerGmvVnd = group._sum.amountVnd ?? 0n;

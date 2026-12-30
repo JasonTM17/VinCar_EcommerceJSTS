@@ -191,6 +191,13 @@ describe('SettlementStatsService.stats totals math', () => {
       allocatedValueVnd: '1000000',
       deliveredValueVnd: '1000000',
       cancelledValueVnd: '2000000',
+      totalCount: 3,
+      pendingCount: 0,
+      depositPaidCount: 1,
+      paidCumulativeCount: 2,
+      allocatedCount: 1,
+      deliveredCount: 1,
+      cancelledCount: 1,
     });
     // Only dealers with non-cancelled orders appear; the balance is CREDIT-DEBIT.
     expect(result.dealers).toEqual([
@@ -286,6 +293,50 @@ describe('SettlementStatsService.stats totals math', () => {
     // 10 000-row slice could never have produced.
     expect(result.totals.cancelRateBps).toBe(1428); // 2_500 * 10_000 / 17_500, truncated
     expect(result.funnel.deliveredValueVnd).toBe('100000000000');
+    expect(result.funnel.deliveredCount).toBe(10_000);
+    expect(result.funnel.depositPaidCount).toBe(5_000);
+    expect(result.funnel.paidCumulativeCount).toBe(15_000);
+    expect(result.funnel.cancelledCount).toBe(2_500);
+    expect(result.funnel.totalCount).toBe(17_500);
+  });
+
+  it('derives funnel counts from the same window status groups as the funnel values', async () => {
+    const prisma = makePrisma({
+      statusGroups: [
+        { status: 'PENDING_DEPOSIT', _sum: { amountVnd: 100_000n }, _count: { _all: 2 } },
+        { status: 'DEPOSIT_PAID', _sum: { amountVnd: 300_000n }, _count: { _all: 3 } },
+        { status: 'ALLOCATED', _sum: { amountVnd: 400_000n }, _count: { _all: 1 } },
+        { status: 'DELIVERED', _sum: { amountVnd: 500_000n }, _count: { _all: 4 } },
+        { status: 'CANCELLED', _sum: { amountVnd: 900_000n }, _count: { _all: 5 } },
+      ],
+    });
+    const service = new SettlementStatsService(prisma);
+
+    const result = await service.stats({ from: '2025-02-01T00:00:00.000Z', to: '2025-03-01T00:00:00.000Z' });
+
+    expect(prisma.order.groupBy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        by: ['status'],
+        where: {
+          createdAt: { gte: new Date('2025-02-01T00:00:00.000Z'), lt: new Date('2025-03-01T00:00:00.000Z') },
+        },
+      }),
+    );
+    expect(result.funnel).toEqual({
+      pendingValueVnd: '100000',
+      depositPaidValueVnd: '300000',
+      paidCumulativeValueVnd: '1200000',
+      allocatedValueVnd: '900000',
+      deliveredValueVnd: '500000',
+      cancelledValueVnd: '900000',
+      totalCount: 15,
+      pendingCount: 2,
+      depositPaidCount: 3,
+      paidCumulativeCount: 8,
+      allocatedCount: 5,
+      deliveredCount: 4,
+      cancelledCount: 5,
+    });
   });
 
   it('returns zero ratios, all four funnel keys and null deltas for an empty window', async () => {
@@ -313,6 +364,13 @@ describe('SettlementStatsService.stats totals math', () => {
       allocatedValueVnd: '0',
       deliveredValueVnd: '0',
       cancelledValueVnd: '0',
+      totalCount: 0,
+      pendingCount: 0,
+      depositPaidCount: 0,
+      paidCumulativeCount: 0,
+      allocatedCount: 0,
+      deliveredCount: 0,
+      cancelledCount: 0,
     });
     expect(result.deltas).toEqual({ ordersPct: null, gmvPct: null, netRevenuePct: null, commissionPct: null });
     expect(result.series).toHaveLength(9);

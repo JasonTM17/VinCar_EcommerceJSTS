@@ -1,7 +1,7 @@
 "use client";
 import { SearchOutlined } from "@ant-design/icons";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Alert,
   App,
@@ -130,6 +130,13 @@ type SettlementStats = {
     allocatedValueVnd?: string;
     deliveredValueVnd: string;
     cancelledValueVnd: string;
+    totalCount?: number;
+    pendingCount?: number;
+    depositPaidCount?: number;
+    paidCumulativeCount?: number;
+    allocatedCount?: number;
+    deliveredCount?: number;
+    cancelledCount?: number;
   };
   dealers: Array<{
     dealerId: string;
@@ -211,7 +218,14 @@ export default function Admin() {
   const { message } = App.useApp();
   const [orders, setOrders] = useState<Order[]>([]);
   const [orderTotal, setOrderTotal] = useState(0);
+  // Server offset tracks raw rows fetched (not deduped/filtered visible rows),
+  // so duplicate pages caused by new orders shifting offsets still advance.
+  const [orderOffset, setOrderOffset] = useState(0);
+  const [ordersExhausted, setOrdersExhausted] = useState(false);
+  const [orderListShifted, setOrderListShifted] = useState(false);
   const [loadingMoreOrders, setLoadingMoreOrders] = useState(false);
+  const orderOffsetRef = useRef(0);
+  const loadMoreReqRef = useRef(0);
   const [dealers, setDealers] = useState<Dealer[]>([]);
   const [units, setUnits] = useState<VehicleUnit[]>([]);
   // Units offered by the allocate modal: fetched from the server for the
@@ -237,6 +251,9 @@ export default function Admin() {
   const [busy, setBusy] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [sectionErrors, setSectionErrors] = useState<Partial<Record<SectionErrorKey, string>>>({});
+  // Rapid period switches or action-triggered reloads must not let an older
+  // response overwrite the newer period's numbers (or its errors/loaded flag).
+  const loadSeqRef = useRef(0);
 
   const [orderSearch, setOrderSearch] = useState("");
   const [orderStatusFilter, setOrderStatusFilter] = useState("");
@@ -248,6 +265,11 @@ export default function Admin() {
   const [deliveringOrderId, setDeliveringOrderId] = useState<string | null>(null);
 
   const load = useCallback(async () => {
+    const seq = loadSeqRef.current + 1;
+    loadSeqRef.current = seq;
+    // Any in-flight load-more belongs to the previous load/period.
+    loadMoreReqRef.current += 1;
+    setLoadingMoreOrders(false);
     setError("");
     const token = localStorage.getItem(tokenStorageKey);
     const rawUser = localStorage.getItem(STORAGE_KEYS.user);
@@ -282,6 +304,7 @@ export default function Admin() {
 
       if (userRole === "ADMIN") {
         const dealerData = await apiFetch<Dealer[]>("/dealers");
+        if (seq !== loadSeqRef.current) return;
         const dList = Array.isArray(dealerData) ? dealerData : [];
         setDealers(dList);
         setDealerId((previous) =>
@@ -303,8 +326,14 @@ export default function Admin() {
             null,
           ),
         ]);
-        setOrders(Array.isArray(orderData) ? orderData : []);
-        setOrderTotal(orderSummary?.total ?? (Array.isArray(orderData) ? orderData.length : 0));
+        if (seq !== loadSeqRef.current) return;
+        const rawOrders = Array.isArray(orderData) ? orderData : [];
+        orderOffsetRef.current = rawOrders.length;
+        setOrderOffset(rawOrders.length);
+        setOrdersExhausted(rawOrders.length === 0);
+        setOrderListShifted(false);
+        setOrders(rawOrders);
+        setOrderTotal(orderSummary?.total ?? rawOrders.length);
         setAnalytics(analyticsData);
         setUnits(Array.isArray(unitData) ? unitData : []);
         setSettlementStats(statsData);
@@ -320,8 +349,14 @@ export default function Admin() {
           captureSection("managerOverview", apiFetch<ManagerDealerOverview>("/selling/overview", { token }), null),
           captureSection("managerStats", apiFetch<ManagerDealerStats>("/selling/stats?months=6", { token }), null),
         ]);
-        setOrders(Array.isArray(orderData) ? orderData : []);
-        setOrderTotal(orderSummary?.total ?? (Array.isArray(orderData) ? orderData.length : 0));
+        if (seq !== loadSeqRef.current) return;
+        const rawOrders = Array.isArray(orderData) ? orderData : [];
+        orderOffsetRef.current = rawOrders.length;
+        setOrderOffset(rawOrders.length);
+        setOrdersExhausted(rawOrders.length === 0);
+        setOrderListShifted(false);
+        setOrders(rawOrders);
+        setOrderTotal(orderSummary?.total ?? rawOrders.length);
         setManagerOverview(mOverview);
         setManagerStats(mStats);
         setAnalytics(null);
@@ -342,9 +377,10 @@ export default function Admin() {
       }
       setSectionErrors(nextSectionErrors);
     } catch (e) {
+      if (seq !== loadSeqRef.current) return;
       setError(apiErrorMessageVi(e));
     } finally {
-      setLoaded(true);
+      if (seq === loadSeqRef.current) setLoaded(true);
     }
     // Chỉ kỳ báo cáo đổi dữ liệu phía server; dealer mặc định được đồng bộ bằng
     // functional update nên không được kéo cả trang tải lại (mỗi lần như vậy
@@ -356,20 +392,50 @@ export default function Admin() {
   }, [load]);
 
   async function loadMoreOrders() {
-    if (loadingMoreOrders || orders.length >= orderTotal) return;
+    if (loadingMoreOrders || ordersExhausted) return;
+    if (orderOffset >= orderTotal && !orderListShifted) return;
     const token = localStorage.getItem(tokenStorageKey);
     if (!token) return;
+    const loadSeqAtStart = loadSeqRef.current;
+    const requestSeq = ++loadMoreReqRef.current;
+    const offset = orderOffsetRef.current;
     setLoadingMoreOrders(true);
     try {
-      const next = await apiFetch<Order[]>(`/admin/orders?skip=${orders.length}&take=100`, { token });
+      const next = await apiFetch<Order[]>(`/admin/orders?skip=${offset}&take=100`, { token });
+      if (loadSeqAtStart !== loadSeqRef.current || requestSeq !== loadMoreReqRef.current) return;
+      const items = Array.isArray(next) ? next : [];
+      if (items.length === 0) {
+        setOrdersExhausted(true);
+        setOrderListShifted(false);
+        setOrderTotal(orders.length);
+        void message.info("Đã tải hết đơn hàng.");
+        return;
+      }
+      const nextOffset = offset + items.length;
+      orderOffsetRef.current = nextOffset;
+      setOrderOffset(nextOffset);
+      const seen = new Set(orders.map((order) => order.id));
+      const fresh = items.filter((order) => !seen.has(order.id));
+      if (fresh.length === 0) {
+        // New orders shifted the server offsets so this page repeated already
+        // loaded rows. Keep the cursor advanced and the button visible; tell
+        // the operator to reload instead of pretending history is exhausted.
+        setOrderListShifted(true);
+        void message.warning("Có đơn hàng mới ở đầu danh sách; tải lại để đồng bộ.");
+        return;
+      }
+      setOrderListShifted(false);
       setOrders((previous) => {
-        const seen = new Set(previous.map((order) => order.id));
-        return [...previous, ...(Array.isArray(next) ? next : []).filter((order) => !seen.has(order.id))];
+        const seenNow = new Set(previous.map((order) => order.id));
+        return [...previous, ...fresh.filter((order) => !seenNow.has(order.id))];
       });
     } catch (e) {
+      if (loadSeqAtStart !== loadSeqRef.current || requestSeq !== loadMoreReqRef.current) return;
       void message.error(apiErrorMessageVi(e));
     } finally {
-      setLoadingMoreOrders(false);
+      if (loadSeqAtStart === loadSeqRef.current && requestSeq === loadMoreReqRef.current) {
+        setLoadingMoreOrders(false);
+      }
     }
   }
 
@@ -786,14 +852,19 @@ export default function Admin() {
   // An order's status is its *current* state, so a delivered order left
   // DEPOSIT_PAID behind: the stages below are cumulative, which is the only
   // shape that can carry a conversion rate and a drop-off count per step.
-  const funnelTotalOrders = analytics?.orders.total ?? 0;
-  const funnelPending = analytics?.orders.byStatus.PENDING_DEPOSIT ?? 0;
-  const funnelCancelled = analytics?.orders.cancelled ?? 0;
-  const funnelDelivered = analytics?.orders.byStatus.DELIVERED ?? 0;
-  const funnelAllocated = (analytics?.orders.byStatus.ALLOCATED ?? 0) + funnelDelivered;
-  const funnelPaid = (analytics?.orders.byStatus.DEPOSIT_PAID ?? 0) + funnelAllocated;
+  // Counts come from GET /admin/settlement/stats' selected window GROUP BY,
+  // the same cohort as the money values shown beside them — never the all-time
+  // analytics order totals.
+  const settlementFunnel = settlementStats?.funnel;
+  const funnelTotalOrders = settlementFunnel?.totalCount ?? 0;
+  const funnelPending = settlementFunnel?.pendingCount ?? 0;
+  const funnelCancelled = settlementFunnel?.cancelledCount ?? 0;
+  const funnelDelivered = settlementFunnel?.deliveredCount ?? 0;
+  const funnelAllocated = settlementFunnel?.allocatedCount ?? 0;
+  const funnelPaid = settlementFunnel?.paidCumulativeCount ?? 0;
   const funnelStageRate = (count: number, previous: number) =>
     previous > 0 ? Math.round((count / previous) * 100) : 0;
+  const selectedPeriodLabel = PERIOD_OPTIONS.find((option) => option.value === periodKey)?.label ?? "";
 
   return (
     <div className="space-y-6">
@@ -907,11 +978,11 @@ export default function Admin() {
           ) : null}
 
           {analytics ? (
-            <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4" aria-label="Chỉ số vận hành nền tảng">
+            <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4" aria-label="Chỉ số vận hành toàn sàn (mọi thời điểm)">
               <CockpitKpiCard title="Tổng đơn toàn sàn" value={analytics.orders.total} meta="Toàn sàn" sparkline="orders" />
-              <CockpitKpiCard title="Tiền cọc đã thu" value={vnd(analytics.money.depositsCollectedVnd)} meta="Đã ghi nhận" sparkline="revenue" />
-              <CockpitKpiCard title="Tỉ lệ chốt cọc" value={`${analytics.orders.conversionRate}%`} meta="Phễu đặt cọc" sparkline="inventory" />
-              <CockpitKpiCard title="Lịch hẹn lái thử" value={analytics.testDrives.total} meta="Showroom" sparkline="testDrive" />
+              <CockpitKpiCard title="Tiền cọc đã thu" value={vnd(analytics.money.depositsCollectedVnd)} meta="Toàn sàn" sparkline="revenue" />
+              <CockpitKpiCard title="Tỉ lệ chốt cọc" value={`${analytics.orders.conversionRate}%`} meta="Toàn sàn" sparkline="inventory" />
+              <CockpitKpiCard title="Lịch hẹn lái thử" value={analytics.testDrives.total} meta="Toàn sàn" sparkline="testDrive" />
             </section>
           ) : null}
 
@@ -1007,8 +1078,11 @@ export default function Admin() {
             </div>
           </section>
 
-          <Card title="Phễu chuyển đổi & tác động tiếp thị (30N)">
-            {analytics ? (
+          <Card
+            title="Phễu chuyển đổi theo kỳ"
+            extra={<Typography.Text type="secondary">Kỳ {selectedPeriodLabel}</Typography.Text>}
+          >
+            {settlementStats ? (
               <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
                 <div className="space-y-3 lg:col-span-5">
                   {[
@@ -1018,10 +1092,10 @@ export default function Admin() {
                       count: funnelPaid,
                       previous: funnelTotalOrders,
                       color: "#8c8fff",
-                      val: settlementStats?.funnel.paidCumulativeValueVnd ?? settlementStats?.funnel.depositPaidValueVnd,
+                      val: settlementFunnel?.paidCumulativeValueVnd ?? settlementFunnel?.depositPaidValueVnd,
                     },
-                    { label: "Đã phân bổ", count: funnelAllocated, previous: funnelPaid, color: "#fbbf24", val: settlementStats?.funnel.allocatedValueVnd },
-                    { label: "Đã bàn giao", count: funnelDelivered, previous: funnelAllocated, color: "#34d399", val: settlementStats?.funnel.deliveredValueVnd },
+                    { label: "Đã phân bổ", count: funnelAllocated, previous: funnelPaid, color: "#fbbf24", val: settlementFunnel?.allocatedValueVnd },
+                    { label: "Đã bàn giao", count: funnelDelivered, previous: funnelAllocated, color: "#34d399", val: settlementFunnel?.deliveredValueVnd },
                   ].map((stage) => {
                     const pct = stage.previous == null ? 100 : funnelStageRate(stage.count, stage.previous);
                     const lost = stage.previous == null ? 0 : Math.max(0, stage.previous - stage.count);
@@ -1041,12 +1115,12 @@ export default function Admin() {
                   })}
                   <div className="rounded-lg border border-[#ffb4ab]/25 bg-[#ffb4ab]/10 p-3 text-[12px] leading-4 text-[#ffb4ab]">
                     Đã huỷ <strong>{funnelCancelled}</strong> đơn
-                    {settlementStats?.funnel.cancelledValueVnd ? <> · {vnd(settlementStats.funnel.cancelledValueVnd)}</> : null}
+                    {settlementFunnel?.cancelledValueVnd ? <> · {vnd(settlementFunnel.cancelledValueVnd)}</> : null}
                     <> · còn chờ cọc {funnelPending} đơn</>
                   </div>
                 </div>
 
-                {analytics.marketing ? (
+                {analytics?.marketing ? (
                   <div className="grid grid-cols-1 gap-2 text-xs sm:grid-cols-2 lg:col-span-7 xl:grid-cols-3">
                     <div className="rounded-lg border border-white/5 bg-[#010f1f]/50 p-3">
                       <span className="block text-[#8a919e]">Mã giảm giá đã dùng (30N)</span>
@@ -1088,7 +1162,7 @@ export default function Admin() {
                 ) : null}
               </div>
             ) : (
-              <TableEmpty title="Đang tổng hợp dữ liệu phễu" hint="Số liệu sẽ hiển thị sau khi tải analytics." />
+              <TableEmpty title="Đang tổng hợp dữ liệu phễu" hint="Số liệu sẽ hiển thị sau khi tải thống kê đối soát." />
             )}
           </Card>
 
@@ -1261,9 +1335,9 @@ export default function Admin() {
                   ? `${filteredOrders.length}/${orderTotal.toLocaleString("vi-VN")} đơn hàng đã tải`
                   : "Đang tải dữ liệu…"}
               </Typography.Text>
-              {loaded && orders.length < orderTotal && (
+              {loaded && !ordersExhausted && (orderOffset < orderTotal || orderListShifted) && (
                 <Button size="small" loading={loadingMoreOrders} onClick={() => void loadMoreOrders()}>
-                  Tải thêm {(orderTotal - orders.length).toLocaleString("vi-VN")} đơn
+                  Tải thêm {orderTotal > orders.length ? `${(orderTotal - orders.length).toLocaleString("vi-VN")} đơn` : "đơn"}
                 </Button>
               )}
               {role === "ADMIN" ? (

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
   Alert,
@@ -179,6 +179,13 @@ type SettlementStats = {
     depositPaidValueVnd: string;
     deliveredValueVnd: string;
     cancelledValueVnd: string;
+    totalCount?: number;
+    pendingCount?: number;
+    depositPaidCount?: number;
+    paidCumulativeCount?: number;
+    allocatedCount?: number;
+    deliveredCount?: number;
+    cancelledCount?: number;
   };
   dealers: Array<{
     dealerId: string;
@@ -196,6 +203,17 @@ const PAYOUT_STATUSES = ["PENDING", "APPROVED", "PAID", "REJECTED"];
 const REFUND_STATUSES = ["REQUESTED", "PROCESSED", "REJECTED"];
 const REFUND_PAGE_SIZE = 25;
 const LEDGER_PAGE_SIZE = 25;
+
+type FinanceSectionKey = "revenue" | "stats" | "rules" | "payouts" | "ledger" | "dealers";
+
+const FINANCE_SECTION_ERROR_TITLES: Record<FinanceSectionKey, string> = {
+  revenue: "Không tải được doanh thu theo kỳ",
+  stats: "Không tải được thống kê tài chính",
+  rules: "Không tải được quy tắc hoa hồng",
+  payouts: "Không tải được đợt chi trả",
+  ledger: "Không tải được sổ cái đại lý",
+  dealers: "Không tải được danh sách đại lý",
+};
 
 const token = () => localStorage.getItem(STORAGE_KEYS.token);
 
@@ -256,6 +274,7 @@ export default function AdminFinance() {
   const [payoutFilter, setPayoutFilter] = useState("");
   const [ledgerDealerId, setLedgerDealerId] = useState("");
   const [error, setError] = useState("");
+  const [sectionErrors, setSectionErrors] = useState<Partial<Record<FinanceSectionKey, string>>>({});
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const [busyId, setBusyId] = useState("");
@@ -301,88 +320,123 @@ export default function AdminFinance() {
   const [showPayoutForm, setShowPayoutForm] = useState(false);
   const [showAdjustForm, setShowAdjustForm] = useState(false);
 
+  // One sequence per loader: a response (success, error or loaded flag) is
+  // applied only when it belongs to the latest request for that section, so an
+  // older filter/page response can never overwrite a newer one.
+  const revenueSeq = useRef(0);
+  const statsSeq = useRef(0);
+  const insightsSeq = useRef(0);
+  const rulesSeq = useRef(0);
+  const payoutsSeq = useRef(0);
+  const ledgerSeq = useRef(0);
+  const dealersSeq = useRef(0);
+  const refundsSeq = useRef(0);
+
+  const clearSectionError = useCallback(
+    (key: FinanceSectionKey) =>
+      setSectionErrors((previous) => (previous[key] ? { ...previous, [key]: "" } : previous)),
+    [],
+  );
+
   const loadRevenue = useCallback(async () => {
-    setError("");
+    const seq = ++revenueSeq.current;
+    clearSectionError("revenue");
     try {
       const report = await apiFetch<RevenueReport>(
         `/admin/settlement/revenue?from=${encodeURIComponent(from)}&to=${encodeURIComponent(toEndOfDayIso(to))}`,
         { token: token() },
       );
+      if (seq !== revenueSeq.current) return;
       setRevenue(report);
     } catch (e) {
+      if (seq !== revenueSeq.current) return;
       setRevenue(null);
-      setError(apiErrorMessageVi(e));
+      setSectionErrors((previous) => ({ ...previous, revenue: apiErrorMessageVi(e) }));
     } finally {
-      setRevenueLoaded(true);
+      if (seq === revenueSeq.current) setRevenueLoaded(true);
     }
-  }, [from, to]);
+  }, [from, to, clearSectionError]);
 
   const loadStats = useCallback(async () => {
-    setError("");
+    const seq = ++statsSeq.current;
+    clearSectionError("stats");
     try {
       const result = await apiFetch<SettlementStats>(
         `/admin/settlement/stats?from=${encodeURIComponent(from)}&to=${encodeURIComponent(toEndOfDayIso(to))}&granularity=${granularity}`,
         { token: token() },
       );
+      if (seq !== statsSeq.current) return;
       setStats(result);
     } catch (e) {
+      if (seq !== statsSeq.current) return;
       // Drop stale data (e.g. DAILY over a > 92-day window) and surface the API error in the banner.
       setStats(null);
-      setError(apiErrorMessageVi(e));
+      setSectionErrors((previous) => ({ ...previous, stats: apiErrorMessageVi(e) }));
     } finally {
-      setStatsLoaded(true);
+      if (seq === statsSeq.current) setStatsLoaded(true);
     }
-  }, [from, to, granularity]);
+  }, [from, to, granularity, clearSectionError]);
 
   const loadInsights = useCallback(async () => {
+    const seq = ++insightsSeq.current;
     setInsightsError("");
     try {
       const result = await apiFetch<FinanceInsights>(
         `/admin/finance/insights?from=${encodeURIComponent(from)}&to=${encodeURIComponent(toEndOfDayIso(to))}`,
         { token: token() },
       );
+      if (seq !== insightsSeq.current) return;
       setInsights(result);
     } catch (e) {
+      if (seq !== insightsSeq.current) return;
       setInsights(null);
       setInsightsError(apiErrorMessageVi(e));
     } finally {
-      setInsightsLoaded(true);
+      if (seq === insightsSeq.current) setInsightsLoaded(true);
     }
   }, [from, to]);
 
   const loadRules = useCallback(async () => {
-    setError("");
+    const seq = ++rulesSeq.current;
+    clearSectionError("rules");
     try {
       const list = await apiFetch<CommissionRule[]>("/admin/commission-rules", { token: token() });
+      if (seq !== rulesSeq.current) return;
       setRules(Array.isArray(list) ? list : []);
     } catch (e) {
+      if (seq !== rulesSeq.current) return;
       setRules([]);
-      setError(apiErrorMessageVi(e));
+      setSectionErrors((previous) => ({ ...previous, rules: apiErrorMessageVi(e) }));
     } finally {
-      setRulesLoaded(true);
+      if (seq === rulesSeq.current) setRulesLoaded(true);
     }
-  }, []);
+  }, [clearSectionError]);
 
   const loadPayouts = useCallback(async () => {
-    setError("");
+    const seq = ++payoutsSeq.current;
+    clearSectionError("payouts");
     try {
       const query = payoutFilter ? `?status=${encodeURIComponent(payoutFilter)}` : "";
       const list = await apiFetch<Payout[]>(`/admin/payouts${query}`, { token: token() });
+      if (seq !== payoutsSeq.current) return;
       setPayouts(Array.isArray(list) ? list : []);
     } catch (e) {
+      if (seq !== payoutsSeq.current) return;
       setPayouts([]);
-      setError(apiErrorMessageVi(e));
+      setSectionErrors((previous) => ({ ...previous, payouts: apiErrorMessageVi(e) }));
     } finally {
-      setPayoutsLoaded(true);
+      if (seq === payoutsSeq.current) setPayoutsLoaded(true);
     }
-  }, [payoutFilter]);
+  }, [payoutFilter, clearSectionError]);
 
   const loadLedger = useCallback(async () => {
-    setError("");
+    const seq = ++ledgerSeq.current;
+    clearSectionError("ledger");
     try {
       const params = new URLSearchParams({ page: String(ledgerPage), limit: String(LEDGER_PAGE_SIZE) });
       if (ledgerDealerId) params.set("dealerId", ledgerDealerId);
       const queue = await apiFetch<LedgerQueue | LedgerEntry[]>(`/admin/ledger?${params.toString()}`, { token: token() });
+      if (seq !== ledgerSeq.current) return;
       // Tolerate both shapes: an API build that still returns a bare array keeps
       // rendering, and a paged build adds the real ledger total.
       const rows = Array.isArray(queue) ? queue : Array.isArray(queue?.data) ? queue.data : [];
@@ -393,30 +447,36 @@ export default function AdminFinance() {
       // of showing an empty page while older postings still exist.
       if (rows.length === 0 && ledgerPage > 1) setLedgerPage(ledgerPage - 1);
     } catch (e) {
+      if (seq !== ledgerSeq.current) return;
       setLedger([]);
       setLedgerTotal(0);
-      setError(apiErrorMessageVi(e));
+      setSectionErrors((previous) => ({ ...previous, ledger: apiErrorMessageVi(e) }));
     } finally {
-      setLedgerLoaded(true);
+      if (seq === ledgerSeq.current) setLedgerLoaded(true);
     }
-  }, [ledgerDealerId, ledgerPage]);
+  }, [ledgerDealerId, ledgerPage, clearSectionError]);
 
   const loadDealers = useCallback(async () => {
-    setError("");
+    const seq = ++dealersSeq.current;
+    clearSectionError("dealers");
     try {
       const list = await apiFetch<Dealer[]>("/dealers");
+      if (seq !== dealersSeq.current) return;
       setDealers(Array.isArray(list) ? list : []);
     } catch (e) {
-      setError(apiErrorMessageVi(e));
+      if (seq !== dealersSeq.current) return;
+      setSectionErrors((previous) => ({ ...previous, dealers: apiErrorMessageVi(e) }));
     }
-  }, []);
+  }, [clearSectionError]);
 
   const loadRefunds = useCallback(async () => {
+    const seq = ++refundsSeq.current;
     setRefundsError("");
     try {
       const params = new URLSearchParams({ page: String(refundPage), limit: String(REFUND_PAGE_SIZE) });
       if (refundFilter) params.set("status", refundFilter);
       const queue = await apiFetch<RefundQueue>(`/admin/refunds?${params.toString()}`, { token: token() });
+      if (seq !== refundsSeq.current) return;
       const rows = Array.isArray(queue?.data) ? queue.data : [];
       const total = Number(queue?.meta?.total ?? rows.length);
       const pages = Number(queue?.meta?.pages ?? 1);
@@ -428,13 +488,31 @@ export default function AdminFinance() {
         setRefundPage(Math.min(refundPage - 1, pages));
       }
     } catch (e) {
+      if (seq !== refundsSeq.current) return;
       setRefunds([]);
       setRefundTotal(0);
       setRefundsError(apiErrorMessageVi(e));
     } finally {
-      setRefundsLoaded(true);
+      if (seq === refundsSeq.current) setRefundsLoaded(true);
     }
   }, [refundFilter, refundPage]);
+
+  function retrySection(key: FinanceSectionKey) {
+    setError("");
+    if (key === "revenue") void loadRevenue();
+    else if (key === "stats") void loadStats();
+    else if (key === "rules") void loadRules();
+    else if (key === "payouts") void loadPayouts();
+    else if (key === "ledger") void loadLedger();
+    else void loadDealers();
+  }
+
+  // A report-window or granularity change starts a new context: an action-level
+  // error from the previous period must not remain on screen, while per-section
+  // loader errors stay isolated to their own loaders.
+  useEffect(() => {
+    setError("");
+  }, [from, to, granularity]);
 
   useEffect(() => {
     if (isAdmin && isReportWindowValid(from, to)) void loadRevenue();
@@ -846,6 +924,7 @@ export default function AdminFinance() {
             cancelText="Hủy"
             okButtonProps={{ danger: true }}
             onConfirm={() => {
+              setError("");
               setRejectingId(p.id);
               setRejectNote("");
             }}
@@ -944,6 +1023,7 @@ export default function AdminFinance() {
             disabled={rf.status !== "REQUESTED"}
             loading={busyId === rf.id && busyAction === "refund_reject"}
             onClick={() => {
+              setError("");
               setRejectRefundItem(rf);
               setRefundNote("");
             }}
@@ -969,6 +1049,22 @@ export default function AdminFinance() {
   return (
     <div className="space-y-6">
       {error && <Alert type="error" showIcon title={error} />}
+      {(Object.keys(FINANCE_SECTION_ERROR_TITLES) as FinanceSectionKey[]).map((key) =>
+        sectionErrors[key] ? (
+          <Alert
+            key={key}
+            type="error"
+            showIcon
+            title={FINANCE_SECTION_ERROR_TITLES[key]}
+            description={sectionErrors[key]}
+            action={
+              <Button size="small" onClick={() => retrySection(key)}>
+                Thử lại
+              </Button>
+            }
+          />
+        ) : null,
+      )}
       <Typography.Title level={2} style={{ marginTop: 0, marginBottom: 0 }}>Tài chính &amp; Thanh toán</Typography.Title>
 
       <Card title="Kỳ báo cáo">
@@ -1138,7 +1234,10 @@ export default function AdminFinance() {
         insights={insights}
         loading={!insightsLoaded}
         error={insightsError}
-        onRetry={() => void loadInsights()}
+        onRetry={() => {
+          setError("");
+          void loadInsights();
+        }}
         csvPath={`/admin/reports/finance-insights.csv?from=${encodeURIComponent(from)}&to=${encodeURIComponent(toEndOfDayIso(to))}`}
       />
 
@@ -1407,7 +1506,13 @@ export default function AdminFinance() {
             title="Không tải được hàng đợi hoàn tiền."
             description={refundsError}
             action={
-              <Button size="small" onClick={() => void loadRefunds()}>
+              <Button
+                size="small"
+                onClick={() => {
+                  setError("");
+                  void loadRefunds();
+                }}
+              >
                 Thử lại
               </Button>
             }
