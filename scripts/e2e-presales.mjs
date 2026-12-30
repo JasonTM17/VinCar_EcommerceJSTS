@@ -253,8 +253,9 @@ check("referral reward mutation is admin-only", rewardCustomer.status === 403, S
 const rewardMissing = await call("/admin/referrals/missing-referral-id/reward", { method: "POST", token: adminToken, body: { fulfilmentRef: "HD-TEST-0001" } });
 check("referral reward missing id returns 404", rewardMissing.status === 404, String(rewardMissing.status));
 
-// Fresh slots per run keep this script idempotent.
-const slotDate = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+// Fresh slots per run keep this script idempotent; stay outside the seeded
+// 30-day window so date-only slots never collide with seed times (10:00/14:00).
+const slotDate = new Date(Date.now() + (31 + Math.floor(Math.random() * 4000)) * 86_400_000).toISOString().slice(0, 10);
 const slotA = await call("/admin/test-drive-slots", { method: "POST", token: adminToken, body: { dealerId: "dealer-hcm", date: slotDate, startTime: "10:00", capacity: 3 } });
 check("admin created slot", [200, 201].includes(slotA.status) && !!slotA.json.id, JSON.stringify(slotA.json));
 const slotB = await call("/admin/test-drive-slots", { method: "POST", token: adminToken, body: { dealerId: "dealer-hcm", date: slotDate, startTime: "14:00", capacity: 1 } });

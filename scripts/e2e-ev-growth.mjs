@@ -143,11 +143,10 @@ async function flow(customerToken, adminToken) {
   assert.ok(draftList.some((entry) => entry.id === saved.id && entry.available && entry.reason === null));
   assert.ok(!(await call(draftPath, adminToken)).some((entry) => entry.id === saved.id));
   await call(draftPath + "/" + saved.id, adminToken, { name: "Other", version: 1 }, "PATCH", 409);
-  const adminDelete = await call(draftPath + "/" + saved.id, adminToken, undefined, "DELETE");
-  assert.equal(adminDelete.count, 0);
+  await call(draftPath + "/" + saved.id + "?version=1", adminToken, undefined, "DELETE", 409);
   await call(draftPath + "/" + saved.id, customerToken, { name: "Updated", version: 1 }, "PATCH");
   await call(draftPath + "/" + saved.id, customerToken, { name: "Stale", version: 1 }, "PATCH", 409);
-  await call(draftPath + "/" + saved.id, customerToken, undefined, "DELETE");
+  await call(draftPath + "/" + saved.id + "?version=2", customerToken, undefined, "DELETE");
 
   // Price watch is owner-scoped, PUT is idempotent and returns baseline/current.
   const watchPath = "/me/price-watches/" + trimId;
@@ -176,7 +175,7 @@ async function flow(customerToken, adminToken) {
   );
   assert.equal(priceNotifications.length, 1);
   assert.match(priceNotifications[0].body, /Giá niêm yết từ/);
-  assert.equal(priceNotifications[0].href, `/vehicles/${model}?from=price-alert`);
+  assert.equal(priceNotifications[0].href, `/vehicles/${model}?from=price-alert&trim=${trimId}`);
   assert.ok(!JSON.stringify(priceNotifications[0]).includes('"userId"'));
   await prisma.vehicleTrim.update({ where: { id: trimId }, data: { basePriceVnd: trimBefore.basePriceVnd } });
   await call(watchPath, customerToken, undefined, "DELETE");
@@ -311,7 +310,7 @@ async function browsers() {
 
         // Real UI login from a configurator link, save a draft, then open the Garage tab.
         await page.goto(web + "/login?next=" + encodeURIComponent("/configurator?model=" + model), {
-          waitUntil: "domcontentloaded",
+          waitUntil: "networkidle",
         });
         await page.locator("#login-email").fill("customer@autonova.local");
         await page.locator("#login-password").fill("Customer123!");
@@ -328,7 +327,7 @@ async function browsers() {
         // Logout/account switch rotates the journey id and drops account-scoped history.
         await page.getByRole("button", { name: "Đăng xuất" }).first().click();
         await page.waitForURL((url) => url.pathname !== "/me", { timeout: 15_000 }).catch(() => {});
-        await page.goto(web + "/login?next=" + encodeURIComponent("/admin/analytics"), { waitUntil: "domcontentloaded" });
+        await page.goto(web + "/login?next=" + encodeURIComponent("/admin/analytics"), { waitUntil: "networkidle" });
         await page.locator("#login-email").fill("admin@autonova.local");
         await page.locator("#login-password").fill("Admin123!");
         await page.getByRole("button", { name: "Đăng nhập ngay" }).click();

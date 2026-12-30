@@ -101,6 +101,10 @@ const nextConfig = {
       },
     ];
   },
+  // Local E2E/dev access uses 127.0.0.1 as well as localhost. Next dev treats
+  // those hosts as cross-origin and blocks its HMR/client dev resources unless
+  // both are allowlisted, which leaves the page unhydrated in Playwright.
+  allowedDevOrigins: ["127.0.0.1", "localhost"],
   // Standalone output exists for the self-hosted Docker image. On Vercel it
   // conflicts with the build-output API (the nested monorepo path inside
   // .next/standalone breaks output collection), so it stays off there —
