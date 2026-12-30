@@ -43,6 +43,22 @@ Node 24, pnpm 11, TypeScript 5.9. API: NestJS 11 + Prisma 6 + PostgreSQL 16
   (`finance/finance.simulate.test.mjs`, `catalog/storefront-migration.test.mjs`);
   `pnpm --filter @autonova/web test` - Node test runner. Single suite:
   `pnpm --filter @autonova/api exec jest src/rag/rag-index.service.spec.ts`.
+- `scripts/e2e-ev-growth.mjs` — isolated EV-growth acceptance fixture. It refuses
+  to run unless `NODE_ENV=test` and `DATABASE_URL` is
+  `postgresql://evtest:fixture@127.0.0.1:55941/evtest` (no query string), with the
+  API on `:45941` and web on `:35941` against that same isolated database. The
+  script forces the seven growth flags on, then restores their original values in
+  `finally`; start the isolated services, run migrations + seed first, then run
+  `node scripts/e2e-ev-growth.mjs [--api-only|--browser-only]`.
+  `node scripts/ev-growth-worker-check.mjs --isolated-worker` runs the two-worker
+  price-watch/outbox/opt-out check against the same isolated database (it also
+  restores its fixture rows in `finally`). Never point either script at a shared
+  or deployed database.
+- `GROWTH_SWEEP_MS` — cadence for the shared price-watch observe/deliver and
+  90-day `GrowthSession` retention sweep, default 15 minutes clamped 60s..24h.
+  It runs in the standalone worker and in the API's in-process maintenance loop
+  (the production single-service topology), so price alerts still deliver when no
+  worker container is deployed.
 - `pnpm test:e2e` - live chain of 15 `scripts/e2e-*.mjs` journeys against a running
   seeded API (checkout, presales, rate-limit, chat, chat-cms, rag, marketing,
   owner-finance, seo, vehicle-color, paint-polish, paint-polish2, ops-deep,
@@ -89,7 +105,7 @@ Node 24, pnpm 11, TypeScript 5.9. API: NestJS 11 + Prisma 6 + PostgreSQL 16
   `SEED_API_URL` (default local), `SEED_ADMIN_EMAIL`/`SEED_ADMIN_PASSWORD`,
   `SEED_ORDERS_CUSTOMERS`, `SEED_ORDERS_PER_CUSTOMER`,
   `SEED_CUSTOMER_PASSWORD`, `SEED_ORDERS_CUSTOMER_PASSWORD`,
-  `SEED_SCALE`, `SEED_HTTP_TIMEOUT_MS`, `SEED_HTTP_RETRIES`,
+  `SEED_LOGIN_DELAY_MS`, `SEED_SCALE`, `SEED_HTTP_TIMEOUT_MS`, `SEED_HTTP_RETRIES`,
   `SEED_SLOT_DELAY_MS` (pace slot writes under the 600 requests/minute global
   throttle), `SEED_REVIEW_DELAY_MS`, `SEED_REVIEW_MIN_BODY`. Flags:
   `--dry-run` (accurate plan, no writes), `--verify` (read-only totals),
@@ -189,7 +205,40 @@ T2 — public product; chat stores user messages; money as BigInt VND.
   code behind `GET /admin/reviews/psychology`; quotes are redacted and carry no
   reviewer identity.
 - Feature flags toggle live via `/admin/feature-flags` (audited, 5s cache);
-  env values only bootstrap the seeded default.
+  env values only bootstrap the seeded default. The seven growth flags
+  (`growthEvents`, `guidedFinder`, `costPreview`, `garageDrafts`, `priceAlerts`,
+  `homeResume`, `funnelDashboard`) are added by migration with default OFF and are
+  toggled live through the same admin screen; the public `/feature-flags` view is
+  an allowlist (RAG flags + growth UI flags, never admin-only `funnelDashboard`).
+- Growth measurement and personalization are separate opt-ins (defaults OFF).
+  The client generates an anonymous UUID kept in `sessionStorage`, expires after
+  30 minutes of inactivity, and clears it on logout/login/account switch/account
+  change/consent withdrawal; the queue retries at most once with the same event
+  IDs and stops on any non-5xx response. Payloads are allowlisted (event kind,
+  bounded position/duration/count, enum result/group, model/trim id, sanitized
+  utm source/medium and verified campaign code) — never raw URLs, free text, IPs,
+  tokens, voice transcripts, phone numbers or addresses. `POST /growth/events`
+  enforces UUIDs, 1..20 events, enum/field bounds, active session within 30 min,
+  and 90 requests/min; the API rejects the three commerce kinds
+  (`test_drive_booked`, `order_created`, `deposit_paid`) from the browser.
+  Commerce writes those server-side events inside the creating transaction or
+  via additive DB triggers for deposit/cancel/refund transitions, using unique
+  `type:businessId` ids and ignoring missing/expired sessions. `growthEvents` OFF
+  rejects ingestion and stops client sends; commerce keeps working. Sessions older
+  than 90 days are deleted by the growth sweep (events cascade).
+- Garage drafts are owner-scoped and version-optimistic (20-draft cap, selections
+  only — no quotes/tokens/prices), and availability is recomputed server-side with
+  an explicit reason (`MODEL_UNAVAILABLE`, `TRIM_UNAVAILABLE`, `COLOR_UNAVAILABLE`,
+  `OPTION_UNAVAILABLE`, `RENTAL_PLAN_UNAVAILABLE`) instead of silently repairing a
+  draft. Price watches are unique per `(ownerId, trimId)`, owner-scoped, idempotent
+  PUT while enabled, reset the baseline on disabled→enabled, and are swept in
+  bounded keyset batches every `GROWTH_SWEEP_MS`. A drop enqueues a
+  `WATCH_PENDING` outbox row keyed `price:<watchId>:<version>` in the same
+  transaction as the conditional version update; delivery re-checks enabled +
+  version + current published price + owner before one idempotent inbox row.
+  Hidden/unpriced models pause the watch (no catch-up alert); turning `priceAlerts`
+  OFF blocks both creation and delivery and drops stale queued events without
+  catch-up when re-enabled.
 - Every admin-only endpoint is protected declaratively with
   `@UseGuards(AuthGuard, RolesGuard)` + `@Roles(...)` (and keeps handler-level
   `assertRole` checks as defense in depth); `admin-routes-authz.spec.ts` scans
