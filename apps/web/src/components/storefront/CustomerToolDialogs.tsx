@@ -10,6 +10,7 @@ import { useStorefront } from "@/components/storefront/storefront-context";
 import { useAuth } from "@/hooks/useAuth";
 import {
   compareFacts,
+  filterShowcase,
   HEADER_TOOLS,
   TECHNOLOGIES,
   catalogSearchPath,
@@ -556,7 +557,7 @@ function SearchPanel() {
     };
   }, [path]);
 
-  const cards = showcaseCards(results);
+  const cards = filterShowcase(showcaseCards(results), { query });
 
   return (
     <div>

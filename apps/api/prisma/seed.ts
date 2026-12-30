@@ -688,7 +688,7 @@ async function main() {
     });
   }
 
-  // 4. Test Drive Slots
+  // 4. Test Drive Slots (14 days ahead)
   const tomorrow = new Date(Date.now() + DAY);
   tomorrow.setUTCHours(0, 0, 0, 0);
   await prisma.testDriveSlot.upsert({
@@ -702,32 +702,37 @@ async function main() {
     create: { id: 'slot-hcm-2', dealerId: dealer.id, date: tomorrow, startTime: '14:00', capacity: 5, booked: 0 },
   });
 
-  for (const d of dealersList) {
-    await prisma.testDriveSlot.upsert({
-      where: { id: `slot-${d.id}-morning` },
-      update: {},
-      create: { id: `slot-${d.id}-morning`, dealerId: d.id, date: tomorrow, startTime: '09:00', capacity: 5, booked: 0 },
-    });
-    await prisma.testDriveSlot.upsert({
-      where: { id: `slot-${d.id}-afternoon` },
-      update: {},
-      create: { id: `slot-${d.id}-afternoon`, dealerId: d.id, date: tomorrow, startTime: '15:00', capacity: 5, booked: 0 },
-    });
+  for (let dayOffset = 1; dayOffset <= 14; dayOffset += 1) {
+    const slotDay = new Date(tomorrow);
+    slotDay.setUTCDate(tomorrow.getUTCDate() + (dayOffset - 1));
+    for (const d of dealersList) {
+      for (const startTime of ['09:00', '15:00']) {
+        await prisma.testDriveSlot.upsert({
+          where: { dealerId_date_startTime: { dealerId: d.id, date: slotDay, startTime } },
+          update: {},
+          create: { dealerId: d.id, date: slotDay, startTime, capacity: 5, booked: 0 },
+        });
+      }
+    }
   }
 
-  // 4b. After-sales service capacity. The composite natural key keeps reseeds
+  // 4b. After-sales service capacity (14 days ahead). The composite natural key keeps reseeds
   // idempotent for a given service day while still adding fresh capacity on a
   // later day; existing rows and their booked counts are never rewritten.
-  for (const d of [dealer, ...dealersList]) {
-    for (const slot of [
-      { startTime: '09:00', capacity: 3 },
-      { startTime: '14:00', capacity: 3 },
-    ]) {
-      await prisma.dealerServiceSlot.upsert({
-        where: { dealerId_date_startTime: { dealerId: d.id, date: tomorrow, startTime: slot.startTime } },
-        update: {},
-        create: { dealerId: d.id, date: tomorrow, startTime: slot.startTime, capacity: slot.capacity, booked: 0 },
-      });
+  for (let dayOffset = 1; dayOffset <= 14; dayOffset += 1) {
+    const serviceDay = new Date(tomorrow);
+    serviceDay.setUTCDate(tomorrow.getUTCDate() + (dayOffset - 1));
+    for (const d of [dealer, ...dealersList]) {
+      for (const slot of [
+        { startTime: '09:00', capacity: 3 },
+        { startTime: '14:00', capacity: 3 },
+      ]) {
+        await prisma.dealerServiceSlot.upsert({
+          where: { dealerId_date_startTime: { dealerId: d.id, date: serviceDay, startTime: slot.startTime } },
+          update: {},
+          create: { dealerId: d.id, date: serviceDay, startTime: slot.startTime, capacity: slot.capacity, booked: 0 },
+        });
+      }
     }
   }
 

@@ -202,7 +202,17 @@ export default function OnRoad({
   }
 
   function toggleOption(id: string) {
-    setOptionIds((current) => (current.includes(id) ? current.filter((x) => x !== id) : [...current, id]));
+    const clicked = trim?.options.find((o) => o.id === id);
+    setOptionIds((current) => {
+      if (current.includes(id)) return current.filter((x) => x !== id);
+      if (clicked?.category === "INSURANCE") {
+        const insuranceIds = new Set(
+          (trim?.options ?? []).filter((o) => o.category === "INSURANCE").map((o) => o.id),
+        );
+        return [...current.filter((x) => !insuranceIds.has(x)), id];
+      }
+      return [...current, id];
+    });
   }
 
   async function calculate() {

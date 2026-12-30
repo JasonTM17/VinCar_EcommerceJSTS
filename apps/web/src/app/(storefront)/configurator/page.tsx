@@ -80,6 +80,7 @@ export default function Configurator({
     options?: string;
     battery?: string;
     plan?: string;
+    province?: string;
   }>;
 }) {
   const router = useRouter();
@@ -94,7 +95,9 @@ export default function Configurator({
   const [selectedColorId, setSelectedColorId] = useState("");
   const [colorChangeSeq, setColorChangeSeq] = useState(0);
   const [selectedOptionIds, setSelectedOptionIds] = useState<string[]>([]);
-  const [province, setProvince] = useState("Ho Chi Minh");
+  const [province, setProvince] = useState(
+    shareLink.province && PROVINCE_LABELS[shareLink.province] ? shareLink.province : "Ho Chi Minh",
+  );
   const [batterySelection, setBatterySelection] = useState<BatteryRentalSelection>({ mode: "PURCHASE", planId: "" });
   const [selectedRentalPlan, setSelectedRentalPlan] = useState<BatteryRentalPlan | null>(null);
   // null = plan list still loading; [] = unavailable (picker stays hidden, fail-closed).
@@ -231,9 +234,17 @@ export default function Configurator({
   }
 
   function toggleOption(optId: string) {
-    setSelectedOptionIds((curr) =>
-      curr.includes(optId) ? curr.filter((id) => id !== optId) : [...curr, optId],
-    );
+    const clicked = currentTrim?.options.find((o) => o.id === optId);
+    setSelectedOptionIds((curr) => {
+      if (curr.includes(optId)) return curr.filter((id) => id !== optId);
+      if (clicked?.category === "INSURANCE") {
+        const insuranceIds = new Set(
+          (currentTrim?.options ?? []).filter((o) => o.category === "INSURANCE").map((o) => o.id),
+        );
+        return [...curr.filter((id) => !insuranceIds.has(id)), optId];
+      }
+      return [...curr, optId];
+    });
   }
 
   const basePrice = currentTrim ? toBigIntOrZero(currentTrim.basePriceVnd) : 0n;
@@ -266,6 +277,7 @@ export default function Configurator({
       optionIds: selectedOptionIds,
       batteryMode: rentalSelectionActive ? "RENTAL" : "PURCHASE",
       rentalPlanKey: rentalSelectionActive ? selectedRentalPlan?.code || selectedRentalPlan?.id : null,
+      province,
     });
   }
 
@@ -277,7 +289,7 @@ export default function Configurator({
     if (!query) return;
     window.history.replaceState(null, "", `/configurator?${query}`);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedVehicle, selectedTrimId, selectedColorId, selectedOptionIds, rentalSelectionActive, selectedRentalPlan]);
+  }, [selectedVehicle, selectedTrimId, selectedColorId, selectedOptionIds, rentalSelectionActive, selectedRentalPlan, province]);
 
   async function handleCopyConfigurationLink() {
     try {

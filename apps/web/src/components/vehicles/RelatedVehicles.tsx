@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { apiFetch } from "@/lib/api";
+import { isShowroomVehicle } from "@/lib/car-assets";
 import { formatWholeVnd } from "@/lib/commerce";
 
 type RelatedItem = { slug: string; name: string; priceVnd: string };
@@ -14,7 +15,7 @@ export function RelatedVehicles({ slug }: { slug: string }) {
     let cancelled = false;
     apiFetch<{ data: RelatedItem[] }>(`/vehicles/${slug}/related`)
       .then((response) => {
-        if (!cancelled) setItems(response.data ?? []);
+        if (!cancelled) setItems((response.data ?? []).filter((item) => isShowroomVehicle(item.slug)));
       })
       .catch(() => {
         if (!cancelled) setItems([]);
