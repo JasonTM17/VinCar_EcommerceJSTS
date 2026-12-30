@@ -107,6 +107,15 @@ Node 24, pnpm 11, TypeScript 5.9. API: NestJS 11 + Prisma 6 + PostgreSQL 16
   Vietnamese text from a deterministic persona/vehicle/rating corpus
   (`scripts/lib/review-corpus.mjs`). Those reviews are what the RAG
   customer-psychology digest indexes (see below).
+  `scripts/seed-production-growth.mjs` (`pnpm seed:growth [--dry-run|--verify|--scale=N]`)
+  is an idempotent direct-Prisma growth demo seed for the new admin dashboards:
+  600 sessions/3,674 events across 45 days (funnel + `home_resume`/`pdp_cta`/`voucher_offer`
+  arms), 12 garage drafts for existing customers and 15 price watches on priced trims.
+  It reads only `DATABASE_URL`/`DATABASE_URL_UNPOOLED` (shell wins; default `.env`),
+  deletes/reinserts only deterministic `seed-growth-*` namespaces, never
+  overwrites non-seed watches, and attaches drafts/watches only to synthetic
+  demo accounts (`demo.customer*@autonova.local` / `seed.customer.*@demo.lacviet.local`),
+  never arbitrary real customers.
   Configuration: merges `SEED_*` keys across existing files in precedence order
   `.env.seed`, `.env`, `apps/api/.env` (or `SEED_ENV_FILE` / `--env-file=`;
   earlier files win over later ones, and a value exported in the shell wins over

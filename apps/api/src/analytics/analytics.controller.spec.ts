@@ -54,6 +54,13 @@ describe('AnalyticsController', () => {
     expect(series).toHaveBeenCalledWith(expected);
   });
 
+  it('denies non-admin experiment requests with any experiment query and reads nothing', () => {
+    expect(() =>
+      controller.experiments({ role: 'SELLER' }, { experiment: 'pdp_cta', days: '7' }),
+    ).toThrow(ForbiddenException);
+    expect(experiments).not.toHaveBeenCalled();
+  });
+
   it('rejects a non-numeric days filter before querying rows', () => {
     expect(() => controller.series({ role: 'ADMIN' }, 'abc')).toThrow(BadRequestException);
     expect(() => controller.series({ role: 'ADMIN' }, '30;drop')).toThrow(BadRequestException);
@@ -108,6 +115,18 @@ describe('AnalyticsController', () => {
     await controller.experiments({ role: 'ADMIN' }, { days: '0' });
     expect(experiments).toHaveBeenCalledWith(1, expect.objectContaining({ experiment: 'home_resume' }));
   });
+
+  it.each(['home_resume', 'pdp_cta', 'voucher_offer'])(
+    'sends the allowlisted experiment %s to the service',
+    async (experiment) => {
+      experiments.mockResolvedValue({ experiment, arms: [] });
+      await controller.experiments({ role: 'ADMIN' }, { experiment });
+      expect(experiments).toHaveBeenCalledWith(
+        30,
+        expect.objectContaining({ experiment }),
+      );
+    },
+  );
 
   it('parses bounded decimals and a validated end day', async () => {
     experiments.mockResolvedValue({ ok: true });

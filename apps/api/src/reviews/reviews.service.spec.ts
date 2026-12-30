@@ -10,6 +10,8 @@ import {
   REVIEW_ELIGIBLE_ORDER_STATUSES,
   REVIEW_ERRORS,
   REVIEW_OWNED_MAX_ITEMS,
+  REVIEW_REPLY_MAX_LENGTH,
+  REVIEW_REPLY_MIN_LENGTH,
   REVIEW_SUMMARY_MAX_MODELS,
   REVIEW_TITLE_MAX_LENGTH,
 } from './reviews.constants';
@@ -316,6 +318,47 @@ describe('ReviewsService public listing, masking and aggregation', () => {
     expect(serialized).not.toContain('Bích Ngọc');
   });
 
+  it('serializes the official admin reply and timestamp on published reviews while keeping reviewer PII hidden', async () => {
+    const repliedAt = new Date('2026-12-10T09:30:00.000Z');
+    const rows = [
+      reviewRow({
+        id: 'review-replied',
+        adminReply: 'Cảm ơn anh đã tin chọn Lạc Việt EV.\nĐội ngũ sẽ liên hệ hỗ trợ.',
+        adminRepliedAt: repliedAt,
+      }),
+      reviewRow({ id: 'review-no-reply', adminReply: null, adminRepliedAt: null }),
+    ];
+    const { service, prisma } = arrangePublic(rows, [{ rating: 5, _count: { _all: 2 } }], 2);
+    (prisma.vehicleReview.findMany as unknown as jest.Mock).mockResolvedValue(rows);
+
+    const result = await service.listPublic(MODEL_ID);
+
+    expect(result.data[0]).toEqual(
+      expect.objectContaining({
+        id: 'review-replied',
+        adminReply: 'Cảm ơn anh đã tin chọn Lạc Việt EV.\nĐội ngũ sẽ liên hệ hỗ trợ.',
+        adminRepliedAt: repliedAt,
+      }),
+    );
+    expect(result.data[1]).toEqual(
+      expect.objectContaining({ id: 'review-no-reply', adminReply: null, adminRepliedAt: null }),
+    );
+    const serialized = JSON.stringify(result);
+    for (const leaked of ['userId', CUSTOMER.sub, 'secret@example.vn', 'Văn']) {
+      expect(serialized).not.toContain(leaked);
+    }
+  });
+
+  it('hides adminRepliedAt when a legacy row has a reply but no timestamp', async () => {
+    const rows = [reviewRow({ id: 'review-legacy', adminReply: 'Cảm ơn anh.', adminRepliedAt: null })];
+    const { service, prisma } = arrangePublic(rows, [{ rating: 5, _count: { _all: 1 } }], 1);
+    (prisma.vehicleReview.findMany as unknown as jest.Mock).mockResolvedValue(rows);
+
+    const result = await service.listPublic(MODEL_ID);
+
+    expect(result.data[0]).toEqual(expect.objectContaining({ adminReply: 'Cảm ơn anh.', adminRepliedAt: null }));
+  });
+
   it('uses the requested page window and returns zeroed aggregate math when there are no reviews', async () => {
     const { service, prisma } = arrangePublic([], [], 0);
 
@@ -579,6 +622,38 @@ describe('ReviewsService owner edit and delete isolation', () => {
     );
   });
 
+  it('preserves an existing admin reply when the owner edits rating/title/body', async () => {
+    const { service, tx } = makeService();
+    const repliedAt = new Date('2026-12-10T09:30:00.000Z');
+    arrangeOwned(tx);
+    tx.vehicleReview.updateMany.mockResolvedValue({ count: 1 });
+    tx.vehicleReview.findUniqueOrThrow.mockResolvedValue(
+      reviewRow({
+        rating: 4,
+        title: 'Cập nhật',
+        body: 'Nội dung mới',
+        adminReply: 'Cảm ơn anh đã phản hồi.',
+        adminRepliedAt: repliedAt,
+      }),
+    );
+
+    const updated = await service.updateOwn(CUSTOMER.sub, REVIEW_ID, {
+      rating: 4,
+      title: 'Cập nhật',
+      body: 'Nội dung mới',
+    } as UpdateReviewDto);
+
+    const data = tx.vehicleReview.updateMany.mock.calls[0][0].data as Record<string, unknown>;
+    expect(data).not.toHaveProperty('adminReply');
+    expect(data).not.toHaveProperty('adminRepliedAt');
+    expect(updated).toEqual(
+      expect.objectContaining({
+        adminReply: 'Cảm ơn anh đã phản hồi.',
+        adminRepliedAt: repliedAt,
+      }),
+    );
+  });
+
   it('does not expose or mutate another customer review on edit', async () => {
     const { service, tx, audit } = makeService();
     arrangeOwned(tx, { userId: OTHER_CUSTOMER });
@@ -714,6 +789,26 @@ describe('ReviewsService admin moderation', () => {
     );
   });
 
+  it('keeps the existing admin reply when a review is hidden and when it is published again', async () => {
+    const { service, tx } = makeService();
+    const repliedAt = new Date('2026-12-10T09:30:00.000Z');
+    tx.vehicleReview.findUnique.mockResolvedValue({ id: REVIEW_ID, status: 'PUBLISHED', vehicleModelId: MODEL_ID, userId: CUSTOMER.sub });
+    tx.vehicleReview.updateMany.mockResolvedValue({ count: 1 });
+    tx.vehicleReview.findUniqueOrThrow.mockResolvedValue(
+      reviewRow({ status: 'HIDDEN', adminReply: 'Phản hồi lịch sử.', adminRepliedAt: repliedAt }),
+    );
+
+    const hidden = await service.hideForAdmin(ADMIN, REVIEW_ID, 'Lý do hợp lệ');
+
+    expect(tx.vehicleReview.updateMany).toHaveBeenCalledWith({
+      where: { id: REVIEW_ID, status: 'PUBLISHED' },
+      data: { status: 'HIDDEN' },
+    });
+    expect(hidden).toEqual(
+      expect.objectContaining({ status: 'HIDDEN', adminReply: 'Phản hồi lịch sử.', adminRepliedAt: repliedAt }),
+    );
+  });
+
   it.each(['CUSTOMER', 'SELLER', 'DEALER_MANAGER'])('fails closed for moderation role %s before querying', async (role) => {
     const { service, prisma, tx } = makeService();
 
@@ -807,6 +902,33 @@ describe('ReviewsService admin moderation queue', () => {
     expect(row).not.toHaveProperty('vehicleModelId');
   });
 
+  it('includes the existing official reply fields on admin rows (null when absent)', async () => {
+    const repliedAt = new Date('2026-12-10T09:30:00.000Z');
+    const { service, prisma } = makeService();
+    (prisma.vehicleReview.findMany as unknown as jest.Mock).mockResolvedValue([
+      adminRow({
+        id: 'review-replied',
+        adminReply: 'Cảm ơn anh đã tin chọn Lạc Việt EV.',
+        adminRepliedAt: repliedAt,
+      }),
+      adminRow({ id: 'review-plain', adminReply: null, adminRepliedAt: null }),
+    ]);
+    (prisma.vehicleReview.count as unknown as jest.Mock).mockResolvedValue(2);
+
+    const result = await service.listForAdmin(ADMIN, {});
+
+    expect(result.data[0]).toEqual(
+      expect.objectContaining({
+        id: 'review-replied',
+        adminReply: 'Cảm ơn anh đã tin chọn Lạc Việt EV.',
+        adminRepliedAt: repliedAt,
+      }),
+    );
+    expect(result.data[1]).toEqual(
+      expect.objectContaining({ id: 'review-plain', adminReply: null, adminRepliedAt: null }),
+    );
+  });
+
   it('applies the exact status filter when given', async () => {
     const { service, prisma } = makeService();
     (prisma.vehicleReview.findMany as unknown as jest.Mock).mockResolvedValue([]);
@@ -875,6 +997,229 @@ describe('ReviewsService admin moderation queue', () => {
     expect(error).toBeInstanceOf(BadRequestException);
     expect((error as Error).message).toBe(REVIEW_ERRORS.paginationInvalid);
     expect(prisma.vehicleReview.findMany).not.toHaveBeenCalled();
+  });
+});
+
+describe('ReviewsService admin replies', () => {
+  function repliedAdminRow(overrides: Record<string, unknown> = {}) {
+    return {
+      id: REVIEW_ID,
+      rating: 5,
+      title: 'Xe rất êm',
+      body: 'Sau hai tháng sử dụng, xe vận hành ổn định.',
+      status: 'PUBLISHED',
+      adminReply: null,
+      adminRepliedAt: null,
+      createdAt: NOW,
+      updatedAt: NOW,
+      user: { id: CUSTOMER.sub, name: 'Nguyễn Văn An', email: 'an@example.vn' },
+      vehicleModel: { id: MODEL_ID, name: 'LV5 SUV' },
+      ...overrides,
+    };
+  }
+
+  function arrangeReplyTarget(tx: ReturnType<typeof makeService>['tx'], overrides: Record<string, unknown> = {}) {
+    tx.vehicleReview.findUnique.mockResolvedValue({
+      id: REVIEW_ID,
+      vehicleModelId: MODEL_ID,
+      adminReply: null,
+      ...overrides,
+    });
+    tx.vehicleReview.updateMany.mockResolvedValue({ count: 1 });
+  }
+
+  it('trims, stores plain text as-is, sets adminRepliedAt and audits REVIEW_REPLIED without reply prose', async () => {
+    const { service, tx, audit } = makeService();
+    arrangeReplyTarget(tx);
+    const reply = '  <b>Cảm ơn</b> anh đã tin chọn Lạc Việt EV.\nĐội ngũ sẽ liên hệ hỗ trợ.  ';
+    tx.vehicleReview.findUniqueOrThrow.mockImplementation(async () => {
+      const data = tx.vehicleReview.updateMany.mock.calls[0][0].data as { adminReply: string; adminRepliedAt: Date };
+      return repliedAdminRow({ adminReply: data.adminReply, adminRepliedAt: data.adminRepliedAt });
+    });
+
+    const result = await service.replyForAdmin(ADMIN, REVIEW_ID, reply);
+
+    const data = tx.vehicleReview.updateMany.mock.calls[0][0].data as { adminReply: string; adminRepliedAt: Date };
+    expect(tx.vehicleReview.updateMany).toHaveBeenCalledWith({
+      where: { id: REVIEW_ID },
+      data: expect.objectContaining({
+        adminReply: '<b>Cảm ơn</b> anh đã tin chọn Lạc Việt EV.\nĐội ngũ sẽ liên hệ hỗ trợ.',
+      }),
+    });
+    expect(data.adminReply).toBe('<b>Cảm ơn</b> anh đã tin chọn Lạc Việt EV.\nĐội ngũ sẽ liên hệ hỗ trợ.');
+    expect(data.adminRepliedAt).toBeInstanceOf(Date);
+    expect(result).toEqual(
+      expect.objectContaining({
+        id: REVIEW_ID,
+        adminReply: data.adminReply,
+        adminRepliedAt: data.adminRepliedAt,
+        bodyExcerpt: 'Sau hai tháng sử dụng, xe vận hành ổn định.',
+      }),
+    );
+    expect(result).not.toHaveProperty('userId');
+    expect(audit.record).toHaveBeenCalledWith(
+      tx,
+      expect.objectContaining({
+        actorId: ADMIN.sub,
+        action: 'REVIEW_REPLIED',
+        resource: 'VehicleReview',
+        resourceId: REVIEW_ID,
+        meta: { vehicleModelId: MODEL_ID, length: data.adminReply.length },
+      }),
+    );
+    const auditCall = audit.record.mock.calls[0][1] as { meta: Record<string, unknown> };
+    expect(JSON.stringify(auditCall.meta)).not.toContain('Cảm ơn');
+  });
+
+  it('replaces an existing reply and refreshes adminRepliedAt', async () => {
+    const { service, tx } = makeService();
+    arrangeReplyTarget(tx, { adminReply: 'Phản hồi cũ', adminRepliedAt: new Date('2026-01-01T00:00:00.000Z') });
+    tx.vehicleReview.findUniqueOrThrow.mockResolvedValue(
+      repliedAdminRow({
+        adminReply: 'Phản hồi mới đầy đủ.',
+        adminRepliedAt: new Date('2026-12-30T10:00:00.000Z'),
+      }),
+    );
+
+    const result = await service.replyForAdmin(ADMIN, REVIEW_ID, '  Phản hồi mới đầy đủ.  ');
+
+    expect(tx.vehicleReview.updateMany).toHaveBeenCalledWith({
+      where: { id: REVIEW_ID },
+      data: { adminReply: 'Phản hồi mới đầy đủ.', adminRepliedAt: expect.any(Date) },
+    });
+    expect(result).toEqual(
+      expect.objectContaining({
+        adminReply: 'Phản hồi mới đầy đủ.',
+        adminRepliedAt: new Date('2026-12-30T10:00:00.000Z'),
+      }),
+    );
+  });
+
+  it.each([
+    undefined,
+    null,
+    42,
+    true,
+    { text: 'Cảm ơn anh.' },
+    ['Cảm ơn anh.'],
+    '   ',
+    'ab',
+    '  ab  ',
+    'x'.repeat(REVIEW_REPLY_MAX_LENGTH + 1),
+  ])('fails closed on invalid reply input %# before opening a transaction', async (reply) => {
+    const { service, prisma } = makeService();
+
+    const error = await captureError(service.replyForAdmin(ADMIN, REVIEW_ID, reply));
+
+    expect(error).toBeInstanceOf(BadRequestException);
+    expect((error as Error).message).toBe(REVIEW_ERRORS.replyInvalid);
+    expect((error as Error).message).toContain('REVIEW_REPLY_INVALID');
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('accepts the minimum and maximum reply lengths after trimming', async () => {
+    for (const reply of ['abc', 'x'.repeat(REVIEW_REPLY_MAX_LENGTH)]) {
+      const { service, tx } = makeService();
+      arrangeReplyTarget(tx);
+      tx.vehicleReview.findUniqueOrThrow.mockImplementation(async () => {
+        const data = tx.vehicleReview.updateMany.mock.calls[0][0].data as { adminReply: string; adminRepliedAt: Date };
+        return repliedAdminRow({ adminReply: data.adminReply, adminRepliedAt: data.adminRepliedAt });
+      });
+
+      const result = await service.replyForAdmin(ADMIN, REVIEW_ID, `  ${reply}  `);
+
+      expect(result.adminReply).toBe(reply);
+      expect(reply.length).toBeGreaterThanOrEqual(REVIEW_REPLY_MIN_LENGTH);
+      expect(reply.length).toBeLessThanOrEqual(REVIEW_REPLY_MAX_LENGTH);
+    }
+  });
+
+  it.each(['CUSTOMER', 'SELLER', 'DEALER_MANAGER'])('fails closed for reply role %s before querying', async (role) => {
+    const { service, prisma } = makeService();
+
+    const error = await captureError(service.replyForAdmin({ ...ADMIN, role }, REVIEW_ID, 'Cảm ơn anh.'));
+
+    expect(error).toBeInstanceOf(ForbiddenException);
+    expect((error as Error).message).toBe(REVIEW_ERRORS.forbidden);
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('returns REVIEW_NOT_FOUND for a missing reply target and does not audit', async () => {
+    const { service, tx, audit } = makeService();
+    tx.vehicleReview.findUnique.mockResolvedValue(null);
+
+    const error = await captureError(service.replyForAdmin(ADMIN, 'missing', 'Cảm ơn anh.'));
+
+    expect(error).toBeInstanceOf(NotFoundException);
+    expect((error as Error).message).toBe(REVIEW_ERRORS.notFound);
+    expect(tx.vehicleReview.updateMany).not.toHaveBeenCalled();
+    expect(audit.record).not.toHaveBeenCalled();
+  });
+
+  it('does not audit when a concurrent delete wins the reply write race', async () => {
+    const { service, tx, audit } = makeService();
+    arrangeReplyTarget(tx);
+    tx.vehicleReview.updateMany.mockResolvedValue({ count: 0 });
+
+    const error = await captureError(service.replyForAdmin(ADMIN, REVIEW_ID, 'Cảm ơn anh.'));
+
+    expect(error).toBeInstanceOf(NotFoundException);
+    expect((error as Error).message).toBe(REVIEW_ERRORS.notFound);
+    expect(tx.vehicleReview.findUniqueOrThrow).not.toHaveBeenCalled();
+    expect(audit.record).not.toHaveBeenCalled();
+  });
+
+  it('clears adminReply/adminRepliedAt and audits REVIEW_REPLY_REMOVED', async () => {
+    const { service, tx, audit } = makeService();
+    arrangeReplyTarget(tx, { adminReply: 'Phản hồi cũ' });
+    tx.vehicleReview.findUniqueOrThrow.mockResolvedValue(repliedAdminRow({ adminReply: null, adminRepliedAt: null }));
+
+    const result = await service.removeReplyForAdmin(ADMIN, REVIEW_ID);
+
+    expect(tx.vehicleReview.updateMany).toHaveBeenCalledWith({
+      where: { id: REVIEW_ID },
+      data: { adminReply: null, adminRepliedAt: null },
+    });
+    expect(result).toEqual(expect.objectContaining({ id: REVIEW_ID, adminReply: null, adminRepliedAt: null }));
+    expect(audit.record).toHaveBeenCalledWith(
+      tx,
+      expect.objectContaining({
+        actorId: ADMIN.sub,
+        action: 'REVIEW_REPLY_REMOVED',
+        resource: 'VehicleReview',
+        resourceId: REVIEW_ID,
+        meta: { vehicleModelId: MODEL_ID, hadReply: true },
+      }),
+    );
+  });
+
+  it('removing a reply on a missing review returns 404 and non-admin roles fail closed', async () => {
+    const { service, tx, prisma, audit } = makeService();
+
+    const forbidden = await captureError(service.removeReplyForAdmin({ ...ADMIN, role: 'CUSTOMER' }, REVIEW_ID));
+    expect(forbidden).toBeInstanceOf(ForbiddenException);
+    expect((forbidden as Error).message).toBe(REVIEW_ERRORS.forbidden);
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+
+    tx.vehicleReview.findUnique.mockResolvedValue(null);
+    const missing = await captureError(service.removeReplyForAdmin(ADMIN, 'missing'));
+    expect(missing).toBeInstanceOf(NotFoundException);
+    expect((missing as Error).message).toBe(REVIEW_ERRORS.notFound);
+    expect(tx.vehicleReview.updateMany).not.toHaveBeenCalled();
+    expect(audit.record).not.toHaveBeenCalled();
+  });
+
+  it('does not audit when a concurrent delete wins the reply removal race', async () => {
+    const { service, tx, audit } = makeService();
+    arrangeReplyTarget(tx, { adminReply: 'Phản hồi cũ' });
+    tx.vehicleReview.updateMany.mockResolvedValue({ count: 0 });
+
+    const error = await captureError(service.removeReplyForAdmin(ADMIN, REVIEW_ID));
+
+    expect(error).toBeInstanceOf(NotFoundException);
+    expect((error as Error).message).toBe(REVIEW_ERRORS.notFound);
+    expect(tx.vehicleReview.findUniqueOrThrow).not.toHaveBeenCalled();
+    expect(audit.record).not.toHaveBeenCalled();
   });
 });
 

@@ -2,6 +2,10 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const sql = readFileSync(join(__dirname, '../../prisma/migrations/20261205160000_vehicle_reviews/migration.sql'), 'utf8');
+const repliesSql = readFileSync(
+  join(__dirname, '../../prisma/migrations/20261230190000_review_replies_waitlist/migration.sql'),
+  'utf8',
+);
 
 describe('20261205160000_vehicle_reviews migration', () => {
   it('creates the VehicleReview table with rating, text-content and moderation shapes', () => {
@@ -36,5 +40,15 @@ describe('20261205160000_vehicle_reviews migration', () => {
     expect(sql).not.toMatch(/\b(DROP|TRUNCATE)\s+TABLE/i);
     expect(sql).not.toMatch(/\bDELETE\s+FROM/i);
     expect(sql).not.toMatch(/\bUPDATE\s+"/i);
+  });
+});
+
+describe('20261230190000_review_replies_waitlist migration', () => {
+  it('adds nullable adminReply/adminRepliedAt columns without touching existing review rows', () => {
+    expect(repliesSql).toContain('ALTER TABLE "VehicleReview" ADD COLUMN "adminReply" TEXT;');
+    expect(repliesSql).toContain('ALTER TABLE "VehicleReview" ADD COLUMN "adminRepliedAt" TIMESTAMP(3);');
+    expect(repliesSql).not.toMatch(/\b(DROP|TRUNCATE)\s+TABLE/i);
+    expect(repliesSql).not.toMatch(/\bDELETE\s+FROM/i);
+    expect(repliesSql).not.toMatch(/\bUPDATE\s+"/i);
   });
 });

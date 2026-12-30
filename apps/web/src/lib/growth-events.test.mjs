@@ -215,6 +215,32 @@ test("price-alert return kinds are allowlisted and free text stays out of the pa
   assert.equal(payload.includes("note"), false);
 });
 
+test("CTA and voucher experiment kinds accept control/variant groups and drop unknown groups", async () => {
+  choose("measure", true);
+  enableMeasurement(true);
+  track("pdp_cta_impression", { model: "lv-5-suv", group: "variant", note: "free text" });
+  track("pdp_cta_click", { model: "lv-5-suv", group: "control" });
+  track("voucher_offer_impression", { group: "variant", phone: "0900000000" });
+  track("voucher_offer_click", { group: "hacker" });
+  await flush();
+  const events = sent.flatMap((body) => body.events);
+  const impression = events.find((event) => event.kind === "pdp_cta_impression");
+  const click = events.find((event) => event.kind === "pdp_cta_click");
+  const voucherImpression = events.find((event) => event.kind === "voucher_offer_impression");
+  const voucherClick = events.find((event) => event.kind === "voucher_offer_click");
+  assert.ok(impression && click && voucherImpression && voucherClick);
+  assert.equal(impression.group, "variant");
+  assert.equal(impression.model, "lv-5-suv");
+  assert.equal(click.group, "control");
+  assert.equal(click.model, "lv-5-suv");
+  assert.equal(voucherImpression.group, "variant");
+  assert.deepEqual(Object.keys(voucherClick).sort(), ["id", "kind"]);
+  const payload = JSON.stringify(sent);
+  assert.equal(payload.includes("free text"), false);
+  assert.equal(payload.includes("0900000000"), false);
+  assert.equal(payload.includes("hacker"), false);
+});
+
 test("web_vital sends nothing before consent and keeps only allowlisted metric/value/rating fields", async () => {
   enableMeasurement(true);
   assert.equal(

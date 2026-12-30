@@ -5,13 +5,21 @@ import { RolesGuard } from '../auth/roles.guard';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { UTF8_BOM, csvLine } from '../common/csv';
 import { AnalyticsService, ExperimentRequestOptions } from './analytics.service';
-import { DEFAULT_ALPHA, DEFAULT_BASELINE_RATE, DEFAULT_MDE_RELATIVE, DEFAULT_POWER } from './experiments';
+import {
+  DEFAULT_ALPHA,
+  DEFAULT_BASELINE_RATE,
+  DEFAULT_MDE_RELATIVE,
+  DEFAULT_POWER,
+  EXPERIMENT_NAMES,
+  isExperimentName,
+  type ExperimentName,
+} from './experiments';
 
 export const SERIES_DEFAULT_DAYS = 30;
 export const SERIES_MAX_DAYS = 90;
 
-export const ALLOWED_EXPERIMENTS = ['home_resume'] as const;
-export type AllowedExperiment = (typeof ALLOWED_EXPERIMENTS)[number];
+export const ALLOWED_EXPERIMENTS = EXPERIMENT_NAMES;
+export type AllowedExperiment = ExperimentName;
 
 const DECIMAL_PATTERN = /^(?:\d+(?:\.\d+)?|\.\d+)$/;
 const END_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
@@ -47,7 +55,7 @@ export function parseExperimentQuery(q: Record<string, unknown>): ExperimentRequ
     throw new BadRequestException('experiment must be a single value');
   }
   const experiment = (q.experiment ?? '').trim() || 'home_resume';
-  if (!(ALLOWED_EXPERIMENTS as readonly string[]).includes(experiment)) {
+  if (!isExperimentName(experiment)) {
     throw new BadRequestException('Unsupported experiment');
   }
 

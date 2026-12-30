@@ -10,9 +10,12 @@ const RECENT_KEY = "ev.recent";
 const RESUME_KEY = "ev.resume";
 const RESUME_HIDDEN_KEY = "ev.resume_hidden";
 const FINDER_KEY = "ev.finder";
+export const EXPERIMENT_MARKS_KEY = "ev.experiment_impressions";
 
 export const GROWTH_SESSION_IDLE_MS = 30 * 60 * 1000;
 export const GROWTH_READY_EVENT = "ev-growth-enabled";
+/** Fired after `track()` persists a growth session so experiment arms can sync. */
+export const GROWTH_SESSION_EVENT = "ev-growth-session";
 
 const UUID_PATTERN = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
 const TOKEN_PATTERN = /^[a-z][a-z0-9_-]{0,63}$/i;
@@ -28,7 +31,7 @@ const RESULT_VALUES = new Set([
   "control",
   "personal",
 ]);
-const GROUP_VALUES = new Set(["control", "personal"]);
+const GROUP_VALUES = new Set(["control", "personal", "variant"]);
 const TRACK_KINDS = new Set([
   "session_start",
   "vehicle_view",
@@ -45,6 +48,10 @@ const TRACK_KINDS = new Set([
   "alert_enabled",
   "resume_impression",
   "resume_click",
+  "pdp_cta_impression",
+  "pdp_cta_click",
+  "voucher_offer_impression",
+  "voucher_offer_click",
   "price_alert_open",
   "price_alert_test_drive_click",
   "web_vital",
@@ -106,6 +113,7 @@ export function clearJourney(): void {
   removeStorage("session", RESUME_KEY);
   removeStorage("session", RESUME_HIDDEN_KEY);
   removeStorage("session", FINDER_KEY);
+  removeStorage("session", EXPERIMENT_MARKS_KEY);
   removeStorage("local", RECENT_KEY);
   try {
     window.dispatchEvent(new Event("ev-reset"));
@@ -123,6 +131,7 @@ export function choose(type: "measure" | "personal", yes: boolean): void {
     removeStorage("session", RESUME_KEY);
     removeStorage("session", RESUME_HIDDEN_KEY);
     removeStorage("session", FINDER_KEY);
+    removeStorage("session", EXPERIMENT_MARKS_KEY);
   }
   if (!yes && type === "personal") {
     removeStorage("local", RECENT_KEY);
@@ -242,6 +251,11 @@ export function track(kind: string, info: Record<string, unknown> = {}): boolean
     const prior = growthSession();
     const session = prior || crypto.randomUUID();
     if (!writeStorage("session", JOURNEY_KEY, JSON.stringify({ id: session, time: Date.now() }))) return false;
+    try {
+      window.dispatchEvent(new Event(GROWTH_SESSION_EVENT));
+    } catch {
+      // No window (SSR/tests without a global window): the session was still persisted.
+    }
 
     const events: Array<Record<string, unknown>> = prior
       ? []
@@ -312,6 +326,7 @@ export function resetGrowthRuntimeForTests(): void {
   removeStorage("session", RESUME_KEY);
   removeStorage("session", RESUME_HIDDEN_KEY);
   removeStorage("session", FINDER_KEY);
+  removeStorage("session", EXPERIMENT_MARKS_KEY);
   removeStorage("local", CONSENT_MEASURE);
   removeStorage("local", CONSENT_PERSONAL);
   removeStorage("local", RECENT_KEY);

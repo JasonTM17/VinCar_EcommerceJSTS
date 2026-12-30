@@ -1,6 +1,6 @@
 import { ChevronLeft, ChevronRight, Loader2, Pencil, Trash2 } from "lucide-react";
-import type { VehicleReview } from "./review-types";
-import { formatReviewDateVi } from "./review-utils";
+import { REVIEW_REPLY_LABEL, type VehicleReview } from "./review-types";
+import { formatReviewDateVi, formatReviewDateTimeVi, normalizeAdminReply } from "./review-utils";
 import { StarRating } from "./StarRating";
 
 interface ReviewListProps {
@@ -34,6 +34,8 @@ export function ReviewList({ reviews, loading, ownReviewIds, onEditOwn, onDelete
         {reviews.map((review) => {
           const date = formatReviewDateVi(review.createdAt);
           const isOwn = ownReviewIds?.has(review.id) === true && onEditOwn != null && onDeleteOwn != null;
+          const adminReply = normalizeAdminReply(review.adminReply);
+          const replyDate = adminReply && review.adminRepliedAt ? formatReviewDateTimeVi(review.adminRepliedAt) : "";
           return (
             <li key={review.id}>
               <article className="p-5 sm:p-7">
@@ -75,6 +77,19 @@ export function ReviewList({ reviews, loading, ownReviewIds, onEditOwn, onDelete
                   <h3 className="mt-3 break-words text-base font-extrabold leading-snug text-[#111111]">{review.title}</h3>
                 ) : null}
                 <p className="mt-2 whitespace-pre-line break-words text-sm leading-relaxed text-[#555555]">{review.body}</p>
+                {adminReply ? (
+                  <div className="mt-4 rounded-2xl border border-l-4 border-[#D01828]/15 border-l-[#D01828] bg-[#FFF8F8] px-4 py-3.5 sm:px-5">
+                    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                      <p className="text-xs font-extrabold tracking-[0.02em] text-[#111111]">{REVIEW_REPLY_LABEL}</p>
+                      {replyDate ? (
+                        <time dateTime={review.adminRepliedAt ?? undefined} className="text-[11px] tabular-nums text-[#666666]">
+                          {replyDate}
+                        </time>
+                      ) : null}
+                    </div>
+                    <p className="mt-2 whitespace-pre-line break-words text-sm leading-relaxed text-[#444444]">{adminReply}</p>
+                  </div>
+                ) : null}
               </article>
             </li>
           );

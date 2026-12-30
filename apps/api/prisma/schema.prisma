@@ -52,6 +52,7 @@ model User {
   watches PriceWatch[]
   vehicleReviews   VehicleReview[]
   notifications    Notification[]
+  waitlistEntries  WaitlistEntry[]
 
   @@index([role, createdAt])
   @@index([dealerId])
@@ -88,6 +89,7 @@ model VehicleModel {
   units      VehicleUnit[]
   savedBy    SavedVehicle[]
   reviews    VehicleReview[]
+  waitlistEntries WaitlistEntry[]
 
   @@index([status, category])
 }
@@ -120,6 +122,9 @@ model VehicleReview {
   title          String?
   body           String       @db.Text
   status         String       @default("PUBLISHED") // PUBLISHED | HIDDEN
+  /// Official storefront reply written by an ADMIN; never authored by the reviewer.
+  adminReply     String?      @db.Text
+  adminRepliedAt DateTime?
   createdAt      DateTime     @default(now())
   updatedAt      DateTime     @updatedAt
 
@@ -141,6 +146,7 @@ model VehicleTrim {
   colors       ExteriorColor[]
   options      TrimOption[]
   watches PriceWatch[]
+  waitlistEntries WaitlistEntry[]
   excludedFrom PromotionExcludedTrim[]
   units        VehicleUnit[]
 
@@ -987,4 +993,28 @@ model PriceWatch {
  updatedAt DateTime @updatedAt
  @@unique([ownerId,trimId])
  @@index([enabled,id])
+}
+
+/// Demand-capture queue for a model/trim when a visitor wants to be notified
+/// about availability or price. Email is required so guests can join; a signed-in
+/// customer also links userId. Statuses are strings: WAITING | NOTIFIED | FULFILLED | CANCELLED.
+model WaitlistEntry {
+  id         String        @id @default(cuid())
+  userId     String?
+  user       User?         @relation(fields: [userId], references: [id], onDelete: SetNull)
+  email      String
+  name       String?
+  modelId    String
+  model      VehicleModel  @relation(fields: [modelId], references: [id], onDelete: Cascade)
+  trimId     String?
+  trim       VehicleTrim?  @relation(fields: [trimId], references: [id], onDelete: SetNull)
+  status     String        @default("WAITING")
+  notifiedAt DateTime?
+  createdAt  DateTime      @default(now())
+  updatedAt  DateTime      @updatedAt
+
+  @@index([status, createdAt])
+  @@index([modelId, status])
+  @@index([email, modelId])
+  @@index([userId, createdAt])
 }

@@ -32,6 +32,8 @@ import { TradeInModule } from './trade-in/trade-in.module';
 import { MyFinanceModule } from './my-finance/my-finance.module';
 import { ReferralModule } from './referral/referral.module';
 import { CustomerInsightsModule } from './customer-insights/customer-insights.module';
+import { CrmModule } from './crm/crm.module';
+import { EngagementModule } from './engagement/engagement.module';
 import { ReviewsModule } from './reviews/reviews.module';
 import { SeoModule } from './seo/seo.module';
 import { MaintenanceService } from './maintenance.service';
@@ -83,6 +85,8 @@ import { RedisThrottlerStorage } from './common/redis-throttler.storage';
     MyFinanceModule,
     ReferralModule,
     CustomerInsightsModule,
+    CrmModule,
+    EngagementModule,
     ReviewsModule,
     SeoModule,
     AdminModule,

@@ -7,9 +7,15 @@ import { apiFetch } from "@/lib/api";
 import { apiErrorMessageVi } from "@/lib/api-error-vi";
 import { STORAGE_KEYS } from "@/lib/storage-keys";
 import { TableEmpty } from "@/components/admin/antd/TableEmpty";
+import { ModalFormError } from "@/components/admin/antd/ModalFormError";
 import { StatusDotChip } from "@/components/admin/cockpit/StatusDotChip";
 import { StarRating } from "@/components/reviews/StarRating";
-import { reviewMutationErrorMessageVi } from "@/components/reviews/review-utils";
+import { REVIEW_REPLY_LABEL, REVIEW_REPLY_MAX_LENGTH } from "@/components/reviews/review-types";
+import {
+  normalizeAdminReply,
+  reviewMutationErrorMessageVi,
+  validateAdminReplyInput,
+} from "@/components/reviews/review-utils";
 
 type AdminReviewRow = {
   id: string;
@@ -18,6 +24,8 @@ type AdminReviewRow = {
   body: string;
   bodyExcerpt: string;
   status: string;
+  adminReply: string | null;
+  adminRepliedAt: string | null;
   createdAt: string;
   updatedAt: string;
   reviewer: { id: string; name: string; email: string };
@@ -200,9 +208,14 @@ export default function AdminReviewsPage() {
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState("");
   const [actionError, setActionError] = useState("");
+  const [replyActionError, setReplyActionError] = useState("");
   const [busyId, setBusyId] = useState("");
   const [hideRow, setHideRow] = useState<AdminReviewRow | null>(null);
   const [hideReason, setHideReason] = useState("");
+  const [replyRow, setReplyRow] = useState<AdminReviewRow | null>(null);
+  const [replyText, setReplyText] = useState("");
+  const [replyModalError, setReplyModalError] = useState("");
+  const [replySaving, setReplySaving] = useState(false);
 
   const load = useCallback(
     async (targetPage: number, status: string) => {
@@ -257,6 +270,67 @@ export default function AdminReviewsPage() {
     }
   }
 
+  const replyValidation = validateAdminReplyInput(replyText);
+  const replyModalHasExisting = replyRow ? normalizeAdminReply(replyRow.adminReply) !== null : false;
+
+  function openReplyModal(row: AdminReviewRow) {
+    setReplyActionError("");
+    setReplyModalError("");
+    setReplyText(row.adminReply ?? "");
+    setReplyRow(row);
+  }
+
+  function closeReplyModal() {
+    if (replySaving) return;
+    setReplyRow(null);
+    setReplyText("");
+    setReplyModalError("");
+  }
+
+  async function saveReply() {
+    if (!replyRow || replySaving) return;
+    const validation = validateAdminReplyInput(replyText);
+    if (validation.error) {
+      setReplyModalError(validation.error);
+      return;
+    }
+    setReplySaving(true);
+    setReplyModalError("");
+    try {
+      await apiFetch<AdminReviewRow>(`/admin/reviews/${encodeURIComponent(replyRow.id)}/reply`, {
+        method: "PATCH",
+        token: token(),
+        body: JSON.stringify({ reply: validation.value }),
+      });
+      void message.success(replyModalHasExisting ? "Đã sửa phản hồi." : "Đã gửi phản hồi.");
+      setReplyRow(null);
+      setReplyText("");
+      await load(page, statusFilter);
+    } catch (e) {
+      setReplyModalError(reviewMutationErrorMessageVi(e));
+    } finally {
+      setReplySaving(false);
+    }
+  }
+
+  async function removeReply(row: AdminReviewRow) {
+    if (busyId) return;
+    setBusyId(row.id);
+    setReplyActionError("");
+    try {
+      await apiFetch(`/admin/reviews/${encodeURIComponent(row.id)}/reply`, {
+        method: "DELETE",
+        token: token(),
+      });
+      void message.success("Đã xóa phản hồi.");
+      await load(page, statusFilter);
+    } catch (e) {
+      setReplyActionError(reviewMutationErrorMessageVi(e));
+    } finally {
+      setBusyId("");
+    }
+  }
+
   const columns: TableProps<AdminReviewRow>["columns"] = [
     {
       title: "Đánh giá",
@@ -293,6 +367,25 @@ export default function AdminReviewsPage() {
       ),
     },
     {
+      title: "Phản hồi",
+      width: 240,
+      render: (_, row) => {
+        const reply = normalizeAdminReply(row.adminReply);
+        if (!reply) {
+          return <span className="text-xs text-[#8a919e]">Chưa có phản hồi</span>;
+        }
+        return (
+          <div className="min-w-0">
+            <div className="truncate text-xs font-semibold text-[#3b9dff]">{REVIEW_REPLY_LABEL}</div>
+            <div className="line-clamp-2 whitespace-pre-line break-words text-xs text-[#c0c7d4]">{reply}</div>
+            {row.adminRepliedAt ? (
+              <div className="mt-0.5 text-[11px] tabular-nums text-[#8a919e]">{formatDateTimeVi(row.adminRepliedAt)}</div>
+            ) : null}
+          </div>
+        );
+      },
+    },
+    {
       title: "Trạng thái",
       width: 132,
       render: (_, row) => <StatusDotChip status={row.status} />,
@@ -304,34 +397,76 @@ export default function AdminReviewsPage() {
     },
     {
       title: "Thao tác",
-      width: 128,
-      render: (_, row) =>
-        row.status === "PUBLISHED" ? (
-          <Button
-            size="small"
-            danger
-            loading={busyId === row.id}
-            disabled={busyId !== "" && busyId !== row.id}
-            onClick={() => {
-              setHideRow(row);
-              setHideReason("");
-            }}
-          >
-            Ẩn
-          </Button>
-        ) : (
-          <Popconfirm
-            title="Xuất bản lại đánh giá này?"
-            description="Đánh giá sẽ hiển thị trở lại trên cửa hàng."
-            okText="Xuất bản"
-            cancelText="Hủy"
-            onConfirm={() => void moderate(row, "publish")}
-          >
-            <Button size="small" type="primary" loading={busyId === row.id} disabled={busyId !== "" && busyId !== row.id}>
-              Hiện
+      width: 196,
+      render: (_, row) => {
+        const hasReply = normalizeAdminReply(row.adminReply) !== null;
+        const rowBusy = busyId === row.id;
+        const anotherBusy = busyId !== "" && busyId !== row.id;
+        return (
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              size="small"
+              className="min-h-11 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC]"
+              onClick={() => openReplyModal(row)}
+            >
+              {hasReply ? "Sửa phản hồi" : "Trả lời"}
             </Button>
-          </Popconfirm>
-        ),
+            {row.status === "PUBLISHED" ? (
+              <Button
+                size="small"
+                danger
+                loading={rowBusy}
+                disabled={anotherBusy}
+                onClick={() => {
+                  setActionError("");
+                  setHideRow(row);
+                  setHideReason("");
+                }}
+              >
+                Ẩn
+              </Button>
+            ) : (
+              <Popconfirm
+                title="Xuất bản lại đánh giá này?"
+                description="Đánh giá sẽ hiển thị trở lại trên cửa hàng."
+                okText="Xuất bản"
+                cancelText="Hủy"
+                onConfirm={() => void moderate(row, "publish")}
+              >
+                <Button size="small" type="primary" loading={rowBusy} disabled={anotherBusy}>
+                  Hiện
+                </Button>
+              </Popconfirm>
+            )}
+            {hasReply ? (
+              <Popconfirm
+                title="Xóa phản hồi này?"
+                description="Phản hồi sẽ không còn hiển thị dưới đánh giá trên cửa hàng."
+                okText="Xóa phản hồi"
+                cancelText="Hủy"
+                okButtonProps={{
+                  danger: true,
+                  className: "min-h-11 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC]",
+                }}
+                cancelButtonProps={{
+                  className: "min-h-11 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC]",
+                }}
+                onConfirm={() => void removeReply(row)}
+              >
+                <Button
+                  size="small"
+                  danger
+                  className="min-h-11 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC]"
+                  loading={rowBusy}
+                  disabled={anotherBusy}
+                >
+                  Xóa phản hồi
+                </Button>
+              </Popconfirm>
+            ) : null}
+          </div>
+        );
+      },
     },
   ];
 
@@ -380,12 +515,23 @@ export default function AdminReviewsPage() {
           style={{ marginBottom: 16 }}
         />
       ) : null}
+      {replyActionError ? (
+        <Alert
+          type="error"
+          title="Không xóa được phản hồi"
+          description={replyActionError}
+          showIcon
+          closable
+          onClose={() => setReplyActionError("")}
+          style={{ marginBottom: 16 }}
+        />
+      ) : null}
       <Table<AdminReviewRow>
         rowKey="id"
         loading={!loaded}
         dataSource={rows}
         columns={columns}
-        scroll={{ x: 1020 }}
+        scroll={{ x: 1240 }}
         pagination={{
           current: page,
           pageSize: PAGE_SIZE,
@@ -395,13 +541,32 @@ export default function AdminReviewsPage() {
           onChange: (next) => setPage(next),
         }}
         expandable={{
-          rowExpandable: (row) => row.bodyExcerpt !== row.body || Boolean(row.title),
-          expandedRowRender: (row) => (
-            <div className="space-y-1 py-1">
-              {row.title ? <div className="text-sm font-semibold">{row.title}</div> : null}
-              <Typography.Paragraph className="!mb-0 whitespace-pre-line text-sm text-[#c0c7d4]">{row.body}</Typography.Paragraph>
-            </div>
-          ),
+          rowExpandable: (row) =>
+            row.bodyExcerpt !== row.body || Boolean(row.title) || Boolean(normalizeAdminReply(row.adminReply)),
+          expandedRowRender: (row) => {
+            const reply = normalizeAdminReply(row.adminReply);
+            return (
+              <div className="space-y-3 py-1">
+                <div className="space-y-1">
+                  {row.title ? <div className="text-sm font-semibold">{row.title}</div> : null}
+                  <Typography.Paragraph className="!mb-0 whitespace-pre-line text-sm text-[#c0c7d4]">{row.body}</Typography.Paragraph>
+                </div>
+                {reply ? (
+                  <div className="rounded-xl border border-[#3b9dff]/30 bg-[#3b9dff]/5 p-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-xs font-semibold text-[#3b9dff]">{REVIEW_REPLY_LABEL}</p>
+                      {row.adminRepliedAt ? (
+                        <span className="text-[11px] tabular-nums text-[#8a919e]">{formatDateTimeVi(row.adminRepliedAt)}</span>
+                      ) : null}
+                    </div>
+                    <Typography.Paragraph className="!mb-0 mt-1 whitespace-pre-line break-words text-sm text-[#c0c7d4]">
+                      {reply}
+                    </Typography.Paragraph>
+                  </div>
+                ) : null}
+              </div>
+            );
+          },
         }}
         locale={{
           emptyText: error ? (
@@ -427,8 +592,10 @@ export default function AdminReviewsPage() {
         onCancel={() => {
           setHideRow(null);
           setHideReason("");
+          setActionError("");
         }}
       >
+        <ModalFormError message={actionError} />
         <Form layout="vertical">
           <Form.Item label="Lý do ẩn" style={{ marginBottom: 0 }} extra="Lý do này được lưu vào nhật ký và gửi tới người viết đánh giá.">
             <Input.TextArea
@@ -441,6 +608,60 @@ export default function AdminReviewsPage() {
             />
           </Form.Item>
         </Form>
+      </Modal>
+
+      <Modal
+        open={!!replyRow}
+        title={replyModalHasExisting ? "Sửa phản hồi" : "Trả lời đánh giá"}
+        okText={replySaving ? "Đang lưu…" : "Lưu phản hồi"}
+        cancelText="Hủy"
+        okButtonProps={{
+          disabled: replyValidation.error !== "" || replySaving,
+          className: "min-h-11 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC]",
+        }}
+        cancelButtonProps={{
+          disabled: replySaving,
+          className: "min-h-11 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC]",
+        }}
+        confirmLoading={replySaving}
+        maskClosable={!replySaving}
+        onOk={() => void saveReply()}
+        onCancel={closeReplyModal}
+      >
+        <ModalFormError message={replyModalError} />
+        <div className="space-y-2">
+          <div className="flex items-baseline justify-between gap-3">
+            <label htmlFor="admin-review-reply-text" className="text-xs font-bold text-[#c0c7d4]">
+              Nội dung phản hồi
+            </label>
+            <span id="admin-review-reply-count" aria-live="polite" className="text-[11px] tabular-nums text-[#8a919e]">
+              {replyText.length}/{REVIEW_REPLY_MAX_LENGTH}
+            </span>
+          </div>
+          <Input.TextArea
+            id="admin-review-reply-text"
+            aria-describedby="admin-review-reply-count admin-review-reply-hint"
+            aria-invalid={replyText.length > 0 && replyValidation.error !== "" ? true : undefined}
+            autoFocus
+            rows={5}
+            maxLength={REVIEW_REPLY_MAX_LENGTH}
+            value={replyText}
+            placeholder="Vd: Cảm ơn anh đã tin chọn Lạc Việt EV…"
+            onChange={(event) => {
+              setReplyText(event.target.value);
+              if (replyModalError) setReplyModalError("");
+            }}
+            className="!min-h-28 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC]"
+          />
+          <p id="admin-review-reply-hint" className="text-xs leading-relaxed text-[#8a919e]">
+            Hiển thị công khai dưới đánh giá với tên {REVIEW_REPLY_LABEL}.
+          </p>
+          {replyText.length > 0 && replyValidation.error !== "" ? (
+            <p role="alert" className="text-xs font-semibold text-red-400">
+              {replyValidation.error}
+            </p>
+          ) : null}
+        </div>
       </Modal>
     </div>
   );

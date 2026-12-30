@@ -71,7 +71,7 @@ test("auto mode omits baselineRate from the request and explains the server assu
   assert.match(panel, /params\.set\("baselineRate"/);
   // Applied state carries the toggle so the query key/effect refetches when it flips.
   assert.match(panel, /setApplied\(\{ baselinePercent, mdePercent, autoBaseline: draftAutoBaseline \}\);/);
-  assert.match(panel, /\}, \[enabled, applied, reloadKey\]\);/);
+  assert.match(panel, /\}, \[enabled, applied, experiment, reloadKey\]\);/);
   // Manual baseline input is disabled while auto is checked and manual validation is skipped.
   assert.match(panel, /disabled=\{draftAutoBaseline\}/);
   assert.match(panel, /let baselinePercent = START_BASELINE_PERCENT;\s*if \(!draftAutoBaseline\) \{/);
@@ -82,6 +82,26 @@ test("auto mode omits baselineRate from the request and explains the server assu
     panel,
     /Tỷ lệ cơ sở do máy chủ tự lấy từ nhóm đối chứng quan sát được, hoặc dùng giả định 5% nếu chưa có dữ liệu\./,
   );
+});
+
+test("experiment panel has an accessible three-experiment selector and sends the experiment param", () => {
+  assert.match(panel, /type ExperimentName = "home_resume" \| "pdp_cta" \| "voucher_offer"/);
+  assert.match(panel, /type Group = "control" \| "personal" \| "variant"/);
+  assert.match(panel, /htmlFor="experiment-name"/);
+  assert.match(panel, /id="experiment-name"/);
+  assert.match(panel, /name="experiment"/);
+  assert.match(panel, /<select/);
+  assert.match(panel, /EXPERIMENT_OPTIONS\.map\(\(option\) =>/);
+  assert.match(panel, /Tiếp tục hành trình \(home_resume\)/);
+  assert.match(panel, /CTA trang chi tiết xe \(pdp_cta\)/);
+  assert.match(panel, /Ưu đãi mã giảm giá \(voucher_offer\)/);
+  assert.match(panel, /params\.set\("experiment", experiment\)/);
+  assert.match(panel, /className=\{`min-h-11 w-full max-w-md rounded border border-slate-300/);
+  assert.match(panel, /variant: "Nhóm biến thể \(variant\)"/);
+  // Changing the experiment refetches; auto-baseline and no local winner logic stay intact.
+  assert.match(panel, /useState<ExperimentName>\("home_resume"\)/);
+  assert.match(panel, /const \[experiment, setExperiment\]/);
+  assert.doesNotMatch(panel, /evaluation\.pValue\s*[<>]/);
 });
 
 test("experiment panel shows loading, error and retry states", () => {

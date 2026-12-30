@@ -40,6 +40,7 @@ import { formatVND } from "@/lib/formatters";
 import { getCarImage, getDisplayColorName, getDisplayVehicleName } from "@/lib/car-assets";
 import { RoleConsultGate } from "@/components/consult/RoleConsultGate";
 import { SavedVehicles } from "@/components/customer/SavedVehicles";
+import { LoyaltyPanel } from "@/components/customer/LoyaltyPanel";
 import { OrderTimeline } from "@/components/customer/OrderTimeline";
 import { apiErrorMessageVi } from "@/lib/api-error-vi";
 import {
@@ -1345,6 +1346,8 @@ export default function CustomerPortalPage() {
         ) : finance ? (
           <FinanceSummaryCard finance={finance} />
         ) : null}
+
+        <LoyaltyPanel token={token} />
 
         {loading ? (
           <div

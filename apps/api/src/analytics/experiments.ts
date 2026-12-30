@@ -24,6 +24,67 @@ export const DEFAULT_ALPHA = 0.05;
 export const DEFAULT_POWER = 0.8;
 export const SRM_P_VALUE_THRESHOLD = 0.001;
 
+/** Growth-experiment groups. `home_resume` uses personal; CTA/voucher use variant. */
+export type ExperimentGroup = 'control' | 'personal' | 'variant';
+
+export const EXPERIMENT_NAMES = ['home_resume', 'pdp_cta', 'voucher_offer'] as const;
+export type ExperimentName = (typeof EXPERIMENT_NAMES)[number];
+
+export type ExperimentDefinition = {
+  name: ExperimentName;
+  label: string;
+  impressionKind: string;
+  clickKind: string;
+  /** Ordered [control, treatment] arms used for evaluation and response order. */
+  groups: readonly [ExperimentGroup, ExperimentGroup];
+  armLabels: Record<ExperimentGroup, string>;
+};
+
+const DEFAULT_ARM_LABELS: Record<ExperimentGroup, string> = {
+  control: 'Nhóm đối chứng (control)',
+  personal: 'Nhóm cá nhân hóa (personal)',
+  variant: 'Nhóm biến thể (variant)',
+};
+
+/**
+ * Allowlisted experiment registry. SQL only ever interpolates values from this
+ * table (parameterized), so an unknown experiment name can never reach a query.
+ */
+export const EXPERIMENT_DEFINITIONS: Record<ExperimentName, ExperimentDefinition> = {
+  home_resume: {
+    name: 'home_resume',
+    label: 'Tiếp tục hành trình',
+    impressionKind: 'resume_impression',
+    clickKind: 'resume_click',
+    groups: ['control', 'personal'],
+    armLabels: DEFAULT_ARM_LABELS,
+  },
+  pdp_cta: {
+    name: 'pdp_cta',
+    label: 'CTA trang chi tiết xe',
+    impressionKind: 'pdp_cta_impression',
+    clickKind: 'pdp_cta_click',
+    groups: ['control', 'variant'],
+    armLabels: DEFAULT_ARM_LABELS,
+  },
+  voucher_offer: {
+    name: 'voucher_offer',
+    label: 'Ưu đãi mã giảm giá',
+    impressionKind: 'voucher_offer_impression',
+    clickKind: 'voucher_offer_click',
+    groups: ['control', 'variant'],
+    armLabels: DEFAULT_ARM_LABELS,
+  },
+};
+
+export function isExperimentName(value: string): value is ExperimentName {
+  return Object.prototype.hasOwnProperty.call(EXPERIMENT_DEFINITIONS, value);
+}
+
+export function getExperimentDefinition(value: string): ExperimentDefinition | null {
+  return isExperimentName(value) ? EXPERIMENT_DEFINITIONS[value] : null;
+}
+
 export type ProportionArm = { visitors: number; conversions: number };
 export type ExperimentStatus = 'invalid_srm' | 'collect_more' | 'ship' | 'stop' | 'no_winner';
 export type BaselineSource = 'provided' | 'control_observed' | 'default';

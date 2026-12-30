@@ -1,6 +1,12 @@
 "use client";
 
-import {journeyHeaders} from "@/lib/growth-events";
+import { GROWTH_READY_EVENT, GROWTH_SESSION_EVENT, journeyHeaders } from "@/lib/growth-events";
+import {
+  assignmentFor,
+  trackExperimentClick,
+  trackExperimentImpression,
+  type ExperimentAssignment,
+} from "@/lib/experiments";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -125,6 +131,13 @@ export default function Checkout() {
   const [couponError, setCouponError] = useState("");
   const [validatingCoupon, setValidatingCoupon] = useState(false);
   const [campaignCode, setCampaignCode] = useState("");
+  const couponInputRef = useRef<HTMLInputElement | null>(null);
+  const [voucherOffer, setVoucherOffer] = useState<ExperimentAssignment>({
+    experiment: "voucher_offer",
+    group: "control",
+    tracking: false,
+  });
+  const voucherOfferGroup = voucherOffer.tracking ? voucherOffer.group : null;
 
   const [referralInput, setReferralInput] = useState("");
   const [referralResult, setReferralResult] = useState<ReferralValidationResponse | null>(null);
@@ -213,6 +226,26 @@ export default function Checkout() {
         .catch(() => setCatalogVehicles([]));
     }
   }, []);
+
+  useEffect(() => {
+    const sync = () => setVoucherOffer(assignmentFor("voucher_offer"));
+    sync();
+    window.addEventListener(GROWTH_READY_EVENT, sync);
+    window.addEventListener(GROWTH_SESSION_EVENT, sync);
+    window.addEventListener("ev-preferences", sync);
+    window.addEventListener("ev-reset", sync);
+    return () => {
+      window.removeEventListener(GROWTH_READY_EVENT, sync);
+      window.removeEventListener(GROWTH_SESSION_EVENT, sync);
+      window.removeEventListener("ev-preferences", sync);
+      window.removeEventListener("ev-reset", sync);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!voucherOfferGroup || orderSuccess || checkoutState !== "ready") return;
+    trackExperimentImpression("voucher_offer", voucherOfferGroup);
+  }, [voucherOfferGroup, orderSuccess, checkoutState]);
 
   async function ensureQuoteId(): Promise<string> {
     if (quoteId) return quoteId;
@@ -818,8 +851,21 @@ export default function Checkout() {
                 <div className="flex items-center justify-between text-xs">
                   <span className="font-bold text-slate-700">Mã giảm giá</span>
                 </div>
+                {voucherOfferGroup === "variant" ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      trackExperimentClick("voucher_offer", voucherOffer.group);
+                      couponInputRef.current?.focus();
+                    }}
+                    className="inline-flex min-h-11 items-center py-1 text-left text-[11px] font-semibold text-[#0066CC] underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-2"
+                  >
+                    Có mã giảm giá? Nhập mã để áp dụng
+                  </button>
+                ) : null}
                 <div className="flex gap-2">
                   <input
+                    ref={couponInputRef}
                     type="text"
                     aria-label="Mã giảm giá"
                     value={couponInput}

@@ -8,10 +8,12 @@ import {
   DEFAULT_MDE_RELATIVE,
   DEFAULT_POWER,
   evaluateExperiment,
+  getExperimentDefinition,
+  type ExperimentName,
 } from './experiments';
 
 export type ExperimentRequestOptions = {
-  experiment?: 'home_resume';
+  experiment?: ExperimentName;
   baselineRate?: number;
   mdeRelative?: number;
   alpha?: number;
@@ -49,36 +51,40 @@ export class AnalyticsService {
   journey(days:number,q:Record<string,string>){return journey(this.prisma,days,q)}
 
   /**
-   * Cohort experiment evaluation for the home-resume A/B test in a bounded
+   * Cohort experiment evaluation for an allowlisted A/B test in a bounded
    * Vietnam-day window (`days` clamped by the controller, `end` optional).
    * Gated by `funnelDashboard` like the journey report. One aggregate SQL
-   * query counts, per group, distinct sessions with a `resume_impression`
-   * (visitors) and distinct sessions that also have a `resume_click`
-   * (conversions, restricted to sessions with an impression in the same
-   * group). The raw SQL result is at most two rows, so the read stays bounded.
+   * query joins `GrowthEvent` to its `GrowthSession` and counts, per group,
+   * distinct sessions with the experiment's impression event (visitors) and
+   * distinct sessions that also have the click event (conversions, restricted
+   * to sessions with an impression in the same group). The raw SQL result is
+   * at most two rows, so the read stays bounded.
    */
   async experiments(days: number, options: ExperimentRequestOptions = {}) {
     const experiment = options.experiment ?? 'home_resume';
-    if (experiment !== 'home_resume') throw new BadRequestException('Unsupported experiment');
+    const definition = getExperimentDefinition(experiment);
+    if (!definition) throw new BadRequestException('Unsupported experiment');
     const mdeRelative = options.mdeRelative ?? DEFAULT_MDE_RELATIVE;
     const alpha = options.alpha ?? DEFAULT_ALPHA;
     const power = options.power ?? DEFAULT_POWER;
 
     await requireGrowth(this.prisma, 'funnelDashboard');
     const window = period(days, options.end);
+    const [controlGroup, treatmentGroup] = definition.groups;
 
     const rows = await this.prisma.$queryRaw<ExperimentArmRow[]>`
       WITH exposure AS (
         SELECT
           e."sessionId" AS "sessionId",
           e.detail ->> 'group' AS "groupKey",
-          bool_or(e.kind = 'resume_impression') AS impressed,
-          bool_or(e.kind = 'resume_click') AS clicked
+          bool_or(e.kind = ${definition.impressionKind}) AS impressed,
+          bool_or(e.kind = ${definition.clickKind}) AS clicked
         FROM "GrowthEvent" e
+        JOIN "GrowthSession" s ON s.id = e."sessionId"
         WHERE e."createdAt" >= ${window.gte}
           AND e."createdAt" < ${window.lt}
-          AND e.kind IN ('resume_impression', 'resume_click')
-          AND e.detail ->> 'group' IN ('control', 'personal')
+          AND e.kind IN (${definition.impressionKind}, ${definition.clickKind})
+          AND e.detail ->> 'group' IN (${controlGroup}, ${treatmentGroup})
         GROUP BY e."sessionId", e.detail ->> 'group'
       )
       SELECT
@@ -97,7 +103,7 @@ export class AnalyticsService {
       });
     }
 
-    const arms = (['control', 'personal'] as const).map((group) => {
+    const arms = ([controlGroup, treatmentGroup] as const).map((group) => {
       const counts = observed.get(group) ?? { visitors: 0, conversions: 0 };
       return {
         group,

@@ -5,13 +5,16 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { Button, Card, Spin, Typography } from "antd";
 import {
+  Award,
   Bell,
   CarFront,
+  ClipboardList,
   Lock,
   LogOut,
   Menu,
   Search,
   ShoppingBag,
+  Target,
   TriangleAlert,
   X,
 } from "lucide-react";
@@ -26,6 +29,33 @@ import { AdminVisualStyles } from "./AdminVisualStyles";
 const ADMIN_DIALOG_FOCUSABLE_SELECTOR =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
+/** Growth-toolkit admin routes owned by AdminShell (mobile + desktop share one list). */
+const ADMIN_CRM_NAV_ITEMS: AdminNavItem[] = [
+  {
+    href: "/admin/opportunities",
+    label: "Cơ hội chuyển đổi",
+    icon: Target,
+    group: "Khách hàng & bán hàng",
+    roles: ["ADMIN"],
+  },
+  {
+    href: "/admin/waitlist",
+    label: "Danh sách chờ",
+    icon: ClipboardList,
+    group: "Khách hàng & bán hàng",
+    roles: ["ADMIN"],
+  },
+  {
+    href: "/admin/loyalty",
+    label: "Khách hàng thân thiết",
+    icon: Award,
+    group: "Khách hàng & bán hàng",
+    roles: ["ADMIN"],
+  },
+];
+
+const NAV_ITEMS: AdminNavItem[] = [...ADMIN_NAV_ITEMS, ...ADMIN_CRM_NAV_ITEMS];
+
 function groupNavItems(items: AdminNavItem[]) {
   return ADMIN_NAV_GROUPS.map((group) => ({
     group,
@@ -38,7 +68,7 @@ function isActive(pathname: string, href: string, exact?: boolean) {
   if (!(pathname === href || pathname.startsWith(`${href}/`))) return false;
   // Nested nav routes (e.g. /admin/finance/owner) own the highlight; the
   // shorter parent (/admin/finance) must not light up at the same time.
-  const hasDeeperMatch = ADMIN_NAV_ITEMS.some(
+  const hasDeeperMatch = NAV_ITEMS.some(
     (candidate) =>
       candidate.href.length > href.length &&
       candidate.href.startsWith(`${href}/`) &&
@@ -71,6 +101,9 @@ const NAV_SEARCH_ALIASES: Record<string, string> = {
   "/admin/assistant": "assistant tro ly ai rag hoi dap",
   "/admin/promotion-analytics": "promotion khuyen mai ma giam gia hieu qua",
   "/admin/marketing-pacing": "pacing ngan sach nhip chi tieu",
+  "/admin/opportunities": "crm co hoi chuyen doi co hoi ban hang báo giá lái thử ưu đãi",
+  "/admin/waitlist": "waitlist danh sach cho khach dang ky nhan xe",
+  "/admin/loyalty": "loyalty khach hang than thiet diem thuong hang",
 };
 
 function navSearchText(item: AdminNavItem): string {
@@ -295,7 +328,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
   }, []);
 
   const visibleNavItems = useMemo(
-    () => ADMIN_NAV_ITEMS.filter((item) => !item.roles || (serverRole ?? user?.role ? item.roles.includes((serverRole ?? user?.role) as string) : false)),
+    () => NAV_ITEMS.filter((item) => !item.roles || (serverRole ?? user?.role ? item.roles.includes((serverRole ?? user?.role) as string) : false)),
     [serverRole, user?.role],
   );
 

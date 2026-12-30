@@ -30,7 +30,13 @@ import { ReviewsSection } from "@/components/reviews/ReviewsSection";
 import { swatchInk } from "@/lib/color-stage";
 import { hasGlbModel } from "@/lib/vehicle-3d";
 import { getSketchfabEmbed } from "@/lib/vehicle-embeds";
-import { GROWTH_READY_EVENT, track } from "@/lib/growth-events";
+import { GROWTH_READY_EVENT, GROWTH_SESSION_EVENT, track } from "@/lib/growth-events";
+import {
+  assignmentFor,
+  trackExperimentClick,
+  trackExperimentImpression,
+  type ExperimentAssignment,
+} from "@/lib/experiments";
 
 interface VehicleDetailClientProps {
   vehicle: Vehicle;
@@ -88,6 +94,12 @@ export function VehicleDetailClient({ vehicle, initialReviewAggregate = null }: 
   const [alertTrimId, setAlertTrimId] = useState("");
   const [alertDismissed, setAlertDismissed] = useState(false);
   const alertTracked = useRef(false);
+  const [pdpCta, setPdpCta] = useState<ExperimentAssignment>({
+    experiment: "pdp_cta",
+    group: "control",
+    tracking: false,
+  });
+  const pdpCtaGroup = pdpCta.tracking ? pdpCta.group : null;
 
   // Local WebGL repaint is driven by the hex passed to PaintStage3D. Embed
   // viewers keep the author's paint and label catalog photos separately.
@@ -180,6 +192,31 @@ export function VehicleDetailClient({ vehicle, initialReviewAggregate = null }: 
       track("price_alert_test_drive_click", { model: vehicle.slug, trimId: alertTrackedTrimId });
     }
   };
+  const handlePdpCtaClick = () => {
+    if (pdpCta.tracking) {
+      trackExperimentClick("pdp_cta", pdpCta.group, { model: vehicle.slug });
+    }
+  };
+
+  useEffect(() => {
+    const sync = () => setPdpCta(assignmentFor("pdp_cta"));
+    sync();
+    window.addEventListener(GROWTH_READY_EVENT, sync);
+    window.addEventListener(GROWTH_SESSION_EVENT, sync);
+    window.addEventListener("ev-preferences", sync);
+    window.addEventListener("ev-reset", sync);
+    return () => {
+      window.removeEventListener(GROWTH_READY_EVENT, sync);
+      window.removeEventListener(GROWTH_SESSION_EVENT, sync);
+      window.removeEventListener("ev-preferences", sync);
+      window.removeEventListener("ev-reset", sync);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!pdpCtaGroup) return;
+    trackExperimentImpression("pdp_cta", pdpCtaGroup, { model: vehicle.slug });
+  }, [pdpCtaGroup, vehicle.slug]);
 
   useEffect(() => {
     if (alertTrim && alertTrim.id !== selectedTrimId) setSelectedTrimId(alertTrim.id);
@@ -279,9 +316,10 @@ export function VehicleDetailClient({ vehicle, initialReviewAggregate = null }: 
               <div className="mt-8 flex flex-wrap items-center gap-3">
                 <Link
                   href={configuratorHref}
+                  onClick={handlePdpCtaClick}
                   className="inline-flex min-h-12 items-center gap-3 rounded-full bg-[#D01828] px-7 py-3 text-xs font-bold uppercase tracking-[0.14em] text-white shadow-[0_14px_30px_-10px_rgba(208,24,40,0.55)] transition hover:-translate-y-0.5 hover:bg-[#D91122] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-2 motion-reduce:hover:translate-y-0"
                 >
-                  Đặt cọc giữ chỗ
+                  {pdpCta.tracking && pdpCta.group === "variant" ? "Giữ chỗ & nhận báo giá" : "Đặt cọc giữ chỗ"}
                   <ArrowRight className="h-4 w-4" aria-hidden="true" />
                 </Link>
                 <Link

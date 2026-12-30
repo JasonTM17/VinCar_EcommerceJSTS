@@ -1,6 +1,9 @@
 export const REVIEW_PAGE_SIZE = 5;
 export const REVIEW_TITLE_MAX_LENGTH = 120;
 export const REVIEW_BODY_MAX_LENGTH = 2_000;
+export const REVIEW_REPLY_MIN_LENGTH = 3;
+export const REVIEW_REPLY_MAX_LENGTH = 1_000;
+export const REVIEW_REPLY_LABEL = "Phản hồi từ Lạc Việt EV";
 
 export type VehicleReview = {
   id: string;
@@ -8,6 +11,8 @@ export type VehicleReview = {
   title: string | null;
   body: string;
   reviewerDisplayName: string;
+  adminReply: string | null;
+  adminRepliedAt: string | null;
   createdAt: string;
   updatedAt: string;
 };

@@ -7,6 +7,7 @@ import {
   CreateReviewDto,
   ListAdminReviewsQueryDto,
   ListReviewsQueryDto,
+  ReplyReviewDto,
   ReviewSummaryQueryDto,
   UpdateReviewDto,
 } from './dto';
@@ -16,6 +17,8 @@ import {
   REVIEW_BODY_MAX_LENGTH,
   REVIEW_ERRORS,
   REVIEW_MAX_PAGE_SIZE,
+  REVIEW_REPLY_MAX_LENGTH,
+  REVIEW_REPLY_MIN_LENGTH,
   REVIEW_SUMMARY_MAX_MODELS,
   REVIEW_TITLE_MAX_LENGTH,
 } from './reviews.constants';
@@ -131,6 +134,52 @@ describe('UpdateReviewDto validation', () => {
     await expectBadRequest({ body: null }, UpdateReviewDto);
     const error = await expectBadRequest({ rating: 4, status: 'PUBLISHED', userId: 'victim-user' }, UpdateReviewDto);
     expect(JSON.stringify(error.getResponse())).toMatch(/status|userId/);
+  });
+});
+
+describe('ReplyReviewDto validation', () => {
+  it('accepts a valid plain-text reply, trims outer whitespace and preserves internal line breaks', async () => {
+    const transformed = (await transform(
+      { reply: '  Cảm ơn anh đã tin chọn Lạc Việt EV.\nChúng tôi sẽ liên hệ hỗ trợ.  ' },
+      ReplyReviewDto,
+    )) as ReplyReviewDto;
+    expect(transformed).toBeInstanceOf(ReplyReviewDto);
+    expect(transformed.reply).toBe('Cảm ơn anh đã tin chọn Lạc Việt EV.\nChúng tôi sẽ liên hệ hỗ trợ.');
+  });
+
+  it('accepts length edges after trimming', async () => {
+    for (const reply of [
+      'x'.repeat(REVIEW_REPLY_MIN_LENGTH),
+      `  ${'x'.repeat(REVIEW_REPLY_MIN_LENGTH)}  `,
+      'x'.repeat(REVIEW_REPLY_MAX_LENGTH),
+    ]) {
+      await expect(transform({ reply }, ReplyReviewDto)).resolves.toBeInstanceOf(ReplyReviewDto);
+    }
+  });
+
+  it.each([
+    {},
+    { reply: undefined },
+    { reply: null },
+    { reply: 42 },
+    { reply: ['abc'] },
+    { reply: { text: 'abc' } },
+    { reply: '' },
+    { reply: '   ' },
+    { reply: 'ab' },
+    { reply: '  ab  ' },
+    { reply: 'x'.repeat(REVIEW_REPLY_MAX_LENGTH + 1) },
+  ])('rejects invalid reply payload %j with REVIEW_REPLY_INVALID', async (payload) => {
+    const error = await expectBadRequest(payload, ReplyReviewDto);
+    expect(JSON.stringify(error.getResponse())).toContain('REVIEW_REPLY_INVALID');
+  });
+
+  it('rejects forged ownership/moderation/timestamp fields as non-whitelisted input', async () => {
+    const error = await expectBadRequest(
+      { reply: 'Cảm ơn anh đã mua xe.', status: 'PUBLISHED', adminRepliedAt: '2026-01-01T00:00:00.000Z' },
+      ReplyReviewDto,
+    );
+    expect(JSON.stringify(error.getResponse())).toMatch(/status|adminRepliedAt/);
   });
 });
 
@@ -277,6 +326,19 @@ describe('reviews controllers forward the authenticated user and validated input
     expect(service.hideForAdmin).toHaveBeenCalledWith(admin, 'review-1', 'Nội dung quảng cáo');
     await controller.publish(admin, 'review-1');
     expect(service.publishForAdmin).toHaveBeenCalledWith(admin, 'review-1');
+  });
+
+  it('forwards admin reply set and clear calls', async () => {
+    const service = {
+      replyForAdmin: jest.fn().mockResolvedValue({ id: 'review-1', adminReply: 'Cảm ơn anh.' }),
+      removeReplyForAdmin: jest.fn().mockResolvedValue({ id: 'review-1', adminReply: null }),
+    } as unknown as ReviewsService;
+    const controller = new AdminReviewsController(service);
+
+    await controller.reply(admin, 'review-1', { reply: 'Cảm ơn anh.' });
+    expect(service.replyForAdmin).toHaveBeenCalledWith(admin, 'review-1', 'Cảm ơn anh.');
+    await controller.removeReply(admin, 'review-1');
+    expect(service.removeReplyForAdmin).toHaveBeenCalledWith(admin, 'review-1');
   });
 
   it('protects GET /admin/reviews with AuthGuard and forwards the validated query', async () => {

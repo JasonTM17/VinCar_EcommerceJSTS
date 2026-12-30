@@ -79,6 +79,19 @@ test("hero primary CTA deposits with the active configuration query and keeps se
   assert.match(source, /href="#configurator"/);
 });
 
+test("hero pdp_cta experiment keeps the control label and only swaps the measured variant", () => {
+  assert.match(source, /assignmentFor\("pdp_cta"\)/);
+  assert.match(source, /trackExperimentImpression\("pdp_cta", pdpCtaGroup, \{ model: vehicle\.slug \}\)/);
+  assert.match(source, /trackExperimentClick\("pdp_cta", pdpCta\.group, \{ model: vehicle\.slug \}\)/);
+  assert.match(
+    source,
+    /pdpCta\.tracking && pdpCta\.group === "variant" \? "Giữ chỗ & nhận báo giá" : "Đặt cọc giữ chỗ"/,
+  );
+  // Both labels share the exact same configurator href, and the sticky bar stays unchanged.
+  assert.match(source, /href=\{configuratorHref\}\s*onClick=\{handlePdpCtaClick\}/);
+  assert.match(source, /aria-label="Đặt cọc giữ chỗ"/);
+});
+
 test("transparency links use real routes with 44px targets and focus rings", () => {
   assert.match(source, /<nav aria-label="Chi phí và mua xe"/);
   assert.match(source, /const onRoadQuery = new URLSearchParams\(\{ model: vehicle\.slug \}\)/);

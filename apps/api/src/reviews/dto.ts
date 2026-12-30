@@ -19,6 +19,8 @@ import {
   REVIEW_MAX_PAGE_SIZE,
   REVIEW_MODEL_ID_PATTERN,
   REVIEW_MODERATION_STATUSES,
+  REVIEW_REPLY_MAX_LENGTH,
+  REVIEW_REPLY_MIN_LENGTH,
   REVIEW_SUMMARY_MAX_MODELS,
   REVIEW_TITLE_MAX_LENGTH,
 } from './reviews.constants';
@@ -80,6 +82,19 @@ export class ListReviewsQueryDto {
   @Min(1, { message: REVIEW_ERRORS.paginationInvalid })
   @Max(REVIEW_MAX_PAGE_SIZE, { message: REVIEW_ERRORS.paginationInvalid })
   limit?: number;
+}
+
+/**
+ * Official admin reply: plain text trimmed at the trust boundary, 3..1000
+ * characters. HTML is stored verbatim as text and rendered as text by the
+ * storefront, never as markup.
+ */
+export class ReplyReviewDto {
+  @Transform(trim)
+  @IsString({ message: REVIEW_ERRORS.replyInvalid })
+  @MinLength(REVIEW_REPLY_MIN_LENGTH, { message: REVIEW_ERRORS.replyInvalid })
+  @MaxLength(REVIEW_REPLY_MAX_LENGTH, { message: REVIEW_ERRORS.replyInvalid })
+  reply!: string;
 }
 
 /** Admin moderation queue: same pagination contract as the public list plus an exact-status filter. */

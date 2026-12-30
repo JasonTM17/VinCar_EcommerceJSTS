@@ -10,8 +10,15 @@ import { STORAGE_KEYS } from "@/lib/storage-keys";
 const FOCUS =
   "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-2";
 
-type Group = "control" | "personal";
+type ExperimentName = "home_resume" | "pdp_cta" | "voucher_offer";
+type Group = "control" | "personal" | "variant";
 type Status = "invalid_srm" | "collect_more" | "ship" | "stop" | "no_winner";
+
+const EXPERIMENT_OPTIONS: Array<{ value: ExperimentName; label: string }> = [
+  { value: "home_resume", label: "Tiếp tục hành trình (home_resume)" },
+  { value: "pdp_cta", label: "CTA trang chi tiết xe (pdp_cta)" },
+  { value: "voucher_offer", label: "Ưu đãi mã giảm giá (voucher_offer)" },
+];
 
 type ExperimentArm = { group: Group; visitors: number; conversions: number; rate: number };
 type ExperimentEvaluation = {
@@ -59,6 +66,7 @@ const STATUS_COPY: Record<Status, { label: string; color: string }> = {
 const ARM_LABELS: Record<Group, string> = {
   control: "Nhóm đối chứng (control)",
   personal: "Nhóm cá nhân hóa (personal)",
+  variant: "Nhóm biến thể (variant)",
 };
 
 const pct = (value: number | null | undefined, digits = 2) => {
@@ -77,6 +85,7 @@ const START_MDE_PERCENT = 10;
 
 export function ExperimentPanel() {
   const [enabled, setEnabled] = useState(false);
+  const [experiment, setExperiment] = useState<ExperimentName>("home_resume");
   const [draftBaseline, setDraftBaseline] = useState(String(START_BASELINE_PERCENT));
   const [draftMde, setDraftMde] = useState(String(START_MDE_PERCENT));
   const [draftAutoBaseline, setDraftAutoBaseline] = useState(false);
@@ -113,6 +122,7 @@ export function ExperimentPanel() {
     if (!applied.autoBaseline) {
       params.set("baselineRate", String(applied.baselinePercent / 100));
     }
+    params.set("experiment", experiment);
     apiFetch<ExperimentResponse>(`/admin/analytics/experiments?${params.toString()}`, {
       token: localStorage.getItem(STORAGE_KEYS.token),
       signal: controller.signal,
@@ -127,7 +137,7 @@ export function ExperimentPanel() {
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, [enabled, applied, reloadKey]);
+  }, [enabled, applied, experiment, reloadKey]);
 
   if (!enabled) return null;
 
@@ -166,8 +176,26 @@ export function ExperimentPanel() {
           : "";
 
   return (
-    <Card title="Thí nghiệm A/B · Tiếp tục hành trình">
+    <Card title="Thí nghiệm A/B · Đánh giá theo giai đoạn">
       <div className="space-y-4">
+        <div className="flex flex-col gap-1">
+          <label htmlFor="experiment-name" className="text-xs font-semibold text-slate-600">
+            Thí nghiệm
+          </label>
+          <select
+            id="experiment-name"
+            name="experiment"
+            value={experiment}
+            onChange={(event) => setExperiment(event.target.value as ExperimentName)}
+            className={`min-h-11 w-full max-w-md rounded border border-slate-300 bg-white px-3 py-2 text-sm ${FOCUS}`}
+          >
+            {EXPERIMENT_OPTIONS.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+        </div>
         <form className="flex flex-wrap items-end gap-3" aria-label="Thiết lập thí nghiệm" onSubmit={applyForm}>
           <div className="flex flex-col gap-1">
             <label

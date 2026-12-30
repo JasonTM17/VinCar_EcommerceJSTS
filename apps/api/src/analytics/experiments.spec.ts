@@ -3,7 +3,11 @@ import { AnalyticsController } from './analytics.controller';
 import { AnalyticsService } from './analytics.service';
 import {
   DEFAULT_BASELINE_RATE,
+  EXPERIMENT_DEFINITIONS,
+  EXPERIMENT_NAMES,
   evaluateExperiment,
+  getExperimentDefinition,
+  isExperimentName,
   normalCdf,
   normalQuantile,
   requiredSampleSize,
@@ -343,6 +347,37 @@ describe('evaluateExperiment', () => {
   });
 });
 
+describe('experiment registry', () => {
+  it('defines the three supported experiments with their kinds and arm groups', () => {
+    expect(EXPERIMENT_NAMES).toEqual(['home_resume', 'pdp_cta', 'voucher_offer']);
+    expect(EXPERIMENT_DEFINITIONS.home_resume).toEqual(
+      expect.objectContaining({
+        impressionKind: 'resume_impression',
+        clickKind: 'resume_click',
+        groups: ['control', 'personal'],
+      }),
+    );
+    expect(EXPERIMENT_DEFINITIONS.pdp_cta).toEqual(
+      expect.objectContaining({
+        impressionKind: 'pdp_cta_impression',
+        clickKind: 'pdp_cta_click',
+        groups: ['control', 'variant'],
+      }),
+    );
+    expect(EXPERIMENT_DEFINITIONS.voucher_offer).toEqual(
+      expect.objectContaining({
+        impressionKind: 'voucher_offer_impression',
+        clickKind: 'voucher_offer_click',
+        groups: ['control', 'variant'],
+      }),
+    );
+    expect(isExperimentName('pdp_cta')).toBe(true);
+    expect(isExperimentName('pricing')).toBe(false);
+    expect(getExperimentDefinition('voucher_offer')?.name).toBe('voucher_offer');
+    expect(getExperimentDefinition('unknown')).toBeNull();
+  });
+});
+
 describe('AnalyticsService.experiments', () => {
   function makeDb(
     rows: Array<{ groupKey: string; visitors: number; conversions: number }> = [],
@@ -385,14 +420,24 @@ describe('AnalyticsService.experiments', () => {
     });
 
     expect(db.$queryRaw).toHaveBeenCalledTimes(1);
-    const call = db.$queryRaw.mock.calls[0] as [TemplateStringsArray, Date, Date];
-    const sql = call[0].join('?');
+    const [strings, ...args] = db.$queryRaw.mock.calls[0] as [TemplateStringsArray, ...unknown[]];
+    const sql = strings.join('?');
     expect(sql).toContain('FROM "GrowthEvent"');
-    expect(sql).toContain("'resume_impression'");
-    expect(sql).toContain("'resume_click'");
+    expect(sql).toContain('JOIN "GrowthSession"');
     expect(sql).toContain('GROUP BY "groupKey"');
-    expect(call[1]).toEqual(new Date('2026-12-23T17:00:00.000Z'));
-    expect(call[2]).toEqual(new Date('2026-12-30T17:00:00.000Z'));
+    expect(args).toEqual(
+      expect.arrayContaining(['resume_impression', 'resume_click', 'control', 'personal']),
+    );
+    expect(
+      args.some(
+        (arg) => arg instanceof Date && arg.getTime() === new Date('2026-12-23T17:00:00.000Z').getTime(),
+      ),
+    ).toBe(true);
+    expect(
+      args.some(
+        (arg) => arg instanceof Date && arg.getTime() === new Date('2026-12-30T17:00:00.000Z').getTime(),
+      ),
+    ).toBe(true);
 
     expect(result.experiment).toBe('home_resume');
     expect(result.days).toBe(7);
@@ -428,9 +473,75 @@ describe('AnalyticsService.experiments', () => {
     // (50 observed vs 0 expected 25/25); the missing arm is still honest.
     expect(result.evaluation.srm.srm).toBe(true);
     expect(result.evaluation.status).toBe('invalid_srm');
-    const call = db.$queryRaw.mock.calls[0] as [TemplateStringsArray, Date, Date];
+    const [, ...args] = db.$queryRaw.mock.calls[0] as [TemplateStringsArray, ...unknown[]];
+    const dates = args.filter((arg): arg is Date => arg instanceof Date).map((arg) => arg.getTime());
     // Default end is today in Vietnam (UTC+7): the window is exactly 30 days.
-    expect(call[2].getTime() - call[1].getTime()).toBe(30 * DAY_MS);
+    expect(dates[1] - dates[0]).toBe(30 * DAY_MS);
+  });
+
+  it.each([
+    {
+      experiment: 'pdp_cta',
+      rows: [
+        { groupKey: 'variant', visitors: 120, conversions: 18 },
+        { groupKey: 'control', visitors: 120, conversions: 9 },
+      ],
+      kinds: ['pdp_cta_impression', 'pdp_cta_click'],
+      groups: ['control', 'variant'],
+      arms: [
+        { group: 'control', visitors: 120, conversions: 9, rate: 9 / 120 },
+        { group: 'variant', visitors: 120, conversions: 18, rate: 18 / 120 },
+      ],
+    },
+    {
+      experiment: 'voucher_offer',
+      rows: [
+        { groupKey: 'control', visitors: 80, conversions: 4 },
+        { groupKey: 'variant', visitors: 80, conversions: 8 },
+      ],
+      kinds: ['voucher_offer_impression', 'voucher_offer_click'],
+      groups: ['control', 'variant'],
+      arms: [
+        { group: 'control', visitors: 80, conversions: 4, rate: 4 / 80 },
+        { group: 'variant', visitors: 80, conversions: 8, rate: 8 / 80 },
+      ],
+    },
+  ])(
+    'evaluates $experiment through one bounded query with its own kinds and groups',
+    async ({ experiment, rows, kinds, groups, arms }) => {
+      const db = makeDb(rows);
+      const service = new AnalyticsService(db as unknown as PrismaService);
+
+      const result = await service.experiments(7, { experiment: experiment as never });
+
+      expect(db.$queryRaw).toHaveBeenCalledTimes(1);
+      const [strings, ...args] = db.$queryRaw.mock.calls[0] as [TemplateStringsArray, ...unknown[]];
+      const sql = strings.join('?');
+      expect(sql).toContain('FROM "GrowthEvent"');
+      expect(sql).toContain('JOIN "GrowthSession"');
+      expect(sql).toContain('GROUP BY "groupKey"');
+      expect(args).toEqual(expect.arrayContaining([...kinds, ...groups]));
+      expect(result.experiment).toBe(experiment);
+      expect(result.arms).toEqual(arms);
+      expect(result.evaluation.status).toBe('collect_more');
+      expect(result.evaluation.baselineSource).toBe('control_observed');
+    },
+  );
+
+  it('fills a missing variant arm with zeros for pdp_cta/voucher_offer', async () => {
+    const db = makeDb([{ groupKey: 'variant', visitors: 40, conversions: 2 }]);
+    const service = new AnalyticsService(db as unknown as PrismaService);
+
+    const result = await service.experiments(30, { experiment: 'voucher_offer' });
+
+    expect(result.experiment).toBe('voucher_offer');
+    expect(result.arms).toEqual([
+      { group: 'control', visitors: 0, conversions: 0, rate: 0 },
+      { group: 'variant', visitors: 40, conversions: 2, rate: 2 / 40 },
+    ]);
+    expect(result.evaluation.srm.srm).toBe(true);
+    expect(result.evaluation.status).toBe('invalid_srm');
+    expect(result.evaluation.baselineSource).toBe('default');
   });
 
   it('returns collect_more with the safe default baseline when there are no sessions yet', async () => {

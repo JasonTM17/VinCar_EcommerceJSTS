@@ -38,6 +38,10 @@ const EVENT_KINDS = new Set([
   'alert_enabled',
   'resume_impression',
   'resume_click',
+  'pdp_cta_impression',
+  'pdp_cta_click',
+  'voucher_offer_impression',
+  'voucher_offer_click',
   'price_alert_open',
   'price_alert_test_drive_click',
   'web_vital',
@@ -54,7 +58,7 @@ const RESULT_VALUES = new Set([
   'control',
   'personal',
 ]);
-const GROUP_VALUES = new Set(['control', 'personal']);
+const GROUP_VALUES = new Set(['control', 'personal', 'variant']);
 const VITAL_METRIC_VALUES = new Set<string>(GROWTH_VITAL_METRICS);
 const VITAL_RATING_VALUES = new Set<string>(GROWTH_VITAL_RATINGS);
 const UUID_PATTERN = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;

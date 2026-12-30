@@ -70,6 +70,30 @@ describe('parseGrowth', () => {
     expect(JSON.stringify(parsed)).not.toContain('0900000000');
   });
 
+  it('accepts CTA and voucher experiment kinds with control/variant group and drops unknown groups', () => {
+    const parsed = parseGrowth({
+      session,
+      events: [
+        { id: eventId, kind: 'pdp_cta_impression', model: 'lv-5-suv', group: 'variant', note: 'free text' },
+        { id: 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee', kind: 'pdp_cta_click', model: 'lv-5-suv', group: 'control' },
+        { id: 'bbbbbbbb-cccc-4ddd-8eee-ffffffffffff', kind: 'voucher_offer_impression', group: 'variant' },
+        { id: 'cccccccc-dddd-4eee-8fff-aaaaaaaaaaaa', kind: 'voucher_offer_click', group: 'hacker' },
+      ],
+    });
+    expect(parsed.rows.map((row) => row.kind)).toEqual([
+      'pdp_cta_impression',
+      'pdp_cta_click',
+      'voucher_offer_impression',
+      'voucher_offer_click',
+    ]);
+    expect(parsed.rows[0]).toEqual(expect.objectContaining({ model: 'lv-5-suv', detail: { group: 'variant' } }));
+    expect(parsed.rows[1]).toEqual(expect.objectContaining({ model: 'lv-5-suv', detail: { group: 'control' } }));
+    expect(parsed.rows[2].detail).toEqual({ group: 'variant' });
+    expect(parsed.rows[3].detail).toEqual({});
+    expect(JSON.stringify(parsed)).not.toContain('free text');
+    expect(JSON.stringify(parsed)).not.toContain('hacker');
+  });
+
   it('accepts web_vital and mirrors the client allowlist for metric/value/rating', () => {
     expect(GROWTH_VITAL_METRICS).toEqual(['lcp', 'inp', 'cls', 'fcp', 'ttfb']);
     expect(GROWTH_VITAL_RATINGS).toEqual(['good', 'needs_improvement', 'poor']);

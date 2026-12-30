@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { cache } from "react";
 import { ApiError, apiFetch, type Vehicle } from "@/lib/api";
 import { VehicleDetailClient } from "@/components/vehicles/VehicleDetailClient";
+import { WaitlistCard } from "@/components/vehicles/WaitlistCard";
 import { MarketingBannerStrip } from "@/components/home/MarketingBannerStrip";
 import { VehiclePromotions, type VehiclePromotion } from "@/components/vehicles/VehiclePromotions";
 import { JsonLd } from "@/components/seo/JsonLd";
@@ -196,6 +197,11 @@ export default async function Detail({ params }: { params: Promise<{ slug: strin
       <VehiclePromotions promotions={promotions} />
       <MarketingBannerStrip placement="VEHICLE_DETAIL" heading="Ưu đãi dành cho dòng xe này" showSkeleton={false} />
       <VehicleDetailClient vehicle={vehicle} initialReviewAggregate={reviewAggregate} />
+      <WaitlistCard
+        id="waitlist"
+        model={{ id: vehicle.id, slug: vehicle.slug, name: vehicle.name }}
+        trims={vehicle.trims.map((trim) => ({ id: trim.id, name: trim.name }))}
+      />
     </main>
   );
 }

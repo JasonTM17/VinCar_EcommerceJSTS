@@ -1,10 +1,10 @@
-import { Body, Controller, Get, Param, Patch, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Patch, Query, UseGuards } from '@nestjs/common';
 import { IsString, MaxLength, MinLength } from 'class-validator';
 import { AuthGuard } from '../auth/auth.guard';
 import { Roles } from '../auth/roles.decorator';
 import { RolesGuard } from '../auth/roles.guard';
 import { CurrentUser } from '../auth/current-user.decorator';
-import { ListAdminReviewsQueryDto } from './dto';
+import { ListAdminReviewsQueryDto, ReplyReviewDto } from './dto';
 import { REVIEW_ERRORS } from './reviews.constants';
 import { ReviewsService, type AuthUser } from './reviews.service';
 
@@ -41,5 +41,16 @@ export class AdminReviewsController {
   @Patch(':id/publish')
   publish(@CurrentUser() user: AuthUser, @Param('id') id: string) {
     return this.reviews.publishForAdmin(user, id);
+  }
+
+  /** Creates or replaces the official storefront reply; plain text, trimmed. */
+  @Patch(':id/reply')
+  reply(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body() dto: ReplyReviewDto) {
+    return this.reviews.replyForAdmin(user, id, dto.reply);
+  }
+
+  @Delete(':id/reply')
+  removeReply(@CurrentUser() user: AuthUser, @Param('id') id: string) {
+    return this.reviews.removeReplyForAdmin(user, id);
   }
 }

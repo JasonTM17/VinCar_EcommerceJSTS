@@ -16,6 +16,8 @@ import {
   REVIEW_MODEL_ID_PATTERN,
   REVIEW_MODERATION_STATUSES,
   REVIEW_OWNED_MAX_ITEMS,
+  REVIEW_REPLY_MAX_LENGTH,
+  REVIEW_REPLY_MIN_LENGTH,
   REVIEW_SUMMARY_MAX_MODELS,
   REVIEW_TITLE_MAX_LENGTH,
 } from './reviews.constants';
@@ -36,6 +38,8 @@ type ReviewWithReviewer = {
   title: string | null;
   body: string;
   status: string;
+  adminReply: string | null;
+  adminRepliedAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
   user: { name: string };
@@ -48,6 +52,8 @@ const REVIEWER_SELECT = {
   title: true,
   body: true,
   status: true,
+  adminReply: true,
+  adminRepliedAt: true,
   createdAt: true,
   updatedAt: true,
   user: { select: { name: true } },
@@ -68,6 +74,8 @@ type AdminReviewRow = {
   title: string | null;
   body: string;
   status: string;
+  adminReply: string | null;
+  adminRepliedAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
   user: { id: string; name: string; email: string };
@@ -85,6 +93,8 @@ const ADMIN_REVIEW_SELECT = {
   title: true,
   body: true,
   status: true,
+  adminReply: true,
+  adminRepliedAt: true,
   createdAt: true,
   updatedAt: true,
   user: { select: { id: true, name: true, email: true } },
@@ -94,12 +104,16 @@ const ADMIN_REVIEW_SELECT = {
 function serializePublicReview(review: ReviewWithReviewer) {
   // Public reviews deliberately carry no userId, email, or even a user object:
   // the buyer's identity is reduced to the same privacy-first mask used by referrals.
+  // The official admin reply is storefront content, not reviewer identity; its
+  // timestamp is only exposed when a reply actually exists.
   return {
     id: review.id,
     rating: review.rating,
     title: review.title,
     body: review.body,
     reviewerDisplayName: maskReferralDisplayName(review.user.name),
+    adminReply: review.adminReply ?? null,
+    adminRepliedAt: review.adminReply ? review.adminRepliedAt ?? null : null,
     createdAt: review.createdAt,
     updatedAt: review.updatedAt,
   };
@@ -140,6 +154,8 @@ function serializeAdminReview(review: AdminReviewRow) {
     body: review.body,
     bodyExcerpt: excerptReviewBody(review.body),
     status: review.status,
+    adminReply: review.adminReply ?? null,
+    adminRepliedAt: review.adminReply ? review.adminRepliedAt ?? null : null,
     createdAt: review.createdAt,
     updatedAt: review.updatedAt,
     reviewer: { id: review.user.id, name: review.user.name, email: review.user.email },
@@ -163,6 +179,15 @@ function cleanCreateInput(input: CreateReviewDto) {
     title = trimmed;
   }
   return { rating: input.rating, title, body };
+}
+
+function cleanReplyInput(input: unknown) {
+  if (typeof input !== 'string') throw new BadRequestException(REVIEW_ERRORS.replyInvalid);
+  const reply = input.trim();
+  if (reply.length < REVIEW_REPLY_MIN_LENGTH || reply.length > REVIEW_REPLY_MAX_LENGTH) {
+    throw new BadRequestException(REVIEW_ERRORS.replyInvalid);
+  }
+  return reply;
 }
 
 function cleanPatchInput(input: UpdateReviewDto) {
@@ -545,6 +570,76 @@ export class ReviewsService {
 
   publishForAdmin(user: AuthUser, id: string) {
     return this.moderateForAdmin(user, id, 'PUBLISH');
+  }
+
+  /**
+   * Creates or replaces the official storefront reply. The text is stored
+   * trimmed as plain text (never HTML), and the audit meta records only the
+   * model and length so reply prose does not leak into audit logs. Moderation
+   * state is untouched; a reply on a HIDDEN review stays historical until the
+   * review is published again.
+   */
+  async replyForAdmin(user: AuthUser, id: string, replyInput: unknown) {
+    this.requireAdmin(user);
+    const reply = cleanReplyInput(replyInput);
+    return this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+      const existing = await tx.vehicleReview.findUnique({
+        where: { id },
+        select: { id: true, vehicleModelId: true },
+      });
+      if (!existing) throw new NotFoundException(REVIEW_ERRORS.notFound);
+
+      const adminRepliedAt = new Date();
+      const claimed = await tx.vehicleReview.updateMany({
+        where: { id },
+        data: { adminReply: reply, adminRepliedAt },
+      });
+      if (claimed.count === 0) throw new NotFoundException(REVIEW_ERRORS.notFound);
+
+      const updated = await tx.vehicleReview.findUniqueOrThrow({
+        where: { id },
+        select: ADMIN_REVIEW_SELECT,
+      });
+      await this.audit.record(tx, {
+        actorId: user.sub,
+        action: 'REVIEW_REPLIED',
+        resource: 'VehicleReview',
+        resourceId: id,
+        meta: { vehicleModelId: existing.vehicleModelId, length: reply.length },
+      });
+      return serializeAdminReview(updated);
+    });
+  }
+
+  /** Clears the official reply while keeping the review row and its moderation state. */
+  async removeReplyForAdmin(user: AuthUser, id: string) {
+    this.requireAdmin(user);
+    return this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+      const existing = await tx.vehicleReview.findUnique({
+        where: { id },
+        select: { id: true, vehicleModelId: true, adminReply: true },
+      });
+      if (!existing) throw new NotFoundException(REVIEW_ERRORS.notFound);
+
+      const claimed = await tx.vehicleReview.updateMany({
+        where: { id },
+        data: { adminReply: null, adminRepliedAt: null },
+      });
+      if (claimed.count === 0) throw new NotFoundException(REVIEW_ERRORS.notFound);
+
+      const updated = await tx.vehicleReview.findUniqueOrThrow({
+        where: { id },
+        select: ADMIN_REVIEW_SELECT,
+      });
+      await this.audit.record(tx, {
+        actorId: user.sub,
+        action: 'REVIEW_REPLY_REMOVED',
+        resource: 'VehicleReview',
+        resourceId: id,
+        meta: { vehicleModelId: existing.vehicleModelId, hadReply: existing.adminReply != null },
+      });
+      return serializeAdminReview(updated);
+    });
   }
 
   /**
