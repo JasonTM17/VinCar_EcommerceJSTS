@@ -1,4 +1,7 @@
 import { STORAGE_KEYS } from "./storage-keys.ts";
+import { VITAL_METRICS, VITAL_RATINGS, VITAL_MAX_VALUE } from "./web-vitals.ts";
+
+export { VITAL_METRICS, VITAL_RATINGS };
 
 const CONSENT_MEASURE = "ev.measure";
 const CONSENT_PERSONAL = "ev.personal";
@@ -44,7 +47,10 @@ const TRACK_KINDS = new Set([
   "resume_click",
   "price_alert_open",
   "price_alert_test_drive_click",
+  "web_vital",
 ]);
+const VITAL_METRIC_VALUES = new Set<string>(VITAL_METRICS);
+const VITAL_RATING_VALUES = new Set<string>(VITAL_RATINGS);
 
 let measurementEnabled = false;
 let pending: Promise<void> = Promise.resolve();
@@ -142,6 +148,11 @@ export function enableMeasurement(value: boolean): void {
   }
 }
 
+/** True only while the growthEvents flag has enabled measurement this page load. */
+export function measurementReady(): boolean {
+  return measurementEnabled;
+}
+
 export function growthSession(): string | undefined {
   if (!measurementEnabled || !allowed("measure")) return undefined;
   try {
@@ -169,7 +180,7 @@ export function journeyHeaders(): Record<string, string> {
   return session ? { "x-growth-session": session } : {};
 }
 
-function cleanEventInfo(info: Record<string, unknown>): Record<string, string | number> {
+function cleanEventInfo(kind: string, info: Record<string, unknown>): Record<string, string | number> {
   const cleaned: Record<string, string | number> = {};
   for (const field of ["model", "trimId"] as const) {
     const value = safeToken(info[field]);
@@ -187,6 +198,15 @@ function cleanEventInfo(info: Record<string, unknown>): Record<string, string | 
   }
   if (typeof info.result === "string" && RESULT_VALUES.has(info.result)) cleaned.result = info.result;
   if (typeof info.group === "string" && GROUP_VALUES.has(info.group)) cleaned.group = info.group;
+  if (kind === "web_vital") {
+    // Vital details are strictly allowlisted and never carry free text/URLs.
+    // Values are normalized client-side to integers 0..120000 (CLS in milli-units).
+    if (typeof info.metric === "string" && VITAL_METRIC_VALUES.has(info.metric)) cleaned.metric = info.metric;
+    if (Number.isInteger(info.value) && (info.value as number) >= 0 && (info.value as number) <= VITAL_MAX_VALUE) {
+      cleaned.value = info.value as number;
+    }
+    if (typeof info.rating === "string" && VITAL_RATING_VALUES.has(info.rating)) cleaned.rating = info.rating;
+  }
   return cleaned;
 }
 
@@ -227,7 +247,7 @@ export function track(kind: string, info: Record<string, unknown> = {}): boolean
       ? []
       : [{ id: crypto.randomUUID(), kind: "session_start" }];
     if (kind !== "session_start") {
-      events.push({ ...cleanEventInfo(info), id: crypto.randomUUID(), kind });
+      events.push({ ...cleanEventInfo(kind, info), id: crypto.randomUUID(), kind });
     }
     if (!events.length) return true;
 

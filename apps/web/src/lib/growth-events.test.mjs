@@ -5,6 +5,8 @@ import { readFileSync } from "node:fs";
 
 import {
   GROWTH_SESSION_IDLE_MS,
+  VITAL_METRICS,
+  VITAL_RATINGS,
   allowed,
   choose,
   clearJourney,
@@ -211,6 +213,88 @@ test("price-alert return kinds are allowlisted and free text stays out of the pa
   assert.equal(payload.includes("0900000000"), false);
   assert.equal(payload.includes("malicious"), false);
   assert.equal(payload.includes("note"), false);
+});
+
+test("web_vital sends nothing before consent and keeps only allowlisted metric/value/rating fields", async () => {
+  enableMeasurement(true);
+  assert.equal(
+    track("web_vital", { metric: "lcp", value: 4200, rating: "poor", note: "Bạn gọi 0900000000" }),
+    false,
+  );
+  await flush();
+  assert.equal(sent.length, 0);
+
+  choose("measure", true);
+  assert.equal(
+    track("web_vital", {
+      metric: "lcp",
+      value: 4200,
+      rating: "poor",
+      url: location.search,
+      note: "Bạn gọi 0900000000",
+      phone: "0900000000",
+    }),
+    true,
+  );
+  await flush();
+  assert.equal(sent.length, 1);
+  assert.deepEqual(
+    sent[0].events.map((event) => event.kind),
+    ["session_start", "web_vital"],
+  );
+  const event = sent[0].events[1];
+  assert.deepEqual(Object.keys(event).sort(), ["id", "kind", "metric", "rating", "value"]);
+  assert.equal(event.metric, "lcp");
+  assert.equal(event.value, 4200);
+  assert.equal(event.rating, "poor");
+  const payload = JSON.stringify(sent);
+  assert.equal(payload.includes("0900000000"), false);
+  assert.equal(payload.includes("note"), false);
+  assert.equal(payload.includes("utm_source"), false);
+});
+
+test("web_vital strips unknown enums, floats, out-of-range values and stays scoped to web_vital", async () => {
+  choose("measure", true);
+  enableMeasurement(true);
+  assert.deepEqual([...VITAL_METRICS].sort(), ["cls", "fcp", "inp", "lcp", "ttfb"]);
+  assert.deepEqual([...VITAL_RATINGS], ["good", "needs_improvement", "poor"]);
+
+  track("web_vital", { metric: "cls", value: 300, rating: "poor" });
+  track("web_vital", { metric: "evil", value: 100, rating: "good" });
+  track("web_vital", { metric: "lcp", value: 1234.5, rating: "good" });
+  track("web_vital", { metric: "inp", value: -1, rating: "good" });
+  track("web_vital", { metric: "ttfb", value: 120001, rating: "good" });
+  track("web_vital", { metric: "fcp", value: 1800, rating: "excellent" });
+  track("web_vital", { metric: "cls", value: 0.05, rating: "good" });
+  track("web_vital", { metric: "lcp", value: "1000", rating: "good" });
+  track("vehicle_view", { model: "lv-5-suv", metric: "lcp", value: 100, rating: "good" });
+  await flush();
+
+  const events = sent.flatMap((body) => body.events);
+  const vitals = events.filter((event) => event.kind === "web_vital");
+  assert.equal(vitals.length, 8);
+  assert.deepEqual(vitals[0], {
+    id: vitals[0].id,
+    kind: "web_vital",
+    metric: "cls",
+    value: 300,
+    rating: "poor",
+  });
+  // Unknown metric dropped, allowlisted value/rating survive.
+  assert.deepEqual(Object.keys(vitals[1]).sort(), ["id", "kind", "rating", "value"]);
+  assert.equal(vitals[1].metric, undefined);
+  // Float, negative, out-of-range and string values are dropped.
+  for (const index of [2, 3, 4, 6, 7]) {
+    assert.deepEqual(Object.keys(vitals[index]).sort(), ["id", "kind", "metric", "rating"]);
+    assert.equal(vitals[index].value, undefined);
+  }
+  // Unknown rating dropped, valid value survives.
+  assert.deepEqual(Object.keys(vitals[5]).sort(), ["id", "kind", "metric", "value"]);
+  assert.equal(vitals[5].value, 1800);
+  // Vital fields never leak into other event kinds.
+  const vehicle = events.find((event) => event.kind === "vehicle_view");
+  assert.deepEqual(Object.keys(vehicle).sort(), ["id", "kind", "model"]);
+  assert.equal(JSON.stringify(events).includes("excellent"), false);
 });
 
 test("withdrawing measurement aborts the inflight request and removes session/resume ids", async () => {

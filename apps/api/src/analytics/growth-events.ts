@@ -18,6 +18,9 @@ export const GROWTH_MAX_BATCH = 20;
 export const GROWTH_MAX_DETAIL_POSITION = 100;
 export const GROWTH_MAX_DETAIL_DURATION = 3_600_000;
 export const GROWTH_MAX_DETAIL_COUNT = 100;
+export const GROWTH_MAX_DETAIL_VALUE = 120_000;
+export const GROWTH_VITAL_METRICS = ['lcp', 'inp', 'cls', 'fcp', 'ttfb'] as const;
+export const GROWTH_VITAL_RATINGS = ['good', 'needs_improvement', 'poor'] as const;
 
 const EVENT_KINDS = new Set([
   'session_start',
@@ -37,6 +40,7 @@ const EVENT_KINDS = new Set([
   'resume_click',
   'price_alert_open',
   'price_alert_test_drive_click',
+  'web_vital',
 ]);
 const RESULT_VALUES = new Set([
   'draft',
@@ -51,6 +55,8 @@ const RESULT_VALUES = new Set([
   'personal',
 ]);
 const GROUP_VALUES = new Set(['control', 'personal']);
+const VITAL_METRIC_VALUES = new Set<string>(GROWTH_VITAL_METRICS);
+const VITAL_RATING_VALUES = new Set<string>(GROWTH_VITAL_RATINGS);
 const UUID_PATTERN = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
 const SAFE_TOKEN = /^[a-z][a-z0-9_-]{0,63}$/i;
 
@@ -112,6 +118,15 @@ export function parseGrowth(data: unknown) {
     if (count !== undefined) detail.count = count;
     if (typeof event.result === 'string' && RESULT_VALUES.has(event.result)) detail.result = event.result;
     if (typeof event.group === 'string' && GROUP_VALUES.has(event.group)) detail.group = event.group;
+    if (kind === 'web_vital') {
+      // Mirror the client allowlist exactly: only metric/rating enums and an
+      // integer value bounded to 0..120000 (CLS in milli-units) survive; free
+      // text, floats, out-of-range values and unknown keys are dropped.
+      if (typeof event.metric === 'string' && VITAL_METRIC_VALUES.has(event.metric)) detail.metric = event.metric;
+      const vitalValue = detailValue(event, 'value', GROWTH_MAX_DETAIL_VALUE);
+      if (vitalValue !== undefined) detail.value = vitalValue;
+      if (typeof event.rating === 'string' && VITAL_RATING_VALUES.has(event.rating)) detail.rating = event.rating;
+    }
 
     return {
       id: kind === 'session_start' ? `start:${session}` : event.id,

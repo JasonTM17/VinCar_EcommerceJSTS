@@ -1,5 +1,11 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
-import { GrowthController, parseGrowth } from './growth-events';
+import {
+  GROWTH_MAX_DETAIL_VALUE,
+  GROWTH_VITAL_METRICS,
+  GROWTH_VITAL_RATINGS,
+  GrowthController,
+  parseGrowth,
+} from './growth-events';
 
 const session = 'fcd7aa01-97a4-4859-ae91-b71329ea3570';
 const eventId = '11111111-2222-4333-8444-555555555555';
@@ -62,6 +68,87 @@ describe('parseGrowth', () => {
     expect(JSON.stringify(parsed)).not.toContain('free text');
     expect(JSON.stringify(parsed)).not.toContain('malicious');
     expect(JSON.stringify(parsed)).not.toContain('0900000000');
+  });
+
+  it('accepts web_vital and mirrors the client allowlist for metric/value/rating', () => {
+    expect(GROWTH_VITAL_METRICS).toEqual(['lcp', 'inp', 'cls', 'fcp', 'ttfb']);
+    expect(GROWTH_VITAL_RATINGS).toEqual(['good', 'needs_improvement', 'poor']);
+    expect(GROWTH_MAX_DETAIL_VALUE).toBe(120000);
+
+    const webVital = (extra: Record<string, unknown>) => ({
+      session,
+      events: [{ id: eventId, kind: 'web_vital', ...extra }],
+    });
+    const parsed = parseGrowth({
+      session,
+      events: [
+        {
+          id: eventId,
+          kind: 'web_vital',
+          metric: 'lcp',
+          value: 4200,
+          rating: 'poor',
+          note: 'free text',
+          url: 'https://example.test/?phone=0900000000',
+        },
+        {
+          id: 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee',
+          kind: 'web_vital',
+          metric: 'cls',
+          value: 300,
+          rating: 'poor',
+          chat: '0900000000',
+        },
+      ],
+    });
+    expect(parsed.rows[0].kind).toBe('web_vital');
+    expect(parsed.rows[0].detail).toEqual({ metric: 'lcp', value: 4200, rating: 'poor' });
+    expect(parsed.rows[1].detail).toEqual({ metric: 'cls', value: 300, rating: 'poor' });
+    expect(JSON.stringify(parsed)).not.toContain('free text');
+    expect(JSON.stringify(parsed)).not.toContain('0900000000');
+
+    expect(parseGrowth(webVital({ metric: 'ttfb', value: 120000, rating: 'good' })).rows[0].detail).toEqual({
+      metric: 'ttfb',
+      value: 120000,
+      rating: 'good',
+    });
+    expect(parseGrowth(webVital({ metric: 'inp', value: 0, rating: 'good' })).rows[0].detail).toEqual({
+      metric: 'inp',
+      value: 0,
+      rating: 'good',
+    });
+  });
+
+  it('strips unknown web_vital enums, floats, out-of-range values and vital fields on other kinds', () => {
+    const webVital = (extra: Record<string, unknown>) => ({
+      session,
+      events: [{ id: eventId, kind: 'web_vital', ...extra }],
+    });
+    expect(
+      parseGrowth(webVital({ metric: 'evil', value: 100, rating: 'good' })).rows[0].detail,
+    ).toEqual({ value: 100, rating: 'good' });
+    expect(
+      parseGrowth(webVital({ metric: 'lcp', value: 12.5, rating: 'good' })).rows[0].detail,
+    ).toEqual({ metric: 'lcp', rating: 'good' });
+    expect(
+      parseGrowth(webVital({ metric: 'inp', value: -1, rating: 'good' })).rows[0].detail,
+    ).toEqual({ metric: 'inp', rating: 'good' });
+    expect(
+      parseGrowth(webVital({ metric: 'ttfb', value: 120001, rating: 'good' })).rows[0].detail,
+    ).toEqual({ metric: 'ttfb', rating: 'good' });
+    expect(
+      parseGrowth(webVital({ metric: 'fcp', value: 1800, rating: 'excellent' })).rows[0].detail,
+    ).toEqual({ metric: 'fcp', value: 1800 });
+    expect(
+      parseGrowth(webVital({ metric: 'cls', value: '300', rating: 'poor' })).rows[0].detail,
+    ).toEqual({ metric: 'cls', rating: 'poor' });
+    expect(
+      parseGrowth(webVital({ metric: 'unknown', value: 'x', rating: 'bad', phone: '0900000000' })).rows[0].detail,
+    ).toEqual({});
+    // Vital fields are only recognized on web_vital, never leak into other kinds.
+    expect(
+      parseGrowth(event('vehicle_view', { metric: 'lcp', value: 100, rating: 'good' })).rows[0].detail,
+    ).toEqual({ position: 2 });
   });
 
   it('bounds batch size, detail counters and event ids', () => {
