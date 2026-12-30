@@ -8,6 +8,9 @@ import { apiErrorMessageVi } from "@/lib/api-error-vi";
 import { loanPrincipalVnd } from "@/lib/commerce";
 import { formatVND, toBigIntOrZero } from "@/lib/formatters";
 import { amortizationScheduleCsv } from "@/lib/financing";
+import {useFeatureFlag} from "@/lib/feature-flags";
+import {useStorefront} from "@/components/storefront/storefront-context";
+import {track} from "@/lib/growth-events";
 import { TcoComparison } from "@/components/finance/TcoComparison";
 import { BatteryBreakEven } from "@/components/finance/BatteryBreakEven";
 import { AffordabilityCheck } from "@/components/finance/AffordabilityCheck";
@@ -52,11 +55,20 @@ const DISCLAIMER_FALLBACK_VI = "Kết quả ước tính chỉ mang tính tham k
 export default function Finance({
   searchParams,
 }: {
-  searchParams?: Promise<{ price?: string }>;
+  searchParams?: Promise<{ price?: string;model?:string;trimId?:string; battery?:string } & Record<string,string|undefined>>;
 }) {
   const sp = searchParams ? use(searchParams) : {};
 
-  const [price, setPrice] = useState(850_000_000);
+  const preview = useFeatureFlag("costPreview");
+  const { vehicles, vehiclesStatus } = useStorefront();
+  const selected = vehicles.find((v) => v.slug === sp.model);
+  const trim = selected?.trims.find((t) => t.id === sp.trimId);
+  const hasBindingParams = Boolean(sp.model || sp.trimId);
+  const bound = preview === true && hasBindingParams;
+  const query = new URLSearchParams(
+    Object.entries(sp).filter((pair): pair is [string, string] => typeof pair[1] === "string"),
+  ).toString();
+  const [priceInput, setPrice] = useState(850_000_000);
   const [downPercent, setDownPercent] = useState(20); // 20% down payment
   const [rate, setRate] = useState(5.0); // Lạc Việt EV promotional 5.0% interest rate
   const [months, setMonths] = useState(96); // 8 years (96 months)
@@ -73,12 +85,17 @@ export default function Finance({
   const simSeqRef = useRef(0);
 
   useEffect(() => {
+    if (bound) return;
     if (sp?.price) {
       const p = Number(sp.price);
       if (!isNaN(p) && p > 0) setPrice(p);
     }
-  }, [sp?.price]);
+  }, [sp?.price, bound]);
 
+  // Bound links use the live public trim price synchronously on first paint;
+  // never show the generic 850M sample while an effect catches up.
+  const boundPrice = bound && trim ? Number(trim.basePriceVnd) : NaN;
+  const price = bound ? (Number.isSafeInteger(boundPrice) && boundPrice > 0 ? boundPrice : NaN) : priceInput;
   const priceText = Number.isSafeInteger(price) && price > 0 ? String(price) : "";
   const principalText = loanPrincipalVnd(priceText, downPercent);
   const principal = toBigIntOrZero(principalText);
@@ -131,6 +148,7 @@ export default function Finance({
       });
       if (controller.signal.aborted || seq !== simSeqRef.current) return;
       setResult(data);
+      track("finance_calculated", { model: sp.model, trimId: sp.trimId });
     } catch (e) {
       if (controller.signal.aborted || seq !== simSeqRef.current) return;
       setError(apiErrorMessageVi(e));
@@ -159,7 +177,7 @@ export default function Finance({
     };
   }, [price, downPercent, rate, months, method, extraMonthly, lumpSum, lumpSumMonth, earlyFeePercent]);
 
-  const preview = useMemo(() => {
+  const schedulePreview = useMemo(() => {
     if (!result) return null;
     return showFullSchedule ? result.schedule : result.schedule.slice(0, 12);
   }, [result, showFullSchedule]);
@@ -193,6 +211,42 @@ export default function Finance({
     window.setTimeout(() => URL.revokeObjectURL(url), 5000);
   }
 
+  if (hasBindingParams && preview === null) {
+    return (
+      <main className="p-12 text-center" role="status">
+        Đang tải công cụ so chi phí…
+      </main>
+    );
+  }
+  if (bound && !trim) {
+    const loading = vehiclesStatus === "loading";
+    const catalogFailed = vehiclesStatus === "error";
+    return (
+      <main className="p-12 text-center text-sm text-slate-700">
+        <p role={catalogFailed ? "alert" : "status"}>
+          {loading
+            ? "Đang tải giá xe…"
+            : catalogFailed
+              ? "Không tải được danh mục xe để xác định giá phiên bản."
+              : "Phiên bản xe không còn phù hợp hoặc đã ngừng bán."}
+        </p>
+        <div className="mt-4 flex flex-wrap items-center justify-center gap-4">
+          {catalogFailed && (
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="inline-flex min-h-11 items-center rounded-full bg-slate-950 px-5 font-semibold text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-2"
+            >
+              Thử lại
+            </button>
+          )}
+          <Link className="font-semibold underline" href="/vehicles">
+            Chọn lại xe
+          </Link>
+        </div>
+      </main>
+    );
+  }
   return (
     <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
       {/* Title */}
@@ -222,6 +276,7 @@ export default function Finance({
                 id="finance-price"
                 step="10000000"
                 value={price}
+                readOnly={!!bound}
                 onChange={(e) => setPrice(Number(e.target.value))}
                 className="w-full rounded-lg border border-slate-300 bg-slate-50 px-4 py-2.5 text-sm text-[#003F87] font-extrabold focus:border-[#003F87] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-1"
               />
@@ -540,7 +595,7 @@ export default function Finance({
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100">
-                        {preview?.map((row) => (
+                        {schedulePreview?.map((row) => (
                           <tr key={row.month} className="hover:bg-slate-50">
                             <td className="py-2 px-3 font-semibold text-slate-700">Tháng {row.month}</td>
                             <td className="py-2 px-3 font-bold text-[#003F87]">{formatVND(row.paymentVnd)}</td>
@@ -611,10 +666,20 @@ export default function Finance({
                     <Link href={`/on-road?price=${priceText}`} className="rounded-xl border border-slate-200 py-3 text-center text-xs font-bold text-[#003F87]">
                       Lăn bánh
                     </Link>
-                    <Link href="/test-drive" className="rounded-xl border border-slate-200 py-3 text-center text-xs font-bold text-[#003F87]">
+                    <Link
+                      href={bound && sp.model ? `/test-drive?model=${encodeURIComponent(sp.model)}` : "/test-drive"}
+                      className="rounded-xl border border-slate-200 py-3 text-center text-xs font-bold text-[#003F87]"
+                    >
                       Lái thử
                     </Link>
-                    <Link href="/configurator" className="rounded-xl bg-[#003F87] py-3 text-center text-xs font-bold text-white hover:bg-[#002D62]">
+                    <Link
+                      href={
+                        bound && sp.model && sp.trimId
+                          ? `/configurator?model=${encodeURIComponent(sp.model)}&trim=${encodeURIComponent(sp.trimId)}`
+                          : "/configurator"
+                      }
+                      className="rounded-xl bg-[#003F87] py-3 text-center text-xs font-bold text-white hover:bg-[#002D62]"
+                    >
                       Đặt cọc
                     </Link>
                   </div>
@@ -644,11 +709,20 @@ export default function Finance({
       </section>
 
       {/* TCO Comparison — EV vs Gasoline */}
-      <section className="mt-12">
-        <TcoComparison
-          evPriceVnd={principal > 0n ? toBigIntOrZero(priceText) : 548_000_000n}
+      <section id="cost" className="mt-12 scroll-mt-24">
+        {bound&&<h2 className="mb-4 font-bold">{selected?.name} · {trim?.name} · {formatVND(trim?.basePriceVnd??0)}</h2>}
+        {preview && sp.battery === "rent" ? (
+          <p className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+            So tổng chi phí chỉ hỗ trợ xe mua pin. Phí thuê pin chưa được tính.
+          </p>
+        ) : !priceText ? (
+          <p className="text-sm text-slate-600">Nhập giá xe hợp lệ.</p>
+        ) : (
+          <TcoComparison key={String(preview) + query} query={query} enhanced={preview === true} model={bound ? sp.model ?? "" : ""} trimId={bound ? sp.trimId ?? "" : ""}
+          evPriceVnd={toBigIntOrZero(priceText)}
           financingInterestVnd={result ? toBigIntOrZero(result.totalInterestVnd) : 0n}
-        />
+          />
+        )}
       </section>
 
       {/* Battery Rental vs Purchase Break-even */}

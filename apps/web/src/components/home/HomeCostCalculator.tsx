@@ -7,6 +7,8 @@ import { EDITORIAL_VEHICLES, FLAGSHIP_SLUGS, isShowroomVehicle } from "@/lib/car
 import { apiFetch } from "@/lib/api";
 import { installmentLabel } from "@/lib/storefront-ui";
 import { formatVND } from "@/lib/formatters";
+import {useFeatureFlag} from "@/lib/feature-flags";
+import {TcoComparison} from "@/components/finance/TcoComparison";
 import { useStorefront } from "@/components/storefront/storefront-context";
 
 const CITY_FEES = [
@@ -93,6 +95,8 @@ export function HomeCostCalculator() {
     };
   }, [loanVnd, years, effectivePrice, priceError]);
 
+  const preview=useFeatureFlag("costPreview");
+  const trim=vehicles.find(v=>v.slug===selectedSlug)?.trims.find(t=>t.basePriceVnd===String(effectivePrice));
   const priceLabel = priceError ? "Đang cập nhật giá" : effectivePrice !== null ? formatVND(effectivePrice) : "Liên hệ";
   const onRoadLabel = priceError ? "Đang cập nhật giá" : onRoadTotal !== null ? formatVND(onRoadTotal) : "Liên hệ";
 
@@ -250,6 +254,7 @@ export function HomeCostCalculator() {
           </div>
         </div>
       </div>
+    {preview&&trim&&effectivePrice&&<details className="mx-auto mt-5 max-w-6xl rounded-2xl bg-white p-5 text-slate-900"><summary className="cursor-pointer font-bold">So tiền điện và xăng · {trim.name}</summary><TcoComparison enhanced quick model={selectedSlug} trimId={trim.id} evPriceVnd={effectivePrice}/></details>}
     </section>
   );
 }
