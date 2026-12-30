@@ -34,6 +34,17 @@ body {
   overflow-x: clip;
 }
 
+/* Mobile PDP sticky CTA: clear the fixed bar from the global footer and anchor jumps. */
+@media (max-width: 1023px) {
+  body:has([data-mobile-sticky-cta]) footer {
+    padding-bottom: calc(6.5rem + env(safe-area-inset-bottom));
+  }
+
+  html:has([data-mobile-sticky-cta]) {
+    scroll-padding-bottom: calc(6.5rem + env(safe-area-inset-bottom));
+  }
+}
+
 .font-display,
 .font-editorial {
   font-family: var(--lv-font-display, 'Plus Jakarta Sans', 'Be Vietnam Pro', -apple-system, BlinkMacSystemFont, sans-serif);

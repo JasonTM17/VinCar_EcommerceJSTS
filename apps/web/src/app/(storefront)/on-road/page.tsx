@@ -75,11 +75,14 @@ function toBigIntOrNull(value: unknown): bigint | null {
 export default function OnRoad({
   searchParams,
 }: {
-  searchParams?: Promise<{ model?: string; price?: string }>;
+  searchParams?: Promise<{ model?: string; trimId?: string; colorId?: string; price?: string }>;
 }) {
   const sp = searchParams ? use(searchParams) : {};
   // Linked from the finance page as /on-road?price=<integer VND string>.
   const priceParam = typeof sp?.price === "string" && /^\d+$/.test(sp.price) && sp.price !== "" ? sp.price : null;
+  const modelParam = typeof sp?.model === "string" && sp.model.trim() !== "" ? sp.model.trim() : null;
+  const trimIdParam = typeof sp?.trimId === "string" && sp.trimId.trim() !== "" ? sp.trimId.trim() : null;
+  const colorIdParam = typeof sp?.colorId === "string" && sp.colorId.trim() !== "" ? sp.colorId.trim() : null;
 
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
   const [vehicle, setVehicle] = useState<Vehicle | null>(null);
@@ -111,9 +114,13 @@ export default function OnRoad({
       .then(async (data) => {
         const list = data.data.filter((v) => isShowroomVehicle(v.slug));
         setVehicles(list);
-        const match = sp?.model ? list.find((v) => v.slug === sp.model) : null;
+        const match = modelParam ? list.find((v) => v.slug === modelParam) : null;
         let initial = match || list.find((v) => v.slug === "lv-sport-gt") || list[0];
         let initTrimId = initial?.trims[0]?.id ?? "";
+        if (match && trimIdParam) {
+          const requestedTrim = initial?.trims.find((t) => t.id === trimIdParam);
+          if (requestedTrim) initTrimId = requestedTrim.id;
+        }
         // ?price= preselects the showroom vehicle/trim whose base price is closest to the given amount.
         if (!match && priceParam !== null) {
           const target = BigInt(priceParam);
@@ -138,7 +145,10 @@ export default function OnRoad({
         if (initial) {
           setVehicle(initial);
           const initTrim = initial.trims.find((t) => t.id === initTrimId) ?? initial.trims[0];
-          const initColorId = initTrim?.colors[0]?.id ?? "";
+          const requestedColor = colorIdParam
+            ? initTrim?.colors.find((c) => c.id === colorIdParam)
+            : null;
+          const initColorId = requestedColor?.id ?? initTrim?.colors[0]?.id ?? "";
           const finalTrimId = initTrim?.id ?? "";
           setTrimId(finalTrimId);
           setColorId(initColorId);
@@ -162,7 +172,7 @@ export default function OnRoad({
         }
       })
       .catch((e) => setError(apiErrorMessageVi(e)));
-  }, [sp?.model, priceParam]);
+  }, [modelParam, trimIdParam, colorIdParam, priceParam]);
 
   const trim = vehicle?.trims.find((t) => t.id === trimId) ?? null;
   const activeColor = trim?.colors.find((c) => c.id === colorId) ?? trim?.colors[0] ?? null;

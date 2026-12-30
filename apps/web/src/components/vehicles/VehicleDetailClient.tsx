@@ -21,7 +21,9 @@ import { ColorStage } from "@/components/vehicles/ColorStage";
 import { FinancingCalculator } from "@/components/vehicles/FinancingCalculator";
 import { PaintStage3D } from "@/components/vehicles/PaintStage3D";
 import { RelatedVehicles } from "@/components/vehicles/RelatedVehicles";
-import {useFeatureFlag} from "@/lib/feature-flags";
+import { useFeatureFlag } from "@/lib/feature-flags";
+import { normalizeReviewAggregate } from "@/lib/seo";
+import { formatRatingVi } from "@/components/reviews/review-utils";
 import {GarageActions} from "@/components/customer/Garage";
 import { SaveVehicleButton } from "@/components/vehicles/SaveVehicleButton";
 import { ReviewsSection } from "@/components/reviews/ReviewsSection";
@@ -32,7 +34,11 @@ import { GROWTH_READY_EVENT, track } from "@/lib/growth-events";
 
 interface VehicleDetailClientProps {
   vehicle: Vehicle;
+  initialReviewAggregate?: { averageRating: number; count: number } | null;
 }
+
+const TRANSPARENCY_LINK_CLASS =
+  "inline-flex min-h-11 items-center rounded-full border border-black/10 bg-white px-4 text-xs font-semibold text-[#111111] transition hover:border-[#D01828] hover:text-[#D01828] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-2";
 
 /** Reads the return source inside Suspense so hydration never misses the query param. */
 function PriceAlertParam({
@@ -67,14 +73,14 @@ function PriceAlertParam({
   return null;
 }
 
-export function VehicleDetailClient({ vehicle }: VehicleDetailClientProps) {
+export function VehicleDetailClient({ vehicle, initialReviewAggregate = null }: VehicleDetailClientProps) {
   const editorial = getEditorialVehicle(vehicle.slug);
   const displayName = getDisplayVehicleName(vehicle.slug, vehicle.name);
   const heroImage = detailHeroImage(vehicle);
   const sketchfabEmbed = getSketchfabEmbed(vehicle.slug);
   const hasInteractiveModel = hasGlbModel(vehicle.slug) || sketchfabEmbed !== null;
 
-  const costPreview=useFeatureFlag("costPreview");
+  const costPreview = useFeatureFlag("costPreview");
   const [selectedTrimId, setSelectedTrimId] = useState(vehicle.trims[0]?.id ?? "");
   const [selectedColorId, setSelectedColorId] = useState(vehicle.trims[0]?.colors[0]?.id ?? "");
   const [specsOpen, setSpecsOpen] = useState(false);
@@ -121,6 +127,19 @@ export function VehicleDetailClient({ vehicle }: VehicleDetailClientProps) {
   });
   const designImage = vehicle.gallery?.[0]?.src || heroImage;
   const eyebrow = editorial?.posterCategoryLabel ?? vehicle.bodyStyle ?? vehicle.category;
+  const configuratorHref = `/configurator?${buildConfiguratorQuery({
+    model: vehicle.slug,
+    trimId: activeTrim?.id ?? "",
+    colorId: activeColor?.id,
+  })}`;
+  const reviewAggregate = normalizeReviewAggregate(initialReviewAggregate);
+  const hasReviewBadge = reviewAggregate !== null;
+  const ratingText = reviewAggregate ? `${formatRatingVi(reviewAggregate.averageRating)}/5` : "";
+  const reviewCountText = reviewAggregate ? reviewAggregate.count.toLocaleString("vi-VN") : "";
+  const onRoadQuery = new URLSearchParams({ model: vehicle.slug });
+  if (activeTrim) onRoadQuery.set("trimId", activeTrim.id);
+  if (activeColor) onRoadQuery.set("colorId", activeColor.id);
+  const onRoadHref = `/on-road?${onRoadQuery.toString()}`;
 
   const apiSpecSections = (vehicle.specGroups ?? []).map((group, index) => ({
     id: `api-${index}`,
@@ -156,6 +175,11 @@ export function VehicleDetailClient({ vehicle }: VehicleDetailClientProps) {
 
   const alertTrim = vehicle.trims.find((trim) => trim.id === alertTrimId) ?? null;
   const alertTrackedTrimId = alertTrim?.id ?? activeTrim?.id;
+  const handleTestDriveClick = () => {
+    if (fromPriceAlert) {
+      track("price_alert_test_drive_click", { model: vehicle.slug, trimId: alertTrackedTrimId });
+    }
+  };
 
   useEffect(() => {
     if (alertTrim && alertTrim.id !== selectedTrimId) setSelectedTrimId(alertTrim.id);
@@ -185,13 +209,13 @@ export function VehicleDetailClient({ vehicle }: VehicleDetailClientProps) {
   };
 
   return (
-    <div className="min-h-screen overflow-x-clip bg-[#FAFAFA] text-[#111111]">
+    <div className="min-h-screen overflow-x-clip bg-[#FAFAFA] pb-[calc(6.5rem+env(safe-area-inset-bottom))] text-[#111111] lg:pb-0">
       <Suspense fallback={null}>
         <PriceAlertParam onFromChange={setFromPriceAlert} onTrimChange={setAlertTrimId} />
       </Suspense>
       <section className="relative bg-[#FAFAFA] px-4 pb-12 pt-24 sm:px-6 lg:px-8 lg:pb-16 lg:pt-28">
         <div className="mx-auto max-w-[1280px]">
-          <Link href="/vehicles" className="-my-1 mb-4 inline-flex min-h-9 items-center gap-2 py-1.5 text-[11px] font-bold uppercase tracking-[0.18em] text-[#666666] hover:text-[#D01828]">
+          <Link href="/vehicles" className="-my-1 mb-4 inline-flex min-h-11 items-center gap-2 py-1.5 text-[11px] font-bold uppercase tracking-[0.18em] text-[#666666] hover:text-[#D01828] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-2">
             <ArrowLeft className="h-3.5 w-3.5" />
             Danh mục
           </Link>
@@ -240,19 +264,32 @@ export function VehicleDetailClient({ vehicle }: VehicleDetailClientProps) {
                 <span className="block font-extrabold">{displayName}</span>
                 <span className="mt-1 block font-light">{activeTrim?.name ?? vehicle.category}</span>
               </h1>
+              {hasReviewBadge ? (
+                <Link
+                  href="#reviews"
+                  className="mt-4 inline-flex min-h-11 items-center gap-2 rounded-full border border-black/10 bg-white px-4 text-xs font-semibold text-[#111111] transition hover:border-[#D01828] hover:text-[#D01828] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-2"
+                >
+                  <span aria-hidden="true" className="text-[#D01828]">★</span>
+                  <span>
+                    {ratingText} · {reviewCountText} đánh giá
+                  </span>
+                </Link>
+              ) : null}
               <p className="mt-5 max-w-md text-[15px] leading-relaxed text-[#666666]">{story.body}</p>
-              <div className="mt-8 flex flex-wrap items-center gap-4">
+              <div className="mt-8 flex flex-wrap items-center gap-3">
+                <Link
+                  href={configuratorHref}
+                  className="inline-flex min-h-12 items-center gap-3 rounded-full bg-[#D01828] px-7 py-3 text-xs font-bold uppercase tracking-[0.14em] text-white shadow-[0_14px_30px_-10px_rgba(208,24,40,0.55)] transition hover:-translate-y-0.5 hover:bg-[#D91122] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-2 motion-reduce:hover:translate-y-0"
+                >
+                  Đặt cọc giữ chỗ
+                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                </Link>
                 <Link
                   href={`/test-drive?model=${vehicle.slug}`}
-                  onClick={() => {
-                    if (fromPriceAlert) {
-                      track("price_alert_test_drive_click", { model: vehicle.slug, trimId: alertTrackedTrimId });
-                    }
-                  }}
-                  className="inline-flex items-center gap-4 rounded-full bg-[#D01828] px-8 py-4 text-xs font-bold uppercase tracking-[0.14em] text-white shadow-[0_14px_30px_-10px_rgba(208,24,40,0.55)] transition hover:-translate-y-0.5 hover:bg-[#D91122]"
+                  onClick={handleTestDriveClick}
+                  className="inline-flex min-h-12 items-center gap-2 rounded-full border border-[#111111]/20 bg-white px-6 py-3 text-xs font-bold uppercase tracking-[0.14em] text-[#111111] transition hover:border-[#D01828] hover:text-[#D01828] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-2"
                 >
                   Đăng ký lái thử
-                  <ArrowRight className="h-4 w-4" />
                 </Link>
                 <SaveVehicleButton slug={vehicle.slug} />
                 {activeTrim && (
@@ -264,27 +301,47 @@ export function VehicleDetailClient({ vehicle }: VehicleDetailClientProps) {
                     selection={{ model: vehicle.slug, trimId: activeTrim.id }}
                   />
                 )}
-                {costPreview&&activeTrim&&<a className="text-sm font-semibold underline" href={`/finance?model=${vehicle.slug}&trimId=${activeTrim.id}#cost`}>So chi phí sở hữu</a>}
-                <Link
-                  href={`/compare?models=${vehicle.slug}`}
-                  className="inline-flex min-h-9 items-center text-xs font-bold uppercase tracking-[0.1em] text-[#111111] underline-offset-4 transition hover:text-[#D01828] hover:underline"
-                >
-                  So sánh xe
-                </Link>
+              </div>
+              <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2">
                 {activeColor ? (
                   <span className="text-xs font-semibold text-[#666666]">
                     Màu đang xem: <strong className="text-[#111111]">{getDisplayColorName(activeColor.name)}</strong>
                   </span>
                 ) : null}
+                <Link
+                  href={`/compare?models=${vehicle.slug}`}
+                  className="inline-flex min-h-11 items-center text-xs font-bold uppercase tracking-[0.1em] text-[#111111] underline-offset-4 transition hover:text-[#D01828] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-2"
+                >
+                  So sánh xe
+                </Link>
                 {hasInteractiveModel ? (
                   <a
                     href="#configurator"
-                    className="inline-flex min-h-9 items-center text-xs font-bold uppercase tracking-[0.1em] text-[#D01828] underline-offset-4 transition hover:underline"
+                    className="inline-flex min-h-11 items-center text-xs font-bold uppercase tracking-[0.1em] text-[#D01828] underline-offset-4 transition hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-2"
                   >
                     {sketchfabEmbed ? "Xem mô hình 3D Sketchfab" : "Xem mô hình 3D theo màu"}
                   </a>
                 ) : null}
               </div>
+              <nav aria-label="Chi phí và mua xe" className="mt-5 flex flex-wrap gap-2">
+                <Link href={onRoadHref} className={TRANSPARENCY_LINK_CLASS}>
+                  Chi phí lăn bánh
+                </Link>
+                {costPreview === true && activeTrim ? (
+                  <Link
+                    href={`/finance?model=${encodeURIComponent(vehicle.slug)}&trimId=${encodeURIComponent(activeTrim.id)}#cost`}
+                    className={TRANSPARENCY_LINK_CLASS}
+                  >
+                    Trả góp &amp; chi phí sở hữu
+                  </Link>
+                ) : null}
+                <Link href="/trade-in" className={TRANSPARENCY_LINK_CLASS}>
+                  Thu cũ đổi mới
+                </Link>
+                <Link href="/dealers" className={TRANSPARENCY_LINK_CLASS}>
+                  Đại lý &amp; showroom
+                </Link>
+              </nav>
             </div>
           </div>
 
@@ -444,12 +501,8 @@ export function VehicleDetailClient({ vehicle }: VehicleDetailClientProps) {
                   <p className="mt-1 text-3xl font-extrabold tabular-nums sm:text-4xl">{formatVND(totalPrice.toString())}</p>
                 </div>
                 <Link
-                  href={`/configurator?${buildConfiguratorQuery({
-                    model: vehicle.slug,
-                    trimId: activeTrim?.id ?? "",
-                    colorId: activeColor?.id,
-                  })}`}
-                  className="inline-flex items-center gap-4 rounded-full bg-[#D01828] px-8 py-4 text-xs font-bold uppercase tracking-[0.14em] text-white shadow-[0_14px_30px_-10px_rgba(208,24,40,0.48)] hover:bg-[#D91122]"
+                  href={configuratorHref}
+                  className="inline-flex min-h-12 items-center gap-4 rounded-full bg-[#D01828] px-8 py-4 text-xs font-bold uppercase tracking-[0.14em] text-white shadow-[0_14px_30px_-10px_rgba(208,24,40,0.48)] hover:bg-[#D91122] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-2"
                 >
                   Đặt cọc giữ chỗ
                   <ArrowRight className="h-4 w-4" />
@@ -518,9 +571,43 @@ export function VehicleDetailClient({ vehicle }: VehicleDetailClientProps) {
           )}
         </div>
       </section>
-      <ReviewsSection key={vehicle.id} modelId={vehicle.id} vehicleSlug={vehicle.slug} />
+      <div className="[&>section]:scroll-mt-24">
+        <ReviewsSection key={vehicle.id} modelId={vehicle.id} vehicleSlug={vehicle.slug} />
+      </div>
       <RelatedVehicles slug={vehicle.slug} />
       <VehicleAiPanel name={displayName} slug={vehicle.slug} />
+
+      <div
+        role="region"
+        aria-label="Thao tác nhanh đặt cọc và lái thử"
+        data-mobile-sticky-cta="true"
+        className="fixed inset-x-0 bottom-0 z-30 border-t border-black/10 bg-white/95 shadow-[0_-12px_30px_-18px_rgba(0,0,0,0.35)] backdrop-blur lg:hidden"
+      >
+        <div className="mx-auto max-w-[1280px] pb-[calc(0.5rem+env(safe-area-inset-bottom))] pl-3 pr-[5.25rem] pt-2 sm:pl-4">
+          <p className="mb-1.5 truncate text-[11px] font-semibold text-[#666666]">
+            {activeTrim?.name ?? vehicle.category} ·{" "}
+            <span className="tabular-nums text-[#111111]">{formatVND(totalPrice.toString())}</span>
+          </p>
+          <div className="grid grid-cols-2 gap-2">
+            <Link
+              href={configuratorHref}
+              aria-label="Đặt cọc giữ chỗ"
+              className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-full bg-[#D01828] px-3 text-xs font-bold uppercase tracking-[0.08em] text-white transition hover:bg-[#D91122] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-2"
+            >
+              Đặt cọc
+              <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+            </Link>
+            <Link
+              href={`/test-drive?model=${vehicle.slug}`}
+              onClick={handleTestDriveClick}
+              aria-label="Đăng ký lái thử"
+              className="inline-flex min-h-11 items-center justify-center rounded-full border border-[#111111]/20 bg-white px-3 text-xs font-bold uppercase tracking-[0.08em] text-[#111111] transition hover:border-[#D01828] hover:text-[#D01828] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-2"
+            >
+              Lái thử
+            </Link>
+          </div>
+        </div>
+      </div>
     </div>
   );
 }
