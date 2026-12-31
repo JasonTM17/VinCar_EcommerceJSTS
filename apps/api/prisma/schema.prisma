@@ -136,6 +136,8 @@ model VehicleReview {
   @@unique([userId, vehicleModelId])
   @@index([vehicleModelId, status, createdAt])
   @@index([userId, createdAt])
+  @@index([status, createdAt])
+  @@index([createdAt])
 }
 
 model VehicleTrim {
@@ -705,6 +707,7 @@ model AuditLog {
   @@index([resource, resourceId])
   /// Admin audit-log reads order globally by createdAt with no filter.
   @@index([createdAt])
+  @@index([action, createdAt])
 }
 
 /// A promotion is eligible for a set of vehicle models and may exclude specific
@@ -853,6 +856,7 @@ model MarketingEvent {
   /// Cross-campaign type aggregates (marketing overview) have no campaignId prefix.
   @@index([type, createdAt])
   @@index([orderId, type])
+  @@index([createdAt])
 }
 
 model NewsletterSubscriber {

@@ -15,7 +15,7 @@ import {
   REVIEW_SUMMARY_MAX_MODELS,
   REVIEW_TITLE_MAX_LENGTH,
 } from './reviews.constants';
-import { ReviewsService } from './reviews.service';
+import { PSYCHOLOGY_REPORT_CACHE_TTL_MS, ReviewsService } from './reviews.service';
 
 const CUSTOMER = { sub: 'customer-1', email: 'customer@example.vn', role: 'CUSTOMER' };
 const OTHER_CUSTOMER = 'customer-2';
@@ -1224,12 +1224,42 @@ describe('ReviewsService admin replies', () => {
 });
 
 describe('ReviewsService customer psychology report', () => {
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
   function psychologyRow(rating: number, body: string, overrides: Record<string, unknown> = {}) {
     return {
       rating,
       body,
       createdAt: NOW,
       vehicleModel: { id: MODEL_ID, name: 'LV-5 SUV', slug: 'lv-5-suv', category: 'SUV' },
+      ...overrides,
+    };
+  }
+
+  function seedPsychologyRows(prisma: ReturnType<typeof makeService>['prisma']) {
+    const findMany = prisma.vehicleReview.findMany as unknown as jest.Mock;
+    findMany.mockResolvedValue([
+      psychologyRow(5, 'Pin đi hơn 400 km, gia đình tôi rất hài lòng vì không gian rộng và an toàn.'),
+      psychologyRow(2, 'Giá hơi cao, dịch vụ đại lý chậm và thủ tục giao xe mất gần hai tuần.'),
+    ]);
+    return findMany;
+  }
+
+  function repliedAdminRow(overrides: Record<string, unknown> = {}) {
+    return {
+      id: REVIEW_ID,
+      rating: 5,
+      title: 'Xe rất êm',
+      body: 'Sau hai tháng sử dụng, xe vận hành ổn định.',
+      status: 'PUBLISHED',
+      adminReply: 'Cảm ơn anh.',
+      adminRepliedAt: NOW,
+      createdAt: NOW,
+      updatedAt: NOW,
+      user: { id: CUSTOMER.sub, name: 'Nguyễn Văn An', email: 'an@example.vn' },
+      vehicleModel: { id: MODEL_ID, name: 'LV5 SUV' },
       ...overrides,
     };
   }
@@ -1265,5 +1295,191 @@ describe('ReviewsService customer psychology report', () => {
     expect(model.aspects.map((aspect) => aspect.key)).toEqual(expect.arrayContaining(['family', 'price']));
     // Reviewer identity is never part of the report.
     expect(JSON.stringify(report)).not.toContain('@');
+  });
+
+  it('serves repeated calls from cache without re-querying and returns an independent equal copy', async () => {
+    jest.spyOn(Date, 'now').mockReturnValue(1_000);
+    const { service, prisma } = makeService();
+    const findMany = seedPsychologyRows(prisma);
+
+    const first = await service.psychologyReport(ADMIN);
+    const second = await service.psychologyReport(ADMIN);
+
+    expect(findMany).toHaveBeenCalledTimes(1);
+    expect(second).toEqual(first);
+
+    // Callers cannot poison the cached report through mutation.
+    first.totals.reviews = 999;
+    const third = await service.psychologyReport(ADMIN);
+    expect(findMany).toHaveBeenCalledTimes(1);
+    expect(third.totals.reviews).toBe(2);
+  });
+
+  it('re-queries after the cache TTL expires', async () => {
+    const now = jest.spyOn(Date, 'now').mockReturnValue(10_000);
+    const { service, prisma } = makeService();
+    const findMany = seedPsychologyRows(prisma);
+
+    await service.psychologyReport(ADMIN);
+    now.mockReturnValue(10_000 + PSYCHOLOGY_REPORT_CACHE_TTL_MS - 1);
+    await service.psychologyReport(ADMIN);
+    expect(findMany).toHaveBeenCalledTimes(1);
+
+    now.mockReturnValue(10_000 + PSYCHOLOGY_REPORT_CACHE_TTL_MS);
+    await service.psychologyReport(ADMIN);
+    expect(findMany).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps throwing for non-admin callers without reading the populated cache', async () => {
+    const { service, prisma } = makeService();
+    const findMany = seedPsychologyRows(prisma);
+    await service.psychologyReport(ADMIN);
+
+    const error = await captureError(service.psychologyReport({ ...ADMIN, role: 'CUSTOMER' }));
+
+    expect(error).toBeInstanceOf(ForbiddenException);
+    expect((error as Error).message).toBe(REVIEW_ERRORS.forbidden);
+    expect(findMany).toHaveBeenCalledTimes(1);
+    await service.psychologyReport(ADMIN);
+    expect(findMany).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not repopulate stale cache when a mutation commits while a report read is in flight', async () => {
+    const { service, prisma, tx } = makeService();
+    const findMany = seedPsychologyRows(prisma);
+    let resolveRead: ((rows: unknown[]) => void) | undefined;
+    findMany.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveRead = resolve;
+        }),
+    );
+
+    // Start a report read before the mutation; its query is still pending.
+    const staleRead = service.psychologyReport(ADMIN);
+
+    tx.vehicleReview.findUnique.mockResolvedValue({ id: REVIEW_ID, status: 'PUBLISHED', vehicleModelId: MODEL_ID, userId: CUSTOMER.sub });
+    tx.vehicleReview.updateMany.mockResolvedValue({ count: 1 });
+    tx.vehicleReview.findUniqueOrThrow.mockResolvedValue(reviewRow({ status: 'HIDDEN' }));
+    await service.hideForAdmin(ADMIN, REVIEW_ID, 'Lý do hợp lệ');
+
+    // The old query resolves after invalidation: the caller gets its response,
+    // but it must not be written back into the cache.
+    resolveRead!([
+      psychologyRow(5, 'Pin đi hơn 400 km, gia đình tôi rất hài lòng vì không gian rộng và an toàn.'),
+      psychologyRow(2, 'Giá hơi cao, dịch vụ đại lý chậm và thủ tục giao xe mất gần hai tuần.'),
+    ]);
+    await staleRead;
+
+    await service.psychologyReport(ADMIN);
+    expect(findMany).toHaveBeenCalledTimes(2);
+  });
+
+  type MutationCase = {
+    name: string;
+    arrange: (ctx: ReturnType<typeof makeService>) => void;
+    mutate: (service: ReviewsService) => Promise<unknown>;
+  };
+
+  const mutationCases: MutationCase[] = [
+    {
+      name: 'create',
+      arrange: ({ tx }) => arrangeCreateEligible(tx),
+      mutate: (service) => service.create(CUSTOMER.sub, MODEL_ID, createInput),
+    },
+    {
+      name: 'updateOwn',
+      arrange: ({ tx }) => {
+        tx.vehicleReview.findUnique.mockResolvedValue({ id: REVIEW_ID, userId: CUSTOMER.sub, status: 'PUBLISHED', vehicleModelId: MODEL_ID });
+        tx.vehicleReview.updateMany.mockResolvedValue({ count: 1 });
+        tx.vehicleReview.findUniqueOrThrow.mockResolvedValue(reviewRow());
+      },
+      mutate: (service) => service.updateOwn(CUSTOMER.sub, REVIEW_ID, { rating: 4 } as UpdateReviewDto),
+    },
+    {
+      name: 'deleteOwn',
+      arrange: ({ tx }) => {
+        tx.vehicleReview.findUnique.mockResolvedValue({ id: REVIEW_ID, userId: CUSTOMER.sub, status: 'PUBLISHED', vehicleModelId: MODEL_ID });
+        tx.vehicleReview.deleteMany.mockResolvedValue({ count: 1 });
+      },
+      mutate: (service) => service.deleteOwn(CUSTOMER.sub, REVIEW_ID),
+    },
+    {
+      name: 'replyForAdmin',
+      arrange: ({ tx }) => {
+        tx.vehicleReview.findUnique.mockResolvedValue({ id: REVIEW_ID, vehicleModelId: MODEL_ID, adminReply: null });
+        tx.vehicleReview.updateMany.mockResolvedValue({ count: 1 });
+        tx.vehicleReview.findUniqueOrThrow.mockResolvedValue(repliedAdminRow());
+      },
+      mutate: (service) => service.replyForAdmin(ADMIN, REVIEW_ID, 'Cảm ơn anh.'),
+    },
+    {
+      name: 'removeReplyForAdmin',
+      arrange: ({ tx }) => {
+        tx.vehicleReview.findUnique.mockResolvedValue({ id: REVIEW_ID, vehicleModelId: MODEL_ID, adminReply: 'Cảm ơn anh.' });
+        tx.vehicleReview.updateMany.mockResolvedValue({ count: 1 });
+        tx.vehicleReview.findUniqueOrThrow.mockResolvedValue(repliedAdminRow({ adminReply: null, adminRepliedAt: null }));
+      },
+      mutate: (service) => service.removeReplyForAdmin(ADMIN, REVIEW_ID),
+    },
+    {
+      name: 'hideForAdmin',
+      arrange: ({ tx }) => {
+        tx.vehicleReview.findUnique.mockResolvedValue({ id: REVIEW_ID, status: 'PUBLISHED', vehicleModelId: MODEL_ID, userId: CUSTOMER.sub });
+        tx.vehicleReview.updateMany.mockResolvedValue({ count: 1 });
+        tx.vehicleReview.findUniqueOrThrow.mockResolvedValue(reviewRow({ status: 'HIDDEN' }));
+      },
+      mutate: (service) => service.hideForAdmin(ADMIN, REVIEW_ID, 'Lý do hợp lệ'),
+    },
+    {
+      name: 'publishForAdmin',
+      arrange: ({ tx }) => {
+        tx.vehicleReview.findUnique.mockResolvedValue({ id: REVIEW_ID, status: 'HIDDEN', vehicleModelId: MODEL_ID, userId: CUSTOMER.sub });
+        tx.vehicleReview.updateMany.mockResolvedValue({ count: 1 });
+        tx.vehicleReview.findUniqueOrThrow.mockResolvedValue(reviewRow({ status: 'PUBLISHED' }));
+      },
+      mutate: (service) => service.publishForAdmin(ADMIN, REVIEW_ID),
+    },
+  ];
+
+  it.each(mutationCases)('invalidates the cached report after successful $name', async ({ arrange, mutate }) => {
+    const ctx = makeService();
+    const findMany = seedPsychologyRows(ctx.prisma);
+    arrange(ctx);
+
+    await ctx.service.psychologyReport(ADMIN);
+    expect(findMany).toHaveBeenCalledTimes(1);
+
+    await mutate(ctx.service);
+    await ctx.service.psychologyReport(ADMIN);
+    expect(findMany).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not invalidate the cache when a mutation fails', async () => {
+    const { service, prisma, tx } = makeService();
+    const findMany = seedPsychologyRows(prisma);
+    tx.vehicleReview.findUnique.mockResolvedValue({ id: REVIEW_ID, status: 'PUBLISHED', vehicleModelId: MODEL_ID, userId: CUSTOMER.sub });
+    tx.vehicleReview.updateMany.mockResolvedValue({ count: 0 });
+
+    await service.psychologyReport(ADMIN);
+    const error = await captureError(service.hideForAdmin(ADMIN, REVIEW_ID, 'Lý do hợp lệ'));
+    expect(error).toBeInstanceOf(ConflictException);
+
+    await service.psychologyReport(ADMIN);
+    expect(findMany).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not invalidate the cache when a failed create throws before commit', async () => {
+    const { service, prisma, tx } = makeService();
+    const findMany = seedPsychologyRows(prisma);
+    tx.vehicleModel.findUnique.mockResolvedValue({ id: MODEL_ID });
+    tx.vehicleReview.findUnique.mockResolvedValue({ id: 'existing-review' });
+
+    await service.psychologyReport(ADMIN);
+    const error = await captureError(service.create(CUSTOMER.sub, MODEL_ID, createInput));
+    expect(error).toBeInstanceOf(ConflictException);
+
+    await service.psychologyReport(ADMIN);
+    expect(findMany).toHaveBeenCalledTimes(1);
   });
 });

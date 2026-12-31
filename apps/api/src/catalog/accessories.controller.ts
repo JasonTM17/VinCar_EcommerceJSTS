@@ -1,4 +1,5 @@
 import { Controller, Get } from '@nestjs/common';
+import { CachePublic } from '../common/response-cache';
 import { PrismaService } from '../prisma/prisma.service';
 import { serializeAccessoryCatalog } from './accessory-catalog';
 import { TRIM_OPTION_CATEGORY_ACCESSORY } from './trim-option-categories';
@@ -13,6 +14,7 @@ export class AccessoriesController {
    * owned by the existing pricing pipeline.
    */
   @Get()
+  @CachePublic(60)
   async list() {
     const models = await this.prisma.vehicleModel.findMany({
       where: {

@@ -6,12 +6,17 @@ import { serializeVehicle } from './serialize-vehicle';
 describe('CatalogController', () => {
   const findMany = jest.fn();
   const count = jest.fn();
-  const prisma = { vehicleModel: { findMany, count } } as unknown as PrismaService;
+  const reviewGroupBy = jest.fn();
+  const prisma = {
+    vehicleModel: { findMany, count },
+    vehicleReview: { groupBy: reviewGroupBy },
+  } as unknown as PrismaService;
   const controller = new CatalogController(prisma);
 
   beforeEach(() => {
     findMany.mockReset().mockResolvedValue([]);
     count.mockReset().mockResolvedValue(0);
+    reviewGroupBy.mockReset().mockResolvedValue([]);
   });
 
   it.each([
@@ -74,6 +79,71 @@ describe('CatalogController', () => {
     await controller.list(undefined, undefined, '1', '999999');
 
     expect(findMany).toHaveBeenCalledWith(expect.objectContaining({ skip: 0, take: 50 }));
+  });
+
+  it('keeps the response shape and queries unchanged without includeReviewSummary=1', async () => {
+    const response = await controller.list();
+
+    expect(response).toEqual({ data: [], meta: { page: 1, limit: 12, total: 0, pages: 0 } });
+    expect(reviewGroupBy).not.toHaveBeenCalled();
+
+    const nonExact = await controller.list(undefined, undefined, '1', '12', 'true');
+    expect(nonExact).not.toHaveProperty('reviewSummaries');
+    expect(reviewGroupBy).not.toHaveBeenCalled();
+  });
+
+  it('adds review summaries only for the returned page items with the service aggregate shape', async () => {
+    count.mockResolvedValue(8);
+    findMany.mockResolvedValue([{ id: 'model-1', name: 'LV-5', slug: 'lv-5' }, { id: 'model-2', name: 'LV-7', slug: 'lv-7' }]);
+    reviewGroupBy.mockResolvedValue([
+      { vehicleModelId: 'model-1', rating: 5, _count: { _all: 2 } },
+      { vehicleModelId: 'model-1', rating: 4, _count: { _all: 1 } },
+      { vehicleModelId: 'model-3', rating: 5, _count: { _all: 9 } },
+    ]);
+
+    const response = await controller.list('SUV', undefined, '2', '3', '1');
+
+    expect(findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { status: 'PUBLISHED', category: 'SUV' },
+      skip: 3,
+      take: 3,
+    }));
+    expect(reviewGroupBy).toHaveBeenCalledTimes(1);
+    expect(reviewGroupBy).toHaveBeenCalledWith({
+      by: ['vehicleModelId', 'rating'],
+      where: {
+        status: 'PUBLISHED',
+        vehicleModelId: { in: ['model-1', 'model-2'] },
+        vehicleModel: { status: 'PUBLISHED' },
+      },
+      _count: { _all: true },
+    });
+    // model-2 has zero reviews and model-3 is not on the returned page, so both are omitted.
+    expect(response.reviewSummaries).toEqual([
+      {
+        modelId: 'model-1',
+        averageRating: 14 / 3,
+        count: 3,
+        distribution: { 1: 0, 2: 0, 3: 0, 4: 1, 5: 2 },
+      },
+    ]);
+  });
+
+  it('keeps the vehicle list when the review summary query fails', async () => {
+    findMany.mockResolvedValue([{ id: 'model-1', name: 'LV-5', slug: 'lv-5' }]);
+    reviewGroupBy.mockRejectedValue(new Error('review query failed'));
+
+    const response = await controller.list(undefined, undefined, '1', '12', '1');
+
+    expect(response.data).toHaveLength(1);
+    expect(response.reviewSummaries).toEqual([]);
+  });
+
+  it('skips the grouped review query when the page has no returned items', async () => {
+    const response = await controller.list(undefined, undefined, '9007199254740991', '50', '1');
+
+    expect(response.reviewSummaries).toEqual([]);
+    expect(reviewGroupBy).not.toHaveBeenCalled();
   });
 
   it('bounds the related-vehicle candidate pool with a deterministic ordering', async () => {

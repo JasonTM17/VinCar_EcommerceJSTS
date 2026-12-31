@@ -31,6 +31,68 @@ const ROW_LIMIT = 100_000;
 /** Rows per keyset page of the orders CSV export — bounded memory per round-trip, never a cap on the total. */
 const EXPORT_BATCH_SIZE = 10_000;
 
+/**
+ * Short-lived, per-instance in-memory cache for the expensive read-only admin
+ * aggregates. Kept deliberately small so an admin refreshing filters reuses
+ * the warmed aggregate instead of running the whole parallel query fan-out,
+ * while data freshness stays bounded to seconds.
+ */
+export const ANALYTICS_DASHBOARD_CACHE_TTL_MS = 15_000;
+export const ANALYTICS_SERIES_CACHE_TTL_MS = 15_000;
+export const ANALYTICS_JOURNEY_CACHE_TTL_MS = 10_000;
+export const ANALYTICS_EXPERIMENTS_CACHE_TTL_MS = 10_000;
+export const ANALYTICS_CACHE_MAX_ENTRIES = 32;
+
+const JOURNEY_FILTER_PATTERN = /^[-a-z0-9_]{1,64}$/i;
+
+type CacheEntry = { value: unknown; expiresAt: number };
+
+/** Defensive copy so a cached response can never be mutated by a caller. */
+function cloneCachedValue<T>(value: T): T {
+  return structuredClone(value);
+}
+
+/** Same filter validation `journey()` applies, run before any cache lookup. */
+function validateJourneyFilters(query: Record<string, string>) {
+  for (const key of ['source', 'campaign', 'device', 'model', 'end'] as const) {
+    const value = query[key];
+    if (value !== undefined && (typeof value !== 'string' || !JOURNEY_FILTER_PATTERN.test(value))) {
+      throw new BadRequestException();
+    }
+  }
+  if (query.device && !['mobile', 'desktop'].includes(query.device)) throw new BadRequestException();
+}
+
+function journeyCacheKey(days: number, query: Record<string, string>): string {
+  return `journey:${days}:${JSON.stringify([
+    query.source ?? null,
+    query.campaign ? query.campaign.toUpperCase() : null,
+    query.device ?? null,
+    query.model ?? null,
+    query.end ?? null,
+  ])}`;
+}
+
+function experimentsCacheKey(
+  days: number,
+  experiment: string,
+  baselineRate: number | undefined,
+  mdeRelative: number,
+  alpha: number,
+  power: number,
+  end: string | undefined,
+): string {
+  return `experiments:${JSON.stringify([
+    days,
+    experiment,
+    baselineRate === undefined ? null : String(baselineRate),
+    String(mdeRelative),
+    String(alpha),
+    String(power),
+    end ?? null,
+  ])}`;
+}
+
 /** UTC calendar day key ('YYYY-MM-DD') so buckets never drift with the server timezone. */
 function dayKey(date: Date): string {
   return date.toISOString().slice(0, 10);
@@ -42,13 +104,83 @@ type VehicleGroupRow = { modelName: string; modelSlug: string | null; orders: nu
 
 @Injectable()
 export class AnalyticsService {
+  private readonly cache = new Map<string, CacheEntry>();
+
   constructor(private readonly prisma: PrismaService) {}
+
+  private readCache<T>(key: string): T | undefined {
+    const entry = this.cache.get(key);
+    if (!entry) return undefined;
+    if (Date.now() >= entry.expiresAt) {
+      this.cache.delete(key);
+      return undefined;
+    }
+    return entry.value as T;
+  }
+
+  private writeCache<T>(key: string, ttlMs: number, value: T): void {
+    const now = Date.now();
+    // Drop expired entries first, then evict oldest insertion order so the
+    // cache stays strictly bounded even when admins vary filter combinations.
+    for (const [entryKey, entry] of this.cache) {
+      if (entry.expiresAt <= now) this.cache.delete(entryKey);
+    }
+    if (this.cache.has(key)) this.cache.delete(key);
+    while (this.cache.size >= ANALYTICS_CACHE_MAX_ENTRIES) {
+      const oldest = this.cache.keys().next().value as string | undefined;
+      if (oldest === undefined) break;
+      this.cache.delete(oldest);
+    }
+    this.cache.set(key, { value: cloneCachedValue(value), expiresAt: now + ttlMs });
+  }
+
+  /** Caches only successful resolutions; thrown errors never enter the map. */
+  private async cachedLoad<T>(key: string, ttlMs: number, load: () => Promise<T>): Promise<T> {
+    const hit = this.readCache<T>(key);
+    if (hit !== undefined) return cloneCachedValue(hit);
+    const value = await load();
+    this.writeCache(key, ttlMs, value);
+    return cloneCachedValue(value);
+  }
+
+  /**
+   * Like `cachedLoad` but re-runs the fail-closed feature gate on cache hits so
+   * toggling `funnelDashboard` off takes effect immediately, never after the TTL.
+   */
+  private async cachedGatedLoad<T>(
+    key: string,
+    ttlMs: number,
+    load: () => Promise<T>,
+    gate: () => Promise<void>,
+  ): Promise<T> {
+    const hit = this.readCache<T>(key);
+    if (hit !== undefined) {
+      await gate();
+      return cloneCachedValue(hit);
+    }
+    const value = await load();
+    this.writeCache(key, ttlMs, value);
+    return cloneCachedValue(value);
+  }
 
   /**
    * Every figure here is derived from the database with an explicit formula, so the
    * dashboard cannot drift from the underlying orders.
    */
-  journey(days:number,q:Record<string,string>){return journey(this.prisma,days,q)}
+  async journey(days: number, q: Record<string, string>) {
+    // Validation runs before any cache lookup so an invalid filter can never
+    // be served from (or stored in) the cache; the feature gate is re-checked
+    // on hits inside cachedGatedLoad.
+    validateJourneyFilters(q);
+    period(days, q.end);
+    const key = journeyCacheKey(days, q);
+    return this.cachedGatedLoad(
+      key,
+      ANALYTICS_JOURNEY_CACHE_TTL_MS,
+      () => journey(this.prisma, days, q),
+      () => requireGrowth(this.prisma, 'funnelDashboard'),
+    );
+  }
 
   /**
    * Cohort experiment evaluation for an allowlisted A/B test in a bounded
@@ -61,6 +193,33 @@ export class AnalyticsService {
    * at most two rows, so the read stays bounded.
    */
   async experiments(days: number, options: ExperimentRequestOptions = {}) {
+    const experiment = options.experiment ?? 'home_resume';
+    const definition = getExperimentDefinition(experiment);
+    if (!definition) throw new BadRequestException('Unsupported experiment');
+    const mdeRelative = options.mdeRelative ?? DEFAULT_MDE_RELATIVE;
+    const alpha = options.alpha ?? DEFAULT_ALPHA;
+    const power = options.power ?? DEFAULT_POWER;
+    // Validate the Vietnam-day window before reading the cache so invalid
+    // dates always reject instead of hitting a warmed entry.
+    period(days, options.end);
+    const key = experimentsCacheKey(
+      days,
+      experiment,
+      options.baselineRate,
+      mdeRelative,
+      alpha,
+      power,
+      options.end,
+    );
+    return this.cachedGatedLoad(
+      key,
+      ANALYTICS_EXPERIMENTS_CACHE_TTL_MS,
+      () => this.loadExperiments(days, options),
+      () => requireGrowth(this.prisma, 'funnelDashboard'),
+    );
+  }
+
+  private async loadExperiments(days: number, options: ExperimentRequestOptions) {
     const experiment = options.experiment ?? 'home_resume';
     const definition = getExperimentDefinition(experiment);
     if (!definition) throw new BadRequestException('Unsupported experiment');
@@ -140,6 +299,10 @@ export class AnalyticsService {
   }
 
   async dashboard() {
+    return this.cachedLoad('dashboard', ANALYTICS_DASHBOARD_CACHE_TTL_MS, () => this.loadDashboard());
+  }
+
+  private async loadDashboard() {
     const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
     const [orderGroups, paymentGroups, testDriveGroups, dealerGroups, refundGroups, campaignGroups, redemptionGroups, subscriberGroups, commissionTotals, ledgerDirectionGroups, payoutGroups, marketingByType] = await Promise.all([
       this.prisma.order.groupBy({ by: ['status'], _count: { _all: true } }),
@@ -252,6 +415,10 @@ export class AnalyticsService {
    * the additive `truncated` flag when the cap actually hides rows.
    */
   async series(days: number) {
+    return this.cachedLoad(`series:${days}`, ANALYTICS_SERIES_CACHE_TTL_MS, () => this.loadSeries(days));
+  }
+
+  private async loadSeries(days: number) {
     const to = new Date();
     const from = new Date(Date.UTC(to.getUTCFullYear(), to.getUTCMonth(), to.getUTCDate()) - (days - 1) * MS_PER_DAY);
     const window = { createdAt: { gte: from, lte: to } };

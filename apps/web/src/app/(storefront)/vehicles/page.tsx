@@ -17,6 +17,42 @@ export const revalidate = 60;
 
 const SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000").replace(/\/+$/, "");
 
+type ReviewSummaryRow = { modelId?: unknown; averageRating?: unknown; count?: unknown };
+
+/** Validated card badges from summary rows; invalid/missing entries are omitted, never 0 stars. */
+function buildReviewAggregates(rows: unknown): Map<string, VehicleReviewAggregate> {
+  const reviewAggregates = new Map<string, VehicleReviewAggregate>();
+  if (!Array.isArray(rows)) return reviewAggregates;
+  for (const row of rows as ReviewSummaryRow[]) {
+    if (typeof row?.modelId !== "string") continue;
+    const aggregate = normalizeReviewAggregate(row);
+    if (aggregate) reviewAggregates.set(row.modelId, aggregate);
+  }
+  return reviewAggregates;
+}
+
+/**
+ * Legacy/rolling-deploy fallback for APIs that predate the combined
+ * `includeReviewSummary=1` response. Fail-closed: a summary failure leaves
+ * every card without a rating badge, never at 0 stars.
+ */
+async function fetchReviewAggregates(vehicles: Vehicle[]): Promise<Map<string, VehicleReviewAggregate>> {
+  const reviewAggregates = new Map<string, VehicleReviewAggregate>();
+  try {
+    const modelIds = vehicles.map((vehicle) => vehicle.id).filter(Boolean).slice(0, REVIEW_SUMMARY_MAX_MODELS);
+    if (modelIds.length > 0) {
+      const payload = await apiFetch<{ data?: ReviewSummaryRow[] }>(
+        `/vehicles/reviews/summary?modelIds=${modelIds.map((id) => encodeURIComponent(id)).join(",")}`,
+        { next: { revalidate: 60 } },
+      );
+      return buildReviewAggregates(payload?.data);
+    }
+  } catch {
+    reviewAggregates.clear();
+  }
+  return reviewAggregates;
+}
+
 export default async function Vehicles({
   searchParams,
 }: {
@@ -27,43 +63,36 @@ export default async function Vehicles({
   if (sp.q) qs.set("q", sp.q);
   if (sp.category) qs.set("category", sp.category);
   qs.set("limit", "50");
+  qs.set("includeReviewSummary", "1");
 
   let vehicles: Vehicle[] = [];
   // A failed API call must not render as "no cars found" — track it separately.
   let loadError = false;
+  // Present (even empty) means the combined response is authoritative; null = legacy API fallback.
+  let embeddedReviewSummaries: unknown[] | null = null;
 
   try {
-    const data = await apiFetch<{ data: Vehicle[]; meta: { total: number } }>(`/vehicles?${qs}`, {
+    const data = await apiFetch<{
+      data: Vehicle[];
+      meta: { total: number };
+      reviewSummaries?: unknown;
+    }>(`/vehicles?${qs}`, {
       next: { revalidate: 60 },
     });
     vehicles = data.data.filter((v) => isShowroomVehicle(v.slug));
+    if (Array.isArray(data.reviewSummaries)) embeddedReviewSummaries = data.reviewSummaries;
   } catch {
     loadError = true;
   }
 
-  // Batch published-review summaries for the showroom cards. Fail-closed: a
-  // summary failure leaves every card without a rating badge, never at 0 stars.
-  const reviewAggregates = new Map<string, VehicleReviewAggregate>();
-  if (vehicles.length > 0) {
-    try {
-      const modelIds = vehicles.map((vehicle) => vehicle.id).filter(Boolean).slice(0, REVIEW_SUMMARY_MAX_MODELS);
-      if (modelIds.length > 0) {
-        const payload = await apiFetch<{
-          data?: Array<{ modelId?: unknown; averageRating?: unknown; count?: unknown }>;
-        }>(`/vehicles/reviews/summary?modelIds=${modelIds.map((id) => encodeURIComponent(id)).join(",")}`, {
-          next: { revalidate: 60 },
-        });
-        const rows = Array.isArray(payload?.data) ? payload.data : [];
-        for (const row of rows) {
-          if (typeof row?.modelId !== "string") continue;
-          const aggregate = normalizeReviewAggregate(row);
-          if (aggregate) reviewAggregates.set(row.modelId, aggregate);
-        }
-      }
-    } catch {
-      reviewAggregates.clear();
-    }
-  }
+  // Published-review summaries for the showroom cards, from the single combined
+  // response or the legacy batch endpoint during rolling deploys.
+  const reviewAggregates =
+    vehicles.length > 0
+      ? embeddedReviewSummaries !== null
+        ? buildReviewAggregates(embeddedReviewSummaries)
+        : await fetchReviewAggregates(vehicles)
+      : new Map<string, VehicleReviewAggregate>();
 
   const retryParams = new URLSearchParams({ ...(sp.q ? { q: sp.q } : {}), ...(sp.category ? { category: sp.category } : {}) });
   const retryHref = `/vehicles${retryParams.toString() ? `?${retryParams.toString()}` : ""}`;

@@ -1,6 +1,7 @@
 "use client";
 
-import { Suspense, useEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { ArrowLeft, ArrowRight, Check, ChevronLeft, ChevronRight, X } from "lucide-react";
@@ -16,17 +17,14 @@ import { powertrainLabelVi,
   detailStoryPower,
   detailTurntableImage,
 } from "@/lib/storefront-ui";
+import { LazyModuleBoundary } from "@/components/common/LazyModuleBoundary";
 import { VehicleAiPanel } from "@/components/storefront/VehicleAiPanel";
 import { ColorStage } from "@/components/vehicles/ColorStage";
-import { FinancingCalculator } from "@/components/vehicles/FinancingCalculator";
-import { PaintStage3D } from "@/components/vehicles/PaintStage3D";
 import { RelatedVehicles } from "@/components/vehicles/RelatedVehicles";
 import { useFeatureFlag } from "@/lib/feature-flags";
 import { normalizeReviewAggregate } from "@/lib/seo";
 import { formatRatingVi } from "@/components/reviews/review-utils";
-import {GarageActions} from "@/components/customer/Garage";
 import { SaveVehicleButton } from "@/components/vehicles/SaveVehicleButton";
-import { ReviewsSection } from "@/components/reviews/ReviewsSection";
 import { swatchInk } from "@/lib/color-stage";
 import { hasGlbModel } from "@/lib/vehicle-3d";
 import { getSketchfabEmbed } from "@/lib/vehicle-embeds";
@@ -45,6 +43,276 @@ interface VehicleDetailClientProps {
 
 const TRANSPARENCY_LINK_CLASS =
   "inline-flex min-h-11 items-center rounded-full border border-black/10 bg-white px-4 text-xs font-semibold text-[#111111] transition hover:border-[#D01828] hover:text-[#D01828] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-2";
+
+function FinancingCalculatorFallback() {
+  return (
+    <div className="min-h-[360px] w-full overflow-hidden rounded-[24px] border border-slate-200 bg-white shadow-[0_18px_48px_-28px_rgba(15,23,42,0.28)] sm:min-h-[420px]">
+      <div className="border-b border-slate-100 px-4 py-5 sm:px-6">
+        <p className="text-[11px] font-bold tracking-[0.08em] text-[#D01828]">Ước tính tham khảo</p>
+        <h2 className="mt-2 text-xl font-extrabold tracking-[-0.01em] text-slate-950 sm:text-2xl">
+          Tính trả góp
+        </h2>
+      </div>
+      <div className="p-4 sm:p-6">
+        <div aria-busy="true" className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div
+            aria-hidden="true"
+            className="min-h-16 animate-pulse rounded-2xl bg-slate-50 motion-reduce:animate-none"
+          />
+          <div
+            aria-hidden="true"
+            className="min-h-16 animate-pulse rounded-2xl bg-slate-50 motion-reduce:animate-none"
+          />
+          <div
+            aria-hidden="true"
+            className="min-h-12 animate-pulse rounded-xl bg-slate-100 motion-reduce:animate-none"
+          />
+          <div
+            aria-hidden="true"
+            className="min-h-12 animate-pulse rounded-xl bg-slate-100 motion-reduce:animate-none"
+          />
+        </div>
+        <p role="status" className="mt-4 text-xs font-medium text-slate-500">
+          Đang tải công cụ tính trả góp…
+        </p>
+      </div>
+    </div>
+  );
+}
+
+function FinancingCalculatorError({ onRetry }: { onRetry: () => void }) {
+  return (
+    <div className="w-full overflow-hidden rounded-[24px] border border-slate-200 bg-white shadow-[0_18px_48px_-28px_rgba(15,23,42,0.28)]">
+      <div className="border-b border-slate-100 px-4 py-5 sm:px-6">
+        <p className="text-[11px] font-bold tracking-[0.08em] text-[#D01828]">Ước tính tham khảo</p>
+        <h2 className="mt-2 text-xl font-extrabold tracking-[-0.01em] text-slate-950 sm:text-2xl">
+          Tính trả góp
+        </h2>
+      </div>
+      <div className="p-4 sm:p-6">
+        <div role="alert" className="text-sm leading-relaxed text-[#666666]">
+          <p className="font-semibold text-[#111111]">Không tải được công cụ tính trả góp.</p>
+          <p className="mt-1 text-xs">
+            Bạn vẫn có thể xem giá niêm yết và thử lại công cụ tính khoản vay.
+          </p>
+        </div>
+        <button
+          type="button"
+          aria-label="Thử lại tải công cụ tính trả góp"
+          onClick={onRetry}
+          className="mt-4 inline-flex min-h-11 items-center rounded-full border border-[#111111] px-5 text-xs font-bold uppercase tracking-[0.08em] transition hover:bg-[#111111] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-2"
+        >
+          Thử lại
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function ReviewsSectionFrame({ children }: { children: ReactNode }) {
+  return (
+    <section
+      id="reviews"
+      className="scroll-mt-24 border-t border-black/[0.04] bg-[#F2F2F2] px-4 py-20 sm:px-6 lg:px-8 lg:py-24"
+    >
+      <div className="mx-auto max-w-[1280px]">
+        <div className="relative mb-12 pt-8">
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute -left-2 -top-4 z-0 select-none text-[88px] font-extrabold leading-[0.88] tracking-[-0.04em] text-[#E2E2E2] sm:text-[120px]"
+          >
+            04
+          </span>
+          <div className="relative z-10 pl-4 sm:pl-8">
+            <p className="mb-3 text-[11px] font-bold tracking-[0.08em] text-[#D01828]">Đánh giá</p>
+            <h2 className="text-2xl leading-[1.15] tracking-[-0.015em] text-[#111111] sm:text-3xl lg:text-[36px]">
+              <span className="font-extrabold">Từ khách </span>
+              <span className="font-light">đã mua xe</span>
+            </h2>
+          </div>
+        </div>
+        {children}
+      </div>
+    </section>
+  );
+}
+
+function ReviewsSectionFallback() {
+  return (
+    <ReviewsSectionFrame>
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:gap-8">
+        <div
+          aria-busy="true"
+          className="min-h-[200px] rounded-[24px] bg-white p-5 shadow-[0_18px_48px_-22px_rgba(0,0,0,0.08)] sm:p-6 lg:col-span-4"
+        >
+          <div
+            aria-hidden="true"
+            className="h-10 w-24 animate-pulse rounded-xl bg-black/[0.07] motion-reduce:animate-none"
+          />
+          <div
+            aria-hidden="true"
+            className="mt-4 h-4 w-32 animate-pulse rounded-full bg-black/[0.07] motion-reduce:animate-none"
+          />
+          <div aria-hidden="true" className="mt-6 space-y-2">
+            <div className="h-3 rounded-full bg-black/[0.06]" />
+            <div className="h-3 rounded-full bg-black/[0.06]" />
+          </div>
+        </div>
+        <div
+          aria-busy="true"
+          className="min-h-[160px] rounded-[24px] bg-white p-5 shadow-[0_18px_48px_-22px_rgba(0,0,0,0.08)] sm:p-6 lg:col-span-8"
+        >
+          <div
+            aria-hidden="true"
+            className="h-4 w-40 animate-pulse rounded-full bg-black/[0.07] motion-reduce:animate-none"
+          />
+          <div aria-hidden="true" className="mt-5 space-y-3">
+            <div className="h-3 w-11/12 rounded-full bg-black/[0.06]" />
+            <div className="h-3 w-4/5 rounded-full bg-black/[0.06]" />
+            <div className="h-3 w-2/3 rounded-full bg-black/[0.06]" />
+          </div>
+        </div>
+      </div>
+      <p role="status" className="mt-4 text-xs font-medium text-slate-500">
+        Đang tải đánh giá…
+      </p>
+    </ReviewsSectionFrame>
+  );
+}
+
+function ReviewsSectionError({ onRetry }: { onRetry: () => void }) {
+  return (
+    <ReviewsSectionFrame>
+      <div className="rounded-[24px] bg-white p-5 shadow-[0_18px_48px_-22px_rgba(0,0,0,0.08)] sm:p-6">
+        <div role="alert" className="text-sm leading-relaxed text-[#666666]">
+          <p className="font-semibold text-[#111111]">Không tải được đánh giá.</p>
+          <p className="mt-1 text-xs">
+            Bạn vẫn có thể xem thông tin xe và thử lại phần đánh giá.
+          </p>
+        </div>
+        <button
+          type="button"
+          aria-label="Thử lại tải đánh giá"
+          onClick={onRetry}
+          className="mt-4 inline-flex min-h-11 items-center rounded-full border border-[#111111] px-5 text-xs font-bold uppercase tracking-[0.08em] transition hover:bg-[#111111] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D01828] focus-visible:ring-offset-2"
+        >
+          Thử lại
+        </button>
+      </div>
+    </ReviewsSectionFrame>
+  );
+}
+
+function StageSkeleton() {
+  return (
+    <div className="relative min-h-[clamp(300px,48dvh,480px)] w-full max-w-[560px] overflow-hidden rounded-[20px] bg-gradient-to-b from-[#171920] via-[#111216] to-[#09090B]">
+      <div aria-busy="true" className="absolute inset-0 flex items-center justify-center p-6">
+        <span
+          aria-hidden="true"
+          className="h-7 w-7 animate-spin rounded-full border-2 border-white/15 border-t-sky-300 motion-reduce:animate-none"
+        />
+      </div>
+      <p
+        role="status"
+        className="absolute inset-x-0 bottom-4 px-6 text-center text-[11px] font-medium text-[#C9C5BD]"
+      >
+        Đang tải mô hình 3D…
+      </p>
+    </div>
+  );
+}
+
+function StageError({
+  posterImage,
+  alt,
+  onRetry,
+}: {
+  posterImage: string;
+  alt: string;
+  onRetry: () => void;
+}) {
+  return (
+    <div className="relative min-h-[clamp(300px,48dvh,480px)] w-full max-w-[560px] overflow-hidden rounded-[20px] bg-gradient-to-b from-[#171920] via-[#111216] to-[#09090B]">
+      <img
+        src={posterImage}
+        alt={alt}
+        loading="lazy"
+        decoding="async"
+        className="absolute inset-0 h-full w-full object-contain p-4 opacity-60 sm:p-6"
+      />
+      <div className="absolute inset-0 z-10 flex items-center justify-center p-4">
+        <div className="w-full max-w-sm rounded-2xl border border-white/15 bg-[#0B0B0C]/90 p-4 text-center shadow-lg backdrop-blur-md">
+          <p role="alert" className="text-sm font-medium text-[#F5F3EE]">
+            Không tải được trình xem 3D.
+          </p>
+          <p className="mt-1 text-xs leading-relaxed text-[#C9C5BD]">
+            Ảnh xem trước vẫn hiển thị. Thử lại để mở mô hình tương tác.
+          </p>
+          <button
+            type="button"
+            aria-label="Thử lại tải trình xem 3D"
+            onClick={onRetry}
+            className="mt-3 inline-flex min-h-11 items-center justify-center rounded-full border border-white/25 px-5 text-xs font-semibold text-[#F5F3EE] transition hover:border-white/50 hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D01828] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0B0B0C]"
+          >
+            Thử lại
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function GarageActionsError({ onRetry }: { onRetry: () => void }) {
+  return (
+    <span className="inline-flex flex-wrap items-center gap-2 text-xs font-semibold text-[#666666]">
+      <span role="alert">Không tải được thao tác gara.</span>
+      <button
+        type="button"
+        aria-label="Thử lại tải thao tác gara"
+        onClick={onRetry}
+        className="inline-flex min-h-11 items-center rounded-full border border-black/15 px-3 text-[11px] font-bold uppercase tracking-[0.08em] text-[#111111] transition hover:border-[#D01828] hover:text-[#D01828] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-2"
+      >
+        Thử lại
+      </button>
+    </span>
+  );
+}
+
+const FinancingCalculator = dynamic(
+  () => import("@/components/vehicles/FinancingCalculator").then((mod) => mod.FinancingCalculator),
+  { ssr: false, loading: () => <FinancingCalculatorFallback /> },
+);
+
+const PaintStage3D = dynamic(
+  () => import("@/components/vehicles/PaintStage3D").then((mod) => mod.PaintStage3D),
+  { ssr: true },
+);
+
+const subscribeToClient = () => () => {};
+
+// next/dynamic's `loading` option wraps ssr:true in a server Suspense boundary
+// and streams the skeleton into the configurator instead of the inline stage
+// markup. Hydrate with the server tree, then add the client-only Suspense
+// boundary so client navigation shows StageSkeleton while the chunk loads.
+function StageSuspenseBoundary({ children }: { children: ReactNode }) {
+  const hydrated = useSyncExternalStore(
+    subscribeToClient,
+    () => true,
+    () => false,
+  );
+  if (!hydrated) return <>{children}</>;
+  return <Suspense fallback={<StageSkeleton />}>{children}</Suspense>;
+}
+
+const ReviewsSection = dynamic(
+  () => import("@/components/reviews/ReviewsSection").then((mod) => mod.ReviewsSection),
+  { ssr: false, loading: () => <ReviewsSectionFallback /> },
+);
+
+const GarageActions = dynamic(
+  () => import("@/components/customer/Garage").then((mod) => mod.GarageActions),
+  { ssr: false, loading: () => null },
+);
 
 /** Reads the return source inside Suspense so hydration never misses the query param. */
 function PriceAlertParam({
@@ -331,13 +599,15 @@ export function VehicleDetailClient({ vehicle, initialReviewAggregate = null }: 
                 </Link>
                 <SaveVehicleButton slug={vehicle.slug} />
                 {activeTrim && (
-                  <GarageActions
-                    key={activeTrim.id}
-                    detail
-                    returnTo={`/vehicles/${vehicle.slug}`}
-                    title={vehicle.name + " · " + activeTrim.name}
-                    selection={{ model: vehicle.slug, trimId: activeTrim.id }}
-                  />
+                  <LazyModuleBoundary fallback={(retry) => <GarageActionsError onRetry={retry} />}>
+                    <GarageActions
+                      key={activeTrim.id}
+                      detail
+                      returnTo={`/vehicles/${vehicle.slug}`}
+                      title={vehicle.name + " · " + activeTrim.name}
+                      selection={{ model: vehicle.slug, trimId: activeTrim.id }}
+                    />
+                  </LazyModuleBoundary>
                 )}
               </div>
               <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2">
@@ -458,14 +728,22 @@ export function VehicleDetailClient({ vehicle, initialReviewAggregate = null }: 
           <div className="grid grid-cols-1 items-center gap-10 lg:grid-cols-12 lg:gap-12">
             <div className="lg:col-span-6">
               <div className="flex min-h-[340px] flex-col items-center justify-center rounded-[24px] bg-white p-6 shadow-[0_18px_48px_-22px_rgba(0,0,0,0.08)] sm:min-h-[420px] sm:p-10">
-                <PaintStage3D
-                  slug={vehicle.slug}
-                  accentHex={activeColor?.hex}
-                  colorName={activeColor ? getDisplayColorName(activeColor.name) : null}
-                  posterImage={cutout}
-                  className="w-full max-w-[560px]"
-                  imageClassName="h-auto w-full object-contain drop-shadow-[0_14px_20px_rgba(0,0,0,0.12)]"
-                />
+                <LazyModuleBoundary
+                  fallback={(retry) => (
+                    <StageError posterImage={cutout} alt={cutoutAlt} onRetry={retry} />
+                  )}
+                >
+                  <StageSuspenseBoundary>
+                    <PaintStage3D
+                      slug={vehicle.slug}
+                      accentHex={activeColor?.hex}
+                      colorName={activeColor ? getDisplayColorName(activeColor.name) : null}
+                      posterImage={cutout}
+                      className="w-full max-w-[560px]"
+                      imageClassName="h-auto w-full object-contain drop-shadow-[0_14px_20px_rgba(0,0,0,0.12)]"
+                    />
+                  </StageSuspenseBoundary>
+                </LazyModuleBoundary>
                 <div className="mt-6 flex w-full flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-black/[0.06] pt-4 text-xs">
                   <span className="font-semibold uppercase tracking-[0.12em] text-[#666666]">Màu đang chọn</span>
                   <span className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1">
@@ -553,7 +831,9 @@ export function VehicleDetailClient({ vehicle, initialReviewAggregate = null }: 
 
       <section className="border-t border-black/[0.04] bg-white px-4 py-16 sm:px-6 lg:px-8 lg:py-20">
         <div className="mx-auto max-w-[1280px]">
-          <FinancingCalculator priceVnd={totalPrice.toString()} accent="red" />
+          <LazyModuleBoundary fallback={(retry) => <FinancingCalculatorError onRetry={retry} />}>
+            <FinancingCalculator priceVnd={totalPrice.toString()} accent="red" />
+          </LazyModuleBoundary>
         </div>
       </section>
 
@@ -609,9 +889,14 @@ export function VehicleDetailClient({ vehicle, initialReviewAggregate = null }: 
           )}
         </div>
       </section>
-      <div className="[&>section]:scroll-mt-24">
-        <ReviewsSection key={vehicle.id} modelId={vehicle.id} vehicleSlug={vehicle.slug} />
-      </div>
+      <LazyModuleBoundary
+        key={vehicle.id}
+        fallback={(retry) => <ReviewsSectionError onRetry={retry} />}
+      >
+        <div className="[&>section]:scroll-mt-24">
+          <ReviewsSection key={vehicle.id} modelId={vehicle.id} vehicleSlug={vehicle.slug} />
+        </div>
+      </LazyModuleBoundary>
       <RelatedVehicles slug={vehicle.slug} />
       <VehicleAiPanel name={displayName} slug={vehicle.slug} />
 

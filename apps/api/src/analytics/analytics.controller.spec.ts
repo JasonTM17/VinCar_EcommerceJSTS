@@ -1,6 +1,10 @@
-import { BadRequestException, ForbiddenException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, RequestMethod } from '@nestjs/common';
+import { GUARDS_METADATA, HEADERS_METADATA, METHOD_METADATA } from '@nestjs/common/constants';
 
-import { AnalyticsController, parseExperimentQuery } from './analytics.controller';
+import { AuthGuard } from '../auth/auth.guard';
+import { ROLES_KEY } from '../auth/roles.decorator';
+import { RolesGuard } from '../auth/roles.guard';
+import { ANALYTICS_CACHE_CONTROL, AnalyticsController, parseExperimentQuery } from './analytics.controller';
 
 import { AnalyticsService } from './analytics.service';
 
@@ -214,5 +218,32 @@ describe('AnalyticsController', () => {
     expect(result).toEqual({});
     expect(experiments).toHaveBeenCalledTimes(1);
     expect(() => parseExperimentQuery({ experiment: 'home_resume' })).not.toThrow();
+  });
+
+  it('keeps every admin analytics route ADMIN-gated and marks only the JSON reports private-cacheable', () => {
+    expect(Reflect.getMetadata(GUARDS_METADATA, AnalyticsController)).toEqual(
+      expect.arrayContaining([AuthGuard, RolesGuard]),
+    );
+    expect(Reflect.getMetadata(ROLES_KEY, AnalyticsController)).toEqual(['ADMIN']);
+    expect(ANALYTICS_CACHE_CONTROL).toBe('private, no-store');
+
+    for (const handler of [
+      AnalyticsController.prototype.dashboard,
+      AnalyticsController.prototype.series,
+      AnalyticsController.prototype.journey,
+      AnalyticsController.prototype.experiments,
+    ]) {
+      expect(Reflect.getMetadata(METHOD_METADATA, handler)).toBe(RequestMethod.GET);
+      expect(Reflect.getMetadata(HEADERS_METADATA, handler)).toEqual(
+        expect.arrayContaining([expect.objectContaining({ name: 'Cache-Control', value: ANALYTICS_CACHE_CONTROL })]),
+      );
+    }
+
+    // The CSV export keeps its attachment headers and must not be cached as JSON analytics.
+    const exportHeaders = (Reflect.getMetadata(HEADERS_METADATA, AnalyticsController.prototype.exportOrders) ?? []) as Array<{
+      name: string;
+      value: string;
+    }>;
+    expect(exportHeaders.some((header) => header.name === 'Cache-Control')).toBe(false);
   });
 });

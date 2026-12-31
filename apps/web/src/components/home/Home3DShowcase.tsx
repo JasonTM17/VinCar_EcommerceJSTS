@@ -1,10 +1,11 @@
 "use client";
 
 import {track} from "@/lib/growth-events";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { ArrowUpRight, Box, Calendar, Palette } from "lucide-react";
-import { PaintStage3D } from "@/components/vehicles/PaintStage3D";
+import { LazyModuleBoundary } from "@/components/common/LazyModuleBoundary";
 import { FLAGSHIP_SLUGS, getEditorialVehicle } from "@/lib/car-assets";
 import { DEFAULT_PAINT, hasGlbModel } from "@/lib/vehicle-3d";
 import { getSketchfabEmbed, hasSketchfabEmbed } from "@/lib/vehicle-embeds";
@@ -51,7 +52,86 @@ const SHOWCASE_COLORS: Record<string, ShowcaseColor[]> = {
   ],
 };
 
+function ShowcaseStageFallback({ posterImage, alt = "" }: { posterImage?: string; alt?: string }) {
+  return (
+    <div className="relative min-h-[clamp(300px,48dvh,480px)] min-h-[380px] w-full overflow-hidden rounded-[20px] bg-gradient-to-b from-[#171920] via-[#111216] to-[#09090B] sm:min-h-[480px]">
+      <div aria-busy="true" className="absolute inset-0 flex items-center justify-center p-4 sm:p-6">
+        {posterImage ? (
+          <img
+            src={posterImage}
+            alt={alt}
+            loading="lazy"
+            decoding="async"
+            className="h-auto max-h-full w-full object-contain opacity-85"
+          />
+        ) : (
+          <div
+            aria-hidden="true"
+            className="h-32 w-3/4 max-w-[420px] animate-pulse rounded-2xl bg-white/[0.06] motion-reduce:animate-none"
+          />
+        )}
+      </div>
+      <div role="status" className="pointer-events-none absolute inset-x-0 bottom-4 flex justify-center px-4">
+        <span className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-[#0B0B0C]/80 px-3 py-1.5 text-[11px] font-medium text-[#F5F3EE] shadow-sm backdrop-blur-md">
+          <span
+            aria-hidden="true"
+            className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-white/20 border-t-sky-300 motion-reduce:animate-none"
+          />
+          Đang tải mô hình 3D…
+        </span>
+      </div>
+    </div>
+  );
+}
+
+function ShowcaseStageError({
+  posterImage,
+  alt,
+  onRetry,
+}: {
+  posterImage: string;
+  alt: string;
+  onRetry: () => void;
+}) {
+  return (
+    <div className="relative min-h-[clamp(300px,48dvh,480px)] min-h-[380px] w-full overflow-hidden rounded-[20px] bg-gradient-to-b from-[#171920] via-[#111216] to-[#09090B] sm:min-h-[480px]">
+      <img
+        src={posterImage}
+        alt={alt}
+        loading="lazy"
+        decoding="async"
+        className="absolute inset-0 h-full w-full object-contain p-4 opacity-60 sm:p-6"
+      />
+      <div className="absolute inset-0 z-10 flex items-center justify-center p-4 sm:p-6">
+        <div className="w-full max-w-sm rounded-2xl border border-white/15 bg-[#0B0B0C]/90 p-4 text-center shadow-lg backdrop-blur-md">
+          <p role="alert" className="text-sm font-medium text-[#F5F3EE]">
+            Không tải được trình xem 3D.
+          </p>
+          <p className="mt-1 text-xs leading-relaxed text-[#C9C5BD]">
+            Ảnh xem trước vẫn hiển thị. Thử lại để mở mô hình tương tác.
+          </p>
+          <button
+            type="button"
+            aria-label="Thử lại tải trình xem 3D"
+            onClick={onRetry}
+            className="mt-3 inline-flex min-h-11 items-center justify-center rounded-full border border-white/25 px-5 text-xs font-semibold text-[#F5F3EE] transition hover:border-white/50 hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-300 focus-visible:ring-offset-2 focus-visible:ring-offset-[#0B0B0C]"
+          >
+            Thử lại
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+const PaintStage3D = dynamic(
+  () => import("@/components/vehicles/PaintStage3D").then((mod) => mod.PaintStage3D),
+  { ssr: false, loading: () => <ShowcaseStageFallback /> },
+);
+
 export function Home3DShowcase() {
+  const stageRef = useRef<HTMLDivElement>(null);
+  const [stageRequested, setStageRequested] = useState(false);
   const capableSlugs = useMemo(
     () => FLAGSHIP_SLUGS.filter((slug) => hasGlbModel(slug) || hasSketchfabEmbed(slug)),
     [],
@@ -65,7 +145,27 @@ export function Home3DShowcase() {
   const displayName = editorial?.displayName ?? activeSlug;
   const categoryLabel = editorial?.posterCategoryLabel ?? "";
   const posterImage = editorial?.heroTransparent ?? `/assets/cars/hero-transparent/${activeSlug}.webp`;
+  const posterAlt = `${displayName} — ảnh xem trước mô hình 3D`;
   const activeEmbed = getSketchfabEmbed(activeSlug);
+
+  useEffect(() => {
+    const host = stageRef.current;
+    if (!host) return;
+    if (!("IntersectionObserver" in window)) {
+      setStageRequested(true);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (!entries.some((entry) => entry.isIntersecting)) return;
+        observer.disconnect();
+        setStageRequested(true);
+      },
+      { rootMargin: "320px 0px" },
+    );
+    observer.observe(host);
+    return () => observer.disconnect();
+  }, []);
 
   const selectSlug = (slug: string) => {
     setActiveSlug(slug);
@@ -142,16 +242,27 @@ export function Home3DShowcase() {
         {/* 3D stage + info panel */}
         <div className="grid grid-cols-1 items-center gap-8 lg:grid-cols-12 lg:gap-12">
           {/* 3D stage */}
-          <div className="lg:col-span-7">
-            <PaintStage3D
-              key={activeSlug}
-              slug={activeSlug}
-              accentHex={activeColor.hex}
-              colorName={activeColor.name}
-              posterImage={posterImage}
-              className="min-h-[380px] w-full sm:min-h-[480px]"
-              imageClassName="h-auto w-full object-contain drop-shadow-[0_20px_40px_rgba(0,0,0,0.5)]"
-            />
+          <div ref={stageRef} className="lg:col-span-7">
+            {stageRequested ? (
+              <LazyModuleBoundary
+                key={activeSlug}
+                fallback={(retry) => (
+                  <ShowcaseStageError posterImage={posterImage} alt={posterAlt} onRetry={retry} />
+                )}
+              >
+                <PaintStage3D
+                  key={activeSlug}
+                  slug={activeSlug}
+                  accentHex={activeColor.hex}
+                  colorName={activeColor.name}
+                  posterImage={posterImage}
+                  className="min-h-[380px] w-full sm:min-h-[480px]"
+                  imageClassName="h-auto w-full object-contain drop-shadow-[0_20px_40px_rgba(0,0,0,0.5)]"
+                />
+              </LazyModuleBoundary>
+            ) : (
+              <ShowcaseStageFallback posterImage={posterImage} alt={posterAlt} />
+            )}
           </div>
 
           {/* Info + color picker + CTAs */}

@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { analyzeReviewPsychology, reviewDigestParagraphs } from '../rag/rag-review-digest';
+import { analyzeReviewPsychology, reviewDigestParagraphs, type PsychologyAnalysis } from '../rag/rag-review-digest';
 import { AuditService } from '../audit/audit.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -24,6 +24,33 @@ import {
 
 /** Review-row budget for the psychology report; hitting it flips `truncated`. */
 const PSYCHOLOGY_REVIEW_CAP = 3_000;
+
+/** Short in-process cache TTL for the expensive admin psychology aggregation. */
+export const PSYCHOLOGY_REPORT_CACHE_TTL_MS = 30_000;
+
+export interface PsychologyReport {
+  generatedAt: string;
+  reviewCap: number;
+  truncated: boolean;
+  totals: {
+    models: number;
+    reviews: number;
+    averageRating: number;
+    distribution: Record<'1' | '2' | '3' | '4' | '5', number>;
+  };
+  aspects: PsychologyAnalysis['aspects'];
+  strengths: PsychologyAnalysis['strengths'];
+  frictions: PsychologyAnalysis['frictions'];
+  models: Array<
+    {
+      id: string;
+      name: string;
+      slug: string;
+      category: string | null;
+      digestParagraphs: string[];
+    } & PsychologyAnalysis
+  >;
+}
 
 export interface AuthUser {
   sub: string;
@@ -268,6 +295,8 @@ function normalizeSummaryModelIds(modelIds: unknown): string[] {
 
 @Injectable()
 export class ReviewsService {
+  private psychologyCache: { expiresAt: number; report: PsychologyReport } | null = null;
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
@@ -282,7 +311,7 @@ export class ReviewsService {
    */
   async create(userId: string, vehicleModelId: string, input: CreateReviewDto) {
     const cleaned = cleanCreateInput(input);
-    return this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+    const result = await this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
       const vehicleModel = await tx.vehicleModel.findUnique({
         where: { id: vehicleModelId },
         select: { id: true },
@@ -327,6 +356,8 @@ export class ReviewsService {
       });
       return serializeOwnedReview(review);
     });
+    this.invalidatePsychologyCache();
+    return result;
   }
 
   /** Public paginated reviews plus exact all-page aggregates for one published model. */
@@ -424,7 +455,7 @@ export class ReviewsService {
   /** Owner edit. Moderation state is deliberately untouched: editing a HIDDEN review never republishes it. */
   async updateOwn(userId: string, id: string, input: UpdateReviewDto) {
     const data = cleanPatchInput(input);
-    return this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+    const result = await this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
       const existing = await tx.vehicleReview.findUnique({
         where: { id },
         select: { id: true, userId: true, status: true, vehicleModelId: true },
@@ -451,11 +482,13 @@ export class ReviewsService {
       });
       return serializeOwnedReview(updated);
     });
+    this.invalidatePsychologyCache();
+    return result;
   }
 
   /** Owner hard delete. The audit row is not a copy of the review, so deletion stays a real deletion. */
   async deleteOwn(userId: string, id: string) {
-    return this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+    const result = await this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
       const existing = await tx.vehicleReview.findUnique({
         where: { id },
         select: { id: true, userId: true, status: true, vehicleModelId: true },
@@ -475,6 +508,8 @@ export class ReviewsService {
       });
       return { id, deleted: true as const };
     });
+    this.invalidatePsychologyCache();
+    return result;
   }
 
   /**
@@ -512,8 +547,17 @@ export class ReviewsService {
    * admin reads here are the numbers the assistant retrieves. Read-only and
    * ADMIN-only; no reviewer identity is exposed.
    */
-  async psychologyReport(user: AuthUser) {
+  async psychologyReport(user: AuthUser): Promise<PsychologyReport> {
     this.requireAdmin(user);
+    const now = Date.now();
+    if (this.psychologyCache && now < this.psychologyCache.expiresAt) {
+      return structuredClone(this.psychologyCache.report);
+    }
+    // Capture the invalidation generation before querying. A mutation that
+    // commits while this read is in flight bumps the version so the stale
+    // result is returned to this caller only and never written back to cache.
+    const version = this.psychologyCacheVersion;
+
     const rows = await this.prisma.vehicleReview.findMany({
       where: { status: 'PUBLISHED', vehicleModel: { status: 'PUBLISHED' } },
       select: {
@@ -550,7 +594,7 @@ export class ReviewsService {
     const platform = analyzeReviewPsychology(
       rows.map((row) => ({ rating: row.rating, body: row.body, createdAt: row.createdAt })),
     );
-    return {
+    const report: PsychologyReport = {
       generatedAt: new Date().toISOString(),
       // Mọi con số dưới đây chỉ tính trên `rows`; nếu chạm trần thì phải nói ra
       // thay vì để mẫu xe cũ biến mất khỏi báo cáo một cách im lặng.
@@ -562,6 +606,10 @@ export class ReviewsService {
       frictions: platform.frictions,
       models,
     };
+    if (this.psychologyCacheVersion === version) {
+      this.psychologyCache = { expiresAt: Date.now() + PSYCHOLOGY_REPORT_CACHE_TTL_MS, report };
+    }
+    return structuredClone(report);
   }
 
   hideForAdmin(user: AuthUser, id: string, reason: string) {
@@ -582,7 +630,7 @@ export class ReviewsService {
   async replyForAdmin(user: AuthUser, id: string, replyInput: unknown) {
     this.requireAdmin(user);
     const reply = cleanReplyInput(replyInput);
-    return this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+    const result = await this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
       const existing = await tx.vehicleReview.findUnique({
         where: { id },
         select: { id: true, vehicleModelId: true },
@@ -609,12 +657,14 @@ export class ReviewsService {
       });
       return serializeAdminReview(updated);
     });
+    this.invalidatePsychologyCache();
+    return result;
   }
 
   /** Clears the official reply while keeping the review row and its moderation state. */
   async removeReplyForAdmin(user: AuthUser, id: string) {
     this.requireAdmin(user);
-    return this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+    const result = await this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
       const existing = await tx.vehicleReview.findUnique({
         where: { id },
         select: { id: true, vehicleModelId: true, adminReply: true },
@@ -640,6 +690,8 @@ export class ReviewsService {
       });
       return serializeAdminReview(updated);
     });
+    this.invalidatePsychologyCache();
+    return result;
   }
 
   /**
@@ -651,7 +703,7 @@ export class ReviewsService {
     this.requireAdmin(user);
     const trimmedReason = typeof reason === 'string' ? reason.trim() : '';
     if (action === 'HIDE' && trimmedReason.length < 3) throw new BadRequestException(REVIEW_ERRORS.reasonRequired);
-    return this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+    const result = await this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
       const existing = await tx.vehicleReview.findUnique({
         where: { id },
         select: { id: true, status: true, vehicleModelId: true, userId: true },
@@ -698,6 +750,8 @@ export class ReviewsService {
       }
       return serializeOwnedReview(updated);
     });
+    this.invalidatePsychologyCache();
+    return result;
   }
 
   /**
@@ -720,6 +774,13 @@ export class ReviewsService {
 
   private requireAdmin(user: Pick<AuthUser, 'role'>) {
     if (user.role !== 'ADMIN') throw new ForbiddenException(REVIEW_ERRORS.forbidden);
+  }
+
+  private psychologyCacheVersion = 0;
+
+  private invalidatePsychologyCache() {
+    this.psychologyCacheVersion += 1;
+    this.psychologyCache = null;
   }
 
   private isUniqueConflict(error: unknown): boolean {

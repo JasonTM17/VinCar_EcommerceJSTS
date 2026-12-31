@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Param, Patch, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Header, Param, Patch, Query, UseGuards } from '@nestjs/common';
 import { IsString, MaxLength, MinLength } from 'class-validator';
 import { AuthGuard } from '../auth/auth.guard';
 import { Roles } from '../auth/roles.decorator';
@@ -29,6 +29,9 @@ export class AdminReviewsController {
 
   /** Deep customer-psychology synthesis over published verified reviews. */
   @Get('psychology')
+  // Server-side cache handles repeat reports; browser cache must revalidate so
+  // moderation/reply changes and auth logout are reflected immediately.
+  @Header('Cache-Control', 'private, no-store')
   psychology(@CurrentUser() user: AuthUser) {
     return this.reviews.psychologyReport(user);
   }

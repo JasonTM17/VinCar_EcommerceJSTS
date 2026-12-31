@@ -122,6 +122,9 @@ test("vehicle listing and detail routes use ISR revalidate=60 with cached fetche
   assert.match(listing, /export const revalidate = 60;/);
   assert.doesNotMatch(listing, /force-dynamic/);
   assert.match(listing, /next:\s*\{\s*revalidate:\s*60\s*\}/);
+  // One SSR round-trip: the list request opts into combined review summaries.
+  assert.match(listing, /qs\.set\("includeReviewSummary", "1"\)/);
+  assert.match(listing, /apiFetch<\{[\s\S]*?reviewSummaries\?: unknown;[\s\S]*?\}>\(`\/vehicles\?\$\{qs\}`, \{\s*next:\s*\{\s*revalidate:\s*60\s*\},\s*\}\)/);
 
   const detail = readSource("../app/(storefront)/vehicles/[slug]/page.tsx");
   assert.match(detail, /export const revalidate = 60;/);

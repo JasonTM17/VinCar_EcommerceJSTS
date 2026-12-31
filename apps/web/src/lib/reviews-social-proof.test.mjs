@@ -11,6 +11,7 @@ const listingPage = readSource("../app/(storefront)/vehicles/page.tsx");
 const vehicleCard = readSource("../components/vehicles/VehicleCard.tsx");
 const apiController = readSource("../../../api/src/reviews/reviews.controller.ts");
 const apiService = readSource("../../../api/src/reviews/reviews.service.ts");
+const catalogController = readSource("../../../api/src/catalog/catalog.controller.ts");
 
 test("batch review summary endpoint is public and uses one bounded grouped query", () => {
   assert.match(apiController, /@Get\('vehicles\/reviews\/summary'\)/);
@@ -39,17 +40,51 @@ test("vehicle detail SSR fetches the aggregate server-side with revalidate 60 an
   assert.match(detailPage, /reviewAggregate,\s*\}\s*,?\s*SITE_URL/s);
 });
 
-test("vehicle listing SSR batch-fetches summaries for showroom cards and fails closed", () => {
+test("vehicle listing SSR fetches vehicles and summaries in one combined cached request", () => {
+  assert.match(listingPage, /qs\.set\("includeReviewSummary", "1"\)/);
+  assert.match(
+    listingPage,
+    /apiFetch<\{[\s\S]*?reviewSummaries\?: unknown;[\s\S]*?\}>\(`\/vehicles\?\$\{qs\}`, \{\s*next: \{ revalidate: 60 \},\s*\}\)/,
+  );
+  assert.match(listingPage, /Array\.isArray\(data\.reviewSummaries\)/);
+  assert.match(listingPage, /normalizeReviewAggregate\(row\)/);
+  assert.match(listingPage, /reviewAggregate=\{reviewAggregates\.get\(v\.id\) \?\? null\}/);
+  // Cards still render through the normal grid when loadError is false and reviews fail.
+  assert.match(listingPage, /vehicles\.map\(\(v\) => \(/);
+});
+
+test("vehicle listing SSR trusts present summaries, falls back for legacy APIs and fails closed", () => {
+  // Present summaries (including an empty array) are authoritative; only a missing array falls back.
+  assert.match(listingPage, /embeddedReviewSummaries !== null/);
+  assert.match(
+    listingPage,
+    /embeddedReviewSummaries !== null\s*\?\s*buildReviewAggregates\(embeddedReviewSummaries\)\s*:\s*await fetchReviewAggregates\(vehicles\)/,
+  );
+  // Legacy fallback keeps the batch endpoint helper and its fail-closed clear.
   assert.match(listingPage, /\/vehicles\/reviews\/summary\?modelIds=\$\{modelIds\.map\(\(id\) => encodeURIComponent\(id\)\)\.join\(","\)\}/);
   assert.match(listingPage, /next: \{ revalidate: 60 \}/);
   assert.match(
     listingPage,
     /try \{[\s\S]*?apiFetch<[\s\S]*?\/vehicles\/reviews\/summary[\s\S]*?\} catch \{[\s\S]*?reviewAggregates\.clear\(\);[\s\S]*?\}/,
   );
-  assert.match(listingPage, /reviewAggregate=\{reviewAggregates\.get\(v\.id\) \?\? null\}/);
-  assert.match(listingPage, /normalizeReviewAggregate\(row\)/);
-  // Cards still render through the normal grid when loadError is false and reviews fail.
-  assert.match(listingPage, /vehicles\.map\(\(v\) => \(/);
+  assert.match(listingPage, /if \(aggregate\) reviewAggregates\.set\(row\.modelId, aggregate\)/);
+  assert.match(listingPage, /if \(!Array\.isArray\(rows\)\) return reviewAggregates;/);
+  // Combined response failure still surfaces the loadError state rather than "no cars found".
+  assert.match(listingPage, /\} catch \{\s*loadError = true;/);
+});
+
+test("catalog list supports opt-in combined review summaries with the service contract", () => {
+  assert.match(catalogController, /@Query\('includeReviewSummary'\) includeReviewSummary\?: string/);
+  assert.match(catalogController, /if \(includeReviewSummary !== '1'\) return response;/);
+  assert.match(catalogController, /by: \['vehicleModelId', 'rating'\]/);
+  assert.match(
+    catalogController,
+    /status: 'PUBLISHED',\s*vehicleModelId: \{ in: modelIds \},\s*vehicleModel: \{ status: 'PUBLISHED' \}/,
+  );
+  assert.match(catalogController, /\} catch \{\s*return \[\];\s*\}/);
+  // Same average/count/distribution semantics as the service's grouped summaries.
+  assert.match(apiService, /averageRating: count === 0 \? 0 : ratingSum \/ count/);
+  assert.match(catalogController, /averageRating: ratingSum \/ count, count, distribution/);
 });
 
 test("Product JSON-LD omits AggregateRating when there are no real reviews", () => {

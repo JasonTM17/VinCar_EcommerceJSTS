@@ -18,6 +18,11 @@ import {
 export const SERIES_DEFAULT_DAYS = 30;
 export const SERIES_MAX_DAYS = 90;
 
+/** Admin-only analytics reads are private to the browser/user and short-lived. */
+// Server-side micro-cache handles repeat loads; browser HTTP caching must not
+// outlive auth/flag changes or review/order mutations on a shared profile.
+export const ANALYTICS_CACHE_CONTROL = 'private, no-store';
+
 export const ALLOWED_EXPERIMENTS = EXPERIMENT_NAMES;
 export type AllowedExperiment = ExperimentName;
 
@@ -126,6 +131,7 @@ export class AnalyticsController {
   }
 
   @Get("analytics/journey")
+  @Header('Cache-Control', ANALYTICS_CACHE_CONTROL)
   journey(@CurrentUser() user:{role:string},@Query() q:Record<string,string>){
     this.requireAdmin(user);
     return this.analytics.journey(parseSeriesDays(q.days),q);
@@ -136,12 +142,14 @@ export class AnalyticsController {
    * guards above and gated by `funnelDashboard` inside the service.
    */
   @Get('analytics/experiments')
+  @Header('Cache-Control', ANALYTICS_CACHE_CONTROL)
   experiments(@CurrentUser() user: { role: string }, @Query() q: Record<string, string>) {
     this.requireAdmin(user);
     return this.analytics.experiments(parseSeriesDays(q.days), parseExperimentQuery(q));
   }
 
   @Get('analytics')
+  @Header('Cache-Control', ANALYTICS_CACHE_CONTROL)
   dashboard(@CurrentUser() user: { role: string }) {
     this.requireAdmin(user);
     return this.analytics.dashboard();
@@ -152,6 +160,7 @@ export class AnalyticsController {
    * into 1..90 (default 30); a non-numeric value is rejected before any query.
    */
   @Get('analytics/series')
+  @Header('Cache-Control', ANALYTICS_CACHE_CONTROL)
   series(@CurrentUser() user: { role: string }, @Query('days') days?: string) {
     this.requireAdmin(user);
     return this.analytics.series(parseSeriesDays(days));

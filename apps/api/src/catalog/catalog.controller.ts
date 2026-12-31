@@ -6,12 +6,31 @@ import { serializeVehicle } from './serialize-vehicle';
 /** Related-vehicle candidates: bounded pool, newest first — the storefront list ordering. */
 const RELATED_CANDIDATE_LIMIT = 100;
 
+type ReviewSummary = {
+  modelId: string;
+  averageRating: number;
+  count: number;
+  distribution: Record<'1' | '2' | '3' | '4' | '5', number>;
+};
+
+type CatalogListResponse = {
+  data: ReturnType<typeof serializeVehicle>[];
+  meta: { page: number; limit: number; total: number; pages: number };
+  reviewSummaries?: ReviewSummary[];
+};
+
 @Controller('vehicles')
 export class CatalogController {
   constructor(private readonly prisma: PrismaService) {}
   @Get()
   @Header('Cache-Control', 'public, max-age=30, stale-while-revalidate=60')
-  async list(@Query('category') category?: string, @Query('q') q?: string, @Query('page') page = '1', @Query('limit') limit = '12') {
+  async list(
+    @Query('category') category?: string,
+    @Query('q') q?: string,
+    @Query('page') page = '1',
+    @Query('limit') limit = '12',
+    @Query('includeReviewSummary') includeReviewSummary?: string,
+  ): Promise<CatalogListResponse> {
     const requestedPage = Number(page);
     const requestedLimit = Number(limit);
     const p = Number.isSafeInteger(requestedPage) ? Math.max(1, requestedPage) : 1;
@@ -28,7 +47,59 @@ export class CatalogController {
         : Promise.resolve([]),
       this.prisma.vehicleModel.count({ where }),
     ]);
-    return { data: items.map(serializeVehicle), meta: { page: p, limit: l, total, pages: Math.ceil(total / l) } };
+    const response: CatalogListResponse = {
+      data: items.map(serializeVehicle),
+      meta: { page: p, limit: l, total, pages: Math.ceil(total / l) },
+    };
+    if (includeReviewSummary !== '1') return response;
+    return { ...response, reviewSummaries: await this.reviewSummariesFor(items.map((item) => item.id)) };
+  }
+
+  /**
+   * Additive review summaries for the current page's vehicle ids. Runs one
+   * bounded grouped query over PUBLISHED reviews on PUBLISHED models (same
+   * shape/semantics as ReviewsService.modelSummaries); zero-review models are
+   * omitted and a summary failure never fails the vehicle list.
+   */
+  private async reviewSummariesFor(modelIds: string[]): Promise<ReviewSummary[]> {
+    if (modelIds.length === 0) return [];
+    try {
+      const groups = await this.prisma.vehicleReview.groupBy({
+        by: ['vehicleModelId', 'rating'],
+        where: {
+          status: 'PUBLISHED',
+          vehicleModelId: { in: modelIds },
+          vehicleModel: { status: 'PUBLISHED' },
+        },
+        _count: { _all: true },
+      });
+      const groupsByModel = new Map<string, Array<{ rating: number; _count: { _all: number } }>>();
+      for (const group of groups) {
+        const bucket = groupsByModel.get(group.vehicleModelId) ?? [];
+        bucket.push({ rating: group.rating, _count: group._count });
+        groupsByModel.set(group.vehicleModelId, bucket);
+      }
+      const summaries: ReviewSummary[] = [];
+      for (const modelId of modelIds) {
+        const modelGroups = groupsByModel.get(modelId);
+        if (!modelGroups) continue;
+        const distribution: Record<'1' | '2' | '3' | '4' | '5', number> = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
+        let count = 0;
+        let ratingSum = 0;
+        for (const group of modelGroups) {
+          if (!Number.isInteger(group.rating) || group.rating < 1 || group.rating > 5) continue;
+          const bucket = String(group.rating) as keyof typeof distribution;
+          distribution[bucket] += group._count._all;
+          count += group._count._all;
+          ratingSum += group.rating * group._count._all;
+        }
+        if (count === 0) continue;
+        summaries.push({ modelId, averageRating: ratingSum / count, count, distribution });
+      }
+      return summaries;
+    } catch {
+      return [];
+    }
   }
   @Get(':slug/related')
   async related(@Param('slug') slug: string) {

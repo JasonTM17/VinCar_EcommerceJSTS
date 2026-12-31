@@ -1,4 +1,13 @@
-import { AnalyticsService } from './analytics.service';
+import { BadRequestException, NotFoundException } from '@nestjs/common';
+import {
+  ANALYTICS_CACHE_MAX_ENTRIES,
+  ANALYTICS_DASHBOARD_CACHE_TTL_MS,
+  ANALYTICS_EXPERIMENTS_CACHE_TTL_MS,
+  ANALYTICS_JOURNEY_CACHE_TTL_MS,
+  ANALYTICS_SERIES_CACHE_TTL_MS,
+  AnalyticsService,
+} from './analytics.service';
+import { DEFAULT_ALPHA, DEFAULT_MDE_RELATIVE, DEFAULT_POWER } from './experiments';
 import type { PrismaService } from '../prisma/prisma.service';
 
 function daysAgo(days: number) {
@@ -458,5 +467,252 @@ describe('AnalyticsService.exportOrders', () => {
       take: expect.any(Number),
       select: SELECT,
     });
+  });
+});
+
+describe('AnalyticsService bounded response cache', () => {
+  function cacheSeriesPrisma() {
+    return {
+      $queryRaw: jest.fn().mockResolvedValue([]),
+      order: {
+        groupBy: jest.fn().mockResolvedValue([]),
+        count: jest.fn().mockResolvedValue(0),
+      },
+      testDrive: { groupBy: jest.fn().mockResolvedValue([]) },
+      marketingEvent: {
+        findMany: jest.fn().mockResolvedValue([]),
+        count: jest.fn().mockResolvedValue(0),
+      },
+    };
+  }
+
+  function journeyPrisma(enabled = true) {
+    return {
+      featureFlag: { findUnique: jest.fn().mockResolvedValue({ enabled }) },
+      growthSession: { findMany: jest.fn().mockResolvedValue([]) },
+      $queryRaw: jest.fn().mockResolvedValue([]),
+    };
+  }
+
+  function experimentsPrisma(rows: Array<{ groupKey: string; visitors: number; conversions: number }> = []) {
+    return {
+      featureFlag: { findUnique: jest.fn().mockResolvedValue({ enabled: true }) },
+      $queryRaw: jest.fn().mockResolvedValue(rows),
+    };
+  }
+
+  beforeEach(() => {
+    jest.useFakeTimers();
+    jest.setSystemTime(new Date('2026-12-31T03:00:00.000Z'));
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  it('reuses the dashboard result, isolates callers from mutation, and expires after the TTL', async () => {
+    const prisma = makePrisma([]);
+    const service = new AnalyticsService(prisma as unknown as PrismaService);
+
+    const first = await service.dashboard();
+    const second = await service.dashboard();
+    expect(second).toEqual(first);
+    expect(prisma.marketingEvent.groupBy).toHaveBeenCalledTimes(1);
+    expect(prisma.order.groupBy).toHaveBeenCalledTimes(2);
+
+    first.marketing.spendVnd30d = 'mutated';
+    const third = await service.dashboard();
+    expect(third.marketing.spendVnd30d).toBe('0');
+    expect(prisma.marketingEvent.groupBy).toHaveBeenCalledTimes(1);
+
+    jest.advanceTimersByTime(ANALYTICS_DASHBOARD_CACHE_TTL_MS - 1);
+    await service.dashboard();
+    expect(prisma.marketingEvent.groupBy).toHaveBeenCalledTimes(1);
+
+    jest.advanceTimersByTime(1);
+    await service.dashboard();
+    expect(prisma.marketingEvent.groupBy).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not cache a failed dashboard and retries the next request', async () => {
+    const prisma = makePrisma([]);
+    prisma.payment.groupBy = jest
+      .fn()
+      .mockRejectedValueOnce(new Error('db down'))
+      .mockResolvedValue([]);
+    const service = new AnalyticsService(prisma as unknown as PrismaService);
+
+    await expect(service.dashboard()).rejects.toThrow('db down');
+    const result = await service.dashboard();
+    expect(result.orders.total).toBe(0);
+    expect(prisma.payment.groupBy).toHaveBeenCalledTimes(2);
+  });
+
+  it('caches each series day count separately and expires on its TTL', async () => {
+    const prisma = cacheSeriesPrisma();
+    const service = new AnalyticsService(prisma as unknown as PrismaService);
+
+    await service.series(7);
+    await service.series(7);
+    expect(prisma.order.groupBy).toHaveBeenCalledTimes(1);
+
+    await service.series(30);
+    expect(prisma.order.groupBy).toHaveBeenCalledTimes(2);
+
+    jest.advanceTimersByTime(ANALYTICS_SERIES_CACHE_TTL_MS);
+    await service.series(7);
+    expect(prisma.order.groupBy).toHaveBeenCalledTimes(3);
+  });
+
+  it('bounds the cache to the max entry count and evicts the oldest query', async () => {
+    const prisma = cacheSeriesPrisma();
+    const service = new AnalyticsService(prisma as unknown as PrismaService);
+
+    for (let days = 1; days <= ANALYTICS_CACHE_MAX_ENTRIES; days += 1) {
+      await service.series(days);
+    }
+    expect(prisma.order.groupBy).toHaveBeenCalledTimes(ANALYTICS_CACHE_MAX_ENTRIES);
+
+    // The oldest still-present key is a hit before eviction.
+    await service.series(1);
+    expect(prisma.order.groupBy).toHaveBeenCalledTimes(ANALYTICS_CACHE_MAX_ENTRIES);
+
+    // One more distinct key evicts the oldest entry.
+    await service.series(ANALYTICS_CACHE_MAX_ENTRIES + 1);
+    expect(prisma.order.groupBy).toHaveBeenCalledTimes(ANALYTICS_CACHE_MAX_ENTRIES + 1);
+
+    await service.series(1);
+    expect(prisma.order.groupBy).toHaveBeenCalledTimes(ANALYTICS_CACHE_MAX_ENTRIES + 2);
+    const cache = (service as unknown as { cache: Map<string, unknown> }).cache;
+    expect(cache.size).toBe(ANALYTICS_CACHE_MAX_ENTRIES);
+  });
+
+  it('reuses journey reports for canonical equivalent queries while still checking the feature gate', async () => {
+    const db = journeyPrisma();
+    const service = new AnalyticsService(db as unknown as PrismaService);
+
+    const first = await service.journey(30, {});
+    const equivalent = await service.journey(30, { days: '30' });
+    expect(equivalent).toEqual(first);
+    expect(db.growthSession.findMany).toHaveBeenCalledTimes(1);
+    expect(db.$queryRaw).toHaveBeenCalledTimes(1);
+    expect(db.featureFlag.findUnique).toHaveBeenCalledTimes(2);
+
+    await service.journey(30, {
+      source: 'fb',
+      campaign: 'launch',
+      device: 'mobile',
+      model: 'vf5',
+      end: '2026-12-30',
+    });
+    expect(db.growthSession.findMany).toHaveBeenCalledTimes(2);
+
+    await service.journey(30, {
+      end: '2026-12-30',
+      model: 'vf5',
+      device: 'mobile',
+      campaign: 'LAUNCH',
+      source: 'fb',
+    });
+    expect(db.growthSession.findMany).toHaveBeenCalledTimes(2);
+  });
+
+  it('expires journey cache entries and rejects invalid filters before touching the cache', async () => {
+    const db = journeyPrisma();
+    const service = new AnalyticsService(db as unknown as PrismaService);
+
+    await service.journey(30, {});
+    expect(db.growthSession.findMany).toHaveBeenCalledTimes(1);
+
+    jest.advanceTimersByTime(ANALYTICS_JOURNEY_CACHE_TTL_MS - 1);
+    await service.journey(30, {});
+    expect(db.growthSession.findMany).toHaveBeenCalledTimes(1);
+
+    jest.advanceTimersByTime(1);
+    await service.journey(30, {});
+    expect(db.growthSession.findMany).toHaveBeenCalledTimes(2);
+
+    await expect(service.journey(30, { source: 'bad source!' })).rejects.toThrow(BadRequestException);
+    await expect(service.journey(30, { device: 'tablet' })).rejects.toThrow(BadRequestException);
+    await expect(service.journey(30, { end: '2026-02-30' })).rejects.toThrow(BadRequestException);
+    expect(db.growthSession.findMany).toHaveBeenCalledTimes(2);
+    expect(db.$queryRaw).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not cache a failed journey query and retries successfully', async () => {
+    const db = journeyPrisma();
+    db.growthSession.findMany.mockRejectedValueOnce(new Error('db down'));
+    const service = new AnalyticsService(db as unknown as PrismaService);
+
+    await expect(service.journey(30, {})).rejects.toThrow('db down');
+    const result = await service.journey(30, {});
+    expect(result.total.sessions).toBe(0);
+    expect(db.growthSession.findMany).toHaveBeenCalledTimes(2);
+    expect(db.$queryRaw).toHaveBeenCalledTimes(1);
+  });
+
+  it('fails closed when funnelDashboard is disabled after a journey result was cached', async () => {
+    const db = journeyPrisma();
+    const service = new AnalyticsService(db as unknown as PrismaService);
+
+    await service.journey(30, {});
+    db.featureFlag.findUnique.mockResolvedValue({ enabled: false });
+    await expect(service.journey(30, {})).rejects.toThrow(NotFoundException);
+    expect(db.growthSession.findMany).toHaveBeenCalledTimes(1);
+  });
+
+  it('reuses experiment results for default/equal options and separates different options', async () => {
+    const db = experimentsPrisma();
+    const service = new AnalyticsService(db as unknown as PrismaService);
+
+    const first = await service.experiments(30);
+    const equivalent = await service.experiments(30, {});
+    const explicitDefaults = await service.experiments(30, {
+      experiment: 'home_resume',
+      mdeRelative: DEFAULT_MDE_RELATIVE,
+      alpha: DEFAULT_ALPHA,
+      power: DEFAULT_POWER,
+    });
+    expect(equivalent).toEqual(first);
+    expect(explicitDefaults).toEqual(first);
+    expect(db.$queryRaw).toHaveBeenCalledTimes(1);
+    expect(db.featureFlag.findUnique).toHaveBeenCalledTimes(3);
+
+    await service.experiments(30, { baselineRate: 0.1 });
+    expect(db.$queryRaw).toHaveBeenCalledTimes(2);
+
+    await service.experiments(30, { experiment: 'pdp_cta' });
+    expect(db.$queryRaw).toHaveBeenCalledTimes(3);
+  });
+
+  it('expires experiment cache entries after the TTL and does not cache errors', async () => {
+    const db = experimentsPrisma();
+    const service = new AnalyticsService(db as unknown as PrismaService);
+
+    await service.experiments(30);
+    jest.advanceTimersByTime(ANALYTICS_EXPERIMENTS_CACHE_TTL_MS - 1);
+    await service.experiments(30);
+    expect(db.$queryRaw).toHaveBeenCalledTimes(1);
+
+    jest.advanceTimersByTime(1);
+    await service.experiments(30);
+    expect(db.$queryRaw).toHaveBeenCalledTimes(2);
+
+    db.$queryRaw.mockRejectedValueOnce(new Error('db down'));
+    await expect(service.experiments(30, { baselineRate: 0.2 })).rejects.toThrow('db down');
+    await service.experiments(30, { baselineRate: 0.2 });
+    expect(db.$queryRaw).toHaveBeenCalledTimes(4);
+  });
+
+  it('rejects invalid experiment options before cache lookup and keeps the fail-closed gate', async () => {
+    const db = experimentsPrisma();
+    const service = new AnalyticsService(db as unknown as PrismaService);
+
+    await service.experiments(30);
+    db.featureFlag.findUnique.mockResolvedValue({ enabled: false });
+    await expect(service.experiments(30, {})).rejects.toThrow(NotFoundException);
+    await expect(service.experiments(30, { experiment: 'other' as never })).rejects.toThrow(BadRequestException);
+    await expect(service.experiments(30, { end: '2026-02-30' })).rejects.toThrow(BadRequestException);
+    expect(db.$queryRaw).toHaveBeenCalledTimes(1);
   });
 });

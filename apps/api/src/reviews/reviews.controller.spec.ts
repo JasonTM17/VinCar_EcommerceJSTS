@@ -1,5 +1,5 @@
 import { BadRequestException, ValidationPipe } from '@nestjs/common';
-import { GUARDS_METADATA } from '@nestjs/common/constants';
+import { GUARDS_METADATA, HEADERS_METADATA } from '@nestjs/common/constants';
 
 import { AuthGuard } from '../auth/auth.guard';
 
@@ -354,5 +354,23 @@ describe('reviews controllers forward the authenticated user and validated input
 
     await controller.list(admin, query);
     expect(service.listForAdmin).toHaveBeenCalledWith(admin, query);
+  });
+
+  it('sets a private short-lived Cache-Control header on admin psychology and keeps the class guards', async () => {
+    const guards = (Reflect.getMetadata(GUARDS_METADATA, AdminReviewsController) ?? []) as unknown[];
+    expect(guards).toContain(AuthGuard);
+    const headers = (Reflect.getMetadata(HEADERS_METADATA, AdminReviewsController.prototype.psychology) ?? []) as Array<{
+      name: string;
+      value: string;
+    }>;
+    expect(headers).toContainEqual({
+      name: 'Cache-Control',
+      value: 'private, no-store',
+    });
+
+    const service = { psychologyReport: jest.fn().mockResolvedValue({ totals: {} }) } as unknown as ReviewsService;
+    const controller = new AdminReviewsController(service);
+    await controller.psychology(admin);
+    expect(service.psychologyReport).toHaveBeenCalledWith(admin);
   });
 });
