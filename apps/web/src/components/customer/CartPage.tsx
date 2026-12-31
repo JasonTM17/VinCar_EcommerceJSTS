@@ -16,8 +16,10 @@ import {
 import { mergeGuestCart } from "@/lib/guest-cart-merge";
 import {
   cartDealEmailEnabled,
+  cartItemPriceLabel,
   cartReasonLabels,
   cartUnavailableReasonVi,
+  cartUnavailableTotalsNote,
   normalizeCartResponse,
   type CartResponse,
 } from "@/lib/cart-ui";
@@ -218,6 +220,8 @@ export function CartPage() {
     }
   }
 
+  const unavailableTotalsNote = cartUnavailableTotalsNote(cart.items);
+
   return (
     <main className="mx-auto max-w-6xl px-4 py-10 sm:px-6 lg:px-8">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -376,8 +380,21 @@ export function CartPage() {
                       )}
 
                       <div className="mt-3 flex flex-wrap items-baseline gap-2">
-                        <strong className="text-lg tabular-nums text-slate-950">{formatVND(item.finalPriceVnd)}</strong>
-                        {toBigIntOrZero(item.discountVnd) > 0n && (
+                        {cartItemPriceLabel(item) && (
+                          <span className="text-xs font-semibold text-slate-500">
+                            {cartItemPriceLabel(item)}
+                          </span>
+                        )}
+                        {item.available ? (
+                          <strong className="text-lg tabular-nums text-slate-950">
+                            {formatVND(item.finalPriceVnd)}
+                          </strong>
+                        ) : (
+                          <span className="text-base font-semibold tabular-nums text-slate-500">
+                            {formatVND(item.finalPriceVnd)}
+                          </span>
+                        )}
+                        {item.available && toBigIntOrZero(item.discountVnd) > 0n && (
                           <>
                             <span className="text-xs tabular-nums text-slate-400 line-through">
                               {formatVND(item.basePriceVnd)}
@@ -459,6 +476,11 @@ export function CartPage() {
                 <p className="mt-3 text-xs text-slate-500">
                   Giá tham khảo theo niêm yết và chương trình đang áp dụng; chưa gồm phí lăn bánh.
                 </p>
+                {unavailableTotalsNote && (
+                  <p className="mt-2 rounded-xl bg-amber-50 px-3 py-2 text-xs font-medium text-amber-800">
+                    {unavailableTotalsNote}
+                  </p>
+                )}
               </aside>
             </div>
           )}

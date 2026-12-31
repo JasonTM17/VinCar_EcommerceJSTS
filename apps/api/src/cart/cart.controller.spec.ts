@@ -64,10 +64,18 @@ describe('CartController', () => {
     for (const [payload, type] of [
       [{}, AddCartItemDto],
       [{ trimId: 'bad id' }, AddCartItemDto],
+      [{ trimId: 'trim.1' }, AddCartItemDto],
+      [{ trimId: 'trim_1\n' }, AddCartItemDto],
+      [{ trimId: 'a'.repeat(65) }, AddCartItemDto],
+      [{ trimId: null }, AddCartItemDto],
+      [{ trimId: ['trim_1'] }, AddCartItemDto],
       [{ trimId: 'trim_1', extra: true }, AddCartItemDto],
+      [{ trimId: 'trim_1', promotionCode: 'TET2026' }, AddCartItemDto],
       [{}, UpdateCartPreferencesDto],
       [{ cartDealEmail: 'true' }, UpdateCartPreferencesDto],
       [{ cartDealEmail: 1 }, UpdateCartPreferencesDto],
+      [{ cartDealEmail: null }, UpdateCartPreferencesDto],
+      [{ cartDealEmail: true, extra: true }, UpdateCartPreferencesDto],
     ] as const) {
       await expect(validate(payload, type)).rejects.toBeInstanceOf(BadRequestException);
     }
@@ -94,8 +102,16 @@ describe('GuestCartController', () => {
     for (const payload of [
       {},
       { trimIds: 'trim_1' },
+      { trimIds: null },
+      { trimIds: 'bad id' },
       { trimIds: ['bad id'] },
+      { trimIds: ['bad.id'] },
+      { trimIds: ['trim_1\n'] },
+      { trimIds: ['a'.repeat(65)] },
       { trimIds: [1] },
+      { trimIds: ['trim_1', 1] },
+      { trimIds: ['trim_1'], extra: true },
+      { trimIds: ['trim_1'], promotionCode: 'TET2026' },
       { trimIds: Array.from({ length: 51 }, (_, index) => `trim_${index}`) },
     ]) {
       await expect(validate(payload, GuestCartPreviewDto)).rejects.toBeInstanceOf(BadRequestException);

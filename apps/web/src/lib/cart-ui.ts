@@ -184,3 +184,21 @@ const CART_REASON_TEXT: Record<string, string> = {
 export function cartUnavailableReasonVi(reason: string | null | undefined): string {
   return CART_REASON_TEXT[reason ?? ""] ?? "Xe tạm thời không khả dụng";
 }
+
+export const CART_REFERENCE_PRICE_LABEL = "Giá tham khảo";
+export const CART_UNAVAILABLE_TOTALS_NOTE = "Xe tạm ngưng bán không được tính vào tổng tạm tính.";
+
+export function cartUnavailableCount(items: readonly Pick<CartItemView, "available">[]): number {
+  return items.reduce((count, item) => count + (item.available ? 0 : 1), 0);
+}
+
+export function cartUnavailableTotalsNote(
+  items: readonly Pick<CartItemView, "available">[],
+): string | null {
+  return cartUnavailableCount(items) > 0 ? CART_UNAVAILABLE_TOTALS_NOTE : null;
+}
+
+/** Unavailable items keep their catalog price only as reference, never as a payable price. */
+export function cartItemPriceLabel(item: Pick<CartItemView, "available">): string | null {
+  return item.available ? null : CART_REFERENCE_PRICE_LABEL;
+}

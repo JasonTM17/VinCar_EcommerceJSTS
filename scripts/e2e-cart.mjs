@@ -3,7 +3,9 @@
 // The script cleans the demo customer's cart and restores the fixture
 // promotion to DISABLED in `finally`.
 const API = (process.env.API_URL ?? "http://127.0.0.1:4000/api/v1").replace(/\/+$/, "");
-const FIXTURE_CODE = "CART-E2E-FIXTURE";
+// Unique per run so the deterministic cart-deal outbox id is genuinely new
+// even when the seeded demo database already processed an earlier fixture set.
+const FIXTURE_CODE = `CART-E2E-${Date.now()}`;
 
 function isLoopback(url) {
   try {
@@ -27,6 +29,14 @@ function check(name, cond, detail = "") {
   } else {
     fail++;
     console.log(`FAIL  ${name} ${detail}`);
+  }
+}
+
+function amount(value) {
+  try {
+    return BigInt(String(value));
+  } catch {
+    return null;
   }
 }
 
@@ -91,6 +101,26 @@ check(
     guestPreview.json?.unavailableIds?.includes("missing-trim-id"),
   `${guestPreview.status} ${JSON.stringify(guestPreview.json)}`,
 );
+const previewItem = guestPreview.json?.items?.[0];
+const previewTotals = guestPreview.json?.totals;
+const previewBase = amount(previewItem?.basePriceVnd);
+const previewDiscount = amount(previewItem?.discountVnd);
+const previewFinal = amount(previewItem?.finalPriceVnd);
+check(
+  "guest preview totals match the resolved item and exclude unavailable ids",
+  guestPreview.status === 200 &&
+    previewBase !== null &&
+    previewDiscount !== null &&
+    previewFinal !== null &&
+    previewBase - previewDiscount === previewFinal &&
+    amount(previewTotals?.baseTotalVnd) === previewBase &&
+    amount(previewTotals?.discountTotalVnd) === previewDiscount &&
+    amount(previewTotals?.finalTotalVnd) === previewFinal &&
+    guestPreview.json?.count === guestPreview.json?.items?.length &&
+    !(guestPreview.json?.items ?? []).some((row) => row.trimId === "missing-trim-id"),
+  `${guestPreview.status} ${JSON.stringify(guestPreview.json)}`,
+);
+
 const emptyPreview = await call("/cart/preview", { method: "POST", body: { trimIds: [] } });
 check(
   "empty guest preview is an empty no-op",
@@ -143,21 +173,13 @@ const fixtureBody = {
   minVehiclePriceVnd: 0,
   startsAt: new Date(now.getTime() - 3_600_000).toISOString(),
   endsAt: new Date(now.getTime() + 3_600_000).toISOString(),
-  stacking: "EXCLUSIVE",
+  stacking: "STACKABLE",
   modelIds: [modelId],
   excludedTrimIds: [],
 };
-const adminPromos = await call("/admin/promotions", { token: admin });
-const existing = (adminPromos.json ?? []).find((p) => p.code === FIXTURE_CODE);
-const promo = existing
-  ? await call(`/admin/promotions/${encodeURIComponent(existing.id)}`, {
-      method: "PATCH",
-      token: admin,
-      body: { ...fixtureBody, status: "ACTIVE" },
-    })
-  : await call("/admin/promotions", { method: "POST", token: admin, body: fixtureBody });
+const promo = await call("/admin/promotions", { method: "POST", token: admin, body: fixtureBody });
 check("fixture promotion active", [200, 201].includes(promo.status), `${promo.status} ${JSON.stringify(promo.json)}`);
-const promotionId = existing?.id ?? promo.json?.id;
+const promotionId = promo.json?.id;
 
 try {
   const optIn = await call("/me/cart/preferences", { method: "PUT", token: customer, body: { cartDealEmail: true } });

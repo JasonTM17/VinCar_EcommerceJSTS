@@ -203,6 +203,51 @@ function deliveryChannels(payload: Payload): { channels: Set<DeliveryChannel>; e
   return { channels, explicit: true };
 }
 
+type EmailSendOutcome = 'sent' | 'skipped';
+
+const PROMOTION_KEY_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
+const MAX_CART_DEAL_PROMOTIONS = 50;
+
+/**
+ * Validates the promotion identifiers carried by a cart-discount event.
+ * New events carry structured `promotionIds` (preferred); legacy queued rows
+ * fall back to the comma-separated display `promotionCode`. Anything present
+ * but malformed fails closed instead of widening the lookup.
+ */
+function parseCartDealPromotionKeys(payload: Payload): { ids: string[]; codes: string[] } | null {
+  if (payload.promotionIds !== undefined) {
+    if (
+      !Array.isArray(payload.promotionIds) ||
+      payload.promotionIds.length === 0 ||
+      payload.promotionIds.length > MAX_CART_DEAL_PROMOTIONS
+    ) {
+      return null;
+    }
+    const ids: string[] = [];
+    for (const value of payload.promotionIds) {
+      if (typeof value !== 'string') return null;
+      const id = value.trim();
+      if (!PROMOTION_KEY_PATTERN.test(id)) return null;
+      if (!ids.includes(id)) ids.push(id);
+    }
+    return ids.length > 0 ? { ids, codes: [] } : null;
+  }
+  if (typeof payload.promotionCode === 'string') {
+    const raw = payload.promotionCode
+      .split(',')
+      .map((code) => code.trim())
+      .filter(Boolean);
+    if (raw.length === 0 || raw.length > MAX_CART_DEAL_PROMOTIONS) return null;
+    const codes: string[] = [];
+    for (const code of raw) {
+      if (!PROMOTION_KEY_PATTERN.test(code)) return null;
+      if (!codes.includes(code)) codes.push(code);
+    }
+    return codes.length > 0 ? { ids: [], codes } : null;
+  }
+  return null;
+}
+
 async function sendEventEmail(
   prisma: PrismaClient,
   event: OutboxEvent,
@@ -210,11 +255,11 @@ async function sendEventEmail(
   emailSender: EmailSender | undefined,
   required: boolean,
   tracking?: EmailTrackingConfig,
-) {
+): Promise<EmailSendOutcome> {
   const rendered = renderTransactionalEmail(event.type, payload);
   if (!rendered) {
     if (required) throw new PermanentOutboxError(`No transactional email template exists for outbox event type ${event.type}`);
-    return;
+    return 'skipped';
   }
   if (!emailSender) throw new MissingEmailSenderError('dispatchOutbox requires an EmailSender for email-capable events');
 
@@ -227,15 +272,17 @@ async function sendEventEmail(
   if (!recipient?.email) throw new PermanentOutboxError(`Outbox event ${event.id} recipient user is missing or has no email`);
 
   // Queued lifecycle emails can be delayed or retried. Re-check consent at send
-  // time: a user who opted out after enqueue must not receive the email, and the
-  // event still completes PROCESSED without writing an inbox row.
+  // time: a user who opted out after enqueue must not receive the email. Other
+  // event types still complete PROCESSED without writing an inbox row; stale
+  // cart-deal skips are handled by the dispatcher, which releases the
+  // deterministic event id instead of occupying it as PROCESSED.
   if (event.type === 'PRICE_DROP_ALERT' && recipient.priceAlertEmail !== true) {
-    return;
+    return 'skipped';
   }
   if (event.type === CART_DISCOUNT_ALERT_TYPE) {
-    if (recipient.cartDealEmail !== true) return;
+    if (recipient.cartDealEmail !== true) return 'skipped';
     const cartItemId = typeof payload.cartItemId === 'string' && payload.cartItemId.trim() ? payload.cartItemId.trim() : null;
-    if (!cartItemId) return;
+    if (!cartItemId) return 'skipped';
     const item = await prisma.cartItem.findFirst({
       where: { id: cartItemId, ownerId: userId },
       select: {
@@ -245,26 +292,20 @@ async function sendEventEmail(
         trim: { select: { name: true, basePriceVnd: true, model: { select: { name: true, slug: true, status: true } } } },
       },
     });
-    if (!item || item.trim.model.status !== 'PUBLISHED' || item.trim.basePriceVnd <= 0n) return;
+    if (!item || item.trim.model.status !== 'PUBLISHED' || item.trim.basePriceVnd <= 0n) return 'skipped';
 
-    // Structured ids are preferred; legacy queued events fall back to codes.
-    const promotionIds = Array.isArray(payload.promotionIds)
-      ? [...new Set(payload.promotionIds.filter((value): value is string => typeof value === 'string' && value.trim() !== '').map((value) => value.trim()))]
-      : [];
-    const promotionCodes =
-      typeof payload.promotionCode === 'string'
-        ? [...new Set(payload.promotionCode.split(',').map((code) => code.trim()).filter(Boolean))]
-        : [];
-    if ((promotionIds.length === 0 && promotionCodes.length === 0) || (Array.isArray(payload.promotionIds) && promotionIds.length === 0)) {
-      return;
-    }
+    const promotionKeys = parseCartDealPromotionKeys(payload);
+    if (!promotionKeys) return 'skipped';
+    const expectedKeys = promotionKeys.ids.length > 0 ? promotionKeys.ids : promotionKeys.codes;
     const nowDate = new Date();
     const promotions = await prisma.promotion.findMany({
       where: {
         status: 'ACTIVE',
         startsAt: { lte: nowDate },
         endsAt: { gte: nowDate },
-        ...(promotionIds.length > 0 ? { id: { in: promotionIds } } : { code: { in: promotionCodes } }),
+        ...(promotionKeys.ids.length > 0
+          ? { id: { in: promotionKeys.ids } }
+          : { code: { in: promotionKeys.codes } }),
       },
       select: {
         id: true,
@@ -281,25 +322,28 @@ async function sendEventEmail(
         excludedTrims: { select: { trimId: true } },
       },
     });
+    // Every recorded promotion must still be ACTIVE inside its window; a
+    // missing one means the set is stale.
+    if (promotions.length !== expectedKeys.length) return 'skipped';
     const selected = selectCartDeals(item.trim.basePriceVnd, item.modelId, item.trimId, promotions, nowDate);
-    if (selected.selected.length === 0) return;
-    if (promotionIds.length > 0) {
+    if (selected.selected.length === 0) return 'skipped';
+    if (promotionKeys.ids.length > 0) {
       const selectedIds = selected.selected.map((entry) => entry.promotion.id).sort();
-      const expectedIds = [...promotionIds].sort();
-      if (selectedIds.length !== expectedIds.length || selectedIds.some((id, index) => id !== expectedIds[index])) return;
+      const expectedIds = [...promotionKeys.ids].sort();
+      if (selectedIds.length !== expectedIds.length || selectedIds.some((id, index) => id !== expectedIds[index])) return 'skipped';
     } else {
       const selectedCodes = selected.selected.map((entry) => entry.promotion.code).sort();
-      const expectedCodes = [...promotionCodes].sort();
-      if (selectedCodes.length !== expectedCodes.length || selectedCodes.some((code, index) => code !== expectedCodes[index])) return;
+      const expectedCodes = [...promotionKeys.codes].sort();
+      if (selectedCodes.length !== expectedCodes.length || selectedCodes.some((code, index) => code !== expectedCodes[index])) return 'skipped';
     }
     if (
       payload.discountVnd !== undefined &&
       selected.discountVnd.toString() !== String(payload.discountVnd)
     ) {
-      return;
+      return 'skipped';
     }
     const expectedFinal = (item.trim.basePriceVnd - selected.discountVnd).toString();
-    if (payload.finalPrice !== undefined && String(payload.finalPrice) !== expectedFinal) return;
+    if (payload.finalPrice !== undefined && String(payload.finalPrice) !== expectedFinal) return 'skipped';
     // The template renders snapshotted display fields; an admin rename or a
     // changed code/deadline would show stale or non-working copy, so skip it.
     const liveSorted = [...selected.selected].sort((a, b) =>
@@ -319,16 +363,16 @@ async function sendEventEmail(
       payload.modelSlug !== item.trim.model.slug ||
       payload.trim !== item.trim.name
     ) {
-      return;
+      return 'skipped';
     }
   }
   if (event.type === 'PROMOTION_OCCASION') {
-    if (recipient.marketingEmail !== true) return;
+    if (recipient.marketingEmail !== true) return 'skipped';
     const offer = payload.offer && typeof payload.offer === 'object' && !Array.isArray(payload.offer)
       ? (payload.offer as Payload)
       : null;
     const couponCode = typeof offer?.couponCode === 'string' && offer.couponCode.trim() ? offer.couponCode.trim() : null;
-    if (!couponCode) return;
+    if (!couponCode) return 'skipped';
     // The coupon snapshot was taken when queued; skip a delayed promo if the
     // coupon was disabled, assigned to someone else, or left its validity window.
     const coupon = await prisma.coupon.findUnique({
@@ -343,7 +387,7 @@ async function sendEventEmail(
       coupon.startsAt.getTime() > now ||
       coupon.endsAt.getTime() < now
     ) {
-      return;
+      return 'skipped';
     }
   }
 
@@ -352,12 +396,12 @@ async function sendEventEmail(
   if (event.type === 'TEST_DRIVE_REMINDER') {
     const bookingId =
       typeof payload.bookingId === 'string' && payload.bookingId.trim() ? payload.bookingId.trim() : null;
-    if (!bookingId) return;
+    if (!bookingId) return 'skipped';
     const booking = await prisma.testDrive.findUnique({
       where: { id: bookingId },
       select: { status: true, slot: { select: { date: true, startTime: true } } },
     });
-    if (!booking || booking.status !== 'CONFIRMED') return;
+    if (!booking || booking.status !== 'CONFIRMED') return 'skipped';
     const slotDate =
       booking.slot?.date ??
       (typeof payload.slotDate === 'string' && payload.slotDate ? new Date(payload.slotDate) : null);
@@ -366,7 +410,7 @@ async function sendEventEmail(
       (typeof payload.startTime === 'string' ? payload.startTime : '');
     if (slotDate && startTime) {
       const start = slotStartAt(slotDate, startTime);
-      if (start && start.getTime() <= Date.now()) return;
+      if (start && start.getTime() <= Date.now()) return 'skipped';
     }
   }
 
@@ -395,6 +439,7 @@ async function sendEventEmail(
     // for 24h, closing the crash window between a provider send and the DB mark.
     idempotencyKey: `lacviet-outbox/${event.id}`,
   });
+  return 'sent';
 }
 
 /**
@@ -434,9 +479,10 @@ export async function dispatchOutbox(
   for (const event of events) {
     // Atomic claim: this UPDATE only matches while the row is still PENDING,
     // so a concurrent dispatch that claimed the event first makes count 0.
+    const claimedAt = new Date();
     const claim = await prisma.outboxEvent.updateMany({
       where: { id: event.id, status: 'PENDING' },
-      data: { status: 'PROCESSING', processedAt: new Date() },
+      data: { status: 'PROCESSING', processedAt: claimedAt },
     });
     if (claim.count === 0) continue;
 
@@ -449,8 +495,20 @@ export async function dispatchOutbox(
     const { title, body } = builder(payload);
     try {
       const delivery = deliveryChannels(payload);
+      let emailOutcome: EmailSendOutcome | undefined;
       if (delivery.channels.has('email')) {
-        await sendEventEmail(prisma, event, payload, options.emailSender, delivery.explicit, options.tracking);
+        emailOutcome = await sendEventEmail(prisma, event, payload, options.emailSender, delivery.explicit, options.tracking);
+      }
+      if (event.type === CART_DISCOUNT_ALERT_TYPE && emailOutcome === 'skipped') {
+        // Cart-deal events use a deterministic id. A skipped stale email must
+        // release that id instead of occupying it as PROCESSED, otherwise a
+        // later re-opt-in/re-enqueue can never send. Delete only the row this
+        // worker still owns (claim timestamp matches); never touch a row that a
+        // concurrent worker reclaimed, and never write an inbox notification.
+        await prisma.outboxEvent.deleteMany({
+          where: { id: event.id, status: 'PROCESSING', processedAt: claimedAt },
+        });
+        continue;
       }
 
       const markProcessed = prisma.outboxEvent.update({ where: { id: event.id }, data: { status: 'PROCESSED', processedAt: new Date() } });

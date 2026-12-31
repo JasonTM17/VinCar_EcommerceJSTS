@@ -2,9 +2,14 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import {
+  CART_REFERENCE_PRICE_LABEL,
+  CART_UNAVAILABLE_TOTALS_NOTE,
   cartDealEmailEnabled,
+  cartItemPriceLabel,
   cartReasonLabels,
+  cartUnavailableCount,
   cartUnavailableReasonVi,
+  cartUnavailableTotalsNote,
   normalizeCartResponse,
 } from "./cart-ui.ts";
 
@@ -59,6 +64,50 @@ test("normalizeCartResponse fails safe on junk input", () => {
   assert.equal(result.totals.finalTotalVnd, "0");
 });
 
+test("normalizeCartResponse keeps unavailable items labelled and separate from stale ids and totals", () => {
+  const result = normalizeCartResponse({
+    items: [
+      {
+        id: "c1",
+        modelId: "m1",
+        trimId: "t1",
+        slug: "lv-5-suv",
+        modelName: "LV 5",
+        trimName: "Plus",
+        brandName: "Lạc Việt",
+        basePriceVnd: "900000000",
+        discountVnd: "0",
+        finalPriceVnd: "900000000",
+        promotions: [],
+        available: false,
+        reason: "MODEL_UNAVAILABLE",
+      },
+    ],
+    totals: { baseTotalVnd: "0", discountTotalVnd: "0", finalTotalVnd: "0" },
+    unavailableIds: ["t1", "missing-trim-id", 42],
+  });
+  assert.equal(result.items.length, 1);
+  assert.equal(result.items[0].available, false);
+  assert.equal(result.items[0].reason, "MODEL_UNAVAILABLE");
+  assert.equal(result.items[0].promotions.length, 0);
+  assert.equal(result.count, 1);
+  assert.deepEqual(result.unavailableIds, ["t1", "missing-trim-id"]);
+  assert.equal(result.totals.finalTotalVnd, "0");
+});
+
+test("cart unavailable helpers drive the reference price label and totals note", () => {
+  const available = { available: true };
+  const unavailable = { available: false };
+  assert.equal(cartUnavailableCount([available, available]), 0);
+  assert.equal(cartUnavailableCount([available, unavailable]), 1);
+  assert.equal(cartUnavailableTotalsNote([available, available]), null);
+  assert.equal(cartUnavailableTotalsNote([available, unavailable]), CART_UNAVAILABLE_TOTALS_NOTE);
+  assert.equal(CART_UNAVAILABLE_TOTALS_NOTE, "Xe tạm ngưng bán không được tính vào tổng tạm tính.");
+  assert.equal(cartItemPriceLabel(available), null);
+  assert.equal(cartItemPriceLabel(unavailable), CART_REFERENCE_PRICE_LABEL);
+  assert.equal(cartItemPriceLabel(unavailable), "Giá tham khảo");
+});
+
 test("cart labels and preference helper use Vietnamese copy and strict booleans", () => {
   assert.deepEqual(cartReasonLabels(["SAME_SEGMENT", "SAME_SEGMENT", "SIMILAR_PRICE", "UNKNOWN"]), [
     "Cùng phân khúc",
@@ -95,4 +144,8 @@ test("cart UI keeps accessibility contracts: focus rings, 44px controls and no n
   assert.match(source, /Xác nhận bỏ/);
   assert.match(source, /aria-label="Xác nhận bỏ xe khỏi giỏ"/);
   assert.doesNotMatch(source, /disabled=\{busyKey === item\.trimId\}/);
+  assert.match(source, /cartItemPriceLabel/);
+  assert.match(source, /cartUnavailableTotalsNote/);
+  assert.match(source, /cartItemPriceLabel\(item\)/);
+  assert.match(source, /Xe tạm ngưng bán|cartUnavailableTotalsNote/);
 });

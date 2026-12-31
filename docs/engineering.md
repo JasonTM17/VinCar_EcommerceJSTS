@@ -289,16 +289,28 @@ T2 — public product; chat stores user messages; money as BigInt VND.
 - Email center & engagement: `User.dateOfBirth` (nullable, strict UTC-midnight date via `GET/PUT /me/profile`) powers opt-in birthday promotions (`promo_birthday:<YEAR>:<userId>`, same `PROMOTION_OCCASION` template pipeline). Promotional emails only are wrapped with signed open pixel/click redirects and signed one-click unsubscribe (`/api/v1/emails/*`, HMAC tokens, timing-safe verification, storefront-origin redirect allowlist, no token/no secret logging); password-reset/order links are never wrapped. `EmailEngagementEvent` stores analytics rows only (no IP/user-agent). Admin email center endpoints are class-level ADMIN-guarded, never expose outbox payloads, audit test sends/retries, validate template/status/pagination bounds, and retry only FAILED email-capable events; template previews render server-side sample payloads and the admin iframe is `sandbox=""` with `srcDoc`.
 - Customer lifecycle email is outbox-driven and fail-closed. Registration creates the user, the inbox/email `USER_REGISTERED` event and a welcome-offer snapshot in one transaction (welcome coupon must be ACTIVE, public `assignedUserId=null`, within window and under its global usage limit). `TEST_DRIVE_BOOKED`, `SERVICE_BOOKING_BOOKED` (new/rebooked service appointments, inbox + email), orders, refunds, password reset and price-drop events render through the shared branded template engine. Promotional occasion emails require explicit `User.marketingEmail` opt-in (default OFF, registration checkbox or `/me` notification preferences); the Vietnam-calendar sweep queues one deterministic `PROMOTION_OCCASION` outbox row per opted-in customer per occasion with `skipDuplicates`, and dispatch re-checks consent plus coupon status/window before sending. `/unsubscribe` clears both newsletter and account marketing consent; every promotional template includes that link.
 - Cart is owner-scoped with a 50-item cap (`CartItem` unique per owner+trim) and
-  always resolves live server-side prices/promotions. Cart recommendations are
-  deterministic content-based scoring over PUBLISHED models excluding cart items
-  (same segment/body/category/powertrain/seats/price band, top 4). Cart discount
-  emails require explicit `User.cartDealEmail` opt-in (default OFF); the growth
-  sweep queues deterministic email-only `CART_DISCOUNT_ALERT` outbox rows per
-  owner + trim + promotion-id set (`skipDuplicates`), and dispatch re-checks
-  consent, cart membership, live promotion eligibility/discount/price and
-  display metadata (code/name/deadline/model/trim) before sending. Removing the
-  item or opting out skips queued mail. Guest preview caps the candidate pool at
-  the newest 200 published models excluding cart models.
+  always resolves live server-side prices/promotions in one batched lookup (no
+  per-item N+1); request ids are validated against the strict trim-id pattern
+  and guest preview `trimIds` are bounded/deduplicated, with stale ids returned
+  in `unavailableIds` and never counted in `items`/`count` or totals.
+  Unavailable items (`available: false`, unpublished model or unpriced trim, no
+  promotions) stay in the list but are excluded from
+  `baseTotalVnd`/`discountTotalVnd`/`finalTotalVnd`; `/cart` shows them with a
+  muted reference price and a note that they are not included in the subtotal.
+  Cart recommendations are deterministic content-based scoring over PUBLISHED
+  models excluding cart items (same segment/body/category/powertrain/seats/price
+  band, top 4). Cart discount emails require explicit `User.cartDealEmail`
+  opt-in (default OFF); the growth sweep queues deterministic email-only
+  `CART_DISCOUNT_ALERT` outbox rows per owner + trim + promotion-id set
+  (`skipDuplicates`) with a structured `promotionIds` payload sorted by
+  immutable promotion id, and dispatch re-checks consent, cart membership, live
+  promotion eligibility/discount/price and display metadata
+  (code/name/deadline/model/trim) before sending. A skipped cart-deal event
+  (opt-out, removal/unavailability, invalid or stale state) is discarded rather
+  than left PROCESSED so its deterministic id is released for a future valid
+  re-send, while opt-out/invalid state is still respected and never emailed.
+  Guest preview caps the candidate pool at the newest 200 published models
+  excluding cart models.
 - Every admin-only endpoint is protected declaratively with
   `@UseGuards(AuthGuard, RolesGuard)` + `@Roles(...)` (and keeps handler-level
   `assertRole` checks as defense in depth); `admin-routes-authz.spec.ts` scans

@@ -2,8 +2,8 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException }
 import { Prisma } from '@prisma/client';
 import { enqueueCartDealsForCartItem, enqueueCartDealsForOwner } from '@autonova/outbox';
 import { PrismaService } from '../prisma/prisma.service';
-import { PromotionsService } from '../promotions/promotions.service';
 import { CART_ERRORS, CART_ID_PATTERN, CART_MAX_ITEMS } from './cart.dto';
+import { resolveCartItemDiscounts, type CartPromotionRow } from './cart-pricing';
 import { recommendFromCart, type CartSeed, type RecommendationCandidate } from './cart-recommendations';
 
 export const MAX_CART_ITEMS = CART_MAX_ITEMS;
@@ -17,12 +17,17 @@ function parseTrimId(value: unknown): string {
   return value;
 }
 
+function hasOnlyKey(input: object, key: string): boolean {
+  const keys = Object.keys(input);
+  return keys.length === 1 && keys[0] === key;
+}
+
 function parseCartDealEmail(input: unknown): boolean {
   if (!input || typeof input !== 'object' || Array.isArray(input)) {
     throw new BadRequestException(CART_ERRORS.preferenceInvalid);
   }
   const body = input as Record<string, unknown>;
-  if (!Object.prototype.hasOwnProperty.call(body, 'cartDealEmail') || typeof body.cartDealEmail !== 'boolean') {
+  if (!hasOnlyKey(body, 'cartDealEmail') || typeof body.cartDealEmail !== 'boolean') {
     throw new BadRequestException(CART_ERRORS.preferenceInvalid);
   }
   return body.cartDealEmail;
@@ -32,7 +37,11 @@ export function parseCartItemInput(input: unknown): { trimId: string } {
   if (!input || typeof input !== 'object' || Array.isArray(input)) {
     throw new BadRequestException(CART_ERRORS.trimInvalid);
   }
-  return { trimId: parseTrimId((input as Record<string, unknown>).trimId) };
+  const body = input as Record<string, unknown>;
+  if (!hasOnlyKey(body, 'trimId')) {
+    throw new BadRequestException(CART_ERRORS.trimInvalid);
+  }
+  return { trimId: parseTrimId(body.trimId) };
 }
 
 export { parseCartDealEmail };
@@ -41,7 +50,11 @@ function parsePreviewTrimIds(input: unknown): string[] {
   if (!input || typeof input !== 'object' || Array.isArray(input)) {
     throw new BadRequestException(CART_ERRORS.previewInvalid);
   }
-  const trimIds = (input as Record<string, unknown>).trimIds;
+  const body = input as Record<string, unknown>;
+  if (!hasOnlyKey(body, 'trimIds')) {
+    throw new BadRequestException(CART_ERRORS.previewInvalid);
+  }
+  const trimIds = body.trimIds;
   if (
     !Array.isArray(trimIds) ||
     trimIds.length > MAX_CART_ITEMS ||
@@ -99,14 +112,18 @@ type ItemView = {
 };
 
 function cartTotals(items: readonly ItemView[]) {
-  const totals = items.reduce(
-    (acc, item) => ({
-      baseTotalVnd: acc.baseTotalVnd + BigInt(item.basePriceVnd),
-      discountTotalVnd: acc.discountTotalVnd + BigInt(item.discountVnd),
-      finalTotalVnd: acc.finalTotalVnd + BigInt(item.finalPriceVnd),
-    }),
-    { baseTotalVnd: 0n, discountTotalVnd: 0n, finalTotalVnd: 0n },
-  );
+  // Unavailable lines stay in `items` so the UI can explain them, but they
+  // must never inflate the payable cart totals.
+  const totals = items
+    .filter((item) => item.available)
+    .reduce(
+      (acc, item) => ({
+        baseTotalVnd: acc.baseTotalVnd + BigInt(item.basePriceVnd),
+        discountTotalVnd: acc.discountTotalVnd + BigInt(item.discountVnd),
+        finalTotalVnd: acc.finalTotalVnd + BigInt(item.finalPriceVnd),
+      }),
+      { baseTotalVnd: 0n, discountTotalVnd: 0n, finalTotalVnd: 0n },
+    );
   return {
     baseTotalVnd: totals.baseTotalVnd.toString(),
     discountTotalVnd: totals.discountTotalVnd.toString(),
@@ -148,10 +165,7 @@ const CART_ITEM_SELECT = {
 
 @Injectable()
 export class CartService {
-  constructor(
-    private readonly prisma: PrismaService,
-    private readonly promotions: PromotionsService,
-  ) {}
+  constructor(private readonly prisma: PrismaService) {}
 
   private seedForRow(row: CartRow): CartSeed {
     return {
@@ -165,13 +179,21 @@ export class CartService {
     };
   }
 
-  private async itemViewFor(row: CartRow): Promise<ItemView> {
+  private async loadActivePromotions(now = new Date()): Promise<CartPromotionRow[]> {
+    return this.prisma.promotion.findMany({
+      where: { status: 'ACTIVE', startsAt: { lte: now }, endsAt: { gte: now } },
+      include: { excludedTrims: true, models: true },
+    });
+  }
+
+  private itemViewFor(row: CartRow, activePromotions: readonly CartPromotionRow[]): ItemView {
     const available = row.model.status === 'PUBLISHED' && row.trim.basePriceVnd > 0n;
     const resolved = available
-      ? await this.promotions.resolveDiscounts({
+      ? resolveCartItemDiscounts({
           modelId: row.modelId,
           trimId: row.trimId,
           vehiclePriceVnd: row.trim.basePriceVnd,
+          promotions: activePromotions,
         })
       : { promotions: [], discountVnd: 0n };
     const discountVnd = available && resolved.discountVnd <= row.trim.basePriceVnd ? resolved.discountVnd : 0n;
@@ -210,8 +232,11 @@ export class CartService {
       }),
     ]);
 
-    const items = await Promise.all(rows.map((row) => this.itemViewFor(row)));
-    const recommendations = await this.recommendationsFromItems(rows.map((row) => this.seedForRow(row)));
+    const [activePromotions, recommendations] = await Promise.all([
+      rows.length > 0 ? this.loadActivePromotions() : Promise.resolve([]),
+      this.recommendationsFromItems(rows.map((row) => this.seedForRow(row))),
+    ]);
+    const items = rows.map((row) => this.itemViewFor(row, activePromotions));
 
     return {
       items,
@@ -288,8 +313,11 @@ export class CartService {
       };
       return [cartRow];
     });
-    const items = await Promise.all(ordered.map((row) => this.itemViewFor(row)));
-    const recommendations = await this.recommendationsFromItems(ordered.map((row) => this.seedForRow(row)));
+    const [activePromotions, recommendations] = await Promise.all([
+      ordered.length > 0 ? this.loadActivePromotions() : Promise.resolve([]),
+      this.recommendationsFromItems(ordered.map((row) => this.seedForRow(row))),
+    ]);
+    const items = ordered.map((row) => this.itemViewFor(row, activePromotions));
     return {
       items,
       recommendations,
