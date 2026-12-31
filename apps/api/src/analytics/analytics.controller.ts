@@ -18,10 +18,20 @@ import {
 export const SERIES_DEFAULT_DAYS = 30;
 export const SERIES_MAX_DAYS = 90;
 
-/** Admin-only analytics reads are private to the browser/user and short-lived. */
-// Server-side micro-cache handles repeat loads; browser HTTP caching must not
-// outlive auth/flag changes or review/order mutations on a shared profile.
-export const ANALYTICS_CACHE_CONTROL = 'private, no-store';
+/**
+ * Admin analytics reads may be stored only in the user's browser (`private`)
+ * and must revalidate with the origin before every reuse (`no-cache`).
+ *
+ * Safety: shared caches never store the response; every browser reuse sends a
+ * conditional request that runs the same AuthGuard/RolesGuard, controller
+ * role check, service feature-flag gate and fresh query first. Express emits a
+ * weak ETag for successful JSON responses and only converts a matching GET/HEAD
+ * 200 into a bodyless 304 after the handler succeeds, so logout, stale token,
+ * role downgrade, gate-off, mutations or validation errors can never resurrect
+ * a stale 200. The server-side micro-cache absorbs repeat computation; the
+ * browser cache saves payload transfer via revalidation.
+ */
+export const ANALYTICS_CACHE_CONTROL = 'private, no-cache';
 
 export const ALLOWED_EXPERIMENTS = EXPERIMENT_NAMES;
 export type AllowedExperiment = ExperimentName;

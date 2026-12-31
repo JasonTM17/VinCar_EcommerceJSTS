@@ -8,6 +8,7 @@ const readSource = (path) => readFileSync(new URL(path, import.meta.url), "utf8"
 
 const detailPage = readSource("../app/(storefront)/vehicles/[slug]/page.tsx");
 const listingPage = readSource("../app/(storefront)/vehicles/page.tsx");
+const vehiclesCatalog = readSource("../components/vehicles/VehiclesCatalog.tsx");
 const vehicleCard = readSource("../components/vehicles/VehicleCard.tsx");
 const apiController = readSource("../../../api/src/reviews/reviews.controller.ts");
 const apiService = readSource("../../../api/src/reviews/reviews.service.ts");
@@ -48,9 +49,107 @@ test("vehicle listing SSR fetches vehicles and summaries in one combined cached 
   );
   assert.match(listingPage, /Array\.isArray\(data\.reviewSummaries\)/);
   assert.match(listingPage, /normalizeReviewAggregate\(row\)/);
-  assert.match(listingPage, /reviewAggregate=\{reviewAggregates\.get\(v\.id\) \?\? null\}/);
+  // Aggregates cross to the client component as plain serializable records.
+  assert.match(listingPage, /Object\.fromEntries\(reviewAggregates\)/);
+  assert.match(
+    listingPage,
+    /<VehiclesCatalog vehicles=\{vehicles\} reviewAggregates=\{reviewAggregateRecord\} loadError=\{loadError\} \/>/,
+  );
+  assert.match(
+    vehiclesCatalog,
+    /reviewAggregate=\{reviewAggregates\[vehicle\.id\] \?\? null\}/,
+  );
   // Cards still render through the normal grid when loadError is false and reviews fail.
-  assert.match(listingPage, /vehicles\.map\(\(v\) => \(/);
+  assert.match(vehiclesCatalog, /filteredVehicles\.map\(\(vehicle\) => \(/);
+  assert.match(vehiclesCatalog, /<VehicleCard[\s\S]*?vehicle=\{vehicle\}/);
+});
+
+test("vehicle listing is static/ISR: no searchParams or dynamic APIs, fixed catalog fetch", () => {
+  assert.match(listingPage, /export const revalidate = 60;/);
+  assert.doesNotMatch(listingPage, /force-dynamic/);
+  assert.doesNotMatch(listingPage, /searchParams/);
+  assert.doesNotMatch(listingPage, /await\s+searchParams/);
+  assert.doesNotMatch(listingPage, /\bcookies\s*\(/);
+  assert.doesNotMatch(listingPage, /\bheaders\s*\(/);
+  assert.doesNotMatch(listingPage, /dynamic\s*=/);
+  // The single SSR fetch always requests the full showroom catalog, never q/category.
+  assert.match(listingPage, /qs\.set\("limit", "50"\)/);
+  assert.doesNotMatch(listingPage, /qs\.set\("q"/);
+  assert.doesNotMatch(listingPage, /qs\.set\("category"/);
+  assert.match(listingPage, /vehicles = data\.data\.filter\(\(v\) => isShowroomVehicle\(v\.slug\)\)/);
+});
+
+test("vehicle listing client filter syncs the URL after mount and preserves search UX", () => {
+  assert.match(vehiclesCatalog, /^"use client";/);
+  // Initial state is unfiltered so SSR/hydration output matches and contains every card.
+  assert.match(vehiclesCatalog, /useState<VehicleFilter>\(EMPTY_VEHICLE_FILTER\)/);
+  // URL query is applied after mount and kept in sync with back/forward navigation.
+  assert.match(vehiclesCatalog, /syncFromSearch\(window\.location\.search\)/);
+  assert.match(vehiclesCatalog, /window\.addEventListener\("popstate", syncFromLocation\)/);
+  assert.match(vehiclesCatalog, /window\.removeEventListener\("popstate", syncFromLocation\)/);
+  assert.match(vehiclesCatalog, /vehiclesHistoryAction\(currentHref, targetHref\)/);
+  assert.match(vehiclesCatalog, /window\.history\.pushState\(window\.history\.state, "", targetHref\)/);
+  assert.match(vehiclesCatalog, /window\.history\.replaceState\(window\.history\.state, "", targetHref\)/);
+  // Filtering uses the shared pure helper and updates submit/clear state.
+  assert.match(vehiclesCatalog, /filterVehicles\(vehicles, filter\)/);
+  assert.match(vehiclesCatalog, /parseVehicleFilter/);
+  assert.match(vehiclesCatalog, /vehiclesHref/);
+  // Same accessible search form controls and copy.
+  assert.match(vehiclesCatalog, /<form[\s\S]*?method="get"[\s\S]*?action="\/vehicles"/);
+  assert.match(vehiclesCatalog, /name="q"/);
+  assert.match(vehiclesCatalog, /aria-label="Tìm theo tên xe"/);
+  assert.match(vehiclesCatalog, /name="category"/);
+  assert.match(vehiclesCatalog, /aria-label="Lọc theo phân khúc xe"/);
+  assert.match(vehiclesCatalog, /<option value="">Tất cả phân khúc<\/option>/);
+  assert.match(vehiclesCatalog, /<option value="SUV">SUV điện<\/option>/);
+  assert.match(vehiclesCatalog, /Lọc kết quả/);
+  assert.match(vehiclesCatalog, /Xóa bộ lọc/);
+  assert.match(vehiclesCatalog, /hasActiveFilter/);
+  // Empty state, retry link and footer count reflect the filtered list; loadError stays distinct.
+  assert.match(vehiclesCatalog, /Không tìm thấy dòng xe phù hợp\./);
+  assert.match(vehiclesCatalog, /Xem toàn bộ xe/);
+  assert.match(vehiclesCatalog, /loadError \? \([\s\S]*?Không tải được dữ liệu, vui lòng thử lại\./);
+  assert.match(vehiclesCatalog, /href=\{retryHref\}/);
+  assert.match(vehiclesCatalog, /setRetryHref\(vehiclesHref\(next\)\)/);
+  assert.match(vehiclesCatalog, /setRetryHref\(targetHref\)/);
+  assert.match(vehiclesCatalog, /Tổng cộng \$\{filteredVehicles\.length\} dòng xe đang niêm yết/);
+  // Review badges remain fail-closed on the client: only validated records reach the card.
+  assert.doesNotMatch(vehiclesCatalog, /averageRating:\s*0/);
+  assert.doesNotMatch(vehiclesCatalog, /normalizeReviewAggregate\(/);
+  assert.match(vehiclesCatalog, /reviewAggregates\[vehicle\.id\] \?\? null/);
+});
+
+test("vehicle listing client follows same-route searchParams, avoids duplicate history, guards modifier clicks and announces results", () => {
+  // Tiny Suspense-wrapped child subscribes to App Router searchParams so the parent
+  // still renders the form and every card into the static prerendered HTML.
+  assert.match(vehiclesCatalog, /import \{[\s\S]*?\bSuspense\b[\s\S]*?\} from "react";/);
+  assert.match(vehiclesCatalog, /import \{ useSearchParams \} from "next\/navigation";/);
+  assert.match(vehiclesCatalog, /useSearchParams\(\)/);
+  assert.match(vehiclesCatalog, /function SearchParamsSync\(/);
+  assert.match(vehiclesCatalog, /onParamsChange\(search\)/);
+  assert.match(vehiclesCatalog, /<Suspense fallback=\{null\}>\s*<SearchParamsSync onParamsChange=\{syncFromSearch\} \/>\s*<\/Suspense>/);
+  // Parent's card grid and form remain outside the Suspense boundary.
+  assert.match(vehiclesCatalog, /parseVehicleFilter\(search\)/);
+  // Retry href always tracks the latest filter (search sync, submit/clear apply, popstate).
+  assert.match(vehiclesCatalog, /setRetryHref\(vehiclesHref\(next\)\)/);
+  assert.match(vehiclesCatalog, /setRetryHref\(targetHref\)/);
+  // Duplicate history pushes are skipped/canonicalized via shared helper.
+  assert.match(vehiclesCatalog, /if \(historyAction === "push"\)/);
+  assert.match(vehiclesCatalog, /else if \(historyAction === "replace"\)/);
+  // Only unmodified primary left clicks on reset links are intercepted.
+  assert.match(
+    vehiclesCatalog,
+    /event\.button === 0 && !event\.metaKey && !event\.ctrlKey && !event\.shiftKey && !event\.altKey/,
+  );
+  assert.match(vehiclesCatalog, /if \(!isPlainPrimaryClick\(event\)\) return;/);
+  // Focus moves to the search input after clear / show-all reset.
+  assert.match(vehiclesCatalog, /useRef<HTMLInputElement>\(null\)/);
+  assert.match(vehiclesCatalog, /ref=\{searchInputRef\}/);
+  assert.match(vehiclesCatalog, /searchInputRef\.current\?\.focus\(\)/);
+  // Result count and empty state are announced politely.
+  assert.match(vehiclesCatalog, /role="status"[\s\S]*?aria-live="polite"/);
+  assert.match(vehiclesCatalog, /aria-atomic="true"/);
+  assert.match(vehiclesCatalog, /<span role="status" aria-live="polite" aria-atomic="true">/);
 });
 
 test("vehicle listing SSR trusts present summaries, falls back for legacy APIs and fails closed", () => {

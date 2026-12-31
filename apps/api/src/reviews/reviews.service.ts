@@ -1,7 +1,9 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, OnModuleDestroy, OnModuleInit, Optional } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 import { analyzeReviewPsychology, reviewDigestParagraphs, type PsychologyAnalysis } from '../rag/rag-review-digest';
 import { AuditService } from '../audit/audit.service';
+import { RedisService } from '../common/redis.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { maskReferralDisplayName } from '../referral/referral.service';
@@ -27,6 +29,9 @@ const PSYCHOLOGY_REVIEW_CAP = 3_000;
 
 /** Short in-process cache TTL for the expensive admin psychology aggregation. */
 export const PSYCHOLOGY_REPORT_CACHE_TTL_MS = 30_000;
+
+/** Redis pub/sub channel used to drop other replicas' psychology cache copies. */
+export const PSYCHOLOGY_INVALIDATION_CHANNEL = 'autonova:reviews:psychology:invalidate';
 
 export interface PsychologyReport {
   generatedAt: string;
@@ -294,14 +299,27 @@ function normalizeSummaryModelIds(modelIds: unknown): string[] {
 }
 
 @Injectable()
-export class ReviewsService {
+export class ReviewsService implements OnModuleInit, OnModuleDestroy {
   private psychologyCache: { expiresAt: number; report: PsychologyReport } | null = null;
+  private readonly instanceId = randomUUID();
+  private unsubscribe: (() => void) | null = null;
 
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly notifications: NotificationsService,
+    @Optional() private readonly redis?: RedisService,
   ) {}
+
+  onModuleInit(): void {
+    this.unsubscribe =
+      this.redis?.subscribe(PSYCHOLOGY_INVALIDATION_CHANNEL, (message) => this.handleInvalidationMessage(message)) ?? null;
+  }
+
+  onModuleDestroy(): void {
+    this.unsubscribe?.();
+    this.unsubscribe = null;
+  }
 
   /**
    * Creates the customer's single review for a model only when their own order
@@ -779,8 +797,43 @@ export class ReviewsService {
   private psychologyCacheVersion = 0;
 
   private invalidatePsychologyCache() {
+    this.invalidatePsychologyCacheLocally();
+    this.publishPsychologyInvalidation();
+  }
+
+  private invalidatePsychologyCacheLocally() {
     this.psychologyCacheVersion += 1;
     this.psychologyCache = null;
+  }
+
+  private publishPsychologyInvalidation() {
+    if (!this.redis) return;
+    try {
+      const published = this.redis.publish(
+        PSYCHOLOGY_INVALIDATION_CHANNEL,
+        JSON.stringify({ origin: this.instanceId }),
+      );
+      if (published && typeof published.catch === 'function') {
+        void published.catch(() => undefined);
+      }
+    } catch {
+      // Cross-replica invalidation is best-effort; a mutation must never fail
+      // because Redis is unavailable or a publish call throws synchronously.
+    }
+  }
+
+  private handleInvalidationMessage(message: string) {
+    let origin: unknown;
+    try {
+      const parsed = JSON.parse(message) as { origin?: unknown } | null;
+      origin = parsed && typeof parsed === 'object' ? parsed.origin : undefined;
+    } catch {
+      // Ignore malformed messages from the shared channel.
+      return;
+    }
+    // Our own mutation already cleared the local cache before publishing.
+    if (origin === this.instanceId) return;
+    this.invalidatePsychologyCacheLocally();
   }
 
   private isUniqueConflict(error: unknown): boolean {

@@ -8,6 +8,9 @@ import { ListAdminReviewsQueryDto, ReplyReviewDto } from './dto';
 import { REVIEW_ERRORS } from './reviews.constants';
 import { ReviewsService, type AuthUser } from './reviews.service';
 
+/** Private browser cache with mandatory server revalidation (see handler note). */
+export const REVIEWS_PSYCHOLOGY_CACHE_CONTROL = 'private, no-cache';
+
 /** Hiding a review is only allowed with an operator reason (3-200 characters). */
 export class HideReviewDto {
   @IsString()
@@ -29,9 +32,11 @@ export class AdminReviewsController {
 
   /** Deep customer-psychology synthesis over published verified reviews. */
   @Get('psychology')
-  // Server-side cache handles repeat reports; browser cache must revalidate so
-  // moderation/reply changes and auth logout are reflected immediately.
-  @Header('Cache-Control', 'private, no-store')
+  // Browser may store only in this user's private cache and must revalidate
+  // every reuse; private blocks shared caches, no-cache forces guards/roles,
+  // service gates and moderation/reply changes to be re-evaluated first. A 304
+  // is produced by Express only after the handler succeeds and the ETag matches.
+  @Header('Cache-Control', REVIEWS_PSYCHOLOGY_CACHE_CONTROL)
   psychology(@CurrentUser() user: AuthUser) {
     return this.reviews.psychologyReport(user);
   }

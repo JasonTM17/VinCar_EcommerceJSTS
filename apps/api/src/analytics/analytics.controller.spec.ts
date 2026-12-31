@@ -1,5 +1,16 @@
-import { BadRequestException, ForbiddenException, RequestMethod } from '@nestjs/common';
+import 'reflect-metadata';
+import {
+  BadRequestException,
+  ExecutionContext,
+  ForbiddenException,
+  INestApplication,
+  RequestMethod,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { GUARDS_METADATA, HEADERS_METADATA, METHOD_METADATA } from '@nestjs/common/constants';
+import { Test } from '@nestjs/testing';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
 
 import { AuthGuard } from '../auth/auth.guard';
 import { ROLES_KEY } from '../auth/roles.decorator';
@@ -225,7 +236,7 @@ describe('AnalyticsController', () => {
       expect.arrayContaining([AuthGuard, RolesGuard]),
     );
     expect(Reflect.getMetadata(ROLES_KEY, AnalyticsController)).toEqual(['ADMIN']);
-    expect(ANALYTICS_CACHE_CONTROL).toBe('private, no-store');
+    expect(ANALYTICS_CACHE_CONTROL).toBe('private, no-cache');
 
     for (const handler of [
       AnalyticsController.prototype.dashboard,
@@ -245,5 +256,197 @@ describe('AnalyticsController', () => {
       value: string;
     }>;
     expect(exportHeaders.some((header) => header.name === 'Cache-Control')).toBe(false);
+  });
+});
+
+describe('AnalyticsController conditional revalidation (Nest + Express)', () => {
+  const dashboard = jest.fn();
+  const exportOrders = jest.fn();
+  const series = jest.fn();
+  const journey = jest.fn();
+  const experiments = jest.fn();
+  let authState: 'admin' | 'anonymous' | 'customer' = 'admin';
+  let app: INestApplication;
+  let server: http.Server;
+
+  interface HttpResult {
+    status: number;
+    headers: http.IncomingHttpHeaders;
+    body: string;
+  }
+
+  function get(path: string, headers: Record<string, string> = {}): Promise<HttpResult> {
+    const { port } = server.address() as AddressInfo;
+    return new Promise((resolve, reject) => {
+      const req = http.get({ host: '127.0.0.1', port, path, headers }, (res) => {
+        let body = '';
+        res.setEncoding('utf8');
+        res.on('data', (chunk) => {
+          body += chunk;
+        });
+        res.on('end', () => resolve({ status: res.statusCode ?? 0, headers: res.headers, body }));
+      });
+      req.on('error', reject);
+    });
+  }
+
+  beforeAll(async () => {
+    const moduleRef = await Test.createTestingModule({
+      controllers: [AnalyticsController],
+      providers: [
+        {
+          provide: AnalyticsService,
+          useValue: { dashboard, exportOrders, series, journey, experiments },
+        },
+      ],
+    })
+      .overrideGuard(AuthGuard)
+      .useValue({
+        canActivate: (ctx: ExecutionContext) => {
+          if (authState === 'anonymous') throw new UnauthorizedException('Missing token');
+          ctx.switchToHttp().getRequest().user = {
+            sub: authState === 'admin' ? 'admin-1' : 'customer-1',
+            role: authState === 'admin' ? 'ADMIN' : 'CUSTOMER',
+          };
+          return true;
+        },
+      })
+      .overrideGuard(RolesGuard)
+      .useValue({
+        canActivate: (ctx: ExecutionContext) => {
+          const user = ctx.switchToHttp().getRequest().user as { role?: string } | undefined;
+          if (user?.role !== 'ADMIN') throw new ForbiddenException('Admin only');
+          return true;
+        },
+      })
+      .compile();
+
+    app = moduleRef.createNestApplication();
+    await app.listen(0, '127.0.0.1');
+    server = app.getHttpServer();
+  });
+
+  afterAll(async () => {
+    await app.close();
+  });
+
+  beforeEach(() => {
+    authState = 'admin';
+    jest.clearAllMocks();
+    dashboard.mockResolvedValue({ orders: 3, revenue: 100 });
+    series.mockResolvedValue({ days: 30, series: [1, 2, 3] });
+    journey.mockResolvedValue({ days: 7, steps: [] });
+    experiments.mockResolvedValue({ experiment: 'home_resume', arms: [] });
+  });
+
+  it('serves private, no-cache + weak ETag, then 304 for a matching If-None-Match after the handler succeeds', async () => {
+    const first = await get('/admin/analytics');
+    expect(first.status).toBe(200);
+    expect(first.headers['cache-control']).toBe(ANALYTICS_CACHE_CONTROL);
+    expect(first.headers['cache-control']).toBe('private, no-cache');
+    expect(first.headers.etag).toMatch(/^W\//);
+    expect(JSON.parse(first.body)).toEqual({ orders: 3, revenue: 100 });
+    expect(dashboard).toHaveBeenCalledTimes(1);
+
+    const revalidated = await get('/admin/analytics', { 'If-None-Match': String(first.headers.etag) });
+    expect(revalidated.status).toBe(304);
+    expect(revalidated.body).toBe('');
+    expect(revalidated.headers['cache-control']).toBe('private, no-cache');
+    expect(revalidated.headers.etag).toBe(first.headers.etag);
+    // Guards and handler still run before Express converts a fresh 200 into 304.
+    expect(dashboard).toHaveBeenCalledTimes(2);
+  });
+
+  it('revalidates every JSON analytics route with private, no-cache', async () => {
+    for (const [path, body] of [
+      ['/admin/analytics/series?days=7', { days: 30, series: [1, 2, 3] }],
+      ['/admin/analytics/journey?days=7', { days: 7, steps: [] }],
+      ['/admin/analytics/experiments?days=7', { experiment: 'home_resume', arms: [] }],
+    ] as const) {
+      const first = await get(path);
+      expect(first.status).toBe(200);
+      expect(first.headers['cache-control']).toBe('private, no-cache');
+      expect(JSON.parse(first.body)).toEqual(body);
+
+      const cached = await get(path, { 'If-None-Match': String(first.headers.etag) });
+      expect(cached.status).toBe(304);
+      expect(cached.body).toBe('');
+      expect(cached.headers['cache-control']).toBe('private, no-cache');
+    }
+  });
+
+  it('returns 200 with the full body for an absent or stale ETag', async () => {
+    const first = await get('/admin/analytics');
+    expect(first.status).toBe(200);
+
+    const stale = await get('/admin/analytics', { 'If-None-Match': 'W/"stale-etag"' });
+    expect(stale.status).toBe(200);
+    expect(stale.headers['cache-control']).toBe('private, no-cache');
+    expect(JSON.parse(stale.body)).toEqual({ orders: 3, revenue: 100 });
+
+    const absent = await get('/admin/analytics');
+    expect(absent.status).toBe(200);
+    expect(JSON.parse(absent.body)).toEqual({ orders: 3, revenue: 100 });
+  });
+
+  it('returns 200 after a mutation changes the payload even with the old ETag', async () => {
+    const first = await get('/admin/analytics');
+    dashboard.mockResolvedValue({ orders: 4, revenue: 150 });
+
+    const afterMutation = await get('/admin/analytics', { 'If-None-Match': String(first.headers.etag) });
+    expect(afterMutation.status).toBe(200);
+    expect(JSON.parse(afterMutation.body)).toEqual({ orders: 4, revenue: 150 });
+    expect(afterMutation.headers.etag).not.toBe(first.headers.etag);
+  });
+
+  it('never returns 304 for auth, forbidden role, flag-off, or validation errors even with the old ETag', async () => {
+    const first = await get('/admin/analytics');
+    const etag = String(first.headers.etag);
+
+    authState = 'anonymous';
+    const unauthorized = await get('/admin/analytics', { 'If-None-Match': etag });
+    expect(unauthorized.status).toBe(401);
+    expect(unauthorized.body).not.toBe('');
+    expect(unauthorized.headers['cache-control']).toBeUndefined();
+    expect(dashboard).toHaveBeenCalledTimes(1);
+
+    authState = 'customer';
+    const forbidden = await get('/admin/analytics', { 'If-None-Match': etag });
+    expect(forbidden.status).toBe(403);
+    expect(forbidden.body).not.toBe('');
+    expect(forbidden.headers['cache-control']).toBeUndefined();
+    expect(dashboard).toHaveBeenCalledTimes(1);
+
+    authState = 'admin';
+    dashboard.mockRejectedValueOnce(new ForbiddenException('Feature disabled'));
+    const flagOff = await get('/admin/analytics', { 'If-None-Match': etag });
+    expect(flagOff.status).toBe(403);
+    expect(flagOff.body).not.toBe('');
+    expect(flagOff.headers.etag).not.toBe(etag);
+
+    const validation = await get('/admin/analytics/series?days=abc', { 'If-None-Match': etag });
+    expect(validation.status).toBe(400);
+    expect(validation.body).not.toBe('');
+    expect(series).not.toHaveBeenCalled();
+  });
+
+  it('leaves the CSV export without private JSON cache headers', async () => {
+    exportOrders.mockResolvedValue([
+      {
+        id: 'o1',
+        status: 'DEPOSIT_PAID',
+        amountVnd: 900_000_000n,
+        depositVnd: 90_000_000n,
+        dealerId: 'd1',
+        createdAt: new Date('2026-01-02T00:00:00.000Z'),
+      },
+    ]);
+
+    const csv = await get('/admin/reports/orders.csv', { 'If-None-Match': 'W/"stale-csv-etag"' });
+    expect(csv.status).toBe(200);
+    expect(csv.headers['content-disposition']).toBe('attachment; filename="orders.csv"');
+    expect(csv.headers['cache-control']).toBeUndefined();
+    expect(csv.body.startsWith('\uFEFF')).toBe(true);
+    expect(csv.body).toContain('o1,DEPOSIT_PAID,900000000,90000000,d1,2026-01-02T00:00:00.000Z');
   });
 });

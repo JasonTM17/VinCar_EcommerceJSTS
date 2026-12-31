@@ -15,7 +15,7 @@ import {
   REVIEW_SUMMARY_MAX_MODELS,
   REVIEW_TITLE_MAX_LENGTH,
 } from './reviews.constants';
-import { PSYCHOLOGY_REPORT_CACHE_TTL_MS, ReviewsService } from './reviews.service';
+import { PSYCHOLOGY_INVALIDATION_CHANNEL, PSYCHOLOGY_REPORT_CACHE_TTL_MS, ReviewsService } from './reviews.service';
 
 const CUSTOMER = { sub: 'customer-1', email: 'customer@example.vn', role: 'CUSTOMER' };
 const OTHER_CUSTOMER = 'customer-2';
@@ -30,7 +30,7 @@ const createInput = {
   body: 'Sau hai tháng sử dụng, xe vận hành ổn định và chi phí sạc thấp.',
 } as CreateReviewDto;
 
-function makeService() {
+function makeService(redis?: unknown) {
   const tx = {
     vehicleModel: { findUnique: jest.fn() },
     vehicleReview: {
@@ -53,8 +53,21 @@ function makeService() {
   } as unknown as PrismaService;
   const audit = { record: jest.fn().mockResolvedValue(undefined) };
   const notifications = { notify: jest.fn().mockResolvedValue({}) };
-  const service = new ReviewsService(prisma, audit as never, notifications as never);
+  const service = new ReviewsService(prisma, audit as never, notifications as never, redis as never);
   return { service, prisma, tx, audit, notifications };
+}
+
+function makeRedis() {
+  const handlers = new Map<string, (message: string) => void>();
+  const unsubscribe = jest.fn();
+  const redis = {
+    publish: jest.fn().mockResolvedValue(true),
+    subscribe: jest.fn((channel: string, handler: (message: string) => void) => {
+      handlers.set(channel, handler);
+      return unsubscribe;
+    }),
+  };
+  return { redis, handlers, unsubscribe };
 }
 
 async function captureError(promise: Promise<unknown>) {
@@ -1481,5 +1494,166 @@ describe('ReviewsService customer psychology report', () => {
 
     await service.psychologyReport(ADMIN);
     expect(findMany).toHaveBeenCalledTimes(1);
+  });
+
+  describe('cross-replica Redis invalidation', () => {
+    function arrangeHiddenModeration(ctx: ReturnType<typeof makeService>) {
+      ctx.tx.vehicleReview.findUnique.mockResolvedValue({
+        id: REVIEW_ID,
+        status: 'PUBLISHED',
+        vehicleModelId: MODEL_ID,
+        userId: CUSTOMER.sub,
+      });
+      ctx.tx.vehicleReview.updateMany.mockResolvedValue({ count: 1 });
+      ctx.tx.vehicleReview.findUniqueOrThrow.mockResolvedValue(reviewRow({ status: 'HIDDEN' }));
+    }
+
+    it('publishes an invalidation carrying a sender id after a successful local mutation', async () => {
+      const kv = makeRedis();
+      const ctx = makeService(kv.redis);
+      const findMany = seedPsychologyRows(ctx.prisma);
+      arrangeHiddenModeration(ctx);
+
+      await ctx.service.psychologyReport(ADMIN);
+      expect(findMany).toHaveBeenCalledTimes(1);
+
+      await ctx.service.hideForAdmin(ADMIN, REVIEW_ID, 'Lý do hợp lệ');
+
+      expect(kv.redis.publish).toHaveBeenCalledTimes(1);
+      const [channel, message] = kv.redis.publish.mock.calls[0] as [string, string];
+      expect(channel).toBe(PSYCHOLOGY_INVALIDATION_CHANNEL);
+      expect(JSON.parse(message)).toEqual({ origin: expect.any(String) });
+
+      // Local cache is still cleared immediately; Redis only notifies peers.
+      await ctx.service.psychologyReport(ADMIN);
+      expect(findMany).toHaveBeenCalledTimes(2);
+    });
+
+    it('clears the cache when another replica publishes an invalidation message', async () => {
+      const kv = makeRedis();
+      const ctx = makeService(kv.redis);
+      ctx.service.onModuleInit();
+      expect(kv.redis.subscribe).toHaveBeenCalledWith(PSYCHOLOGY_INVALIDATION_CHANNEL, expect.any(Function));
+      const handler = kv.handlers.get(PSYCHOLOGY_INVALIDATION_CHANNEL)!;
+      const findMany = seedPsychologyRows(ctx.prisma);
+
+      await ctx.service.psychologyReport(ADMIN);
+      expect(findMany).toHaveBeenCalledTimes(1);
+
+      handler(JSON.stringify({ origin: 'other-replica' }));
+
+      await ctx.service.psychologyReport(ADMIN);
+      expect(findMany).toHaveBeenCalledTimes(2);
+    });
+
+    it('blocks a stale in-flight report from repopulating cache after a remote invalidation', async () => {
+      const kv = makeRedis();
+      const ctx = makeService(kv.redis);
+      ctx.service.onModuleInit();
+      const handler = kv.handlers.get(PSYCHOLOGY_INVALIDATION_CHANNEL)!;
+      const findMany = seedPsychologyRows(ctx.prisma);
+      let resolveRead: ((rows: unknown[]) => void) | undefined;
+      findMany.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveRead = resolve;
+          }),
+      );
+
+      const staleRead = ctx.service.psychologyReport(ADMIN);
+      handler(JSON.stringify({ origin: 'other-replica' }));
+
+      resolveRead!([
+        psychologyRow(5, 'Pin đi hơn 400 km, gia đình tôi rất hài lòng vì không gian rộng và an toàn.'),
+        psychologyRow(2, 'Giá hơi cao, dịch vụ đại lý chậm và thủ tục giao xe mất gần hai tuần.'),
+      ]);
+      await staleRead;
+
+      await ctx.service.psychologyReport(ADMIN);
+      expect(findMany).toHaveBeenCalledTimes(2);
+    });
+
+    it('ignores its own echoed invalidation message without dropping a fresh entry', async () => {
+      const kv = makeRedis();
+      const ctx = makeService(kv.redis);
+      ctx.service.onModuleInit();
+      const handler = kv.handlers.get(PSYCHOLOGY_INVALIDATION_CHANNEL)!;
+      const findMany = seedPsychologyRows(ctx.prisma);
+      arrangeHiddenModeration(ctx);
+
+      await ctx.service.psychologyReport(ADMIN); // 1: warm
+      await ctx.service.hideForAdmin(ADMIN, REVIEW_ID, 'Lý do hợp lệ');
+      const ownMessage = (kv.redis.publish.mock.calls[0] as [string, string])[1];
+      await ctx.service.psychologyReport(ADMIN); // 2: repopulated after local invalidation
+
+      handler(ownMessage); // own echo must not invalidate again
+
+      await ctx.service.psychologyReport(ADMIN);
+      expect(findMany).toHaveBeenCalledTimes(2);
+    });
+
+    it('keeps the local-only fallback when Redis is not injected', async () => {
+      const ctx = makeService();
+      const findMany = seedPsychologyRows(ctx.prisma);
+      arrangeHiddenModeration(ctx);
+
+      ctx.service.onModuleInit();
+      await ctx.service.psychologyReport(ADMIN);
+      await ctx.service.hideForAdmin(ADMIN, REVIEW_ID, 'Lý do hợp lệ');
+      await ctx.service.psychologyReport(ADMIN);
+
+      expect(findMany).toHaveBeenCalledTimes(2);
+      ctx.service.onModuleDestroy();
+    });
+
+    it('unsubscribes on module destroy', () => {
+      const kv = makeRedis();
+      const ctx = makeService(kv.redis);
+
+      ctx.service.onModuleInit();
+      expect(kv.redis.subscribe).toHaveBeenCalledTimes(1);
+      expect(kv.unsubscribe).not.toHaveBeenCalled();
+
+      ctx.service.onModuleDestroy();
+      expect(kv.unsubscribe).toHaveBeenCalledTimes(1);
+
+      ctx.service.onModuleDestroy();
+      expect(kv.unsubscribe).toHaveBeenCalledTimes(1);
+    });
+
+    it('ignores publish failures and still invalidates the local cache', async () => {
+      const kv = makeRedis();
+      kv.redis.publish.mockRejectedValue(new Error('redis down'));
+      const ctx = makeService(kv.redis);
+      const findMany = seedPsychologyRows(ctx.prisma);
+      arrangeHiddenModeration(ctx);
+
+      await ctx.service.psychologyReport(ADMIN);
+      await expect(ctx.service.hideForAdmin(ADMIN, REVIEW_ID, 'Lý do hợp lệ')).resolves.toBeDefined();
+
+      await ctx.service.psychologyReport(ADMIN);
+      expect(findMany).toHaveBeenCalledTimes(2);
+    });
+
+    it('ignores synchronous publish throws and malformed remote messages', async () => {
+      const kv = makeRedis();
+      kv.redis.publish.mockImplementation(() => {
+        throw new Error('sync redis failure');
+      });
+      const ctx = makeService(kv.redis);
+      ctx.service.onModuleInit();
+      const handler = kv.handlers.get(PSYCHOLOGY_INVALIDATION_CHANNEL)!;
+      const findMany = seedPsychologyRows(ctx.prisma);
+      arrangeHiddenModeration(ctx);
+
+      await ctx.service.psychologyReport(ADMIN);
+      await expect(ctx.service.hideForAdmin(ADMIN, REVIEW_ID, 'Lý do hợp lệ')).resolves.toBeDefined();
+      await ctx.service.psychologyReport(ADMIN); // repopulates cache
+
+      expect(() => handler('not-json')).not.toThrow();
+
+      await ctx.service.psychologyReport(ADMIN);
+      expect(findMany).toHaveBeenCalledTimes(2);
+    });
   });
 });

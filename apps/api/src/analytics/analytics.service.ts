@@ -1,5 +1,7 @@
 import {journey, period} from "./journey";
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable, OnModuleDestroy, OnModuleInit, Optional } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
+import { RedisService } from '../common/redis.service';
 import { eventBatchCount, MARKETING_EVENT_TYPES, windowedMarketingTotals } from '../marketing/windowed-marketing';
 import { PrismaService } from '../prisma/prisma.service';
 import { requireGrowth } from './growth-events';
@@ -43,13 +45,107 @@ export const ANALYTICS_JOURNEY_CACHE_TTL_MS = 10_000;
 export const ANALYTICS_EXPERIMENTS_CACHE_TTL_MS = 10_000;
 export const ANALYTICS_CACHE_MAX_ENTRIES = 32;
 
-const JOURNEY_FILTER_PATTERN = /^[-a-z0-9_]{1,64}$/i;
+/** Namespaced Redis keys and invalidation channel shared across replicas. */
+export const ANALYTICS_REDIS_CACHE_PREFIX = 'autonova:analytics:cache:v1:';
+export const ANALYTICS_REDIS_EPOCH_KEY = `${ANALYTICS_REDIS_CACHE_PREFIX}epoch`;
+export const ANALYTICS_REDIS_CACHE_VERSION = 1;
+export const ANALYTICS_INVALIDATION_CHANNEL = 'autonova:analytics:invalidate';
 
-type CacheEntry = { value: unknown; expiresAt: number };
+const JOURNEY_FILTER_PATTERN = /^[-a-z0-9_]{1,64}$/i;
+const REDIS_DATE_MARKER = '__autonovaDate';
+const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
+
+type CacheEntry = { value: unknown; expiresAt: number; epoch?: string };
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return false;
+  const proto = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
+}
 
 /** Defensive copy so a cached response can never be mutated by a caller. */
 function cloneCachedValue<T>(value: T): T {
   return structuredClone(value);
+}
+
+/**
+ * Cached analytics payloads contain Date instances (`journey.updatedAt`,
+ * `from`, `toExclusive` on journey/experiments) on top of plain JSON values.
+ * Only plain JSON + finite numbers + valid Dates go to Redis; anything else
+ * stays local-only so a shared entry can never change the response shape.
+ */
+function isRedisCacheable(value: unknown, seen = new Set<unknown>()): boolean {
+  if (value === null) return true;
+  const kind = typeof value;
+  if (kind === 'string' || kind === 'boolean') return true;
+  if (kind === 'number') return Number.isFinite(value as number);
+  if (kind === 'bigint' || kind === 'function' || kind === 'symbol' || kind === 'undefined') return false;
+  if (value instanceof Date) return !Number.isNaN(value.getTime());
+  if (kind !== 'object') return false;
+  if (seen.has(value)) return false;
+  seen.add(value);
+  try {
+    if (Array.isArray(value)) {
+      return value.every((item) => item !== undefined && isRedisCacheable(item, seen));
+    }
+    const proto = Object.getPrototypeOf(value);
+    if (proto !== Object.prototype && proto !== null) return false;
+    for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
+      if (key === REDIS_DATE_MARKER || item === undefined) return false;
+      if (!isRedisCacheable(item, seen)) return false;
+    }
+    return true;
+  } finally {
+    seen.delete(value);
+  }
+}
+
+function redisCacheKey(epoch: string, key: string): string {
+  return `${ANALYTICS_REDIS_CACHE_PREFIX}${epoch}:${key}`;
+}
+
+function serializeForRedis(value: unknown): string | null {
+  if (!isRedisCacheable(value)) return null;
+  try {
+    // JSON.stringify calls Date.prototype.toJSON before the replacer, so the
+    // original value must be read from the holder (`this[key]`) to tag Dates.
+    const envelope = { v: ANALYTICS_REDIS_CACHE_VERSION, data: value };
+    return JSON.stringify(envelope, function (this: Record<string, unknown>, key: string, item: unknown) {
+      const original = this[key];
+      if (original instanceof Date) return { [REDIS_DATE_MARKER]: original.toISOString() };
+      return item;
+    });
+  } catch {
+    return null;
+  }
+}
+
+function deserializeFromRedis<T>(raw: string): T | undefined {
+  try {
+    const parsed: unknown = JSON.parse(raw, (_key, item: unknown) => {
+      if (item && typeof item === 'object' && !Array.isArray(item) && Object.prototype.hasOwnProperty.call(item, REDIS_DATE_MARKER)) {
+        const record = item as Record<string, unknown>;
+        if (Object.keys(record).length !== 1) throw new Error('malformed date marker');
+        const iso = record[REDIS_DATE_MARKER];
+        if (typeof iso !== 'string' || !ISO_DATE_PATTERN.test(iso)) throw new Error('malformed date marker');
+        const date = new Date(iso);
+        if (Number.isNaN(date.getTime()) || date.toISOString() !== iso) throw new Error('invalid date marker');
+        return date;
+      }
+      return item;
+    });
+    if (!isPlainRecord(parsed)) return undefined;
+    const keys = Object.keys(parsed);
+    if (keys.length !== 2 || parsed.v !== ANALYTICS_REDIS_CACHE_VERSION || !Object.prototype.hasOwnProperty.call(parsed, 'data')) {
+      return undefined;
+    }
+    // Every cached analytics payload is a JSON object; arrays/strings/null are
+    // rejected so a corrupted shared entry can never reach an admin response.
+    if (!isPlainRecord(parsed.data)) return undefined;
+    return parsed.data as T;
+  } catch {
+    return undefined;
+  }
 }
 
 /** Same filter validation `journey()` applies, run before any cache lookup. */
@@ -103,22 +199,145 @@ type DaySumRow = { day: string; totalVnd: bigint };
 type VehicleGroupRow = { modelName: string; modelSlug: string | null; orders: number; revenueVnd: bigint };
 
 @Injectable()
-export class AnalyticsService {
+export class AnalyticsService implements OnModuleInit, OnModuleDestroy {
   private readonly cache = new Map<string, CacheEntry>();
+  private readonly instanceId = randomUUID();
+  private unsubscribe: (() => void) | null = null;
+  /** Monotonic generation bumped by every local/remote invalidation. */
+  private cacheGeneration = 0;
+  private journeyGateSatisfiedPrisma: PrismaService | null = null;
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly redis?: RedisService,
+  ) {}
 
-  private readCache<T>(key: string): T | undefined {
+  onModuleInit(): void {
+    this.unsubscribe =
+      this.redis?.subscribe(ANALYTICS_INVALIDATION_CHANNEL, (message) => {
+        let origin: unknown;
+        try {
+          const parsed = JSON.parse(message) as { origin?: unknown } | null;
+          origin = parsed && typeof parsed === 'object' ? parsed.origin : undefined;
+        } catch {
+          return;
+        }
+        if (origin === this.instanceId) return;
+        this.clearForInvalidation();
+      }) ?? null;
+  }
+
+  onModuleDestroy(): void {
+    this.unsubscribe?.();
+    this.unsubscribe = null;
+  }
+
+  /**
+   * Explicit shared invalidation: clears this replica's local map, advances the
+   * Redis epoch so every replica ignores previously cached shared keys, and
+   * notifies peers over pub/sub. There are no production callers wired to
+   * mutations today; the 10–15s TTL remains the freshness bound, and callers
+   * may invoke this method when an immediate cross-replica flush is required.
+   */
+  invalidateCache(): void {
+    this.cache.clear();
+    this.cacheGeneration += 1;
+    if (!this.redis) return;
+    // Advance the shared epoch before publishing so peers see it immediately.
+    this.bumpSharedEpoch();
+    this.publishInvalidation();
+  }
+
+  private clearForInvalidation(): void {
+    this.cache.clear();
+    this.cacheGeneration += 1;
+    // A peer's message may arrive from a directly simulated channel; bumping
+    // the shared epoch here guarantees no replica serves the old epoch's keys.
+    this.bumpSharedEpoch();
+  }
+
+  private bumpSharedEpoch(): void {
+    const client = this.redisClient();
+    if (!client) return;
+    try {
+      const incremented = client.incr(ANALYTICS_REDIS_EPOCH_KEY);
+      if (incremented && typeof incremented.catch === 'function') {
+        void incremented.catch(() => undefined);
+      }
+    } catch {
+      // Best-effort shared invalidation; Redis unavailability falls back to TTL.
+    }
+  }
+
+  private publishInvalidation(): void {
+    if (!this.redis) return;
+    try {
+      const published = this.redis.publish(ANALYTICS_INVALIDATION_CHANNEL, JSON.stringify({ origin: this.instanceId }));
+      if (published && typeof published.catch === 'function') {
+        void published.catch(() => undefined);
+      }
+    } catch {
+      // Best-effort cross-replica notification; never break the caller.
+    }
+  }
+
+  private readLocalCache<T>(key: string, epoch?: string): T | undefined {
     const entry = this.cache.get(key);
     if (!entry) return undefined;
     if (Date.now() >= entry.expiresAt) {
       this.cache.delete(key);
       return undefined;
     }
+    if (epoch !== undefined && entry.epoch !== undefined && entry.epoch !== epoch) {
+      this.cache.delete(key);
+      return undefined;
+    }
     return entry.value as T;
   }
 
-  private writeCache<T>(key: string, ttlMs: number, value: T): void {
+  private redisClient() {
+    if (!this.redis) return null;
+    try {
+      return this.redis.getClient();
+    } catch {
+      return null;
+    }
+  }
+
+  private async readRedisEpoch(client: { get(key: string): Promise<string | null> }): Promise<string> {
+    const raw = await client.get(ANALYTICS_REDIS_EPOCH_KEY);
+    if (raw === null || raw === undefined) return '0';
+    const value = typeof raw === 'string' ? raw : String(raw);
+    return /^\d+$/.test(value) ? value : '0';
+  }
+
+  private async readCache<T>(key: string): Promise<T | undefined> {
+    const client = this.redisClient();
+    if (!client) return this.readLocalCache<T>(key);
+    let epoch: string;
+    try {
+      epoch = await this.readRedisEpoch(client);
+    } catch {
+      return this.readLocalCache<T>(key);
+    }
+    let raw: string | null;
+    try {
+      raw = await client.get(redisCacheKey(epoch, key));
+    } catch {
+      return this.readLocalCache<T>(key, epoch);
+    }
+    if (typeof raw === 'string' && raw.length > 0) {
+      const parsed = deserializeFromRedis<T>(raw);
+      if (parsed !== undefined) return parsed;
+      // Invalid shared payload is treated as a miss: drop the local copy and
+      // force a fresh load that overwrites the corrupted entry.
+      this.cache.delete(key);
+      return undefined;
+    }
+    return this.readLocalCache<T>(key, epoch);
+  }
+
+  private writeLocalCache<T>(key: string, ttlMs: number, value: T, epoch?: string): void {
     const now = Date.now();
     // Drop expired entries first, then evict oldest insertion order so the
     // cache stays strictly bounded even when admins vary filter combinations.
@@ -131,21 +350,49 @@ export class AnalyticsService {
       if (oldest === undefined) break;
       this.cache.delete(oldest);
     }
-    this.cache.set(key, { value: cloneCachedValue(value), expiresAt: now + ttlMs });
+    this.cache.set(key, { value: cloneCachedValue(value), expiresAt: now + ttlMs, epoch });
+  }
+
+  private async writeCache<T>(key: string, ttlMs: number, value: T, generation: number): Promise<void> {
+    if (generation !== this.cacheGeneration) return;
+    const serialized = serializeForRedis(value);
+    const client = this.redisClient();
+    if (!client || serialized === null) {
+      this.writeLocalCache(key, ttlMs, value);
+      return;
+    }
+    let epoch: string;
+    try {
+      epoch = await this.readRedisEpoch(client);
+    } catch {
+      if (generation === this.cacheGeneration) this.writeLocalCache(key, ttlMs, value);
+      return;
+    }
+    if (generation !== this.cacheGeneration) return;
+    this.writeLocalCache(key, ttlMs, value, epoch);
+    try {
+      const seconds = Math.max(1, Math.ceil(ttlMs / 1000));
+      await client.setex(redisCacheKey(epoch, key), seconds, serialized);
+    } catch {
+      // Redis write failed; the local copy already covers this replica.
+    }
   }
 
   /** Caches only successful resolutions; thrown errors never enter the map. */
   private async cachedLoad<T>(key: string, ttlMs: number, load: () => Promise<T>): Promise<T> {
-    const hit = this.readCache<T>(key);
+    const generation = this.cacheGeneration;
+    const hit = await this.readCache<T>(key);
     if (hit !== undefined) return cloneCachedValue(hit);
     const value = await load();
-    this.writeCache(key, ttlMs, value);
+    if (generation === this.cacheGeneration) await this.writeCache(key, ttlMs, value, generation);
     return cloneCachedValue(value);
   }
 
   /**
-   * Like `cachedLoad` but re-runs the fail-closed feature gate on cache hits so
-   * toggling `funnelDashboard` off takes effect immediately, never after the TTL.
+   * Runs the fail-closed feature gate before any local/Redis cache lookup so a
+   * disabled `funnelDashboard` flag can never read or return a cached report.
+   * Generation is captured before the read/load so an invalidation that lands
+   * while a query is in flight prevents stale write-back to local + Redis.
    */
   private async cachedGatedLoad<T>(
     key: string,
@@ -153,14 +400,32 @@ export class AnalyticsService {
     load: () => Promise<T>,
     gate: () => Promise<void>,
   ): Promise<T> {
-    const hit = this.readCache<T>(key);
-    if (hit !== undefined) {
-      await gate();
-      return cloneCachedValue(hit);
-    }
+    await gate();
+    const generation = this.cacheGeneration;
+    const hit = await this.readCache<T>(key);
+    if (hit !== undefined) return cloneCachedValue(hit);
     const value = await load();
-    this.writeCache(key, ttlMs, value);
+    if (generation === this.cacheGeneration) await this.writeCache(key, ttlMs, value, generation);
     return cloneCachedValue(value);
+  }
+
+  /**
+   * `journey()` itself calls `requireGrowth`; cachedGatedLoad already ran the
+   * gate before any cache read, so this proxy satisfies that inner check without
+   * a second DB query while delegating all real reads to PrismaService.
+   */
+  private journeyLoadPrisma(): PrismaService {
+    if (!this.journeyGateSatisfiedPrisma) {
+      const target = this.prisma;
+      this.journeyGateSatisfiedPrisma = new Proxy(target, {
+        get: (obj, prop, receiver) => {
+          if (prop === 'featureFlag') return { findUnique: async () => ({ enabled: true }) };
+          const value = Reflect.get(obj, prop, receiver);
+          return typeof value === 'function' ? value.bind(obj) : value;
+        },
+      });
+    }
+    return this.journeyGateSatisfiedPrisma;
   }
 
   /**
@@ -168,16 +433,15 @@ export class AnalyticsService {
    * dashboard cannot drift from the underlying orders.
    */
   async journey(days: number, q: Record<string, string>) {
-    // Validation runs before any cache lookup so an invalid filter can never
-    // be served from (or stored in) the cache; the feature gate is re-checked
-    // on hits inside cachedGatedLoad.
+    // Validation runs before any cache lookup or feature gate so an invalid
+    // filter can never be served from (or stored in) the cache.
     validateJourneyFilters(q);
     period(days, q.end);
     const key = journeyCacheKey(days, q);
     return this.cachedGatedLoad(
       key,
       ANALYTICS_JOURNEY_CACHE_TTL_MS,
-      () => journey(this.prisma, days, q),
+      () => journey(this.journeyLoadPrisma(), days, q),
       () => requireGrowth(this.prisma, 'funnelDashboard'),
     );
   }
@@ -227,7 +491,6 @@ export class AnalyticsService {
     const alpha = options.alpha ?? DEFAULT_ALPHA;
     const power = options.power ?? DEFAULT_POWER;
 
-    await requireGrowth(this.prisma, 'funnelDashboard');
     const window = period(days, options.end);
     const [controlGroup, treatmentGroup] = definition.groups;
 

@@ -121,10 +121,20 @@ test("vehicle listing and detail routes use ISR revalidate=60 with cached fetche
   const listing = readSource("../app/(storefront)/vehicles/page.tsx");
   assert.match(listing, /export const revalidate = 60;/);
   assert.doesNotMatch(listing, /force-dynamic/);
+  // Static/ISR listing: no per-request searchParams or dynamic APIs in the page module.
+  assert.doesNotMatch(listing, /searchParams/);
+  assert.doesNotMatch(listing, /\bcookies\s*\(/);
+  assert.doesNotMatch(listing, /\bheaders\s*\(/);
   assert.match(listing, /next:\s*\{\s*revalidate:\s*60\s*\}/);
   // One SSR round-trip: the list request opts into combined review summaries.
   assert.match(listing, /qs\.set\("includeReviewSummary", "1"\)/);
   assert.match(listing, /apiFetch<\{[\s\S]*?reviewSummaries\?: unknown;[\s\S]*?\}>\(`\/vehicles\?\$\{qs\}`, \{\s*next:\s*\{\s*revalidate:\s*60\s*\},\s*\}\)/);
+  // The interactive filter lives in a client component fed by the prerendered catalog.
+  const catalog = readSource("../components/vehicles/VehiclesCatalog.tsx");
+  assert.match(listing, /<VehiclesCatalog vehicles=\{vehicles\} reviewAggregates=\{reviewAggregateRecord\} loadError=\{loadError\} \/>/);
+  assert.match(catalog, /^"use client";/);
+  assert.match(catalog, /useState<VehicleFilter>\(EMPTY_VEHICLE_FILTER\)/);
+  assert.match(catalog, /window\.addEventListener\("popstate"/);
 
   const detail = readSource("../app/(storefront)/vehicles/[slug]/page.tsx");
   assert.match(detail, /export const revalidate = 60;/);

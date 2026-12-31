@@ -1,7 +1,19 @@
-import { BadRequestException, ValidationPipe } from '@nestjs/common';
+import 'reflect-metadata';
+import {
+  BadRequestException,
+  ExecutionContext,
+  ForbiddenException,
+  INestApplication,
+  UnauthorizedException,
+  ValidationPipe,
+} from '@nestjs/common';
 import { GUARDS_METADATA, HEADERS_METADATA } from '@nestjs/common/constants';
+import { Test } from '@nestjs/testing';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
 
 import { AuthGuard } from '../auth/auth.guard';
+import { RolesGuard } from '../auth/roles.guard';
 
 import {
   CreateReviewDto,
@@ -11,7 +23,7 @@ import {
   ReviewSummaryQueryDto,
   UpdateReviewDto,
 } from './dto';
-import { AdminReviewsController } from './reviews-admin.controller';
+import { AdminReviewsController, REVIEWS_PSYCHOLOGY_CACHE_CONTROL } from './reviews-admin.controller';
 import { ReviewsController } from './reviews.controller';
 import {
   REVIEW_BODY_MAX_LENGTH,
@@ -356,21 +368,163 @@ describe('reviews controllers forward the authenticated user and validated input
     expect(service.listForAdmin).toHaveBeenCalledWith(admin, query);
   });
 
-  it('sets a private short-lived Cache-Control header on admin psychology and keeps the class guards', async () => {
+  it('sets private, no-cache on admin psychology and keeps the class guards', async () => {
     const guards = (Reflect.getMetadata(GUARDS_METADATA, AdminReviewsController) ?? []) as unknown[];
     expect(guards).toContain(AuthGuard);
+    expect(guards).toContain(RolesGuard);
     const headers = (Reflect.getMetadata(HEADERS_METADATA, AdminReviewsController.prototype.psychology) ?? []) as Array<{
       name: string;
       value: string;
     }>;
+    expect(REVIEWS_PSYCHOLOGY_CACHE_CONTROL).toBe('private, no-cache');
     expect(headers).toContainEqual({
       name: 'Cache-Control',
-      value: 'private, no-store',
+      value: 'private, no-cache',
     });
 
     const service = { psychologyReport: jest.fn().mockResolvedValue({ totals: {} }) } as unknown as ReviewsService;
     const controller = new AdminReviewsController(service);
     await controller.psychology(admin);
     expect(service.psychologyReport).toHaveBeenCalledWith(admin);
+  });
+
+  it('does not add JSON Cache-Control to the other admin review routes', () => {
+    for (const handler of [
+      AdminReviewsController.prototype.list,
+      AdminReviewsController.prototype.hide,
+      AdminReviewsController.prototype.publish,
+      AdminReviewsController.prototype.reply,
+      AdminReviewsController.prototype.removeReply,
+    ]) {
+      const headers = (Reflect.getMetadata(HEADERS_METADATA, handler) ?? []) as Array<{ name: string }>;
+      expect(headers.some((header) => header.name === 'Cache-Control')).toBe(false);
+    }
+  });
+});
+
+describe('AdminReviewsController conditional revalidation (Nest + Express)', () => {
+  const psychologyReport = jest.fn();
+  let authState: 'admin' | 'anonymous' | 'customer' = 'admin';
+  let app: INestApplication;
+  let server: http.Server;
+
+  interface HttpResult {
+    status: number;
+    headers: http.IncomingHttpHeaders;
+    body: string;
+  }
+
+  function get(path: string, headers: Record<string, string> = {}): Promise<HttpResult> {
+    const { port } = server.address() as AddressInfo;
+    return new Promise((resolve, reject) => {
+      const req = http.get({ host: '127.0.0.1', port, path, headers }, (res) => {
+        let body = '';
+        res.setEncoding('utf8');
+        res.on('data', (chunk) => {
+          body += chunk;
+        });
+        res.on('end', () => resolve({ status: res.statusCode ?? 0, headers: res.headers, body }));
+      });
+      req.on('error', reject);
+    });
+  }
+
+  beforeAll(async () => {
+    const moduleRef = await Test.createTestingModule({
+      controllers: [AdminReviewsController],
+      providers: [{ provide: ReviewsService, useValue: { psychologyReport } }],
+    })
+      .overrideGuard(AuthGuard)
+      .useValue({
+        canActivate: (ctx: ExecutionContext) => {
+          if (authState === 'anonymous') throw new UnauthorizedException('Missing token');
+          ctx.switchToHttp().getRequest().user = {
+            sub: authState === 'admin' ? 'admin-1' : 'customer-1',
+            role: authState === 'admin' ? 'ADMIN' : 'CUSTOMER',
+          };
+          return true;
+        },
+      })
+      .overrideGuard(RolesGuard)
+      .useValue({
+        canActivate: (ctx: ExecutionContext) => {
+          const user = ctx.switchToHttp().getRequest().user as { role?: string } | undefined;
+          if (user?.role !== 'ADMIN') throw new ForbiddenException('Admin only');
+          return true;
+        },
+      })
+      .compile();
+
+    app = moduleRef.createNestApplication();
+    await app.listen(0, '127.0.0.1');
+    server = app.getHttpServer();
+  });
+
+  afterAll(async () => {
+    await app.close();
+  });
+
+  beforeEach(() => {
+    authState = 'admin';
+    jest.clearAllMocks();
+    psychologyReport.mockResolvedValue({ totals: { reviews: 12 } });
+  });
+
+  it('serves private, no-cache + weak ETag and 304s a matching revalidation after the handler succeeds', async () => {
+    const first = await get('/admin/reviews/psychology');
+    expect(first.status).toBe(200);
+    expect(first.headers['cache-control']).toBe('private, no-cache');
+    expect(first.headers.etag).toMatch(/^W\//);
+    expect(JSON.parse(first.body)).toEqual({ totals: { reviews: 12 } });
+
+    const revalidated = await get('/admin/reviews/psychology', { 'If-None-Match': String(first.headers.etag) });
+    expect(revalidated.status).toBe(304);
+    expect(revalidated.body).toBe('');
+    expect(revalidated.headers['cache-control']).toBe('private, no-cache');
+    expect(psychologyReport).toHaveBeenCalledTimes(2);
+  });
+
+  it('returns 200 full body for stale/absent ETag and after moderation changes the report', async () => {
+    const first = await get('/admin/reviews/psychology');
+
+    const stale = await get('/admin/reviews/psychology', { 'If-None-Match': 'W/"stale-etag"' });
+    expect(stale.status).toBe(200);
+    expect(JSON.parse(stale.body)).toEqual({ totals: { reviews: 12 } });
+
+    const absent = await get('/admin/reviews/psychology');
+    expect(absent.status).toBe(200);
+    expect(JSON.parse(absent.body)).toEqual({ totals: { reviews: 12 } });
+
+    psychologyReport.mockResolvedValue({ totals: { reviews: 11 } });
+    const afterModeration = await get('/admin/reviews/psychology', {
+      'If-None-Match': String(first.headers.etag),
+    });
+    expect(afterModeration.status).toBe(200);
+    expect(JSON.parse(afterModeration.body)).toEqual({ totals: { reviews: 11 } });
+  });
+
+  it('never returns 304 for auth, forbidden role, or service gate errors', async () => {
+    const first = await get('/admin/reviews/psychology');
+    const etag = String(first.headers.etag);
+    expect(psychologyReport).toHaveBeenCalledTimes(1);
+
+    authState = 'anonymous';
+    const unauthorized = await get('/admin/reviews/psychology', { 'If-None-Match': etag });
+    expect(unauthorized.status).toBe(401);
+    expect(unauthorized.body).not.toBe('');
+    expect(psychologyReport).toHaveBeenCalledTimes(1);
+
+    authState = 'customer';
+    const forbidden = await get('/admin/reviews/psychology', { 'If-None-Match': etag });
+    expect(forbidden.status).toBe(403);
+    expect(forbidden.body).not.toBe('');
+    expect(psychologyReport).toHaveBeenCalledTimes(1);
+
+    authState = 'admin';
+    psychologyReport.mockRejectedValueOnce(new ForbiddenException('Feature disabled'));
+    const gateOff = await get('/admin/reviews/psychology', { 'If-None-Match': etag });
+    expect(gateOff.status).toBe(403);
+    expect(gateOff.body).not.toBe('');
+    expect(gateOff.headers.etag).not.toBe(etag);
   });
 });

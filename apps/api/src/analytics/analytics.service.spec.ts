@@ -3,7 +3,11 @@ import {
   ANALYTICS_CACHE_MAX_ENTRIES,
   ANALYTICS_DASHBOARD_CACHE_TTL_MS,
   ANALYTICS_EXPERIMENTS_CACHE_TTL_MS,
+  ANALYTICS_INVALIDATION_CHANNEL,
   ANALYTICS_JOURNEY_CACHE_TTL_MS,
+  ANALYTICS_REDIS_CACHE_PREFIX,
+  ANALYTICS_REDIS_CACHE_VERSION,
+  ANALYTICS_REDIS_EPOCH_KEY,
   ANALYTICS_SERIES_CACHE_TTL_MS,
   AnalyticsService,
 } from './analytics.service';
@@ -714,5 +718,333 @@ describe('AnalyticsService bounded response cache', () => {
     await expect(service.experiments(30, { experiment: 'other' as never })).rejects.toThrow(BadRequestException);
     await expect(service.experiments(30, { end: '2026-02-30' })).rejects.toThrow(BadRequestException);
     expect(db.$queryRaw).toHaveBeenCalledTimes(1);
+  });
+
+  describe('Redis shared cache coordination', () => {
+    beforeEach(() => {
+      jest.useRealTimers();
+    });
+
+    // Jest's module realm can differ from the test realm, so instanceof Date is
+    // unreliable across transpiled modules; the tag check is realm-agnostic.
+    const isDateValue = (value: unknown) => Object.prototype.toString.call(value) === '[object Date]';
+
+    function makeRedis() {
+      const store = new Map<string, string>();
+      const client = {
+        get: jest.fn(async (key: string) => store.get(key) ?? null),
+        setex: jest.fn(async (key: string, _seconds: number, value: string) => {
+          store.set(key, value);
+          return 'OK';
+        }),
+        incr: jest.fn(async (key: string) => {
+          const current = Number.parseInt(store.get(key) ?? '0', 10) || 0;
+          const next = current + 1;
+          store.set(key, String(next));
+          return next;
+        }),
+      };
+      const handlers = new Map<string, Set<(message: string) => void>>();
+      const unsubscribe = jest.fn();
+      const redis = {
+        enabled: true,
+        ready: true,
+        getClient: jest.fn(() => client),
+        publish: jest.fn().mockResolvedValue(true),
+        subscribe: jest.fn((channel: string, handler: (message: string) => void) => {
+          const set = handlers.get(channel) ?? new Set();
+          set.add(handler);
+          handlers.set(channel, set);
+          return unsubscribe;
+        }),
+      };
+      const emit = (channel: string, message: string) => {
+        for (const handler of handlers.get(channel) ?? []) handler(message);
+      };
+      const handlersFor = (channel: string) => [...(handlers.get(channel) ?? [])];
+      return { redis, client, store, handlers, handlersFor, emit, unsubscribe };
+    }
+
+    const epochCacheKey = (epoch: string, key: string) => `${ANALYTICS_REDIS_CACHE_PREFIX}${epoch}:${key}`;
+
+    it('serves dashboard results across replicas from Redis under a namespaced key with TTL', async () => {
+      const kv = makeRedis();
+      const prismaA = makePrisma([]);
+      const serviceA = new AnalyticsService(prismaA as unknown as PrismaService, kv.redis as never);
+      const first = await serviceA.dashboard();
+
+      expect(kv.client.setex).toHaveBeenCalledWith(
+        epochCacheKey('0', 'dashboard'),
+        Math.ceil(ANALYTICS_DASHBOARD_CACHE_TTL_MS / 1000),
+        expect.any(String),
+      );
+      const storedEnvelope = JSON.parse(kv.store.get(epochCacheKey('0', 'dashboard'))!);
+      expect(storedEnvelope).toEqual({ v: ANALYTICS_REDIS_CACHE_VERSION, data: first });
+      expect(prismaA.marketingEvent.groupBy).toHaveBeenCalledTimes(1);
+
+      const prismaB = makePrisma([]);
+      const serviceB = new AnalyticsService(prismaB as unknown as PrismaService, kv.redis as never);
+      const shared = await serviceB.dashboard();
+
+      expect(shared).toEqual(first);
+      expect(prismaB.marketingEvent.groupBy).not.toHaveBeenCalled();
+      expect(prismaB.order.groupBy).not.toHaveBeenCalled();
+    });
+
+    it('shares series results across replicas and keys by canonical day argument', async () => {
+      const kv = makeRedis();
+      const prismaA = cacheSeriesPrisma();
+      const serviceA = new AnalyticsService(prismaA as unknown as PrismaService, kv.redis as never);
+      const first = await serviceA.series(7);
+
+      expect(kv.client.setex).toHaveBeenCalledWith(
+        epochCacheKey('0', 'series:7'),
+        Math.ceil(ANALYTICS_SERIES_CACHE_TTL_MS / 1000),
+        expect.any(String),
+      );
+
+      const prismaB = cacheSeriesPrisma();
+      const serviceB = new AnalyticsService(prismaB as unknown as PrismaService, kv.redis as never);
+      const shared = await serviceB.series(7);
+
+      expect(shared).toEqual(first);
+      expect(prismaB.order.groupBy).not.toHaveBeenCalled();
+      expect(prismaB.$queryRaw).not.toHaveBeenCalled();
+
+      // A different argument is a different namespaced key, not a false hit.
+      await serviceB.series(30);
+      expect(prismaB.order.groupBy).toHaveBeenCalledTimes(1);
+    });
+
+    it('shares Date-bearing journey results with Date revival and still gates every Redis hit', async () => {
+      const kv = makeRedis();
+      const dbA = journeyPrisma(true);
+      const serviceA = new AnalyticsService(dbA as unknown as PrismaService, kv.redis as never);
+      const first = await serviceA.journey(30, {});
+      expect(isDateValue(first.updatedAt)).toBe(true);
+      expect(kv.client.setex).toHaveBeenCalledWith(
+        expect.stringContaining(`${ANALYTICS_REDIS_CACHE_PREFIX}0:journey:30:`),
+        Math.ceil(ANALYTICS_JOURNEY_CACHE_TTL_MS / 1000),
+        expect.any(String),
+      );
+      // Stored payload is a versioned JSON envelope; Dates are tagged for safe revival.
+      const stored = kv.store.get(
+        epochCacheKey('0', `journey:30:${JSON.stringify([null, null, null, null, null])}`),
+      )!;
+      expect(JSON.parse(stored).v).toBe(ANALYTICS_REDIS_CACHE_VERSION);
+      expect(stored).toContain('__autonovaDate');
+
+      const dbB = journeyPrisma(true);
+      const serviceB = new AnalyticsService(dbB as unknown as PrismaService, kv.redis as never);
+      const second = await serviceB.journey(30, {});
+
+      expect(dbB.growthSession.findMany).not.toHaveBeenCalled();
+      expect(dbB.$queryRaw).not.toHaveBeenCalled();
+      expect(dbB.featureFlag.findUnique).toHaveBeenCalledTimes(1);
+      expect(second).toEqual(first);
+      expect(isDateValue(second.updatedAt)).toBe(true);
+      expect(isDateValue(second.from)).toBe(true);
+      expect(isDateValue(second.toExclusive)).toBe(true);
+      expect((second.from as Date).getTime()).toBe((first.from as Date).getTime());
+
+      // Flag off must fail closed BEFORE any Redis read/cache hit or DB growth query.
+      dbB.featureFlag.findUnique.mockResolvedValue({ enabled: false });
+      kv.client.get.mockClear();
+      await expect(serviceB.journey(30, {})).rejects.toThrow(NotFoundException);
+      expect(kv.client.get).not.toHaveBeenCalled();
+      expect(dbB.growthSession.findMany).not.toHaveBeenCalled();
+    });
+
+    it('shares experiment results, revives Dates, and validates/gates before cache hits', async () => {
+      const kv = makeRedis();
+      const dbA = experimentsPrisma();
+      const serviceA = new AnalyticsService(dbA as unknown as PrismaService, kv.redis as never);
+      const first = await serviceA.experiments(30);
+      expect(isDateValue(first.from)).toBe(true);
+      expect(kv.client.setex).toHaveBeenCalledWith(
+        expect.stringContaining(`${ANALYTICS_REDIS_CACHE_PREFIX}0:experiments:`),
+        Math.ceil(ANALYTICS_EXPERIMENTS_CACHE_TTL_MS / 1000),
+        expect.any(String),
+      );
+
+      const dbB = experimentsPrisma();
+      const serviceB = new AnalyticsService(dbB as unknown as PrismaService, kv.redis as never);
+
+      // Invalid options reject before any Redis or feature-gate lookup.
+      await expect(serviceB.experiments(30, { experiment: 'other' as never })).rejects.toThrow(BadRequestException);
+      await expect(serviceB.experiments(30, { end: '2026-02-30' })).rejects.toThrow(BadRequestException);
+      expect(dbB.featureFlag.findUnique).not.toHaveBeenCalled();
+
+      const second = await serviceB.experiments(30);
+      expect(dbB.$queryRaw).not.toHaveBeenCalled();
+      expect(dbB.featureFlag.findUnique).toHaveBeenCalledTimes(1);
+      expect(second).toEqual(first);
+      expect(isDateValue(second.from)).toBe(true);
+      expect(isDateValue(second.toExclusive)).toBe(true);
+      expect((second.from as Date).getTime()).toBe((first.from as Date).getTime());
+
+      dbB.featureFlag.findUnique.mockResolvedValue({ enabled: false });
+      kv.client.get.mockClear();
+      await expect(serviceB.experiments(30, {})).rejects.toThrow(NotFoundException);
+      expect(kv.client.get).not.toHaveBeenCalled();
+      expect(dbB.$queryRaw).not.toHaveBeenCalled();
+    });
+
+    it('falls back to the local map when Redis get/setex fail and ignores malformed Redis payloads', async () => {
+      const kv = makeRedis();
+      kv.client.get.mockRejectedValue(new Error('redis read down'));
+      kv.client.setex.mockRejectedValue(new Error('redis write down'));
+      const prisma = cacheSeriesPrisma();
+      const service = new AnalyticsService(prisma as unknown as PrismaService, kv.redis as never);
+
+      const first = await service.series(7);
+      const second = await service.series(7);
+
+      expect(second).toEqual(first);
+      expect(prisma.order.groupBy).toHaveBeenCalledTimes(1);
+
+      kv.client.get.mockImplementation(async (key: string) => kv.store.get(key) ?? null);
+      kv.store.set(epochCacheKey('0', 'series:30'), '{not valid json');
+      const recovered = await service.series(30);
+      expect(recovered.days).toBe(30);
+      expect(prisma.order.groupBy).toHaveBeenCalledTimes(2);
+    });
+
+    it('never caches failed loads in Redis and retries successfully', async () => {
+      const kv = makeRedis();
+      const db = journeyPrisma(true);
+      db.growthSession.findMany.mockRejectedValueOnce(new Error('db down'));
+      const service = new AnalyticsService(db as unknown as PrismaService, kv.redis as never);
+
+      await expect(service.journey(30, {})).rejects.toThrow('db down');
+      expect(kv.client.setex).not.toHaveBeenCalled();
+
+      const result = await service.journey(30, {});
+      expect(result.total.sessions).toBe(0);
+      expect(kv.client.setex).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not serve stale Redis-backed entries after local or remote invalidation', async () => {
+      const kv = makeRedis();
+      const prismaA = cacheSeriesPrisma();
+      const serviceA = new AnalyticsService(prismaA as unknown as PrismaService, kv.redis as never);
+      const prismaB = cacheSeriesPrisma();
+      const serviceB = new AnalyticsService(prismaB as unknown as PrismaService, kv.redis as never);
+      serviceA.onModuleInit();
+      serviceB.onModuleInit();
+      expect(kv.redis.subscribe).toHaveBeenCalledWith(ANALYTICS_INVALIDATION_CHANNEL, expect.any(Function));
+      expect(kv.handlersFor(ANALYTICS_INVALIDATION_CHANNEL)).toHaveLength(2);
+
+      await serviceA.series(7); // DB load A -> Redis epoch 0 key + local A
+      expect(prismaA.order.groupBy).toHaveBeenCalledTimes(1);
+      await serviceB.series(7); // Redis hit on B
+      expect(prismaB.order.groupBy).not.toHaveBeenCalled();
+      const staleKey = epochCacheKey('0', 'series:7');
+      expect(kv.store.has(staleKey)).toBe(true);
+
+      // Local invalidate on A advances the shared epoch. The stale Redis key is
+      // deliberately left in the store; B must still not serve it.
+      serviceA.invalidateCache();
+      expect(kv.client.incr).toHaveBeenCalledWith(ANALYTICS_REDIS_EPOCH_KEY);
+      expect(kv.store.has(staleKey)).toBe(true);
+      expect(kv.redis.publish).toHaveBeenCalledWith(ANALYTICS_INVALIDATION_CHANNEL, expect.any(String));
+
+      await serviceB.series(7);
+      expect(prismaB.order.groupBy).toHaveBeenCalledTimes(1);
+      expect(kv.store.has(epochCacheKey('1', 'series:7'))).toBe(true);
+
+      // Remote invalidation broadcast clears local and advances the epoch again.
+      const incrBeforeRemote = kv.client.incr.mock.calls.length;
+      kv.emit(ANALYTICS_INVALIDATION_CHANNEL, JSON.stringify({ origin: 'other-replica' }));
+      expect(kv.client.incr.mock.calls.length).toBeGreaterThan(incrBeforeRemote);
+      await serviceB.series(7);
+      expect(prismaB.order.groupBy).toHaveBeenCalledTimes(2);
+
+      // Own echo is ignored (no shared epoch bump) and malformed messages are safe.
+      const ownMessage = kv.redis.publish.mock.calls[0][1] as string;
+      const handlerA = kv.handlersFor(ANALYTICS_INVALIDATION_CHANNEL)[0];
+      const incrBeforeEcho = kv.client.incr.mock.calls.length;
+      handlerA(ownMessage);
+      expect(kv.client.incr.mock.calls.length).toBe(incrBeforeEcho);
+      expect(() => handlerA('not-json')).not.toThrow();
+
+      serviceA.onModuleDestroy();
+      serviceB.onModuleDestroy();
+      expect(kv.unsubscribe).toHaveBeenCalledTimes(2);
+    });
+
+    it('prevents a stale in-flight read from writing local or Redis after invalidation', async () => {
+      const kv = makeRedis();
+      const db = journeyPrisma(true);
+      const findMany = db.growthSession.findMany as jest.Mock;
+      let markStarted: (() => void) | undefined;
+      let resolveRead: ((rows: unknown[]) => void) | undefined;
+      const started = new Promise<void>((resolve) => {
+        markStarted = resolve;
+      });
+      findMany.mockImplementationOnce(() => {
+        markStarted!();
+        return new Promise((resolve) => {
+          resolveRead = resolve;
+        });
+      });
+      const service = new AnalyticsService(db as unknown as PrismaService, kv.redis as never);
+
+      const staleRead = service.journey(30, {});
+      await started;
+      service.invalidateCache();
+      resolveRead!([]);
+      await staleRead;
+
+      expect((service as unknown as { cache: Map<string, unknown> }).cache.size).toBe(0);
+      expect(kv.client.setex).not.toHaveBeenCalled();
+
+      const fresh = await service.journey(30, {});
+      expect(fresh.total.sessions).toBe(0);
+      expect(findMany).toHaveBeenCalledTimes(2);
+    });
+
+    it.each([
+      ['empty object', '{}'],
+      ['array', '[]'],
+      ['string', '"x"'],
+      ['number', '0'],
+      ['null', 'null'],
+      ['wrong version', JSON.stringify({ v: 2, data: { days: 7 } })],
+      ['missing data', JSON.stringify({ v: 1 })],
+      ['extra envelope key', JSON.stringify({ v: 1, data: { days: 7 }, extra: true })],
+      ['array data', JSON.stringify({ v: 1, data: [] })],
+      ['null data', JSON.stringify({ v: 1, data: null })],
+      ['string data', JSON.stringify({ v: 1, data: 'garbage' })],
+      ['invalid date marker', JSON.stringify({ v: 1, data: { when: { __autonovaDate: 'not-a-date' } } })],
+      ['date marker with extra key', JSON.stringify({ v: 1, data: { when: { __autonovaDate: '2026-01-01T00:00:00.000Z', x: 1 } } })],
+      ['malformed json', '{bad'],
+    ])('treats %s Redis payload as a miss and loads fresh', async (_label, raw) => {
+      const kv = makeRedis();
+      const prisma = cacheSeriesPrisma();
+      const service = new AnalyticsService(prisma as unknown as PrismaService, kv.redis as never);
+      kv.store.set(epochCacheKey('0', 'series:7'), raw);
+
+      const result = await service.series(7);
+
+      expect(result.days).toBe(7);
+      expect(result.series).toHaveLength(7);
+      expect(prisma.order.groupBy).toHaveBeenCalledTimes(1);
+      const overwritten = JSON.parse(kv.store.get(epochCacheKey('0', 'series:7'))!);
+      expect(overwritten).toEqual({ v: ANALYTICS_REDIS_CACHE_VERSION, data: result });
+    });
+
+    it('keeps local-only behavior when no RedisService is injected', async () => {
+      const prisma = cacheSeriesPrisma();
+      const service = new AnalyticsService(prisma as unknown as PrismaService);
+      service.onModuleInit();
+      await service.series(7);
+      await service.series(7);
+      expect(prisma.order.groupBy).toHaveBeenCalledTimes(1);
+      service.invalidateCache();
+      await service.series(7);
+      expect(prisma.order.groupBy).toHaveBeenCalledTimes(2);
+      service.onModuleDestroy();
+    });
   });
 });
