@@ -201,10 +201,15 @@ dữ liệu showroom khác — demo phân quyền dealer-scope).
 
 ## Lưu ý bàn giao / giới hạn demo
 
-- **Email thật chưa bật:** production đặt `EMAIL_ENABLED=false` — thông báo chỉ
-  ghi vào hộp thư `/me` (inbox), không gửi email thật; các outbox email vẫn
-  fail-closed chứ không âm thầm gửi. Muốn gửi thật cần `EMAIL_ENABLED=true` +
-  `RESEND_API_KEY` + `EMAIL_FROM` với domain đã xác minh.
+- **Email thật đang bật qua Gmail SMTP relay:** API trên Render free không mở
+  được cổng SMTP 25/465/587, nên outbox dùng `EMAIL_PROVIDER=relay` gọi HTTPS tới
+  Vercel route `/api/email/relay` (xác thực bearer secret) để gửi qua Gmail SMTP
+  bằng App Password. Địa chỉ gửi hiện là hộp thư Gmail (chưa có domain thương
+  hiệu); giới hạn tần suất/deliverability phụ thuộc Gmail. Muốn chuyển sang
+  Resend khi có domain đã xác minh chỉ cần đổi provider/env. Trang `/admin/emails`
+  có hàng đợi email, gửi lại sự kiện lỗi (không gửi lại link reset mật khẩu), xem
+  trước/gửi thử mẫu, thống kê mở/click (chỉ email khuyến mãi) và hủy nhận một
+  chạm có chữ ký; `/me/profile` lưu ngày sinh để gửi ưu đãi sinh nhật.
 - **Thanh toán chỉ ở sandbox demo:** `MOCK_PAYMENTS_ENABLED=true`, không có
   SDK/khoá riêng của VNPAY hay VietQR; nhãn provider vnpay/vietqr trong dữ liệu
   seed chỉ là lịch sử mô phỏng, mọi webhook đi qua
@@ -224,7 +229,8 @@ dữ liệu showroom khác — demo phân quyền dealer-scope).
   catalog tĩnh; crawler/no-JS nhận HTML tĩnh chưa lọc (đúng chủ đích, vẫn đủ
   card + JSON-LD) — không dùng URL lọc làm nội dung SEO riêng.
 - **Hướng phát triển tùy chọn (chưa làm):** tích hợp SDK thanh toán thật,
-  email gửi qua domain đã xác minh, Redis replica/shared cho nhiều API instance.
+  domain thương hiệu đã xác minh để thay Gmail/Resend, Redis replica/shared cho
+  nhiều API instance.
 - **Neon CU / tránh đốt quota:** Render health check đã chuyển sang
   `/api/v1/health/live` (không query DB); Prisma lazy connect; maintenance 60s
   chỉ chạy khi có traffic thật và tự dừng sau 2 phút không traffic để Neon ngủ

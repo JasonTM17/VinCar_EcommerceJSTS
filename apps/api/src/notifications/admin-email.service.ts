@@ -57,6 +57,11 @@ export class AdminEmailService {
     return listTransactionalEmailTypes();
   }
 
+  /** Password-reset links are single-use and short-lived; never requeue them. */
+  private retryableEmailTypes(): string[] {
+    return this.emailTypes().filter((type) => type !== 'PASSWORD_RESET');
+  }
+
   private assertTemplate(type: string | undefined): string {
     const trimmed = typeof type === 'string' ? type.trim() : '';
     if (!trimmed || !this.emailTypes().includes(trimmed)) {
@@ -160,7 +165,7 @@ export class AdminEmailService {
       ? await this.prisma.outboxEvent.findUnique({ where: { id }, select: OUTBOX_SELECT })
       : null;
     if (!row) throw new NotFoundException(EMAIL_CENTER_ERRORS.outboxNotFound);
-    if (!this.emailTypes().includes(row.type)) {
+    if (!this.retryableEmailTypes().includes(row.type)) {
       throw new BadRequestException(EMAIL_CENTER_ERRORS.outboxNotEmail);
     }
     if (row.status !== 'FAILED') {
@@ -184,7 +189,7 @@ export class AdminEmailService {
   }
 
   async retryAllFailed(actorId: string) {
-    const emailTypes = this.emailTypes();
+    const emailTypes = this.retryableEmailTypes();
     return this.prisma.$transaction(async (tx) => {
       const failed = await tx.outboxEvent.findMany({
         where: { status: 'FAILED', type: { in: emailTypes } },

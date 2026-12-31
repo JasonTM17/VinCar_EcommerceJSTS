@@ -150,6 +150,8 @@ describe('AdminEmailService outbox operations', () => {
     await expect(service.retryOutbox('admin-1', 'evt-1')).rejects.toBeInstanceOf(ConflictException);
     outboxEvent.findUnique.mockResolvedValue({ ...outboxRow, type: 'SOME_UNKNOWN_TYPE' });
     await expect(service.retryOutbox('admin-1', 'evt-1')).rejects.toThrow(EMAIL_CENTER_ERRORS.outboxNotEmail);
+    outboxEvent.findUnique.mockResolvedValue({ ...outboxRow, type: 'PASSWORD_RESET' });
+    await expect(service.retryOutbox('admin-1', 'evt-1')).rejects.toThrow(EMAIL_CENTER_ERRORS.outboxNotEmail);
     outboxEvent.findUnique.mockResolvedValue(null);
     await expect(service.retryOutbox('admin-1', 'missing')).rejects.toBeInstanceOf(NotFoundException);
 
