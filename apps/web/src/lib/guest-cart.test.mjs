@@ -88,6 +88,22 @@ test("mergeGuestCart moves guest ids into the account, drops stale ones and keep
   delete globalThis.localStorage;
 });
 
+test("mergeGuestCart treats 409 full-cart as deterministic and does not retry forever", async () => {
+  globalThis.localStorage = makeStorage();
+  writeGuestCart(["full"]);
+  let calls = 0;
+  const result = await mergeGuestCart("token-full", async () => {
+    calls += 1;
+    throw new ApiError(409, "Conflict", { code: "CART_LIMIT" });
+  });
+  assert.equal(calls, 1);
+  assert.equal(result.merged, 0);
+  assert.equal(result.remaining, 0);
+  assert.equal(result.limitReached, true);
+  assert.deepEqual(readGuestCart(), []);
+  delete globalThis.localStorage;
+});
+
 test("mergeGuestCart is single-flight and never resurrects ids cleared while in flight", async () => {
   globalThis.localStorage = makeStorage();
   writeGuestCart(["trim_1"]);

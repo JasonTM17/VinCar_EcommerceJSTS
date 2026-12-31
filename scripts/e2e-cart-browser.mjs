@@ -1,10 +1,23 @@
 // Browser acceptance check for the guest localStorage cart -> recommendations
-// -> hotel-free login merge flow. Requires seeded API + web (defaults 4000/3000).
+// -> login merge flow. Requires seeded API + web (defaults 4000/3000).
 import fs from "node:fs";
 import { chromium } from "playwright-core";
 
 const API = (process.env.API_URL ?? "http://127.0.0.1:4000/api/v1").replace(/\/+$/, "");
 const WEB = (process.env.WEB_URL ?? "http://127.0.0.1:3000").replace(/\/+$/, "");
+
+function isLoopback(url) {
+  try {
+    const host = new URL(url).hostname;
+    return host === "localhost" || host === "127.0.0.1" || host === "::1" || host === "[::1]";
+  } catch {
+    return false;
+  }
+}
+if (process.env.ALLOW_NON_LOCAL_E2E !== "1" && (!isLoopback(API) || !isLoopback(WEB))) {
+  console.error("Refusing to run destructive cart browser E2E against non-local API_URL/WEB_URL. Set ALLOW_NON_LOCAL_E2E=1 only on a dedicated test environment.");
+  process.exit(2);
+}
 const REQUEST_TIMEOUT_MS = Number(process.env.E2E_REQUEST_TIMEOUT_MS ?? 15_000);
 const UI_TIMEOUT_MS = Number(process.env.E2E_UI_TIMEOUT_MS ?? 90_000);
 
@@ -94,14 +107,6 @@ const modelSlug = target?.slug;
 const modelName = target?.name;
 check("catalogue fixture available", !!trimId && !!modelSlug && !!modelName, JSON.stringify({ trimId, modelSlug }));
 
-// Clean target from the demo account before the browser journey.
-await api(`/me/cart/${encodeURIComponent(trimId)}`, { method: "DELETE", token: customerToken });
-for (const vehicle of vehicles) {
-  for (const trim of vehicle.trims ?? []) {
-    await api(`/me/cart/${encodeURIComponent(trim.id)}`, { method: "DELETE", token: customerToken }).catch(() => undefined);
-  }
-}
-
 const executablePath = findBrowserExecutable();
 if (!executablePath) throw new Error("No system Chrome/Edge executable found for browser E2E");
 const browser = await chromium.launch({ executablePath, headless: true });
@@ -117,6 +122,15 @@ page.on("dialog", async (dialog) => {
 });
 
 try {
+  // Clean target from the demo account only after browser launch succeeds, so a
+  // launch failure can never wipe shared demo cart state.
+  await api(`/me/cart/${encodeURIComponent(trimId)}`, { method: "DELETE", token: customerToken });
+  for (const vehicle of vehicles) {
+    for (const trim of vehicle.trims ?? []) {
+      await api(`/me/cart/${encodeURIComponent(trim.id)}`, { method: "DELETE", token: customerToken }).catch(() => undefined);
+    }
+  }
+
   // 1. Logged-out visitor adds the current trim on the PDP without logging in.
   await page.goto(`${WEB}/vehicles/${encodeURIComponent(modelSlug)}`, { waitUntil: "domcontentloaded" });
   await page.locator("h1").first().waitFor({ state: "visible", timeout: UI_TIMEOUT_MS });

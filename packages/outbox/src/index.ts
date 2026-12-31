@@ -9,7 +9,7 @@ import {
   type EmailTrackingConfig,
 } from './email-tracking';
 import { slotStartAt } from './test-drive-reminders';
-import { CART_DISCOUNT_ALERT_TYPE, enqueueCartDeals, selectCartDeals } from './cart-deals';
+import { CART_DISCOUNT_ALERT_TYPE, selectCartDeals } from './cart-deals';
 
 export { DisabledEmailSender, EmailProviderError, HttpRelayEmailSender, NoopEmailSender, ResendEmailSender, SmtpEmailSender, createEmailSenderFromEnv, emailConfigurationProblems, emailConfigurationWarnings, parseEmailEnabled, parseEmailProvider } from './email';
 export type { EmailLogSink, EmailProvider, EmailSendResult, EmailSender, SmtpSendInfo, SmtpTransportFactory, SmtpTransportLike, SmtpTransportMessage, SmtpTransportOptions, TransactionalEmailMessage } from './email';
@@ -242,7 +242,7 @@ async function sendEventEmail(
         id: true,
         modelId: true,
         trimId: true,
-        trim: { select: { basePriceVnd: true, model: { select: { status: true } } } },
+        trim: { select: { name: true, basePriceVnd: true, model: { select: { name: true, slug: true, status: true } } } },
       },
     });
     if (!item || item.trim.model.status !== 'PUBLISHED' || item.trim.basePriceVnd <= 0n) return;
@@ -300,6 +300,27 @@ async function sendEventEmail(
     }
     const expectedFinal = (item.trim.basePriceVnd - selected.discountVnd).toString();
     if (payload.finalPrice !== undefined && String(payload.finalPrice) !== expectedFinal) return;
+    // The template renders snapshotted display fields; an admin rename or a
+    // changed code/deadline would show stale or non-working copy, so skip it.
+    const liveSorted = [...selected.selected].sort((a, b) =>
+      a.promotion.code < b.promotion.code ? -1 : a.promotion.code > b.promotion.code ? 1 : 0,
+    );
+    const liveCodes = liveSorted.map((entry) => entry.promotion.code).join(', ');
+    const liveNames = liveSorted.map((entry) => entry.promotion.name).join(' + ');
+    const liveEnd = liveSorted.reduce<Date | null>(
+      (earliest, entry) => (earliest === null || entry.promotion.endsAt < earliest ? entry.promotion.endsAt : earliest),
+      null,
+    );
+    if (
+      payload.promotionCode !== liveCodes ||
+      payload.promotionName !== liveNames ||
+      (liveEnd !== null && payload.endsAt !== liveEnd.toISOString()) ||
+      payload.model !== item.trim.model.name ||
+      payload.modelSlug !== item.trim.model.slug ||
+      payload.trim !== item.trim.name
+    ) {
+      return;
+    }
   }
   if (event.type === 'PROMOTION_OCCASION') {
     if (recipient.marketingEmail !== true) return;

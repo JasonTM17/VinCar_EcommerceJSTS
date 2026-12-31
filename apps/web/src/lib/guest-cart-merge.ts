@@ -3,7 +3,7 @@ import { readGuestCart, writeGuestCart } from "./guest-cart.ts";
 
 const MERGE_CHUNK_SIZE = 5;
 
-export type GuestCartMergeResult = { merged: number; remaining: number };
+export type GuestCartMergeResult = { merged: number; remaining: number; limitReached?: boolean };
 
 // Single-flight per token: concurrent callers (login, /cart mount, StrictMode
 // effects, reload) share one pass instead of racing writes to localStorage.
@@ -14,6 +14,7 @@ async function runMerge(token: string, fetcher: typeof apiFetch): Promise<GuestC
   if (snapshot.length === 0) return { merged: 0, remaining: 0 };
 
   let merged = 0;
+  let limitReached = false;
   const completedIds = new Set<string>();
 
   for (let index = 0; index < snapshot.length; index += MERGE_CHUNK_SIZE) {
@@ -26,17 +27,22 @@ async function runMerge(token: string, fetcher: typeof apiFetch): Promise<GuestC
             token,
             body: JSON.stringify({ trimId }),
           });
-          return { trimId, drop: true, merged: res?.already !== true, transient: false };
+          return { trimId, drop: true, merged: res?.already !== true, transient: false, limit: false };
         } catch (error) {
           const status = error instanceof ApiError ? error.status : 0;
-          const drop = status === 400 || status === 404;
-          return { trimId, drop, merged: false, transient: !drop };
+          // 409 means the account cart is full (50 items): retrying forever
+          // would strand the guest cart and keep showing an error banner, so
+          // drop the id and surface the limit once instead.
+          const limit = status === 409;
+          const drop = status === 400 || status === 404 || limit;
+          return { trimId, drop, merged: false, transient: !drop, limit };
         }
       }),
     );
     let chunkTransient = false;
     for (const result of results) {
       if (result.merged) merged += 1;
+      if (result.limit) limitReached = true;
       if (result.drop) completedIds.add(result.trimId);
       if (result.transient) chunkTransient = true;
     }
@@ -49,15 +55,15 @@ async function runMerge(token: string, fetcher: typeof apiFetch): Promise<GuestC
   const current = readGuestCart();
   const next = current.filter((trimId) => !completedIds.has(trimId));
   writeGuestCart(next);
-  return { merged, remaining: next.length };
+  return limitReached ? { merged, remaining: next.length, limitReached: true } : { merged, remaining: next.length };
 }
 
 /**
  * Idempotently merges the localStorage guest cart into the signed-in account
- * via POST /me/cart. Successful (new or already-present) and permanently
- * invalid (400/404) ids are removed from the current guest cart; a transient
- * failure stops further chunks and keeps unattempted/failed ids so a later
- * login or /cart visit can retry without losing the guest's choices.
+ * via POST /me/cart. Successful (new or already-present), permanently invalid
+ * (400/404) and account-full (409) ids are removed from the current guest cart;
+ * a transient failure stops further chunks and keeps unattempted/failed ids so
+ * a later login or /cart visit can retry without losing the guest's choices.
  */
 export function mergeGuestCart(
   token: string,
