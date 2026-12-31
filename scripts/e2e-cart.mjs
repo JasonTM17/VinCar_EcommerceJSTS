@@ -2,8 +2,21 @@
 // discount email opt-in flow. Requires a running seeded API (default :4000).
 // The script cleans the demo customer's cart and restores the fixture
 // promotion to DISABLED in `finally`.
-const API = process.env.API_URL ?? "http://127.0.0.1:4000/api/v1";
+const API = (process.env.API_URL ?? "http://127.0.0.1:4000/api/v1").replace(/\/+$/, "");
 const FIXTURE_CODE = "CART-E2E-FIXTURE";
+
+function isLoopback(url) {
+  try {
+    const host = new URL(url).hostname;
+    return host === "localhost" || host === "127.0.0.1" || host === "::1" || host === "[::1]";
+  } catch {
+    return false;
+  }
+}
+if (process.env.ALLOW_NON_LOCAL_E2E !== "1" && !isLoopback(API)) {
+  console.error("Refusing to run destructive cart E2E against a non-local API_URL. Set ALLOW_NON_LOCAL_E2E=1 only on a dedicated test environment.");
+  process.exit(2);
+}
 
 let pass = 0;
 let fail = 0;

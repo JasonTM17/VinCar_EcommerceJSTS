@@ -78,6 +78,7 @@ test("loyalty and chat-lead machine codes map to controlled Vietnamese copy", ()
     ["CART_TRIM_UNAVAILABLE", "Mẫu xe này hiện không bán hoặc chưa có giá niêm yết."],
     ["CART_ITEM_NOT_FOUND", "Không tìm thấy xe trong giỏ hàng."],
     ["CART_PREVIEW_INVALID", "Danh sách phiên bản xe không hợp lệ (tối đa 50)."],
+    ["CART_USER_NOT_FOUND", "Không tìm thấy tài khoản. Vui lòng đăng nhập lại."],
   ]);
   for (const [code, expected] of cases) {
     const err = new ApiError(400, "Bad Request", { message: `${code}: raw server wording` });

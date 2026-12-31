@@ -66,11 +66,13 @@ function fakeOutboxPrisma() {
     ['u1', { id: 'u1', email: 'khach@example.vn', cartDealEmail: true, priceAlertEmail: false, marketingEmail: false }],
     ['u2', { id: 'u2', email: 'off@example.vn', cartDealEmail: false, priceAlertEmail: false, marketingEmail: false }],
   ]);
+  const promos = [promotion()];
   let notificationCreates = 0;
   const prisma = {
     __events: events,
     __items: items,
     __users: users,
+    __promotions: promos,
     get __notificationCreates() {
       return notificationCreates;
     },
@@ -88,7 +90,7 @@ function fakeOutboxPrisma() {
       findMany: async () => items.map((item) => ({ ...item, trim: { ...item.trim, model: { ...item.trim.model } } })),
     },
     promotion: {
-      findMany: async () => [promotion()],
+      findMany: async () => promos,
       findUnique: async ({ where }) => {
         if (where.code === 'TET2026') {
           return { status: 'ACTIVE', startsAt: new Date('2026-12-01T00:00:00Z'), endsAt: new Date('2027-01-31T00:00:00Z') };
@@ -243,4 +245,24 @@ test('dispatch sends the cart discount email only while opted in and the item/pr
     emailSender: { send: async (message) => { sent5.push(message); return { provider: 'test' }; } },
   });
   assert.equal(sent5.length, 0);
+
+  // Display metadata changed after enqueue (promotion code/name/deadline or
+  // model/trim rename) skips instead of sending stale copy.
+  const prisma6 = fakeOutboxPrisma();
+  await enqueueCartDeals(prisma6, NOW);
+  prisma6.__promotions[0].code = 'TET2026-NEW';
+  const sent6 = [];
+  await dispatchOutbox(prisma6, 100, undefined, {
+    emailSender: { send: async (message) => { sent6.push(message); return { provider: 'test' }; } },
+  });
+  assert.equal(sent6.length, 0);
+
+  const prisma7 = fakeOutboxPrisma();
+  await enqueueCartDeals(prisma7, NOW);
+  prisma7.__items[0].trim.model.name = 'LV 5 facelift';
+  const sent7 = [];
+  await dispatchOutbox(prisma7, 100, undefined, {
+    emailSender: { send: async (message) => { sent7.push(message); return { provider: 'test' }; } },
+  });
+  assert.equal(sent7.length, 0);
 });

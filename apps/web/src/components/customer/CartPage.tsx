@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { ArrowRight, RefreshCw, ShoppingCart, Trash2 } from "lucide-react";
+import { ArrowRight, RefreshCw, Trash2 } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
 import { apiFetch } from "@/lib/api";
 import { apiErrorMessageVi } from "@/lib/api-error-vi";
@@ -63,7 +63,7 @@ export function CartPage() {
 
     if (token) {
       mergeGuestCart(token)
-        .catch(() => ({ merged: 0, remaining: 0 }))
+        .catch(() => ({ merged: 0, remaining: 0, limitReached: false }))
         .then(async (mergeResult) => {
           if (!live) return;
           const res = await apiFetch<unknown>("/me/cart", { token });
@@ -75,6 +75,8 @@ export function CartPage() {
                 ? `Đã đồng bộ ${mergeResult.merged} xe từ giỏ tạm; còn ${mergeResult.remaining} xe chưa đồng bộ.`
                 : `Đã đồng bộ ${mergeResult.merged} xe từ giỏ tạm vào tài khoản.`,
             );
+          } else if (mergeResult.limitReached) {
+            setMessage("Giỏ tài khoản đã đủ 50 xe nên một số xe trong giỏ tạm chưa được đồng bộ.");
           } else if (mergeResult.remaining > 0) {
             setMessage(`Còn ${mergeResult.remaining} xe trong giỏ tạm chưa đồng bộ được. Hãy thử tải lại.`);
           }

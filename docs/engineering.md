@@ -66,8 +66,9 @@ Node 24, pnpm 11, TypeScript 5.9. API: NestJS 11 + Prisma 6 + PostgreSQL 16
   inbox pagination, admin analytics/dashboard). It cleans its fixture rows and
   restores flags/preferences in `finally`.
 - `GROWTH_SWEEP_MS` - cadence for the shared price-watch observe/deliver,
-  24h test-drive reminder sweep and 90-day `GrowthSession` retention sweep,
-  default 15 minutes clamped 60s..24h.
+  24h test-drive reminder sweep, opt-in cart-discount `CART_DISCOUNT_ALERT`
+  sweep and 90-day `GrowthSession` retention sweep, default 15 minutes clamped
+  60s..24h.
   It runs in the standalone worker and in the API's in-process maintenance loop
   (the production single-service topology), so price alerts still deliver when no
   worker container is deployed.
@@ -86,6 +87,10 @@ Node 24, pnpm 11, TypeScript 5.9. API: NestJS 11 + Prisma 6 + PostgreSQL 16
   `apps/api/dist/main.js`, so build first and keep :4100 free;
   `e2e-vehicle-color`/`e2e-paint-polish*` also need `WEB_URL`
   (defaults to `http://127.0.0.1:3000`; only set it if the dev web was moved).
+  Cart acceptance scripts are separate manual runs (`pnpm e2e:cart`,
+  `pnpm e2e:cart:browser`) because they mutate the demo cart and a fixture
+  promotion; both refuse non-loopback API/web URLs unless
+  `ALLOW_NON_LOCAL_E2E=1` is explicitly set for a dedicated test environment.
   The chain does not exercise the Web-Speech mic on `/recommend` or the intro-film
   dialog/poster (and only checks render/runtime errors on `/admin/trade-in` and
   `/recommend`); `/vr/<id>` headers and speech helpers are covered by
@@ -289,9 +294,11 @@ T2 — public product; chat stores user messages; money as BigInt VND.
   (same segment/body/category/powertrain/seats/price band, top 4). Cart discount
   emails require explicit `User.cartDealEmail` opt-in (default OFF); the growth
   sweep queues deterministic email-only `CART_DISCOUNT_ALERT` outbox rows per
-  cart item + promotion set (`skipDuplicates`), and dispatch re-checks consent,
-  cart membership and promotion validity before sending. Removing the item or
-  opting out skips queued mail.
+  owner + trim + promotion-id set (`skipDuplicates`), and dispatch re-checks
+  consent, cart membership, live promotion eligibility/discount/price and
+  display metadata (code/name/deadline/model/trim) before sending. Removing the
+  item or opting out skips queued mail. Guest preview caps the candidate pool at
+  the newest 200 published models excluding cart models.
 - Every admin-only endpoint is protected declaratively with
   `@UseGuards(AuthGuard, RolesGuard)` + `@Roles(...)` (and keeps handler-level
   `assertRole` checks as defense in depth); `admin-routes-authz.spec.ts` scans

@@ -90,6 +90,7 @@ const ERROR_CODE_MESSAGES: Readonly<Record<string, string>> = {
   CART_ITEM_NOT_FOUND: "Không tìm thấy xe trong giỏ hàng.",
   CART_PREFERENCE_INVALID: "Thiết lập email ưu đãi giỏ hàng không hợp lệ.",
   CART_PREVIEW_INVALID: "Danh sách phiên bản xe không hợp lệ (tối đa 50).",
+  CART_USER_NOT_FOUND: "Không tìm thấy tài khoản. Vui lòng đăng nhập lại.",
   // CRM offers.
   CRM_USER_NOT_FOUND: "Không tìm thấy khách hàng cần gửi ưu đãi.",
   CRM_TARGET_NOT_CUSTOMER: "Chỉ có thể gửi ưu đãi cho tài khoản khách hàng.",
