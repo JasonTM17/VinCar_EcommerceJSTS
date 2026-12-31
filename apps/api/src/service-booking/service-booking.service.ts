@@ -68,6 +68,38 @@ export class ServiceBookingService {
     );
   }
 
+  /**
+   * Snapshots the booked facts into the outbox payload; the dispatcher writes
+   * both the inbox row (TITLES) and the confirmation email template from it.
+   */
+  private async publishBookingConfirmation(
+    tx: Prisma.TransactionClient,
+    userId: string,
+    booking: {
+      id: string;
+      serviceType: string;
+      vehiclePlate: string;
+      modelSlug: string;
+      note: string | null;
+      dealer: { name: string; address: string; city: string };
+      slot: { date: Date; startTime: string };
+    },
+  ) {
+    await this.notifications.publish(tx, 'SERVICE_BOOKING_BOOKED', {
+      userId,
+      bookingId: booking.id,
+      serviceType: booking.serviceType,
+      vehiclePlate: booking.vehiclePlate,
+      modelSlug: booking.modelSlug,
+      dealerName: booking.dealer.name,
+      dealerAddress: booking.dealer.address,
+      dealerCity: booking.dealer.city,
+      slotDate: booking.slot.date.toISOString(),
+      startTime: booking.slot.startTime,
+      note: booking.note,
+    });
+  }
+
   private parseSlotDate(date?: string): { day?: Date; nextDay?: Date } {
     if (!date) return {};
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new BadRequestException(SERVICE_BOOKING_ERRORS.invalidSlotDate);
@@ -154,6 +186,7 @@ export class ServiceBookingService {
           resourceId: reactivated.id,
           meta: { slotId: input.slotId, serviceType: input.serviceType, rebooked: true },
         });
+        await this.publishBookingConfirmation(tx, userId, reactivated);
         return reactivated;
       }
 
@@ -162,9 +195,6 @@ export class ServiceBookingService {
           data: { userId, ...bookingData },
           include: { slot: true, dealer: true },
         });
-        // The transactional audit is emitted now. Customer-facing notification
-        // copy for this new event family belongs in packages/outbox, outside
-        // this slice; publishing an unknown outbox type would only fail dispatch.
         await this.audit.record(tx, {
           actorId: userId,
           action: 'SERVICE_BOOKING_BOOKED',
@@ -172,6 +202,7 @@ export class ServiceBookingService {
           resourceId: booking.id,
           meta: { slotId: input.slotId, serviceType: input.serviceType, rebooked: false },
         });
+        await this.publishBookingConfirmation(tx, userId, booking);
         return booking;
       } catch (error) {
         if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {

@@ -30,6 +30,7 @@ export default function Login() {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [marketingEmail, setMarketingEmail] = useState(false);
   const [resetToken, setResetToken] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [msg, setMsg] = useState("");
@@ -114,7 +115,7 @@ export default function Login() {
       const payload =
         mode === "login"
           ? { email: email.trim(), password }
-          : { name: name.trim(), email: email.trim(), password };
+          : { name: name.trim(), email: email.trim(), password, marketingEmail };
       const res = await apiFetch<any>(endpoint, {
         method: "POST",
         body: JSON.stringify(payload),
@@ -287,6 +288,19 @@ export default function Login() {
                 </button>
               </div>
             </div>
+          )}
+
+          {mode === "register" && (
+            <label htmlFor="login-marketing-email" className="flex min-h-11 cursor-pointer items-start gap-2.5 text-[11px] leading-relaxed text-slate-600">
+              <input
+                id="login-marketing-email"
+                type="checkbox"
+                checked={marketingEmail}
+                onChange={(e) => setMarketingEmail(e.target.checked)}
+                className="mt-0.5 h-4 w-4 shrink-0 accent-[#0066CC] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-1"
+              />
+              <span>Nhận email ưu đãi, khuyến mãi dịp đặc biệt từ Lạc Việt EV</span>
+            </label>
           )}
 
           <button

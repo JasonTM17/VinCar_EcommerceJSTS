@@ -4,7 +4,7 @@ import { NewsletterUnsubscribeForm } from "@/components/common/NewsletterUnsubsc
 
 export const metadata: Metadata = {
   title: "Hủy nhận bản tin",
-  description: "Hủy đăng ký nhận bản tin ưu đãi, lịch mở bán và sự kiện lái thử của Lạc Việt EV.",
+  description: "Hủy đăng ký nhận bản tin ưu đãi, khuyến mãi dịp đặc biệt, lịch mở bán và sự kiện lái thử của Lạc Việt EV.",
   robots: { index: false, follow: true },
   alternates: { canonical: "./" },
 };
@@ -20,7 +20,7 @@ export default function NewsletterUnsubscribePage() {
           Hủy nhận bản tin
         </h1>
         <p className="text-sm leading-relaxed text-slate-600">
-          Nhập địa chỉ email đã đăng ký để ngừng nhận thư điện tử về ưu đãi, lịch mở bán và sự kiện lái thử.
+          Nhập địa chỉ email đã đăng ký để ngừng nhận thư điện tử về ưu đãi, khuyến mãi dịp đặc biệt, lịch mở bán và sự kiện lái thử.
           Bạn có thể đăng ký lại bất cứ lúc nào từ chân trang.
         </p>
         <NewsletterUnsubscribeForm />

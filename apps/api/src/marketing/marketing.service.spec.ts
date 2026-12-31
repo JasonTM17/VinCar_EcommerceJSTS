@@ -815,13 +815,21 @@ describe('MarketingService.subscribeNewsletter', () => {
     expect(eventCreate).toHaveBeenCalledWith({ data: { campaignId: 'camp-9', type: 'SUBSCRIBED' } });
   });
 
-  it('unsubscribes idempotently for a normalized address', async () => {
+  it('unsubscribes idempotently for a normalized address and clears marketing consent', async () => {
     const updateMany = jest.fn().mockResolvedValue({ count: 1 });
-    const { service } = makeService({ newsletterSubscriber: { updateMany } });
+    const userUpdateMany = jest.fn().mockResolvedValue({ count: 1 });
+    const { service } = makeService({
+      newsletterSubscriber: { updateMany },
+      user: { updateMany: userUpdateMany },
+    });
     expect(await service.unsubscribeNewsletter({ email: '  A@B.com ' })).toEqual({ ok: true });
     expect(updateMany).toHaveBeenCalledWith({
       where: { email: 'a@b.com', status: 'SUBSCRIBED' },
       data: { status: 'UNSUBSCRIBED' },
+    });
+    expect(userUpdateMany).toHaveBeenCalledWith({
+      where: { email: 'a@b.com', marketingEmail: true },
+      data: { marketingEmail: false },
     });
   });
 });

@@ -18,10 +18,25 @@ import {
   withWorkerConnectionLimit,
 } from './worker-config';
 
-// The plain worker shares the API's local env file during `pnpm dev`. Node does
-// not load it automatically outside Nest, and existing process env always wins.
+// The plain worker shares the API's local env files during `pnpm dev`
+// (.env plus an optional .env.local overlay). Node does not load them
+// automatically outside Nest, and existing process env always wins.
 if (!process.env.NODE_ENV) {
-  for (const candidate of [resolve(process.cwd(), '../api/.env'), resolve(process.cwd(), 'apps/api/.env')]) {
+  const envCandidates = [
+    resolve(process.cwd(), '../api/.env'),
+    resolve(process.cwd(), 'apps/api/.env'),
+  ];
+  const localCandidates = [
+    resolve(process.cwd(), '../api/.env.local'),
+    resolve(process.cwd(), 'apps/api/.env.local'),
+  ];
+  for (const candidate of envCandidates) {
+    if (existsSync(candidate)) {
+      process.loadEnvFile(candidate);
+      break;
+    }
+  }
+  for (const candidate of localCandidates) {
     if (existsSync(candidate)) {
       process.loadEnvFile(candidate);
       break;

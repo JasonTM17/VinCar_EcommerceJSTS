@@ -1,5 +1,7 @@
 import { BadRequestException, ConflictException, Injectable, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
+import { Prisma } from '@prisma/client';
+import { findActivePublicCoupon } from '@autonova/outbox';
 import * as bcrypt from 'bcryptjs';
 import { PrismaService } from '../prisma/prisma.service';
 import { isDevOrTestEnv } from '../common/env';
@@ -29,12 +31,41 @@ export class AuthService {
     if (!user) throw new UnauthorizedException('AUTH_USER_NOT_FOUND: Tài khoản không còn tồn tại.');
     return user;
   }
-  async register(email: string, password: string, name: string) {
+  async register(email: string, password: string, name: string, marketingEmail = false) {
     const normalizedEmail = email.trim().toLowerCase();
     const exists = await this.prisma.user.findUnique({ where: { email: normalizedEmail } });
     if (exists) throw new ConflictException('Email already registered');
     const hash = await bcrypt.hash(password, 12);
-    const user = await this.prisma.user.create({ data: { email: normalizedEmail, passwordHash: hash, name } });
+    // Creating the account and queueing the welcome notification/email share one
+    // transaction, so a committed account always has its outbox event (and a
+    // failed outbox write cannot leave an account without one).
+    const user = await this.prisma.$transaction(async (tx) => {
+      const created = await tx.user.create({
+        data: { email: normalizedEmail, passwordHash: hash, name, marketingEmail },
+      });
+      const offer = await findActivePublicCoupon(tx, new Date());
+      const payload: Prisma.InputJsonObject = {
+        userId: created.id,
+        displayName: created.name,
+        channels: ['inbox', 'email'],
+        ...(offer
+          ? {
+              offer: {
+                couponCode: offer.couponCode,
+                couponName: offer.couponName,
+                description: offer.description,
+                discountType: offer.discountType,
+                discountValue: offer.discountValue,
+                maxDiscountVnd: offer.maxDiscountVnd,
+                minOrderVnd: offer.minOrderVnd,
+                endsAt: offer.endsAt,
+              },
+            }
+          : {}),
+      };
+      await tx.outboxEvent.create({ data: { type: 'USER_REGISTERED', payload } });
+      return created;
+    });
     return { user: { id: user.id, email: user.email, name: user.name, role: user.role }, token: this.sign(user) };
   }
   async login(email: string, password: string) {

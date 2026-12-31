@@ -46,7 +46,7 @@ import { RedisThrottlerStorage } from './common/redis-throttler.storage';
 
 @Module({
   imports: [
-    ConfigModule.forRoot({ isGlobal: true }),
+    ConfigModule.forRoot({ isGlobal: true, envFilePath: ['.env.local', '.env'] }),
     PrismaModule,
     RedisModule,
     // Generous global ceiling; credential endpoints carry a much tighter limit.

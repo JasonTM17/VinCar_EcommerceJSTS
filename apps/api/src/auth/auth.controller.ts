@@ -1,5 +1,5 @@
 import { Body, Controller, Get, Post, UseGuards } from '@nestjs/common';
-import { IsEmail, IsString, MaxLength, MinLength } from 'class-validator';
+import { IsBoolean, IsEmail, IsString, MaxLength, MinLength, ValidateIf } from 'class-validator';
 import { Throttle } from '@nestjs/throttler';
 import { AuthGuard } from './auth.guard';
 import { AuthService } from './auth.service';
@@ -18,6 +18,11 @@ export class RegisterDto {
   @IsString()
   @MaxLength(120)
   name!: string;
+
+  /** Optional explicit opt-in for promotional occasion emails (default OFF). */
+  @ValidateIf((_, value) => value !== undefined)
+  @IsBoolean()
+  marketingEmail?: boolean;
 }
 
 export class LoginDto {
@@ -62,7 +67,7 @@ const AUTH_RATE_LIMIT = parseAuthRateLimit(process.env.AUTH_RATE_LIMIT);
 export class AuthController {
   constructor(private readonly auth: AuthService) {}
 
-  @Post('register') register(@Body() dto: RegisterDto) { return this.auth.register(dto.email, dto.password, dto.name); }
+  @Post('register') register(@Body() dto: RegisterDto) { return this.auth.register(dto.email, dto.password, dto.name, dto.marketingEmail ?? false); }
   @Post('login') login(@Body() dto: LoginDto) { return this.auth.login(dto.email, dto.password); }
   @Post('forgot-password') forgotPassword(@Body() dto: ForgotPasswordDto) { return this.auth.forgotPassword(dto.email); }
   @Post('reset-password') resetPassword(@Body() dto: ResetPasswordDto) { return this.auth.resetPassword(dto.token, dto.newPassword); }

@@ -118,6 +118,13 @@ export class MarketingService {
       where: { email, status: 'SUBSCRIBED' },
       data: { status: 'UNSUBSCRIBED' },
     });
+    // The same public opt-out page also honors promotional-email unsubscribe
+    // links: matching accounts stop receiving occasion campaigns immediately
+    // (the outbox dispatcher additionally re-checks the flag at send time).
+    await this.prisma.user.updateMany({
+      where: { email, marketingEmail: true },
+      data: { marketingEmail: false },
+    });
     return { ok: true as const };
   }
 

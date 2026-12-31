@@ -7,6 +7,17 @@ export type { EmailSender, EmailLogSink, EmailSendResult, TransactionalEmailMess
 export { DisabledEmailSender, EmailProviderError, NoopEmailSender, ResendEmailSender, createEmailSenderFromEnv, emailConfigurationProblems, emailConfigurationWarnings, parseEmailEnabled } from './email';
 export { renderTransactionalEmail } from './email-templates';
 export type { RenderedTransactionalEmail } from './email-templates';
+export {
+  PROMOTION_OCCASION_TYPE,
+  couponOfferSnapshot,
+  findActivePublicCoupon,
+  occasionForVietnamDate,
+  promotionOccasionEventId,
+  sendOccasionPromotions,
+  startOfVietnamDayUtc,
+  vietnamDateParts,
+} from './promo-occasions';
+export type { CouponOffer, OccasionDefinition, OccasionTheme } from './promo-occasions';
 export { releaseExpiredReservations } from './inventory-expiry';
 export type { ReleaseExpiredHooks, ReleaseExpiredOptions, ReleaseExpiredResult } from './inventory-expiry';
 export {
@@ -49,6 +60,24 @@ const TITLES: Record<string, (payload: Payload) => { title: string; body: string
     title: 'Đăng ký lái thử thành công',
     body: `Lịch hẹn ${p.bookingId ?? ''} của bạn đã được xác nhận.`,
   }),
+  SERVICE_BOOKING_BOOKED: (p) => ({
+    title: 'Lịch bảo dưỡng đã được ghi nhận',
+    body: `Lịch bảo dưỡng${p.vehiclePlate ? ` cho xe ${p.vehiclePlate}` : ''} tại ${p.dealerName ?? 'đại lý'} đã được ghi nhận.`,
+  }),
+  USER_REGISTERED: (p) => ({
+    title: 'Chào mừng bạn đến với Lạc Việt EV',
+    body: `Tài khoản${p.displayName ? ` ${p.displayName}` : ''} của bạn đã sẵn sàng. Khám phá xe điện và quản lý hành trình trong mục tài khoản.`,
+  }),
+  // Email-only promotional sweep; the builder exists so every dispatched event
+  // has inbox copy even though no inbox row is written for email-only channels.
+  PROMOTION_OCCASION: (p) => {
+    const offer = p.offer && typeof p.offer === 'object' && !Array.isArray(p.offer) ? (p.offer as Payload) : null;
+    const code = typeof offer?.couponCode === 'string' ? offer.couponCode : '';
+    return {
+      title: `${p.occasionName ?? 'Ưu đãi'} đặc biệt từ Lạc Việt EV`,
+      body: `${p.occasionHeadline ?? 'Ưu đãi dành cho bạn'}${code ? ` — mã ${code}` : ''}.`,
+    };
+  },
   // Email-only reminders are written with an immediate inbox row by the
   // reminder sweep; this builder exists so dispatch can process the event
   // without creating a duplicate inbox notification.
@@ -145,7 +174,7 @@ async function sendEventEmail(prisma: PrismaClient, event: OutboxEvent, payload:
   if (!userId) throw new PermanentOutboxError(`Outbox event ${event.id} cannot be emailed without payload.userId`);
   const recipient = await prisma.user.findUnique({
     where: { id: userId },
-    select: { email: true, priceAlertEmail: true },
+    select: { email: true, priceAlertEmail: true, marketingEmail: true },
   });
   if (!recipient?.email) throw new PermanentOutboxError(`Outbox event ${event.id} recipient user is missing or has no email`);
 
@@ -154,6 +183,30 @@ async function sendEventEmail(prisma: PrismaClient, event: OutboxEvent, payload:
   // event still completes PROCESSED without writing an inbox row.
   if (event.type === 'PRICE_DROP_ALERT' && recipient.priceAlertEmail !== true) {
     return;
+  }
+  if (event.type === 'PROMOTION_OCCASION') {
+    if (recipient.marketingEmail !== true) return;
+    const offer = payload.offer && typeof payload.offer === 'object' && !Array.isArray(payload.offer)
+      ? (payload.offer as Payload)
+      : null;
+    const couponCode = typeof offer?.couponCode === 'string' && offer.couponCode.trim() ? offer.couponCode.trim() : null;
+    if (!couponCode) return;
+    // The coupon snapshot was taken when queued; skip a delayed promo if the
+    // coupon was disabled, assigned to someone else, or left its validity window.
+    const coupon = await prisma.coupon.findUnique({
+      where: { code: couponCode },
+      select: { status: true, assignedUserId: true, startsAt: true, endsAt: true },
+    });
+    const now = Date.now();
+    if (
+      !coupon ||
+      coupon.status !== 'ACTIVE' ||
+      coupon.assignedUserId !== null ||
+      coupon.startsAt.getTime() > now ||
+      coupon.endsAt.getTime() < now
+    ) {
+      return;
+    }
   }
 
   // Reminders are also state-checked at send time: cancelled or already-past

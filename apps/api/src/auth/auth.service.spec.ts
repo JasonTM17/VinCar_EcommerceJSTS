@@ -15,9 +15,21 @@ describe('AuthService', () => {
   const create = jest.fn();
   const update = jest.fn();
   const outboxCreate = jest.fn();
+  const couponFindMany = jest.fn();
+  const couponRedemptionCount = jest.fn();
+  const tx = {
+    user: { create },
+    outboxEvent: { create: outboxCreate },
+    coupon: { findMany: couponFindMany },
+    couponRedemption: { count: couponRedemptionCount },
+  };
+  const transaction = jest.fn(async (callback: (client: typeof tx) => unknown) => callback(tx));
   const prisma = {
     user: { findUnique, create, update },
     outboxEvent: { create: outboxCreate },
+    coupon: { findMany: couponFindMany },
+    couponRedemption: { count: couponRedemptionCount },
+    $transaction: transaction,
   } as unknown as PrismaService;
   const sign = jest.fn().mockReturnValue('signed-jwt');
   const verify = jest.fn();
@@ -40,6 +52,11 @@ describe('AuthService', () => {
     update.mockReset();
     outboxCreate.mockReset();
     outboxCreate.mockResolvedValue({});
+    couponFindMany.mockReset();
+    couponFindMany.mockResolvedValue([]);
+    couponRedemptionCount.mockReset();
+    couponRedemptionCount.mockResolvedValue(0);
+    transaction.mockClear();
     sign.mockClear();
     verify.mockReset();
     bcryptMock.hash.mockReset();
@@ -96,7 +113,7 @@ describe('AuthService', () => {
     expect(sign).not.toHaveBeenCalled();
   });
 
-  it('registers a new user with a bcrypt hash of 12 rounds and never stores plaintext', async () => {
+  it('registers a new user with a bcrypt hash of 12 rounds, never stores plaintext, and queues the welcome event', async () => {
     findUnique.mockResolvedValue(null);
     bcryptMock.hash.mockResolvedValue('$2a$12$newhash');
     create.mockResolvedValue({ ...storedUser, passwordHash: '$2a$12$newhash' });
@@ -104,14 +121,77 @@ describe('AuthService', () => {
     const result = await service.register('ann@example.com', 'plaintext-password', 'Ann');
 
     expect(bcryptMock.hash).toHaveBeenCalledWith('plaintext-password', 12);
+    expect(transaction).toHaveBeenCalledTimes(1);
     expect(create).toHaveBeenCalledWith({
-      data: { email: 'ann@example.com', passwordHash: '$2a$12$newhash', name: 'Ann' },
+      data: { email: 'ann@example.com', passwordHash: '$2a$12$newhash', name: 'Ann', marketingEmail: false },
     });
     expect(JSON.stringify(create.mock.calls[0][0])).not.toContain('plaintext-password');
+    expect(outboxCreate).toHaveBeenCalledWith({
+      data: {
+        type: 'USER_REGISTERED',
+        payload: {
+          userId: 'user-1',
+          displayName: 'Ann',
+          channels: ['inbox', 'email'],
+        },
+      },
+    });
     expect(sign).toHaveBeenCalledWith({ sub: 'user-1', email: 'ann@example.com', role: 'CUSTOMER', tv: 0 });
     expect(result).toEqual({
       user: { id: 'user-1', email: 'ann@example.com', name: 'Ann', role: 'CUSTOMER' },
       token: 'signed-jwt',
+    });
+  });
+
+  it('snapshots one active public welcome coupon into the registration event without personal coupons', async () => {
+    findUnique.mockResolvedValue(null);
+    bcryptMock.hash.mockResolvedValue('$2a$12$newhash');
+    create.mockResolvedValue({ ...storedUser, passwordHash: '$2a$12$newhash' });
+    couponFindMany.mockResolvedValue([
+      {
+        id: 'coupon-1',
+        code: 'WELCOME500',
+        name: 'Giảm 5 triệu cho đơn đầu tiên',
+        description: 'Áp dụng cho đơn hàng từ 100 triệu VND.',
+        discountType: 'FIXED',
+        discountValue: 5_000_000n,
+        maxDiscountVnd: null,
+        minOrderVnd: 100_000_000n,
+        endsAt: new Date('2030-01-01T00:00:00.000Z'),
+        usageLimit: 1000,
+      },
+    ]);
+
+    await service.register('ann@example.com', 'plaintext-password', 'Ann', true);
+
+    expect(create).toHaveBeenCalledWith({
+      data: { email: 'ann@example.com', passwordHash: '$2a$12$newhash', name: 'Ann', marketingEmail: true },
+    });
+    expect(couponFindMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ status: 'ACTIVE', assignedUserId: null }),
+        take: 20,
+      }),
+    );
+    expect(outboxCreate).toHaveBeenCalledWith({
+      data: {
+        type: 'USER_REGISTERED',
+        payload: {
+          userId: 'user-1',
+          displayName: 'Ann',
+          channels: ['inbox', 'email'],
+          offer: {
+            couponCode: 'WELCOME500',
+            couponName: 'Giảm 5 triệu cho đơn đầu tiên',
+            description: 'Áp dụng cho đơn hàng từ 100 triệu VND.',
+            discountType: 'FIXED',
+            discountValue: '5000000',
+            maxDiscountVnd: null,
+            minOrderVnd: '100000000',
+            endsAt: '2030-01-01T00:00:00.000Z',
+          },
+        },
+      },
     });
   });
 
@@ -121,6 +201,7 @@ describe('AuthService', () => {
     await expect(service.register('ann@example.com', 'whatever123', 'Ann')).rejects.toBeInstanceOf(ConflictException);
     await expect(service.register('ann@example.com', 'whatever123', 'Ann')).rejects.toThrow('Email already registered');
     expect(bcryptMock.hash).not.toHaveBeenCalled();
+    expect(transaction).not.toHaveBeenCalled();
     expect(create).not.toHaveBeenCalled();
     expect(sign).not.toHaveBeenCalled();
   });
@@ -171,7 +252,7 @@ describe('AuthService', () => {
     await service.register('  Ann@Example.COM  ', 'plaintext-password', 'Ann');
     expect(findUnique).toHaveBeenCalledWith({ where: { email: 'ann@example.com' } });
     expect(create).toHaveBeenCalledWith({
-      data: { email: 'ann@example.com', passwordHash: '$2a$12$newhash', name: 'Ann' },
+      data: { email: 'ann@example.com', passwordHash: '$2a$12$newhash', name: 'Ann', marketingEmail: false },
     });
 
     findUnique.mockResolvedValueOnce(storedUser);

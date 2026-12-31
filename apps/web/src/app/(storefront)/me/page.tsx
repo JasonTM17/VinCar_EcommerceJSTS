@@ -41,6 +41,7 @@ import { getCarImage, getDisplayColorName, getDisplayVehicleName } from "@/lib/c
 import { RoleConsultGate } from "@/components/consult/RoleConsultGate";
 import { SavedVehicles } from "@/components/customer/SavedVehicles";
 import { LoyaltyPanel } from "@/components/customer/LoyaltyPanel";
+import { EmailPreferences } from "@/components/customer/EmailPreferences";
 import { OrderTimeline } from "@/components/customer/OrderTimeline";
 import { apiErrorMessageVi } from "@/lib/api-error-vi";
 import {
@@ -2139,6 +2140,7 @@ export default function CustomerPortalPage() {
           </div>
         ) : activeTab === "notifications" ? (
           <div role="tabpanel" id={`me-panel-${activeTab}`} aria-labelledby={`me-tab-${activeTab}`} tabIndex={0} className="space-y-4">
+            {token && <EmailPreferences key={token} token={token} />}
             {notificationsError ? (
               <div role="alert" className="bg-white rounded-3xl p-12 text-center border border-red-200">
                 <XCircle className="w-12 h-12 text-red-300 mx-auto mb-3" />

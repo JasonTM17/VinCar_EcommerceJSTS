@@ -162,3 +162,8 @@ export function priceAlertEmailEnabled(raw: unknown): boolean {
   const preference = asRecord(raw);
   return preference?.priceAlertEmail === true;
 }
+
+export function marketingEmailEnabled(raw: unknown): boolean {
+  const preference = asRecord(raw);
+  return preference?.marketingEmail === true;
+}

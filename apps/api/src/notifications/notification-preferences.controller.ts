@@ -1,5 +1,5 @@
 import { BadRequestException, Body, Controller, Get, Put, UseGuards } from '@nestjs/common';
-import { IsBoolean } from 'class-validator';
+import { IsBoolean, ValidateIf } from 'class-validator';
 import { AuthGuard } from '../auth/auth.guard';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { PrismaService } from '../prisma/prisma.service';
@@ -10,25 +10,47 @@ export class UpdateNotificationPreferencesDto {
    * Strict boolean contract: missing, string, numeric or null values are
    * rejected with the machine-prefixed NOTIFICATION_PREFERENCE_INVALID error.
    */
+  @ValidateIf((_, value) => value !== undefined)
   @IsBoolean({ message: NOTIFICATION_ERRORS.preferenceInvalid })
-  priceAlertEmail!: boolean;
+  priceAlertEmail?: boolean;
+
+  /** Opt-in for promotional occasion emails; defaults OFF on the user row. */
+  @ValidateIf((_, value) => value !== undefined)
+  @IsBoolean({ message: NOTIFICATION_ERRORS.preferenceInvalid })
+  marketingEmail?: boolean;
 }
 
+export type NotificationPreferencesUpdate = {
+  priceAlertEmail?: boolean;
+  marketingEmail?: boolean;
+};
+
+const PREFERENCE_KEYS = new Set(['priceAlertEmail', 'marketingEmail']);
+
 /**
- * Parses the preference body defensively at the controller boundary as well as
+ * Parses a preference body defensively at the controller boundary as well as
  * through the global ValidationPipe, so direct unit calls and non-HTTP callers
  * receive the same machine-prefixed 400 instead of silently coercing truthy
- * values. Only an own `priceAlertEmail` boolean is accepted.
+ * values. At least one own preference boolean is required; unknown keys and
+ * non-boolean values are rejected.
  */
-export function parsePriceAlertEmail(input: unknown): boolean {
+export function parseNotificationPreferences(input: unknown): NotificationPreferencesUpdate {
   if (!input || typeof input !== 'object' || Array.isArray(input)) {
     throw new BadRequestException(NOTIFICATION_ERRORS.preferenceInvalid);
   }
   const body = input as Record<string, unknown>;
-  if (!Object.prototype.hasOwnProperty.call(body, 'priceAlertEmail') || typeof body.priceAlertEmail !== 'boolean') {
+  const keys = Object.keys(body);
+  if (keys.length === 0 || keys.some((key) => !PREFERENCE_KEYS.has(key))) {
     throw new BadRequestException(NOTIFICATION_ERRORS.preferenceInvalid);
   }
-  return body.priceAlertEmail;
+  const update: NotificationPreferencesUpdate = {};
+  for (const key of keys) {
+    const value = body[key];
+    if (typeof value !== 'boolean') throw new BadRequestException(NOTIFICATION_ERRORS.preferenceInvalid);
+    if (key === 'priceAlertEmail') update.priceAlertEmail = value;
+    else update.marketingEmail = value;
+  }
+  return update;
 }
 
 /**
@@ -46,20 +68,20 @@ export class NotificationPreferencesController {
   async get(@CurrentUser() user: { sub: string }) {
     const owner = await this.prisma.user.findUniqueOrThrow({
       where: { id: user.sub },
-      select: { priceAlertEmail: true },
+      select: { priceAlertEmail: true, marketingEmail: true },
     });
-    return { priceAlertEmail: owner.priceAlertEmail };
+    return { priceAlertEmail: owner.priceAlertEmail, marketingEmail: owner.marketingEmail };
   }
 
   @Put('me/notification-preferences')
   @UseGuards(AuthGuard)
   async update(@CurrentUser() user: { sub: string }, @Body() dto: UpdateNotificationPreferencesDto) {
-    const priceAlertEmail = parsePriceAlertEmail(dto);
+    const data = parseNotificationPreferences(dto);
     const updated = await this.prisma.user.update({
       where: { id: user.sub },
-      data: { priceAlertEmail },
-      select: { priceAlertEmail: true },
+      data,
+      select: { priceAlertEmail: true, marketingEmail: true },
     });
-    return { priceAlertEmail: updated.priceAlertEmail };
+    return { priceAlertEmail: updated.priceAlertEmail, marketingEmail: updated.marketingEmail };
   }
 }

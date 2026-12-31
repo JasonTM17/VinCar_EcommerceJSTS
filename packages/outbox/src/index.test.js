@@ -728,3 +728,211 @@ test('a queued test-drive reminder is skipped silently after the booking is canc
   assert.equal(prisma.__notifications.length, 0);
   assert.equal(prisma.__events.get('test_drive_reminder:b1:email').status, 'PROCESSED');
 });
+
+const WELCOME_OFFER = {
+  couponCode: 'WELCOME500',
+  couponName: 'Giảm 5 triệu cho đơn đầu tiên',
+  description: 'Áp dụng cho đơn hàng từ 100 triệu VND.',
+  discountType: 'FIXED',
+  discountValue: '5000000',
+  maxDiscountVnd: null,
+  minOrderVnd: '100000000',
+  endsAt: '2030-01-01T00:00:00.000Z',
+};
+
+test('vi-VN registration welcome email greets the new customer, shows the welcome offer, and escapes payload values', () => {
+  const email = renderTransactionalEmail('USER_REGISTERED', {
+    displayName: 'Nguyễn <An>',
+    offer: WELCOME_OFFER,
+  });
+
+  assert.match(email.subject, /Chào mừng Nguyễn <An> đến với Lạc Việt EV/);
+  assert.match(email.text, /Tài khoản Lạc Việt ID đã sẵn sàng/);
+  assert.match(email.text, /Mã ưu đãi: WELCOME500/);
+  assert.match(email.text, /Giảm 5\.000\.000 ₫/);
+  assert.match(email.text, /Đơn từ 100\.000\.000 ₫/);
+  assert.match(email.text, /Hết hạn 01\/01\/2030/);
+  assert.match(email.text, /Khám phá xe điện: https:\/\/lacviet-ev\.vercel\.app\/vehicles/);
+  assert.match(email.html, /Nguyễn &lt;An&gt;/);
+  assert.equal(email.html.includes('Nguyễn <An>'), false);
+  assert.match(email.html, /https:\/\/lacviet-ev\.vercel\.app\/unsubscribe/);
+  assert.match(email.html, /WELCOME500/);
+
+  const plain = renderTransactionalEmail('USER_REGISTERED', { displayName: 'An' });
+  assert.equal(plain.text.includes('Mã ưu đãi'), false);
+  assert.match(plain.text, /Quản lý tài khoản: https:\/\/lacviet-ev\.vercel\.app\/me\?tab=notifications/);
+});
+
+test('vi-VN occasion promotion email uses the occasion theme, offer terms, safe deep link and unsubscribe footer', () => {
+  const email = renderTransactionalEmail('PROMOTION_OCCASION', {
+    displayName: 'Trần Bình',
+    occasionCode: 'TET',
+    occasionName: 'Tết Nguyên Đán',
+    occasionTheme: 'tet',
+    occasionEyebrow: 'Ưu đãi đầu xuân',
+    occasionHeadline: 'Xuân an khang, vạn dặm bình an',
+    occasionMessage: 'Chúc bạn một mùa Tết ấm áp.',
+    offer: {
+      couponCode: 'TET5PERCENT',
+      couponName: 'Tết giảm 5%',
+      description: 'Giảm 5% giá trị đơn.',
+      discountType: 'PERCENTAGE',
+      discountValue: '500',
+      maxDiscountVnd: '30000000',
+      minOrderVnd: '200000000',
+      endsAt: '2030-02-06T00:00:00.000Z',
+    },
+    href: '/vehicles?utm_source=email&utm_medium=occasion&utm_campaign=tet',
+  });
+
+  assert.equal(email.subject, 'Tết Nguyên Đán · Giảm 5%');
+  assert.match(email.text, /Xin chào Trần Bình, Chúc bạn một mùa Tết ấm áp\./);
+  assert.match(email.text, /Mã ưu đãi: TET5PERCENT/);
+  assert.match(email.text, /Giảm tối đa 30\.000\.000 ₫/);
+  assert.match(email.text, /Đơn từ 200\.000\.000 ₫/);
+  assert.match(email.text, /Hết hạn 06\/02\/2030/);
+  assert.match(email.text, /Nhận ưu đãi: https:\/\/lacviet-ev\.vercel\.app\/vehicles\?utm_source=email&utm_medium=occasion&utm_campaign=tet/);
+  assert.match(email.html, /Hủy nhận email khuyến mãi/);
+  assert.match(email.html, /https:\/\/lacviet-ev\.vercel\.app\/unsubscribe/);
+  assert.match(email.html, /background:#9F1D22/);
+
+  const unsafe = renderTransactionalEmail('PROMOTION_OCCASION', {
+    displayName: '<b>Bạn</b>',
+    occasionName: 'Giáng sinh',
+    occasionTheme: 'not-a-theme" onmouseover="x',
+    offer: WELCOME_OFFER,
+    href: 'javascript:alert(1)',
+  });
+  assert.equal(unsafe.html.includes('javascript:'), false);
+  assert.match(unsafe.html, /href="https:\/\/lacviet-ev\.vercel\.app\/vehicles"/);
+  assert.match(unsafe.html, /&lt;b&gt;Bạn&lt;\/b&gt;/);
+  assert.equal(unsafe.html.includes('not-a-theme'), false);
+});
+
+test('vi-VN service booking email renders appointment facts and escapes the note', () => {
+  const email = renderTransactionalEmail('SERVICE_BOOKING_BOOKED', {
+    bookingId: 'svc-1',
+    serviceType: 'BATTERY_CHECK',
+    vehiclePlate: '30A-123.45',
+    modelSlug: 'lv-5-suv',
+    dealerName: 'Lạc Việt Hà Nội',
+    dealerAddress: '1 Đường Láng',
+    dealerCity: 'Hà Nội',
+    slotDate: '2030-01-01T00:00:00.000Z',
+    startTime: '09:00',
+    note: 'Kiểm tra <pin> định kỳ',
+  });
+
+  assert.equal(email.subject, 'Đã ghi nhận lịch bảo dưỡng');
+  assert.match(email.text, /Dịch vụ: Kiểm tra pin/);
+  assert.match(email.text, /Xe: 30A-123\.45 · lv-5-suv/);
+  assert.match(email.text, /Thời gian: 09:00 ngày 01\/01\/2030/);
+  assert.match(email.text, /https:\/\/lacviet-ev\.vercel\.app\/me\?tab=service/);
+  assert.match(email.html, /Kiểm tra &lt;pin&gt; định kỳ/);
+  assert.equal(email.html.includes('Kiểm tra <pin>'), false);
+});
+
+const REGISTERED_EVENT = {
+  id: 'welcome-u1',
+  type: 'USER_REGISTERED',
+  payload: {
+    userId: 'u1',
+    displayName: 'Khách Mới',
+    channels: ['inbox', 'email'],
+    offer: WELCOME_OFFER,
+  },
+  status: 'PENDING',
+};
+
+test('registration outbox events write one inbox welcome row and one welcome email', async () => {
+  const prisma = createFakePrisma([REGISTERED_EVENT]);
+  const sender = createEmailSender();
+
+  assert.deepEqual(await dispatch(prisma, sender), { pending: 1, processed: 1 });
+  assert.equal(prisma.__notifications.length, 1);
+  assert.equal(prisma.__notifications[0].type, 'USER_REGISTERED');
+  assert.match(prisma.__notifications[0].body, /Khách Mới/);
+  assert.equal(sender.messages.length, 1);
+  assert.match(sender.messages[0].subject, /Chào mừng Khách Mới đến với Lạc Việt EV/);
+  assert.match(sender.messages[0].html, /WELCOME500/);
+  assert.equal(prisma.__events.get('welcome-u1').status, 'PROCESSED');
+});
+
+const PROMO_EVENT = {
+  id: 'promo_occasion:TET:2027:u1',
+  type: 'PROMOTION_OCCASION',
+  payload: {
+    userId: 'u1',
+    displayName: 'Khách Thân Thiết',
+    occasionCode: 'TET',
+    occasionName: 'Tết Nguyên Đán',
+    occasionTheme: 'tet',
+    occasionEyebrow: 'Ưu đãi đầu xuân',
+    occasionHeadline: 'Xuân an khang, vạn dặm bình an',
+    occasionMessage: 'Chúc bạn một mùa Tết ấm áp.',
+    offer: {
+      couponCode: 'TET5PERCENT',
+      couponName: 'Tết giảm 5%',
+      description: 'Giảm 5% giá trị đơn.',
+      discountType: 'PERCENTAGE',
+      discountValue: '500',
+      maxDiscountVnd: '30000000',
+      minOrderVnd: '200000000',
+      endsAt: '2099-02-06T00:00:00.000Z',
+    },
+    href: '/vehicles?utm_source=email&utm_medium=occasion&utm_campaign=tet',
+    channels: ['email'],
+  },
+  status: 'PENDING',
+};
+
+function activeCouponPrisma(prisma, overrides = {}) {
+  prisma.coupon = {
+    findUnique: async ({ where }) =>
+      where.code === 'TET5PERCENT'
+        ? {
+            status: 'ACTIVE',
+            assignedUserId: null,
+            startsAt: new Date(Date.now() - 86400000),
+            endsAt: new Date(Date.now() + 86400000),
+            ...overrides,
+          }
+        : null,
+  };
+  return prisma;
+}
+
+test('occasion promotion outbox events send only to currently opted-in customers and write no inbox row', async () => {
+  const prisma = activeCouponPrisma(
+    createFakePrisma([PROMO_EVENT], [{ id: 'u1', email: 'khach@example.vn', marketingEmail: true }]),
+  );
+  const sender = createEmailSender();
+
+  assert.deepEqual(await dispatch(prisma, sender), { pending: 1, processed: 1 });
+  assert.equal(prisma.__notifications.length, 0);
+  assert.equal(sender.messages.length, 1);
+  assert.equal(sender.messages[0].to, 'khach@example.vn');
+  assert.equal(sender.messages[0].subject, 'Tết Nguyên Đán · Giảm 5%');
+  assert.equal(prisma.__events.get(PROMO_EVENT.id).status, 'PROCESSED');
+});
+
+test('a queued occasion promotion is skipped after opt-out or when its coupon is no longer active', async () => {
+  const optedOut = activeCouponPrisma(
+    createFakePrisma([PROMO_EVENT], [{ id: 'u1', email: 'khach@example.vn', marketingEmail: false }]),
+  );
+  const sender = createEmailSender();
+  assert.deepEqual(await dispatch(optedOut, sender), { pending: 1, processed: 1 });
+  assert.equal(sender.messages.length, 0);
+  assert.equal(optedOut.__events.get(PROMO_EVENT.id).status, 'PROCESSED');
+
+  for (const overrides of [{ status: 'DISABLED' }, { endsAt: new Date(Date.now() - 1000) }, { assignedUserId: 'someone-else' }]) {
+    const prisma = activeCouponPrisma(
+      createFakePrisma([PROMO_EVENT], [{ id: 'u1', email: 'khach@example.vn', marketingEmail: true }]),
+      overrides,
+    );
+    const freshSender = createEmailSender();
+    assert.deepEqual(await dispatch(prisma, freshSender), { pending: 1, processed: 1 });
+    assert.equal(freshSender.messages.length, 0);
+    assert.equal(prisma.__notifications.length, 0);
+  }
+});

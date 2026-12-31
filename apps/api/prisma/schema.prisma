@@ -31,6 +31,9 @@ model User {
   /// Explicit opt-in for price-drop email alerts. Defaults OFF; the in-app
   /// price-drop notification is independent and always delivered.
   priceAlertEmail  Boolean       @default(false)
+  /// Explicit opt-in for promotional occasion emails (Tết, holidays, Black
+  /// Friday...). Defaults OFF; transactional lifecycle emails are independent.
+  marketingEmail   Boolean       @default(false)
   createdAt        DateTime      @default(now())
   orders           Order[]
   referralsMade    Referral[]    @relation("ReferralReferrer")

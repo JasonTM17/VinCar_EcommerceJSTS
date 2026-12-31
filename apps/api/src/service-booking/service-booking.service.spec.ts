@@ -63,7 +63,11 @@ function makeService() {
     $transaction: jest.fn((callback: (txArg: typeof tx) => unknown) => callback(tx)),
   } as unknown as PrismaService;
   const audit = { record: jest.fn().mockResolvedValue(undefined) };
-  const notifications = { notify: jest.fn().mockResolvedValue({}) };
+  const notifications = {
+    notify: jest.fn().mockResolvedValue({}),
+    publish: jest.fn().mockResolvedValue(undefined),
+    publishEmail: jest.fn().mockResolvedValue(undefined),
+  };
   const service = new ServiceBookingService(prisma, audit as never, notifications as never);
   return { service, prisma, tx, audit, notifications };
 }
@@ -141,10 +145,15 @@ describe('ServiceBookingService list caps and ownership isolation', () => {
 });
 
 describe('ServiceBookingService booking transaction', () => {
-  it('books a future active dealer slot atomically as BOOKED and audits it', async () => {
-    const { service, tx, audit } = makeService();
+  it('books a future active dealer slot atomically as BOOKED, audits it and queues the confirmation event', async () => {
+    const { service, tx, audit, notifications } = makeService();
     const slot = arrangeBookable(tx);
-    tx.serviceAppointment.create.mockImplementation(async (args: { data: Record<string, unknown> }) => ({ id: 'booking-1', ...args.data }));
+    tx.serviceAppointment.create.mockImplementation(async (args: { data: Record<string, unknown> }) => ({
+      id: 'booking-1',
+      ...args.data,
+      dealer: { name: 'Lạc Việt Hà Nội', address: '1 Đường Láng', city: 'Hà Nội' },
+      slot: { date: slot.date, startTime: slot.startTime },
+    }));
 
     const booking = await service.book('customer-1', bookingInput);
 
@@ -168,6 +177,20 @@ describe('ServiceBookingService booking transaction', () => {
     expect(audit.record).toHaveBeenCalledWith(
       tx,
       expect.objectContaining({ actorId: 'customer-1', action: 'SERVICE_BOOKING_BOOKED', resource: 'ServiceAppointment', resourceId: 'booking-1' }),
+    );
+    expect(notifications.publish).toHaveBeenCalledWith(
+      tx,
+      'SERVICE_BOOKING_BOOKED',
+      expect.objectContaining({
+        userId: 'customer-1',
+        bookingId: 'booking-1',
+        serviceType: 'MAINTENANCE',
+        vehiclePlate: '30A-123.45',
+        modelSlug: 'lv-5-suv',
+        dealerName: 'Lạc Việt Hà Nội',
+        slotDate: slot.date.toISOString(),
+        startTime: slot.startTime,
+      }),
     );
   });
 
@@ -236,11 +259,20 @@ describe('ServiceBookingService booking transaction', () => {
   });
 
   it('reactivates a cancelled row instead of violating the slot/user unique key', async () => {
-    const { service, tx, audit } = makeService();
-    arrangeBookable(tx);
+    const { service, tx, audit, notifications } = makeService();
+    const slot = arrangeBookable(tx);
     tx.serviceAppointment.findUnique.mockResolvedValue({ id: 'old-booking', status: 'CANCELLED' });
     tx.serviceAppointment.updateMany.mockResolvedValue({ count: 1 });
-    tx.serviceAppointment.findUniqueOrThrow.mockResolvedValue({ id: 'old-booking', status: 'BOOKED' });
+    tx.serviceAppointment.findUniqueOrThrow.mockResolvedValue({
+      id: 'old-booking',
+      status: 'BOOKED',
+      serviceType: 'MAINTENANCE',
+      vehiclePlate: '30A-123.45',
+      modelSlug: 'lv-5-suv',
+      note: bookingInput.note,
+      dealer: { name: 'Lạc Việt Hà Nội', address: '1 Đường Láng', city: 'Hà Nội' },
+      slot: { date: slot.date, startTime: slot.startTime },
+    });
 
     const booking = await service.book('customer-1', bookingInput);
 
@@ -251,6 +283,11 @@ describe('ServiceBookingService booking transaction', () => {
     });
     expect(tx.serviceAppointment.create).not.toHaveBeenCalled();
     expect(audit.record).toHaveBeenCalledWith(tx, expect.objectContaining({ action: 'SERVICE_BOOKING_BOOKED', meta: expect.objectContaining({ rebooked: true }) }));
+    expect(notifications.publish).toHaveBeenCalledWith(
+      tx,
+      'SERVICE_BOOKING_BOOKED',
+      expect.objectContaining({ userId: 'customer-1', bookingId: 'old-booking', serviceType: 'MAINTENANCE' }),
+    );
   });
 
   it('aborts service reactivation when a concurrent rebook wins the CANCELLED claim', async () => {

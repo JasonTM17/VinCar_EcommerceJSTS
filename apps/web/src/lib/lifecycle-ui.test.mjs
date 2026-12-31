@@ -4,6 +4,7 @@ import test from "node:test";
 
 const {
   NOTIFICATIONS_PAGE_SIZE,
+  marketingEmailEnabled,
   normalizeNotificationPage,
   normalizePriceWatches,
   partitionPriceWatches,
@@ -13,6 +14,11 @@ const {
 
 const pageSource = readFileSync(new URL("../app/(storefront)/me/page.tsx", import.meta.url), "utf8");
 const garageSource = readFileSync(new URL("../components/customer/Garage.tsx", import.meta.url), "utf8");
+const emailPreferencesSource = readFileSync(
+  new URL("../components/customer/EmailPreferences.tsx", import.meta.url),
+  "utf8",
+);
+const loginSource = readFileSync(new URL("../app/(storefront)/login/page.tsx", import.meta.url), "utf8");
 
 test("notification pagination uses a bounded page size and normalizes paged responses", () => {
   assert.equal(NOTIFICATIONS_PAGE_SIZE, 20);
@@ -168,6 +174,30 @@ test("email price-alert preference defaults to false unless explicitly enabled",
   assert.equal(priceAlertEmailEnabled({ priceAlertEmail: false }), false);
   assert.equal(priceAlertEmailEnabled({ priceAlertEmail: "true" }), false);
   assert.equal(priceAlertEmailEnabled({ priceAlertEmail: true }), true);
+});
+
+test("marketing email consent defaults to false unless explicitly enabled", () => {
+  assert.equal(marketingEmailEnabled(undefined), false);
+  assert.equal(marketingEmailEnabled({}), false);
+  assert.equal(marketingEmailEnabled({ marketingEmail: false }), false);
+  assert.equal(marketingEmailEnabled({ marketingEmail: "true" }), false);
+  assert.equal(marketingEmailEnabled({ marketingEmail: true }), true);
+});
+
+test("registration opt-in and /me email preferences expose consent-gated marketing emails", () => {
+  assert.match(loginSource, /marketingEmail/);
+  assert.match(loginSource, /Nhận email ưu đãi, khuyến mãi dịp đặc biệt từ Lạc Việt EV/);
+  assert.match(loginSource, /type="checkbox"/);
+  assert.match(loginSource, /focus-visible:ring-2 focus-visible:ring-\[#0066CC\]/);
+  assert.match(pageSource, /import \{ EmailPreferences \} from "@\/components\/customer\/EmailPreferences"/);
+  assert.match(pageSource, /<EmailPreferences key=\{token\} token=\{token\} \/>/);
+  assert.match(emailPreferencesSource, /\/me\/notification-preferences/);
+  assert.match(emailPreferencesSource, /marketingEmail/);
+  assert.match(emailPreferencesSource, /priceAlertEmail/);
+  assert.match(emailPreferencesSource, /role="switch"/);
+  assert.match(emailPreferencesSource, /aria-checked=\{prefs\.marketingEmail\}/);
+  assert.match(emailPreferencesSource, /Nhận ưu đãi, khuyến mãi dịp đặc biệt/);
+  assert.match(emailPreferencesSource, /apiErrorMessageVi\(err\)/);
 });
 
 test("/me inbox source paginates with total count, accessible controls, mark-all-read and legacy support", () => {
