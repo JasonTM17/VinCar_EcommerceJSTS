@@ -1,0 +1,246 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+
+const {
+  CART_DISCOUNT_ALERT_TYPE,
+  computeCartDiscount,
+  selectCartDeals,
+  enqueueCartDeals,
+  renderTransactionalEmail,
+  dispatchOutbox,
+} = require('../dist/index.js');
+
+const NOW = new Date('2026-12-31T10:00:00.000Z');
+
+function promotion(overrides = {}) {
+  return {
+    id: 'p1',
+    code: 'TET2026',
+    name: 'Tết 2026',
+    discountType: 'PERCENTAGE',
+    discountValue: 1000n,
+    maxDiscountVnd: 100_000_000n,
+    minVehiclePriceVnd: 0n,
+    stacking: 'EXCLUSIVE',
+    startsAt: new Date('2026-12-01T00:00:00Z'),
+    endsAt: new Date('2027-01-31T00:00:00Z'),
+    models: [{ modelId: 'm1' }],
+    excludedTrims: [],
+    ...overrides,
+  };
+}
+
+test('computeCartDiscount caps percentage discounts and full price', () => {
+  assert.equal(computeCartDiscount({ discountType: 'PERCENTAGE', discountValue: 1000n, maxDiscountVnd: null }, 900_000_000n), 90_000_000n);
+  assert.equal(computeCartDiscount({ discountType: 'PERCENTAGE', discountValue: 1000n, maxDiscountVnd: 50_000_000n }, 900_000_000n), 50_000_000n);
+  assert.equal(computeCartDiscount({ discountType: 'FIXED', discountValue: 2_000_000_000n, maxDiscountVnd: null }, 900_000_000n), 900_000_000n);
+  assert.equal(computeCartDiscount({ discountType: 'FIXED', discountValue: 0n, maxDiscountVnd: null }, 900_000_000n), 0n);
+});
+
+test('selectCartDeals mirrors best exclusive plus stackable and filters eligibility', () => {
+  const promos = [
+    promotion(),
+    promotion({ id: 'p2', code: 'STACK', name: 'Phụ kiện', stacking: 'STACKABLE', discountType: 'FIXED', discountValue: 10_000_000n }),
+    promotion({ id: 'p3', code: 'EXCLUDED', stacking: 'EXCLUSIVE', discountType: 'FIXED', discountValue: 200_000_000n, excludedTrims: [{ trimId: 't1' }] }),
+    promotion({ id: 'p4', code: 'EXPIRED', endsAt: new Date('2026-12-01T00:00:00Z') }),
+    promotion({ id: 'p5', code: 'OTHER_MODEL', models: [{ modelId: 'm2' }] }),
+  ];
+  const { selected, discountVnd } = selectCartDeals(900_000_000n, 'm1', 't1', promos, NOW);
+  assert.deepEqual(selected.map((entry) => entry.promotion.code).sort(), ['STACK', 'TET2026']);
+  assert.equal(discountVnd, 100_000_000n);
+});
+
+function fakeOutboxPrisma() {
+  const events = [];
+  let idSeq = 0;
+  const items = [
+    {
+      id: 'cart-1',
+      ownerId: 'u1',
+      modelId: 'm1',
+      trimId: 't1',
+      trim: { id: 't1', name: 'Plus', basePriceVnd: 900_000_000n, model: { slug: 'lv-5-suv', name: 'LV 5', status: 'PUBLISHED' } },
+    },
+  ];
+  const users = new Map([
+    ['u1', { id: 'u1', email: 'khach@example.vn', cartDealEmail: true, priceAlertEmail: false, marketingEmail: false }],
+    ['u2', { id: 'u2', email: 'off@example.vn', cartDealEmail: false, priceAlertEmail: false, marketingEmail: false }],
+  ]);
+  let notificationCreates = 0;
+  const prisma = {
+    __events: events,
+    __items: items,
+    __users: users,
+    get __notificationCreates() {
+      return notificationCreates;
+    },
+    cartItem: {
+      findFirst: async ({ where }) => {
+        if (where.id !== undefined) {
+          const item = items.find((row) => row.id === where.id && row.ownerId === where.ownerId);
+          return item
+            ? { ...item, trim: { ...item.trim, model: { ...item.trim.model } } }
+            : null;
+        }
+        if (where.ownerId !== undefined) return items.find((row) => row.ownerId === where.ownerId) ?? null;
+        return items[0] ?? null;
+      },
+      findMany: async () => items.map((item) => ({ ...item, trim: { ...item.trim, model: { ...item.trim.model } } })),
+    },
+    promotion: {
+      findMany: async () => [promotion()],
+      findUnique: async ({ where }) => {
+        if (where.code === 'TET2026') {
+          return { status: 'ACTIVE', startsAt: new Date('2026-12-01T00:00:00Z'), endsAt: new Date('2027-01-31T00:00:00Z') };
+        }
+        if (where.code === 'STACK') {
+          return { status: 'ACTIVE', startsAt: new Date('2026-12-01T00:00:00Z'), endsAt: new Date('2027-01-31T00:00:00Z') };
+        }
+        return null;
+      },
+    },
+    user: { findUnique: async ({ where }) => users.get(where.id) ?? null },
+    outboxEvent: {
+      createMany: async ({ data, skipDuplicates }) => {
+        let count = 0;
+        for (const row of data) {
+          if (skipDuplicates && events.some((event) => event.id === row.id)) continue;
+          events.push({ attempts: 0, processedAt: null, createdAt: new Date(), ...row });
+          count += 1;
+        }
+        return { count };
+      },
+      findMany: async () => events.filter((event) => event.status === 'PENDING').map((event) => ({ ...event })),
+      updateMany: async ({ where, data }) => {
+        let count = 0;
+        for (const event of events) {
+          if (event.id === where.id && event.status === where.status) {
+            Object.assign(event, data);
+            count += 1;
+          }
+        }
+        return { count };
+      },
+      update: async ({ where, data }) => {
+        const event = events.find((row) => row.id === where.id);
+        if (!event) throw new Error('missing event');
+        Object.assign(event, data);
+        return event;
+      },
+    },
+    notification: {
+      create: async () => {
+        notificationCreates += 1;
+        return { id: `n${++idSeq}` };
+      },
+    },
+    $transaction: async (ops) => {
+      if (typeof ops === 'function') return ops(prisma);
+      return Promise.all(ops);
+    },
+  };
+  return prisma;
+}
+
+test('enqueueCartDeals queues one deterministic email event for an opted-in cart item', async () => {
+  const prisma = fakeOutboxPrisma();
+  const queued = await enqueueCartDeals(prisma, NOW);
+  assert.equal(queued, 1);
+  assert.equal(prisma.__events.length, 1);
+  const event = prisma.__events[0];
+  assert.equal(event.type, CART_DISCOUNT_ALERT_TYPE);
+  assert.equal(event.id, 'cart-deal:u1:t1:p1');
+  assert.deepEqual(event.payload.promotionIds, ['p1']);
+  assert.equal(event.payload.discountVnd, '90000000');
+  assert.equal(event.payload.finalPrice, '810000000');
+  assert.deepEqual(event.payload.channels, ['email']);
+  assert.equal(event.payload.model, 'LV 5');
+  assert.equal(event.payload.href, '/cart');
+
+  // A second sweep cannot mint a duplicate email event.
+  assert.equal(await enqueueCartDeals(prisma, NOW), 0);
+  assert.equal(prisma.__events.length, 1);
+});
+
+test('cart discount template renders Vietnamese copy and escapes dynamic values', () => {
+  const rendered = renderTransactionalEmail(CART_DISCOUNT_ALERT_TYPE, {
+    model: 'LV 5',
+    trim: 'Plus',
+    promotionName: 'Tết <script>',
+    promotionCode: 'TET2026',
+    discountVnd: '90000000',
+    finalPrice: '810000000',
+    endsAt: '2027-01-31T00:00:00.000Z',
+    href: '/cart',
+  });
+  assert.ok(rendered);
+  assert.match(rendered.subject, /LV 5 · Plus/);
+  assert.match(rendered.text, /90\.000\.000 ₫/);
+  assert.match(rendered.text, /810\.000\.000 ₫/);
+  assert.match(rendered.html, /&lt;script&gt;/);
+  assert.doesNotMatch(rendered.html, /<script>/);
+  assert.match(rendered.html, /https:\/\/lacviet-ev\.vercel\.app\/cart/);
+  assert.match(rendered.html, /https:\/\/lacviet-ev\.vercel\.app\/unsubscribe/);
+  assert.match(rendered.text, /Hủy nhận email khuyến mãi/);
+});
+
+test('dispatch sends the cart discount email only while opted in and the item/promotion are still valid', async () => {
+  const prisma = fakeOutboxPrisma();
+  await enqueueCartDeals(prisma, NOW);
+  const sent = [];
+  const sender = {
+    send: async (message) => {
+      sent.push(message);
+      return { provider: 'test' };
+    },
+  };
+  const result = await dispatchOutbox(prisma, 100, undefined, { emailSender: sender });
+  assert.equal(result.processed, 1);
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].to, 'khach@example.vn');
+  assert.match(sent[0].subject, /Ưu đãi cho LV 5 · Plus/);
+  assert.equal(prisma.__events[0].status, 'PROCESSED');
+  assert.equal(prisma.__notificationCreates, 0);
+  assert.match(sent[0].html, /https:\/\/lacviet-ev\.vercel\.app\/unsubscribe/);
+
+  // If consent is withdrawn before dispatch, the queued email is skipped.
+  const prisma2 = fakeOutboxPrisma();
+  await enqueueCartDeals(prisma2, NOW);
+  prisma2.__users.get('u1').cartDealEmail = false;
+  const sent2 = [];
+  await dispatchOutbox(prisma2, 100, undefined, {
+    emailSender: { send: async (message) => { sent2.push(message); return { provider: 'test' }; } },
+  });
+  assert.equal(sent2.length, 0);
+  assert.equal(prisma2.__events[0].status, 'PROCESSED');
+
+  // A removed cart item skips the email too.
+  const prisma3 = fakeOutboxPrisma();
+  await enqueueCartDeals(prisma3, NOW);
+  prisma3.__items.length = 0;
+  const sent3 = [];
+  await dispatchOutbox(prisma3, 100, undefined, {
+    emailSender: { send: async (message) => { sent3.push(message); return { provider: 'test' }; } },
+  });
+  assert.equal(sent3.length, 0);
+
+  // A queued event whose promotion no longer matches the live price is skipped.
+  const prisma4 = fakeOutboxPrisma();
+  await enqueueCartDeals(prisma4, NOW);
+  prisma4.__items[0].trim.basePriceVnd = 800_000_000n;
+  const sent4 = [];
+  await dispatchOutbox(prisma4, 100, undefined, {
+    emailSender: { send: async (message) => { sent4.push(message); return { provider: 'test' }; } },
+  });
+  assert.equal(sent4.length, 0);
+
+  // Legacy/malformed payloads without promotion ids/codes fail closed.
+  const prisma5 = fakeOutboxPrisma();
+  await enqueueCartDeals(prisma5, NOW);
+  prisma5.__events[0].payload = { ...prisma5.__events[0].payload, promotionIds: [], promotionCode: '' };
+  const sent5 = [];
+  await dispatchOutbox(prisma5, 100, undefined, {
+    emailSender: { send: async (message) => { sent5.push(message); return { provider: 'test' }; } },
+  });
+  assert.equal(sent5.length, 0);
+});

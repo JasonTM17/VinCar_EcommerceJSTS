@@ -74,6 +74,10 @@ test("loyalty and chat-lead machine codes map to controlled Vietnamese copy", ()
     ["LEAD_SESSION_INVALID", "Phiên trò chuyện không hợp lệ. Vui lòng mở lại cửa sổ tư vấn."],
     ["LEAD_NOTE_INVALID", "Ghi chú tối đa 1000 ký tự."],
     ["CRM_COUPON_INVALID", "Mã giảm giá không hợp lệ, đã tắt, hết hạn hoặc hết lượt."],
+    ["CART_LIMIT", "Giỏ hàng đã đủ 50 xe. Hãy xóa bớt trước khi thêm."],
+    ["CART_TRIM_UNAVAILABLE", "Mẫu xe này hiện không bán hoặc chưa có giá niêm yết."],
+    ["CART_ITEM_NOT_FOUND", "Không tìm thấy xe trong giỏ hàng."],
+    ["CART_PREVIEW_INVALID", "Danh sách phiên bản xe không hợp lệ (tối đa 50)."],
   ]);
   for (const [code, expected] of cases) {
     const err = new ApiError(400, "Bad Request", { message: `${code}: raw server wording` });

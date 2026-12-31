@@ -8,6 +8,7 @@ import { apiErrorMessageVi } from "@/lib/api-error-vi";
 import { getDisplayColorName, getDisplayVehicleName, isShowroomVehicle } from "@/lib/car-assets";
 import { detailTurntableImage } from "@/lib/storefront-ui";
 import {GarageActions} from "@/components/customer/Garage";
+import {AddToCartButton} from "@/components/customer/CartActions";
 import { buildConfiguratorQuery, parseConfiguratorLink } from "@/lib/configurator-share";
 import { formatVND, toBigIntOrZero } from "@/lib/formatters";
 import { getSketchfabEmbed } from "@/lib/vehicle-embeds";
@@ -743,6 +744,7 @@ export default function Configurator({
               </button>
 
               {selectedVehicle&&<GarageActions key={selectedTrimId} title={selectedVehicle.name+" · "+(selectedVehicle.trims.find(t=>t.id===selectedTrimId)?.name??"")} selection={{model:selectedVehicle.slug,trimId:selectedTrimId,colorId:selectedColorId,optionIds:selectedOptionIds,batteryMode:rentalSelectionActive?"RENTAL":"PURCHASE",rentalPlanKey:rentalSelectionActive?selectedRentalPlan?.code||selectedRentalPlan?.id:null}}/>}
+              {selectedVehicle&&currentTrim&&<div className="mt-3"><AddToCartButton key={selectedTrimId} trimId={selectedTrimId} modelName={selectedVehicle.name+" · "+currentTrim.name}/></div>}
               <button
                 type="button"
                 onClick={() => void handleCopyConfigurationLink()}

@@ -20,6 +20,7 @@
     "e2e:ev-growth:worker": "node scripts/ev-growth-worker-check.mjs --isolated-worker",
     "e2e:conversion-phase2": "node scripts/e2e-conversion-phase2.mjs",
     "e2e:cart": "node scripts/e2e-cart.mjs",
+    "e2e:cart:browser": "node scripts/e2e-cart-browser.mjs",
     "db:push": "pnpm --filter @autonova/api exec prisma db push",
     "db:seed": "pnpm --filter @autonova/api exec ts-node prisma/seed.ts",
     "seed:api": "node scripts/seed-production-api.mjs",

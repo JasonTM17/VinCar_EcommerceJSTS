@@ -13,6 +13,7 @@ import {
   ReceiptText,
   Search,
   ShieldCheck,
+  ShoppingCart,
   Store,
   User as UserIcon,
   X,
@@ -100,6 +101,14 @@ export function Header() {
         <Link href="/test-drive" className="hidden min-h-11 items-center gap-1 rounded-full bg-[#0066CC] px-3.5 text-xs font-semibold text-white transition-colors hover:bg-[#0052A3] sm:inline-flex">
           <Calendar className="h-3.5 w-3.5" />
           Đăng ký lái thử
+        </Link>
+        <Link
+          href="/cart"
+          aria-label="Giỏ hàng"
+          className="inline-flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-full bg-slate-100 px-3 text-xs font-semibold text-slate-800 transition-colors hover:bg-slate-200"
+        >
+          <ShoppingCart className="h-3.5 w-3.5" aria-hidden="true" />
+          <span className="hidden sm:inline">Giỏ hàng</span>
         </Link>
         {isLoggedIn ? (
           <>

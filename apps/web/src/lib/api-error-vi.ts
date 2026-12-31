@@ -83,6 +83,13 @@ const ERROR_CODE_MESSAGES: Readonly<Record<string, string>> = {
   LEAD_UPDATE_EMPTY: "Chưa có thay đổi nào để lưu.",
   LEAD_DEALER_INVALID: "Showroom đã chọn không hợp lệ hoặc đã ngừng hoạt động.",
   LEAD_NOT_FOUND: "Không tìm thấy lead này. Vui lòng tải lại danh sách.",
+  // Cart & guest cart.
+  CART_LIMIT: "Giỏ hàng đã đủ 50 xe. Hãy xóa bớt trước khi thêm.",
+  CART_TRIM_INVALID: "Mã phiên bản xe không hợp lệ.",
+  CART_TRIM_UNAVAILABLE: "Mẫu xe này hiện không bán hoặc chưa có giá niêm yết.",
+  CART_ITEM_NOT_FOUND: "Không tìm thấy xe trong giỏ hàng.",
+  CART_PREFERENCE_INVALID: "Thiết lập email ưu đãi giỏ hàng không hợp lệ.",
+  CART_PREVIEW_INVALID: "Danh sách phiên bản xe không hợp lệ (tối đa 50).",
   // CRM offers.
   CRM_USER_NOT_FOUND: "Không tìm thấy khách hàng cần gửi ưu đãi.",
   CRM_TARGET_NOT_CUSTOMER: "Chỉ có thể gửi ưu đãi cho tài khoản khách hàng.",

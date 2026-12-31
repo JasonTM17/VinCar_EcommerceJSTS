@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { apiFetch } from "@/lib/api";
 import {clearJourney} from "@/lib/growth-events";
+import { mergeGuestCart } from "@/lib/guest-cart-merge";
 import { STORAGE_KEYS, clearAccountScopedStorage } from "@/lib/storage-keys";
 
 export interface User {
@@ -62,6 +63,9 @@ export function useAuth() {
     if (previousToken) clearAccountScopedStorage();
     localStorage.setItem(STORAGE_KEYS.token, res.token);
     localStorage.setItem(STORAGE_KEYS.user, JSON.stringify(res.user));
+    // Guest cart built before sign-in follows the customer into their account
+    // in the background so sign-in never waits on up to 50 merge requests.
+    void mergeGuestCart(res.token).catch(() => undefined);
     setToken(res.token);
     setUser(res.user);
     notifyAuthChanged();

@@ -8,6 +8,7 @@ import { apiFetch } from "@/lib/api";
 import { apiErrorMessageVi } from "@/lib/api-error-vi";
 import { BRAND_MARK_IMAGE } from "@/lib/car-assets";
 import { STORAGE_KEYS, clearAccountScopedStorage } from "@/lib/storage-keys";
+import { mergeGuestCart } from "@/lib/guest-cart-merge";
 import { notifyAuthChanged } from "@/hooks/useAuth";
 import { clearJourney } from "@/lib/growth-events";
 import { isSafeInternalPath } from "@/lib/formatters";
@@ -127,6 +128,8 @@ export default function Login() {
       if (previousToken) clearAccountScopedStorage();
       localStorage.setItem(STORAGE_KEYS.token, res.token);
       localStorage.setItem(STORAGE_KEYS.user, JSON.stringify(res.user));
+      // Merge the guest cart in the background; sign-in/redirect must not block on it.
+      void mergeGuestCart(res.token).catch(() => undefined);
       notifyAuthChanged();
       setMsg(
         mode === "login"

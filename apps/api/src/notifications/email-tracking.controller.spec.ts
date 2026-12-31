@@ -110,7 +110,7 @@ describe('EmailTrackingController', () => {
 
   it('honors signed one-click unsubscribe on GET and POST, clearing marketing consent and newsletter status', async () => {
     const { controller, findUnique, userUpdateMany, newsletterUpdateMany } = makeController();
-    findUnique.mockResolvedValue({ email: 'Customer@Example.com', marketingEmail: true });
+    findUnique.mockResolvedValue({ email: 'Customer@Example.com', marketingEmail: true, cartDealEmail: true });
     const token = createUnsubscribeToken('user-1', SECRET);
 
     const getRes = fakeRes();
@@ -118,8 +118,8 @@ describe('EmailTrackingController', () => {
     expect(getRes.statusCode).toBe(200);
     expect(getRes.contentType).toContain('text/html');
     expect(userUpdateMany).toHaveBeenCalledWith({
-      where: { id: 'user-1', marketingEmail: true },
-      data: { marketingEmail: false },
+      where: { id: 'user-1', OR: [{ marketingEmail: true }, { cartDealEmail: true }] },
+      data: { marketingEmail: false, cartDealEmail: false },
     });
     expect(newsletterUpdateMany).toHaveBeenCalledWith({
       where: { email: 'customer@example.com', status: 'SUBSCRIBED' },
