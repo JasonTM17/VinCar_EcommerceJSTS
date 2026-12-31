@@ -59,6 +59,7 @@ export class EmailProviderError extends Error {
 const RESEND_EMAILS_URL = 'https://api.resend.com/emails';
 const RESEND_TIMEOUT_MS = 10_000;
 const SMTP_TIMEOUT_MS = 15_000;
+const RELAY_TIMEOUT_MS = 20_000;
 
 export class ResendEmailSender implements EmailSender {
   private readonly fetchImpl: FetchLike;
@@ -234,6 +235,69 @@ export class SmtpEmailSender implements EmailSender {
 }
 
 /**
+ * HTTPS relay sender used when the API host cannot open outbound SMTP ports
+ * (for example Render free web services block 25/465/587). It posts the already
+ * rendered email to a server-side HTTPS relay route (the Vercel storefront)
+ * that performs the SMTP send. Non-2xx responses use the same permanent vs
+ * retryable HTTP semantics as Resend (4xx permanent except 408/429, 5xx retry).
+ */
+export class HttpRelayEmailSender implements EmailSender {
+  private readonly fetchImpl: FetchLike;
+
+  constructor(
+    private readonly config: { url: string; secret: string; from: string; fetchImpl?: FetchLike; timeoutMs?: number },
+  ) {
+    const globalFetch = (globalThis as { fetch?: unknown }).fetch;
+    if (!config.fetchImpl && typeof globalFetch !== 'function') {
+      throw new Error('HttpRelayEmailSender requires global fetch or an injected fetch implementation');
+    }
+    this.fetchImpl = config.fetchImpl ?? (globalFetch as FetchLike);
+  }
+
+  async send(message: TransactionalEmailMessage): Promise<EmailSendResult> {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), this.config.timeoutMs ?? RELAY_TIMEOUT_MS);
+    try {
+      const response = await this.fetchImpl(this.config.url, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${this.config.secret}`,
+          'Content-Type': 'application/json',
+          'Idempotency-Key': message.idempotencyKey,
+        },
+        body: JSON.stringify({
+          from: this.config.from,
+          to: message.to,
+          subject: message.subject,
+          html: message.html,
+          text: message.text,
+          idempotencyKey: message.idempotencyKey,
+        }),
+        signal: controller.signal,
+      });
+      const responseText = await response.text();
+      if (!response.ok) {
+        throw new EmailProviderError(`Email relay send failed with HTTP ${response.status}`, response.status);
+      }
+      let providerId: string | undefined;
+      try {
+        const parsed = responseText ? (JSON.parse(responseText) as { providerId?: unknown }) : {};
+        if (typeof parsed.providerId === 'string' && parsed.providerId.length > 0) providerId = parsed.providerId;
+      } catch {
+        // A 2xx response with a non-JSON body is still a successful relay send.
+      }
+      return { provider: 'smtp-relay', providerId };
+    } catch (error) {
+      if (error instanceof EmailProviderError) throw error;
+      const detail = error instanceof Error ? error.message : 'unknown error';
+      throw new EmailProviderError(`Email relay request failed: ${detail}`);
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+}
+
+/**
  * Development/test sender: delivery is explicitly skipped but visible in logs.
  * It never logs the recipient or message body because those are personal data.
  */
@@ -260,7 +324,7 @@ export class DisabledEmailSender implements EmailSender {
 }
 
 export type EmailEnvironment = Record<string, string | undefined>;
-export type EmailProvider = 'resend' | 'smtp';
+export type EmailProvider = 'resend' | 'smtp' | 'relay';
 
 const TRUE_VALUES = new Set(['true', '1', 'yes', 'on']);
 const FALSE_VALUES = new Set(['false', '0', 'no', 'off']);
@@ -280,8 +344,8 @@ export function parseEmailEnabled(raw: string | undefined): boolean {
 export function parseEmailProvider(raw: string | undefined): EmailProvider | null {
   if (raw === undefined || raw.trim() === '') return null;
   const normalized = raw.trim().toLowerCase();
-  if (normalized === 'resend' || normalized === 'smtp') return normalized;
-  throw new Error('EMAIL_PROVIDER must be resend or smtp');
+  if (normalized === 'resend' || normalized === 'smtp' || normalized === 'relay') return normalized;
+  throw new Error('EMAIL_PROVIDER must be resend, smtp or relay');
 }
 
 function hasAnySmtpSetting(env: EmailEnvironment): boolean {
@@ -294,9 +358,31 @@ function hasAnySmtpSetting(env: EmailEnvironment): boolean {
   );
 }
 
+function hasAnyRelaySetting(env: EmailEnvironment): boolean {
+  return Boolean(env.EMAIL_RELAY_URL?.trim() || env.EMAIL_RELAY_SECRET?.trim());
+}
+
+function configuredProviderCount(env: EmailEnvironment): number {
+  return (
+    (env.RESEND_API_KEY?.trim() ? 1 : 0) +
+    (hasAnySmtpSetting(env) ? 1 : 0) +
+    (hasAnyRelaySetting(env) ? 1 : 0)
+  );
+}
+
 function resolveProvider(env: EmailEnvironment, provider: EmailProvider | null): EmailProvider {
   if (provider) return provider;
+  if (hasAnyRelaySetting(env) && !hasAnySmtpSetting(env) && !env.RESEND_API_KEY?.trim()) return 'relay';
   return hasAnySmtpSetting(env) ? 'smtp' : 'resend';
+}
+
+function isHttpUrl(value: string): boolean {
+  try {
+    const parsed = new URL(value);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -324,11 +410,16 @@ export function emailConfigurationProblems(env: EmailEnvironment): string[] {
   if (!enabled) return problems;
 
   if (!env.EMAIL_FROM?.trim()) problems.push('EMAIL_FROM is required when EMAIL_ENABLED=true');
-  const smtpConfigured = hasAnySmtpSetting(env);
-  if (!provider && smtpConfigured && env.RESEND_API_KEY?.trim()) {
-    problems.push(
-      'EMAIL_PROVIDER is required when both SMTP and Resend settings are present; set EMAIL_PROVIDER=resend or EMAIL_PROVIDER=smtp',
-    );
+  if (!provider && configuredProviderCount(env) > 1) {
+    if (hasAnySmtpSetting(env) && env.RESEND_API_KEY?.trim() && !hasAnyRelaySetting(env)) {
+      problems.push(
+        'EMAIL_PROVIDER is required when both SMTP and Resend settings are present; set EMAIL_PROVIDER=resend or EMAIL_PROVIDER=smtp',
+      );
+    } else {
+      problems.push(
+        'EMAIL_PROVIDER is required when multiple email provider settings are present; set EMAIL_PROVIDER=resend, EMAIL_PROVIDER=smtp or EMAIL_PROVIDER=relay',
+      );
+    }
     return problems;
   }
   const selected = resolveProvider(env, provider);
@@ -349,6 +440,13 @@ export function emailConfigurationProblems(env: EmailEnvironment): string[] {
         problems.push(error instanceof Error ? error.message : 'SMTP_SECURE is invalid');
       }
     }
+  } else if (selected === 'relay') {
+    const url = env.EMAIL_RELAY_URL?.trim() ?? '';
+    if (!url) problems.push('EMAIL_RELAY_URL is required when EMAIL_PROVIDER=relay');
+    else if (!isHttpUrl(url)) problems.push('EMAIL_RELAY_URL must be an http(s) URL');
+    const secret = env.EMAIL_RELAY_SECRET?.trim() ?? '';
+    if (!secret) problems.push('EMAIL_RELAY_SECRET is required when EMAIL_PROVIDER=relay');
+    else if (secret.length < 16) problems.push('EMAIL_RELAY_SECRET must be at least 16 characters');
   } else if (!env.RESEND_API_KEY?.trim()) {
     problems.push('RESEND_API_KEY is required when EMAIL_ENABLED=true');
   }
@@ -385,6 +483,13 @@ export function createEmailSenderFromEnv(env: EmailEnvironment, logger: EmailLog
   }
 
   const provider = resolveProvider(env, parseEmailProvider(env.EMAIL_PROVIDER));
+  if (provider === 'relay') {
+    return new HttpRelayEmailSender({
+      url: env.EMAIL_RELAY_URL!.trim(),
+      secret: env.EMAIL_RELAY_SECRET!.trim(),
+      from: env.EMAIL_FROM!.trim(),
+    });
+  }
   if (provider === 'smtp') {
     const port = env.SMTP_PORT?.trim() ? Number(env.SMTP_PORT) : 465;
     const secure = env.SMTP_SECURE?.trim() ? parseBooleanValue(env.SMTP_SECURE, 'SMTP_SECURE') : port === 465;

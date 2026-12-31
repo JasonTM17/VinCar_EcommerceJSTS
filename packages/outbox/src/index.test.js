@@ -9,6 +9,7 @@ const assert = require('node:assert/strict');
 const {
   DisabledEmailSender,
   EmailProviderError,
+  HttpRelayEmailSender,
   NoopEmailSender,
   ResendEmailSender,
   SmtpEmailSender,
@@ -1050,7 +1051,7 @@ test('email configuration supports explicit SMTP provider and retains legacy Res
   assert.throws(() => createEmailSenderFromEnv({ ...smtpEnv, SMTP_USER: '' }), /SMTP_USER is required/);
   assert.throws(() => createEmailSenderFromEnv({ ...smtpEnv, SMTP_PORT: '99999' }), /SMTP_PORT must be an integer/);
   assert.throws(() => createEmailSenderFromEnv({ ...smtpEnv, SMTP_SECURE: 'maybe' }), /SMTP_SECURE must be a boolean/);
-  assert.throws(() => createEmailSenderFromEnv({ ...smtpEnv, EMAIL_PROVIDER: 'mailgun' }), /EMAIL_PROVIDER must be resend or smtp/);
+  assert.throws(() => createEmailSenderFromEnv({ ...smtpEnv, EMAIL_PROVIDER: 'mailgun' }), /EMAIL_PROVIDER must be resend, smtp or relay/);
   assert.throws(
     () => createEmailSenderFromEnv({ ...smtpEnv, EMAIL_PROVIDER: undefined, RESEND_API_KEY: 're_test' }),
     /EMAIL_PROVIDER is required when both SMTP and Resend settings are present/,
@@ -1062,6 +1063,80 @@ test('email configuration supports explicit SMTP provider and retains legacy Res
       RESEND_API_KEY: 're_test',
       EMAIL_FROM: 'Lạc Việt EV <no-reply@example.vn>',
     }) instanceof ResendEmailSender,
+    true,
+  );
+});
+
+test('HttpRelayEmailSender posts the rendered message with bearer auth and maps HTTP failures', async () => {
+  const calls = [];
+  const sender = new HttpRelayEmailSender({
+    url: 'https://shop.example.vn/api/email/relay',
+    secret: 'relay-secret-at-least-16-chars',
+    from: 'Lạc Việt EV <bot@example.vn>',
+    fetchImpl: async (url, init) => {
+      calls.push({ url, init });
+      return { ok: true, status: 200, text: async () => JSON.stringify({ provider: 'smtp', providerId: '<relay-1@example.vn>' }) };
+    },
+  });
+
+  const result = await sender.send({
+    to: 'khach@example.vn',
+    subject: 'Đặt cọc thành công',
+    html: '<p>Đã xác nhận</p>',
+    text: 'Đã xác nhận',
+    idempotencyKey: 'lacviet-outbox/e1',
+  });
+
+  assert.deepEqual(result, { provider: 'smtp-relay', providerId: '<relay-1@example.vn>' });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, 'https://shop.example.vn/api/email/relay');
+  assert.equal(calls[0].init.method, 'POST');
+  assert.equal(calls[0].init.headers.Authorization, 'Bearer relay-secret-at-least-16-chars');
+  assert.equal(calls[0].init.headers['Idempotency-Key'], 'lacviet-outbox/e1');
+  assert.deepEqual(JSON.parse(calls[0].init.body), {
+    from: 'Lạc Việt EV <bot@example.vn>',
+    to: 'khach@example.vn',
+    subject: 'Đặt cọc thành công',
+    html: '<p>Đã xác nhận</p>',
+    text: 'Đã xác nhận',
+    idempotencyKey: 'lacviet-outbox/e1',
+  });
+
+  const failing = new HttpRelayEmailSender({
+    url: 'https://shop.example.vn/api/email/relay',
+    secret: 'relay-secret-at-least-16-chars',
+    from: 'Lạc Việt EV <bot@example.vn>',
+    fetchImpl: async () => ({ ok: false, status: 422, text: async () => '{"error":"EMAIL_RELAY_REJECTED"}' }),
+  });
+  await assert.rejects(
+    () => failing.send({ to: 'khach@example.vn', subject: 'x', html: '<p>x</p>', text: 'x', idempotencyKey: 'k' }),
+    (error) => {
+      assert.equal(error instanceof EmailProviderError, true);
+      assert.equal(error.status, 422);
+      assert.equal(error.message.includes('relay-secret-at-least-16-chars'), false);
+      assert.equal(error.message.includes('khach@example.vn'), false);
+      return true;
+    },
+  );
+});
+
+test('email configuration supports the HTTPS relay provider without exposing secrets', () => {
+  const relayEnv = {
+    NODE_ENV: 'production',
+    EMAIL_ENABLED: 'true',
+    EMAIL_PROVIDER: 'relay',
+    EMAIL_FROM: 'Lạc Việt EV <bot@example.vn>',
+    EMAIL_RELAY_URL: 'https://shop.example.vn/api/email/relay',
+    EMAIL_RELAY_SECRET: 'relay-secret-at-least-16-chars',
+  };
+  assert.deepEqual(emailConfigurationProblems(relayEnv), []);
+  assert.equal(createEmailSenderFromEnv(relayEnv) instanceof HttpRelayEmailSender, true);
+  assert.throws(() => createEmailSenderFromEnv({ ...relayEnv, EMAIL_RELAY_URL: '' }), /EMAIL_RELAY_URL is required/);
+  assert.throws(() => createEmailSenderFromEnv({ ...relayEnv, EMAIL_RELAY_URL: 'ftp://bad' }), /EMAIL_RELAY_URL must be an http\(s\) URL/);
+  assert.throws(() => createEmailSenderFromEnv({ ...relayEnv, EMAIL_RELAY_SECRET: '' }), /EMAIL_RELAY_SECRET is required/);
+  assert.throws(() => createEmailSenderFromEnv({ ...relayEnv, EMAIL_RELAY_SECRET: 'short' }), /at least 16 characters/);
+  assert.equal(
+    createEmailSenderFromEnv({ ...relayEnv, EMAIL_RELAY_SECRET: undefined, EMAIL_RELAY_URL: undefined, SMTP_HOST: 'smtp.gmail.com', SMTP_USER: 'bot@example.vn', SMTP_PASS: 'pass', EMAIL_PROVIDER: 'smtp' }) instanceof SmtpEmailSender,
     true,
   );
 });

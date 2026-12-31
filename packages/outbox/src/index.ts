@@ -3,9 +3,8 @@ import { EmailProviderError, type EmailSender } from './email';
 import { renderTransactionalEmail } from './email-templates';
 import { slotStartAt } from './test-drive-reminders';
 
-export type { EmailSender, EmailLogSink, EmailSendResult, TransactionalEmailMessage } from './email';
-export { DisabledEmailSender, EmailProviderError, NoopEmailSender, ResendEmailSender, SmtpEmailSender, createEmailSenderFromEnv, emailConfigurationProblems, emailConfigurationWarnings, parseEmailEnabled, parseEmailProvider } from './email';
-export type { EmailProvider, SmtpSendInfo, SmtpTransportFactory, SmtpTransportLike, SmtpTransportMessage, SmtpTransportOptions } from './email';
+export { DisabledEmailSender, EmailProviderError, HttpRelayEmailSender, NoopEmailSender, ResendEmailSender, SmtpEmailSender, createEmailSenderFromEnv, emailConfigurationProblems, emailConfigurationWarnings, parseEmailEnabled, parseEmailProvider } from './email';
+export type { EmailLogSink, EmailProvider, EmailSendResult, EmailSender, SmtpSendInfo, SmtpTransportFactory, SmtpTransportLike, SmtpTransportMessage, SmtpTransportOptions, TransactionalEmailMessage } from './email';
 export { renderTransactionalEmail } from './email-templates';
 export type { RenderedTransactionalEmail } from './email-templates';
 export {

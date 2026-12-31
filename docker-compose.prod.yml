@@ -65,6 +65,8 @@ services:
       SMTP_SECURE: ${SMTP_SECURE:-true}
       SMTP_USER: ${SMTP_USER:-}
       SMTP_PASS: ${SMTP_PASS:-}
+      EMAIL_RELAY_URL: ${EMAIL_RELAY_URL:-}
+      EMAIL_RELAY_SECRET: ${EMAIL_RELAY_SECRET:-}
       # RAG generation: DeepSeek first, legacy LongCat key as fallback, and
       # deterministic extractive answers when neither key is set.
       DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
@@ -103,6 +105,8 @@ services:
       SMTP_SECURE: ${SMTP_SECURE:-true}
       SMTP_USER: ${SMTP_USER:-}
       SMTP_PASS: ${SMTP_PASS:-}
+      EMAIL_RELAY_URL: ${EMAIL_RELAY_URL:-}
+      EMAIL_RELAY_SECRET: ${EMAIL_RELAY_SECRET:-}
     depends_on:
       db:
         condition: service_healthy

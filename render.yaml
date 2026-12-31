@@ -58,6 +58,10 @@ services:
         sync: false
       - key: SMTP_PASS
         sync: false
+      - key: EMAIL_RELAY_URL
+        sync: false
+      - key: EMAIL_RELAY_SECRET
+        sync: false
       - key: DEEPSEEK_API_KEY
         sync: false
       - key: LONGCAT_API_KEY
@@ -117,6 +121,10 @@ services:
       - key: SMTP_USER
         sync: false
       - key: SMTP_PASS
+        sync: false
+      - key: EMAIL_RELAY_URL
+        sync: false
+      - key: EMAIL_RELAY_SECRET
         sync: false
 
 databases:
