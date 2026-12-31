@@ -91,6 +91,10 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       className={`${bodyFont.variable} ${displayFont.variable} scroll-smooth`}
     >
       <body className="min-h-screen bg-white text-slate-900 antialiased selection:bg-[#0066CC] selection:text-white">
+        {/* DNS-only hints stay cheap on non-3D routes; the viewer stage hoists full preconnects. */}
+        <link rel="dns-prefetch" href="https://sketchfab.com" />
+        <link rel="dns-prefetch" href="https://static.sketchfab.com" />
+        <link rel="dns-prefetch" href="https://media.sketchfab.com" />
         {children}
         <WebVitals />
       </body>

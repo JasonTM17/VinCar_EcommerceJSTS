@@ -6,6 +6,7 @@ import type { CatalogVehicle, NavId, OverlayState, ToolContext, ToolId } from "@
 export type StorefrontValue = {
   vehicles: CatalogVehicle[];
   vehiclesStatus: "loading" | "ready" | "error";
+  retryVehicles: () => void;
   overlay: OverlayState;
   tool: ToolContext;
   openMenu: (id: NavId) => void;

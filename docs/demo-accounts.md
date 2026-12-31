@@ -11,13 +11,18 @@ tầng (database password, token Render/Vercel, API key) vào tài liệu này.
 | --- | --- |
 | Website (storefront + admin) | https://lacviet-ev.vercel.app |
 | API backend | https://lacviet-ev-api.onrender.com/api/v1 |
-| Health check | https://lacviet-ev-api.onrender.com/api/v1/health |
+| Health check | https://lacviet-ev-api.onrender.com/api/v1/health (`/health/live` là liveness nhẹ không đụng DB) |
 
-Lưu ý vận hành Render: workflow GitHub Actions `keep-api-warm` gọi health check
-mỗi 10 phút trong khung **06:00–22:59 ICT** để giữ API ấm; qua đêm instance
-Render free tier vẫn có thể ngủ và lần gọi đầu tiên mất 30–60 giây để cold
-start. Nên mở health check trước khi demo vài phút. Vercel Functions chạy region
-`sin1` (Singapore, gần Render và người dùng Việt Nam).
+Lưu ý vận hành Render/Neon: Render free tier ngủ sau ~15 phút không có traffic,
+nên trước buổi demo hãy chủ động làm ấm API (chạy tay workflow `Warm API before
+demo` hoặc gọi `/api/v1/health/live` ~90 giây trước khi mở web). Workflow
+`keep-api-warm` **đã bỏ lịch tự động**, chỉ còn `workflow_dispatch` thủ công vì
+schedule tự động từng giữ Render/Neon thức liên tục và đốt 26+ CU-hrs Neon
+trong 4 ngày. API hiện dùng health check DB-free `/health/live`, Prisma kết nối
+lazy, maintenance loop chỉ chạy khi có traffic thật (tự dừng sau 2 phút không
+traffic để Neon scale-to-zero sau 5 phút), và StorefrontShell tự retry catalog
+(timeout 25s + 2 retry) nếu gặp cold start. Vercel Functions chạy region `sin1`
+(Singapore, gần Render và người dùng Việt Nam).
 
 ## Tài khoản theo vai trò
 
@@ -47,6 +52,7 @@ start. Nên mở health check trước khi demo vài phút. Vercel Functions ch�
 - `/admin/marketing-pacing` — nhịp ngân sách chiến dịch: tiến độ chi vs thời gian, dự báo chi cuối kỳ/vượt ngân sách, ROAS, cảnh báo, đề xuất tái phân bổ ngân sách, chuỗi 14 ngày và CSV
 - `/admin/analytics` — dashboard doanh thu/đơn, series theo thời gian, journey phễu growth (nguồn/chiến dịch/thiết bị/mẫu xe, unlinked), thí nghiệm A/B (`home_resume`, `pdp_cta`, `voucher_offer`) với cổng sample-size và trạng thái trung thực
 - `/admin/reviews` — kiểm duyệt đánh giá đã mua, trả lời chính thức của showroom (hiển thị "Phản hồi từ Lạc Việt EV" trên PDP) và báo cáo tâm lý khách hàng
+- `/admin/sales-strategy` — **Chiến lược doanh số AI**: bảng thống kê đánh giá (phân bố sao, sentiment, chủ đề tích cực/tiêu cực, xu hướng 90 ngày, tỷ lệ phản hồi) × doanh số/tồn kho theo mẫu xe, khuyến nghị chiến lược có bằng chứng + nút "Phân tích sâu bằng AI" (`/admin/sales-strategy/ai-brief`, DeepSeek/LongCat fallback brief quy tắc)
 - `/admin/trade-in` — hàng đợi định giá xe cũ: nhận việc, chuyển bước thẩm định, gửi offer credit, từ chối
 - `/admin/dealers` — danh sách showroom + sửa `vrUrl` (`/vr/<id>` của chính showroom hoặc URL https 360° bên ngoài)
 - `/admin/seo` — audit SEO nội dung CMS & danh mục xe: điểm tổng, cảnh báo metadata/trùng lặp/ảnh chia sẻ/nội dung mỏng, link sửa nhanh
@@ -142,6 +148,13 @@ dữ liệu showroom khác — demo phân quyền dealer-scope).
     toàn bộ card cho crawler/no-JS.
 13. **Feature flags & RAG**: `/admin/feature-flags` — các cờ RAG đang bật (cùng
     7 growth flag), trạng thái index tri thức và nút reindex toàn bộ kho tri thức.
+14. **AI Sales Strategy**: vào `/admin/sales-strategy` xem KPI đánh giá/doanh số,
+    bảng thống kê theo mẫu xe (1.144 đánh giá verified, 138 phản hồi), chủ đề
+    tích cực/tiêu cực, top khuyến nghị chiến lược có bằng chứng; bấm **Phân tích
+    sâu bằng AI** để gọi brief LLM (fallback quy tắc trung thực nếu provider lỗi).
+15. **Chia sẻ 3D nhanh**: PDP chọn tab 3D — poster hiện ngay, Sketchfab được
+    preconnect/warm sớm theo idle/pointer/focus; sau 6s có nút thử lại/mở
+    Sketchfab, sau 30s fallback trực tiếp.
 
 ## Lưu ý vận hành
 
@@ -152,30 +165,33 @@ dữ liệu showroom khác — demo phân quyền dealer-scope).
   hiện có 29 migration). Dữ liệu Render Postgres cũ (`lacviet-ev-db`, free tier
   hết hạn 2026-12-30) được giữ làm bản backup/rollback — production không còn
   ghi vào đó.
-- **Seed production (5 script idempotent, chỉ bổ sung, không reset):**
+- **Seed production (6 script idempotent, chỉ bổ sung, không reset):**
   `pnpm seed:api` (promotion/coupon/banner/CMS/campaign/unit/slot qua admin HTTP
   API), `pnpm seed:orders` (khách + đơn đã thanh toán qua luồng checkout thật),
   `pnpm seed:reviews` (đánh giá verified từ đơn đủ điều kiện), `pnpm seed:growth`
   (600 growth session / 3.674 event / 12 garage draft / 15 price watch, ghi trực
   tiếp Prisma chỉ trong namespace `seed-growth-*`), `pnpm seed:community` (18
   waitlist + phản hồi chính thức cho 8 đánh giá đầu, namespace
-  `seed-community-waitlist-*`, không ghi đè phản hồi đã có). `seed:growth` và
-  `seed:community` chỉ đọc `DATABASE_URL`/`DATABASE_URL_UNPOOLED` từ shell hoặc
-  file env (không đọc token deploy); cả năm script đều hỗ trợ `--dry-run`/
-  `--verify` (riêng growth/community có `--scale=N`). Mọi hàng đợi email
-  (outbox) của dữ liệu seed đã đánh dấu xử lý.
+  `seed-community-waitlist-*`, không ghi đè phản hồi đã có), và
+  **`pnpm seed:reviews:bulk`** (+780 đánh giá verified cân bằng 65/mẫu xe, kèm
+  780 bộ quote→order DELIVERED→payment→ledger namespace `seed-bulkrev-*`, 130
+  phản hồi admin; chỉ tài khoản demo; idempotent, rerun skip toàn bộ). Các script
+  đọc `DATABASE_URL`/`DATABASE_URL_UNPOOLED` từ shell hoặc file env (không đọc
+  token deploy); đều hỗ trợ `--dry-run`/`--verify` (riêng growth/community có
+  `--scale=N`). Mọi hàng đợi email (outbox) của dữ liệu seed đã đánh dấu xử lý.
 - **KHÔNG chạy hướng dẫn reset seed trên production:** không chạy `pnpm db:seed`
   / `prisma/seed.ts` (script này xoá/tạo lại dữ liệu seed và chỉ chạy khi có
   `ALLOW_PRODUCTION_SEED=true`) và không chạy `pnpm db:push`. Chỉ dùng 5 script
   seed production ở trên để bổ sung dữ liệu còn thiếu.
-- **Dữ liệu demo production đã kiểm chứng (2026-12-31, commit `8f62770`):**
-  235 users (222 CUSTOMER) · 13 mẫu xe · 26 trim · 544 unit · 541 đơn (218
-  DELIVERED) · 830 thanh toán · 55 hoàn tiền · 364 đánh giá (8 phản hồi chính
-  thức) · 244 lái thử · 209 lịch bảo dưỡng · 95 yêu cầu trade-in · 14
-  promotion · 24 coupon · 190 lượt dùng coupon · 11 chiến dịch · 242
-  newsletter · 494 tin nhắn chat · 19 waitlist · 1 chat lead · 1 lượt đổi
-  voucher loyalty · 600 growth session · 3.674 growth event · 12 garage draft
-  · 15 price watch · 29 migration.
+- **Dữ liệu demo production đã kiểm chứng (2026-12-31):**
+  235 users (222 CUSTOMER) · 13 mẫu xe · 26 trim · 544 unit · 1.321 đơn (998
+  DELIVERED) · 1.610 thanh toán · 55 hoàn tiền · **1.144 đánh giá (138 phản hồi
+  chính thức, avg 4.13)** · 244 lái thử · 209 lịch bảo dưỡng · 95 yêu cầu
+  trade-in · 14 promotion · 24 coupon · 190 lượt dùng coupon · 11 chiến dịch ·
+  242 newsletter · 494 tin nhắn chat · 19 waitlist · 1 chat lead · 1 lượt đổi
+  voucher loyalty · 600 growth session · 3.674 growth event · 12 garage draft ·
+  15 price watch. Không chạy monitor DB liên tục vào `/health` (xem lưu ý Neon
+  CU bên dưới).
 - **Phân tích tâm lý khách hàng**: `GET /admin/reviews/psychology` tổng hợp
   đánh giá đã mua theo từng mẫu xe (điểm trung bình, phân bố sao, tỷ lệ
   tích cực/tiêu cực theo từng mối quan tâm, trích dẫn ẩn danh). Cùng nội dung
@@ -209,6 +225,14 @@ dữ liệu showroom khác — demo phân quyền dealer-scope).
   card + JSON-LD) — không dùng URL lọc làm nội dung SEO riêng.
 - **Hướng phát triển tùy chọn (chưa làm):** tích hợp SDK thanh toán thật,
   email gửi qua domain đã xác minh, Redis replica/shared cho nhiều API instance.
-- **Render free tier:** workflow `keep-api-warm` chỉ giữ ấm 06:00–22:59 ICT
-  mỗi 10 phút; ngoài khung giờ có thể cold start 30–60 giây (mở health check
-  trước khi demo). Vercel Functions chạy `sin1`.
+- **Neon CU / tránh đốt quota:** Render health check đã chuyển sang
+  `/api/v1/health/live` (không query DB); Prisma lazy connect; maintenance 60s
+  chỉ chạy khi có traffic thật và tự dừng sau 2 phút không traffic để Neon ngủ
+  sau 5 phút; `keep-api-warm` chỉ còn chạy tay trước demo. Không trỏ uptime
+  monitor liên tục vào `/api/v1/health`; nếu cần monitor dùng `/health/live`.
+  Không để local `apps/api/.env` trỏ vào Neon production khi chạy `pnpm dev`
+  (worker sẽ poll DB liên tục) — dùng DB Docker local hoặc override env.
+- **Render/Neon free tier:** sau ~15 phút không traffic API có thể cold start
+  30–90 giây; web tự retry catalog (25s × 3 lần) và có nút thử lại không reload;
+  trước demo nên chạy tay workflow `Warm API before demo` hoặc gọi
+  `/api/v1/health/live` trước ~90 giây. Vercel Functions chạy `sin1`.

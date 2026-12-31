@@ -1,4 +1,4 @@
-import { Injectable, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { Injectable, OnModuleDestroy } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
 
 /**
@@ -25,15 +25,15 @@ export function withPrismaConnectionLimit(
 }
 
 @Injectable()
-export class PrismaService extends PrismaClient implements OnModuleInit, OnModuleDestroy {
+export class PrismaService extends PrismaClient implements OnModuleDestroy {
   constructor() {
     const datasourceUrl = withPrismaConnectionLimit(process.env.DATABASE_URL);
     super(datasourceUrl ? { datasourceUrl } : undefined);
   }
 
-  async onModuleInit() {
-    await this.$connect();
-  }
+  // Intentionally lazy: Prisma connects on the first real query. Eagerly
+  // connecting at boot would wake a suspended Neon compute on every platform
+  // health probe / idle keep-alive even when no user request touches the DB.
 
   async onModuleDestroy() {
     await this.$disconnect();

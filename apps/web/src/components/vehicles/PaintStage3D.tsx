@@ -168,6 +168,26 @@ function LocalPaintStage3D({
     return () => clearTimeout(timeout);
   }, [interactiveAvailable, slug, viewMode]);
 
+  // Warm the three.js canvas chunk while the page is idle so the first
+  // intersection/click does not pay both the chunk download and GLB decode.
+  // Photo mode and Save-Data skip it; the import is cached by the browser.
+  useEffect(() => {
+    if (!interactiveAvailable || viewMode !== "3d") return;
+    const warmCanvas = () => {
+      void import("./Vehicle3DCanvas").catch(() => {});
+    };
+    const idleWindow = window as Window & {
+      requestIdleCallback?: (cb: () => void, options?: { timeout: number }) => number;
+      cancelIdleCallback?: (handle: number) => void;
+    };
+    if (typeof idleWindow.requestIdleCallback === "function") {
+      const handle = idleWindow.requestIdleCallback(warmCanvas, { timeout: 2500 });
+      return () => idleWindow.cancelIdleCallback?.(handle);
+    }
+    const timeout = setTimeout(warmCanvas, 2000);
+    return () => clearTimeout(timeout);
+  }, [interactiveAvailable, slug, viewMode]);
+
   useEffect(() => {
     if (!modelAvailable || webglFallback || quality === null || saveData) return;
     const host = hostRef.current;

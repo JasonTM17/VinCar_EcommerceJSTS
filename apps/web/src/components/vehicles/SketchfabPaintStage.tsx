@@ -1,11 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FocusEvent, type KeyboardEvent } from "react";
 import { Box, Image as ImageIcon } from "lucide-react";
 import { ColorStage } from "@/components/vehicles/ColorStage";
 import { isDerivedColorImage } from "@/lib/color-images";
 import { resolvePaintHex } from "@/lib/vehicle-3d";
-import type { SketchfabEmbedConfig } from "@/lib/vehicle-embeds";
+import { SKETCHFAB_WARM_EVENT, type SketchfabEmbedConfig } from "@/lib/vehicle-embeds";
 import { SketchfabEmbed } from "./SketchfabEmbed";
 import type { PaintStage3DProps } from "./PaintStage3D";
 
@@ -25,6 +25,11 @@ export type SketchfabPaintStageProps = PaintStage3DProps & {
 // The frame is still intersection-gated; this only removes avoidable wait while
 // the visitor scrolls toward it.
 const SKETCHFAB_MOUNT_ROOT_MARGIN = "600px 0px";
+// After this long the poster/status pill gets actionable fallback links while
+// the frame keeps loading; only a hard error or the longer timeout gives up.
+const SKETCHFAB_SLOW_AFTER_MS = 6000;
+const SKETCHFAB_FAIL_AFTER_MS = 30000;
+const SKETCHFAB_IDLE_WARM_TIMEOUT_MS = 2000;
 
 /** Embed-backed counterpart of PaintStage3D, including photo and Save-Data fallbacks. */
 export function SketchfabPaintStage({
@@ -39,8 +44,10 @@ export function SketchfabPaintStage({
   const hostRef = useRef<HTMLDivElement>(null);
   const [viewMode, setViewMode] = useState<"3d" | "photo">("3d");
   const [shouldMount, setShouldMount] = useState(false);
+  const [mountAttempt, setMountAttempt] = useState(0);
   const [loadedUid, setLoadedUid] = useState<string | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
+  const [slowLoad, setSlowLoad] = useState(false);
   const [saveData, setSaveData] = useState(false);
   const [detected, setDetected] = useState(false);
 
@@ -53,8 +60,10 @@ export function SketchfabPaintStage({
   // This avoids replacing a useful poster with a blank, opaque spinner.
   const showPoster = !showViewer || !loaded;
   const isLoading = showViewer && shouldMount && !loaded;
+  const showSlowNotice = isLoading && slowLoad;
   const displayColorName = colorName?.trim() || null;
   const stageLabel = `Mô hình 3D xe — Sketchfab: ${embed.modelName}`;
+  const stageState = loaded ? "loaded" : loadFailed ? "failed" : slowLoad ? "slow" : shouldMount ? "loading" : "idle";
   const derivedPoster = isDerivedColorImage(posterImage);
   const posterAlt = derivedPoster
     ? displayColorName
@@ -72,7 +81,9 @@ export function SketchfabPaintStage({
   useEffect(() => {
     setLoadedUid(null);
     setLoadFailed(false);
+    setSlowLoad(false);
     setShouldMount(false);
+    setMountAttempt(0);
     setViewMode("3d");
   }, [modelUid]);
 
@@ -96,17 +107,59 @@ export function SketchfabPaintStage({
     return () => observer.disconnect();
   }, [detected, saveData, shouldMount, modelUid]);
 
+  // Intent warm-up from the hero "Xem mô hình 3D Sketchfab" link: start the
+  // embed when the visitor hovers/focuses/clicks the anchor so the viewer is
+  // already loading before smooth scrolling reaches #configurator.
+  useEffect(() => {
+    if (!detected || saveData || loadFailed) return;
+    const handleIntent = (event: Event) => {
+      const detail = (event as CustomEvent<{ modelUid?: string } | undefined>).detail;
+      if (detail?.modelUid && detail.modelUid !== modelUid) return;
+      setShouldMount(true);
+    };
+    window.addEventListener(SKETCHFAB_WARM_EVENT, handleIntent);
+    return () => window.removeEventListener(SKETCHFAB_WARM_EVENT, handleIntent);
+  }, [detected, loadFailed, modelUid, saveData]);
+
+  // Idle warm-up: once the page is quiet, load the default 3D viewer in the
+  // background so scrolling to or clicking 3D is near-instant. Photo mode,
+  // Save-Data and failed attempts opt out; cleanup cancels pending timers.
+  useEffect(() => {
+    const canWarm = detected && !saveData && viewMode === "3d";
+    if (!canWarm || shouldMount || loadFailed) return;
+    const warm = () => {
+      if (document.visibilityState === "visible" && !loadFailed) setShouldMount(true);
+    };
+    const idleWindow = window as Window & {
+      requestIdleCallback?: (callback: () => void, options?: { timeout: number }) => number;
+      cancelIdleCallback?: (handle: number) => void;
+    };
+    if (typeof idleWindow.requestIdleCallback === "function") {
+      const handle = idleWindow.requestIdleCallback(warm, { timeout: SKETCHFAB_IDLE_WARM_TIMEOUT_MS });
+      return () => idleWindow.cancelIdleCallback?.(handle);
+    }
+    const timeout = window.setTimeout(warm, SKETCHFAB_IDLE_WARM_TIMEOUT_MS);
+    return () => window.clearTimeout(timeout);
+  }, [detected, loadFailed, modelUid, saveData, shouldMount, viewMode]);
+
   useEffect(() => {
     if (!isLoading) return;
-    const timeout = window.setTimeout(() => setLoadFailed(true), 20000);
-    return () => window.clearTimeout(timeout);
-  }, [isLoading, modelUid]);
+    const slowTimeout = window.setTimeout(() => setSlowLoad(true), SKETCHFAB_SLOW_AFTER_MS);
+    const failTimeout = window.setTimeout(() => setLoadFailed(true), SKETCHFAB_FAIL_AFTER_MS);
+    return () => {
+      window.clearTimeout(slowTimeout);
+      window.clearTimeout(failTimeout);
+    };
+  }, [isLoading, modelUid, mountAttempt]);
 
   const handleViewModeChange = useCallback((mode: "3d" | "photo") => {
     if (viewMode === mode) return;
     if (mode === "3d") {
       setLoadedUid(null);
       setLoadFailed(false);
+      setSlowLoad(false);
+      setShouldMount(true);
+      setMountAttempt((attempt) => attempt + 1);
     }
     setViewMode(mode);
   }, [viewMode]);
@@ -114,9 +167,32 @@ export function SketchfabPaintStage({
   const handleLoad = useCallback(() => {
     setLoadedUid(modelUid);
     setLoadFailed(false);
+    setSlowLoad(false);
   }, [modelUid]);
 
-  const handleError = useCallback(() => setLoadFailed(true), []);
+  const handleError = useCallback(() => {
+    setLoadFailed(true);
+    setSlowLoad(false);
+  }, []);
+
+  const handleRetry = useCallback(() => {
+    setLoadedUid(null);
+    setLoadFailed(false);
+    setSlowLoad(false);
+    setShouldMount(true);
+    setMountAttempt((attempt) => attempt + 1);
+  }, []);
+
+  const handleWarmIntent = useCallback(() => {
+    if (!detected || saveData || loadFailed) return;
+    setShouldMount(true);
+  }, [detected, loadFailed, saveData]);
+
+  const handleStageFocus = useCallback((event: FocusEvent<HTMLDivElement>) => {
+    // Only focusing the stage itself warms the viewer; focusing the "Ảnh"
+    // toggle inside it must not start a third-party frame before the switch.
+    if (event.target === event.currentTarget) handleWarmIntent();
+  }, [handleWarmIntent]);
 
   const handleStageKeyDown = useCallback((event: KeyboardEvent<HTMLDivElement>) => {
     if (event.target !== event.currentTarget || saveData) return;
@@ -126,18 +202,23 @@ export function SketchfabPaintStage({
       return;
     }
     if (event.key !== "Enter" && event.key !== " ") return;
-    const iframe = hostRef.current?.querySelector("iframe");
-    if (iframe) {
+    if (viewMode !== "3d") {
       event.preventDefault();
+      handleViewModeChange("3d");
+      return;
+    }
+    event.preventDefault();
+    if (loadFailed) {
+      handleRetry();
+      return;
+    }
+    const iframe = loaded ? hostRef.current?.querySelector("iframe") : null;
+    if (iframe) {
       iframe.focus();
     } else {
-      event.preventDefault();
-      setLoadedUid(null);
-      setLoadFailed(false);
       setShouldMount(true);
-      setViewMode("3d");
     }
-  }, [handleViewModeChange, saveData, viewMode]);
+  }, [handleRetry, handleViewModeChange, loadFailed, loaded, saveData, viewMode]);
 
   return (
     <div
@@ -147,17 +228,18 @@ export function SketchfabPaintStage({
       aria-keyshortcuts={saveData ? undefined : viewMode === "3d" ? "Enter Space Escape" : "Enter Space"}
       tabIndex={0}
       onKeyDown={handleStageKeyDown}
+      onPointerEnter={handleWarmIntent}
+      onFocus={handleStageFocus}
       data-view-mode={saveData ? "photo" : viewMode}
       data-save-data={saveData ? "true" : "false"}
+      data-sketchfab-stage-state={stageState}
       className={`relative min-h-[clamp(300px,48dvh,480px)] w-full overflow-hidden rounded-[20px] bg-gradient-to-b from-[#171920] via-[#111216] to-[#09090B] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#D01828] ${className}`}
     >
-      {detected && !saveData && viewMode === "3d" ? (
-        <>
-          <link rel="preconnect" href="https://sketchfab.com" />
-          <link rel="dns-prefetch" href="https://static.sketchfab.com" />
-          <link rel="dns-prefetch" href="https://media.sketchfab.com" />
-        </>
-      ) : null}
+      {/* Rendered during SSR too so React hoists the connections into <head>
+          before hydration starts downloading the third-party frame. */}
+      <link rel="preconnect" href="https://sketchfab.com" />
+      <link rel="preconnect" href="https://static.sketchfab.com" />
+      <link rel="dns-prefetch" href="https://media.sketchfab.com" />
 
       {detected && !saveData ? (
         <div className="absolute left-1/2 top-3 z-30 inline-flex -translate-x-1/2 rounded-full border border-white/15 bg-[#0B0B0C]/80 p-0.5 backdrop-blur-md">
@@ -192,8 +274,10 @@ export function SketchfabPaintStage({
           inert={!loaded}
         >
           <SketchfabEmbed
+            key={`${modelUid}-${mountAttempt}`}
             config={embed}
             loading="eager"
+            showResourceHints={false}
             onLoad={handleLoad}
             onError={handleError}
           />
@@ -217,7 +301,7 @@ export function SketchfabPaintStage({
         </div>
       ) : null}
 
-      {isLoading ? (
+      {isLoading && !slowLoad ? (
         <div className="pointer-events-none absolute inset-x-3 top-14 z-20 flex justify-center">
           <div
             role="status"
@@ -225,8 +309,35 @@ export function SketchfabPaintStage({
             className="flex max-w-full items-center gap-2 rounded-full border border-white/15 bg-[#0B0B0C]/85 px-3 py-2 text-center shadow-lg backdrop-blur-md"
           >
             <span aria-hidden="true" className="h-3.5 w-3.5 shrink-0 animate-spin rounded-full border-2 border-white/15 border-t-sky-300 motion-reduce:animate-none" />
-            <span className="truncate text-[11px] font-medium text-[#F5F3EE]">Đang tải viewer Sketchfab…</span>
+            <span className="truncate text-[11px] font-medium text-[#F5F3EE]">Đang kết nối Sketchfab…</span>
             <span className="hidden max-w-[160px] truncate text-[10px] text-[#C9C5BD] sm:inline">{embed.modelName}</span>
+          </div>
+        </div>
+      ) : null}
+
+      {showSlowNotice ? (
+        <div className="absolute inset-x-3 bottom-3 z-20 flex justify-center">
+          <div
+            role="status"
+            aria-live="polite"
+            className="flex max-w-full flex-wrap items-center justify-center gap-2 rounded-2xl border border-white/15 bg-[#0B0B0C]/90 px-3 py-2 text-center shadow-lg backdrop-blur-md"
+          >
+            <span className="text-[11px] font-medium text-[#F5F3EE]">Sketchfab tải lâu hơn bình thường.</span>
+            <button
+              type="button"
+              onClick={handleRetry}
+              className="inline-flex min-h-11 items-center rounded-full border border-white/20 px-4 text-[11px] font-semibold text-[#F5F3EE] transition hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-300"
+            >
+              Thử lại
+            </button>
+            <a
+              href={embed.modelUrl}
+              target="_blank"
+              rel="nofollow noopener noreferrer"
+              className="inline-flex min-h-11 items-center px-1 text-[11px] font-semibold text-sky-300 underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-300"
+            >
+              Mở trên Sketchfab
+            </a>
           </div>
         </div>
       ) : null}
@@ -238,13 +349,25 @@ export function SketchfabPaintStage({
       ) : null}
 
       {loadFailed && !saveData ? (
-        <p role="alert" className="absolute inset-x-4 bottom-3 z-20 rounded-lg border border-white/15 bg-[#0B0B0C]/90 px-3 py-2 text-center text-[11px] leading-relaxed text-[#F5F3EE]">
-          Không tải được viewer.{" "}
-          <a href={embed.modelUrl} target="_blank" rel="nofollow noopener noreferrer" className="text-sky-300 underline-offset-2 hover:underline">
-            Mở model trực tiếp trên Sketchfab
-          </a>
-          .
-        </p>
+        <div
+          role="alert"
+          className="absolute inset-x-4 bottom-3 z-20 flex flex-wrap items-center justify-center gap-2 rounded-lg border border-white/15 bg-[#0B0B0C]/90 px-3 py-2 text-center text-[11px] leading-relaxed text-[#F5F3EE]"
+        >
+          <span>
+            Không tải được viewer.{" "}
+            <a href={embed.modelUrl} target="_blank" rel="nofollow noopener noreferrer" className="text-sky-300 underline-offset-2 hover:underline">
+              Mở model trực tiếp trên Sketchfab
+            </a>
+            .
+          </span>
+          <button
+            type="button"
+            onClick={handleRetry}
+            className="inline-flex min-h-11 items-center rounded-full border border-white/20 px-4 text-[11px] font-semibold text-[#F5F3EE] transition hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-300"
+          >
+            Thử lại
+          </button>
+        </div>
       ) : null}
 
       {showPoster && !derivedPoster ? (

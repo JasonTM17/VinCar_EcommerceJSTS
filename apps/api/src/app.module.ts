@@ -36,6 +36,7 @@ import { CrmModule } from './crm/crm.module';
 import { EngagementModule } from './engagement/engagement.module';
 import { LeadsModule } from './leads/leads.module';
 import { ReviewsModule } from './reviews/reviews.module';
+import { SalesStrategyModule } from './sales-strategy/sales-strategy.module';
 import { SeoModule } from './seo/seo.module';
 import { MaintenanceService } from './maintenance.service';
 import { GrowthMaintenanceService } from './analytics/growth-maintenance.service';
@@ -90,6 +91,7 @@ import { RedisThrottlerStorage } from './common/redis-throttler.storage';
     EngagementModule,
     LeadsModule,
     ReviewsModule,
+    SalesStrategyModule,
     SeoModule,
     AdminModule,
   ],

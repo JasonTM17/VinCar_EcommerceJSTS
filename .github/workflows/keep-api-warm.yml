@@ -1,14 +1,12 @@
-name: Keep API warm
+name: Warm API before demo
 
-# Render's free web instance spins down after ~15 minutes without inbound
-# traffic, which turns the next demo request into a 30-60s cold start. Pinging
-# the health endpoint every 10 minutes during Vietnam daytime (06:00-22:59
-# ICT = 23:00-15:59 UTC) keeps the API warm for users while letting it sleep
-# overnight: 17h/day * 31 = 527 instance-hours/month, comfortably inside the
-# free 750h allowance. Public repository -> scheduled Actions minutes are free.
+# Manual pre-warm only. Do NOT re-add an automatic schedule: keeping the free
+# Render web instance awake for 17h/day also kept the Neon free compute awake
+# (health probe + maintenance loop), burning ~130-197 CU-hrs/month against the
+# 100 CU-hr Free quota. The API now has a DB-free /health/live probe and
+# traffic-gated maintenance, so this manual warm-up only boots the HTTP process
+# without touching Postgres until a real request arrives.
 on:
-  schedule:
-    - cron: "*/10 0-15,23 * * *"
   workflow_dispatch:
 
 permissions: {}
@@ -22,11 +20,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
-      - name: Wake production API
+      - name: Wake production API (liveness only)
         shell: bash
         run: |
-          status=$(curl -sS -o /dev/null -w "%{http_code}" --max-time 55 https://lacviet-ev-api.onrender.com/api/v1/health || echo 000)
-          echo "health_status=$status"
-          # A non-2xx still woke the instance; never fail the scheduled job or
-          # spam inboxes during a deploy/outage (monitoring owns alerting).
+          status=$(curl -sS -o /dev/null -w "%{http_code}" --max-time 75 https://lacviet-ev-api.onrender.com/api/v1/health/live || echo 000)
+          echo "live_status=$status"
+          # A non-2xx still woke the instance; never fail the job or spam inboxes.
           exit 0

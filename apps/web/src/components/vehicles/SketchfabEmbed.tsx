@@ -10,6 +10,8 @@ export type SketchfabEmbedProps = {
   onError?: () => void;
   /** The parent controls when the frame enters the viewport. */
   loading?: "eager" | "lazy";
+  /** Hoist preconnect/dns-prefetch hints for the viewer origins (stage renders its own earlier hints). */
+  showResourceHints?: boolean;
 };
 
 const externalLinkProps = {
@@ -22,12 +24,26 @@ const externalLinkProps = {
  * fallback link for networks that block third-party frames. The parent must
  * provide a sized, relative container; the viewer never autoplays by itself.
  */
-export function SketchfabEmbed({ config, className = "", onLoad, onError, loading = "lazy" }: SketchfabEmbedProps) {
+export function SketchfabEmbed({
+  config,
+  className = "",
+  onLoad,
+  onError,
+  loading = "lazy",
+  showResourceHints = true,
+}: SketchfabEmbedProps) {
   return (
     <div
       className={`flex h-full min-h-0 flex-col overflow-hidden bg-[#0B0B0C] text-[#F5F3EE] ${className}`}
       data-sketchfab-uid={config.modelUid}
     >
+      {showResourceHints ? (
+        <>
+          <link rel="preconnect" href="https://sketchfab.com" />
+          <link rel="preconnect" href="https://static.sketchfab.com" />
+          <link rel="dns-prefetch" href="https://media.sketchfab.com" />
+        </>
+      ) : null}
       <div className="relative min-h-[140px] flex-1 bg-[#111216]">
         <iframe
           src={config.embedUrl}

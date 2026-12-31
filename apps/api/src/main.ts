@@ -9,6 +9,7 @@ import { BigIntInterceptor } from './common/bigint.interceptor';
 import { assertRequiredEnv } from './common/env';
 
 import { securityHeaders } from './common/security-headers';
+import { markRequestActivity } from './common/request-activity';
 import { PrismaExceptionFilter } from './common/prisma-exception.filter';
 import { HttpAdapterHost } from '@nestjs/core';
 
@@ -24,6 +25,15 @@ async function bootstrap() {
   // Gzip/deflate responses above 1 KB. Large public catalog JSON shrinks ~5-8x
   // on the wire; health/status responses stay uncompressed to keep tiny calls cheap.
   app.use(compression({ threshold: 1024 }));
+  // Real traffic refreshes the maintenance activity gate; health probes must
+  // not (they would otherwise keep DB maintenance alive forever).
+  app.use(
+    (req: { baseUrl?: string; path?: string }, _res: unknown, next: () => void) => {
+      const path = `${req.baseUrl ?? ''}${req.path ?? ''}`.replace(/\/+$/, '');
+      if (!/\/health(?:\/live)?$/.test(path)) markRequestActivity();
+      next();
+    },
+  );
   app.use(securityHeaders);
   app.setGlobalPrefix('api/v1');
   // Without this, SIGTERM (Render redeploy, Ctrl+C) kills the process before

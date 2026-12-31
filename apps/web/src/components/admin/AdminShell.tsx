@@ -9,6 +9,7 @@ import {
   Bell,
   CarFront,
   ClipboardList,
+  Lightbulb,
   Lock,
   LogOut,
   Menu,
@@ -57,6 +58,13 @@ const ADMIN_CRM_NAV_ITEMS: AdminNavItem[] = [
     href: "/admin/chat-leads",
     label: "Lead tư vấn",
     icon: PhoneCall,
+    group: "Khách hàng & bán hàng",
+    roles: ["ADMIN"],
+  },
+  {
+    href: "/admin/sales-strategy",
+    label: "Chiến lược doanh số",
+    icon: Lightbulb,
     group: "Khách hàng & bán hàng",
     roles: ["ADMIN"],
   },
@@ -113,6 +121,7 @@ const NAV_SEARCH_ALIASES: Record<string, string> = {
   "/admin/waitlist": "waitlist danh sach cho khach dang ky nhan xe",
   "/admin/loyalty": "loyalty khach hang than thiet diem thuong hang",
   "/admin/chat-leads": "chat lead lead tu van khach de lai so dien thoai goi lai lien he",
+  "/admin/sales-strategy": "sales strategy chien luoc doanh so phân tích đánh giá ai bán hàng",
 };
 
 function navSearchText(item: AdminNavItem): string {

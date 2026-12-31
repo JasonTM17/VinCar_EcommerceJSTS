@@ -3,6 +3,7 @@ import { Optional } from '@nestjs/common';
 import { GrowthMaintenanceService } from './analytics/growth-maintenance.service';
 import { InventoryService } from './inventory/inventory.service';
 import { NotificationsService } from './notifications/notifications.service';
+import { isMaintenanceIdle, requestActivityIdleSkipMs } from './common/request-activity';
 
 const DEFAULT_INTERVAL_MS = 60_000;
 
@@ -32,6 +33,9 @@ export class MaintenanceService implements OnModuleInit, OnModuleDestroy {
 
   private async tick() {
     if (this.inFlight) return;
+    // Do not keep Neon compute awake while the process is only receiving
+    // platform health probes. Active traffic keeps maintenance at 60s cadence.
+    if (isMaintenanceIdle(Date.now(), requestActivityIdleSkipMs())) return;
     this.inFlight = true;
     try {
       const inventory = await this.inventory.releaseExpired();

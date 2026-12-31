@@ -25,9 +25,10 @@ import { useFeatureFlag } from "@/lib/feature-flags";
 import { normalizeReviewAggregate } from "@/lib/seo";
 import { formatRatingVi } from "@/components/reviews/review-utils";
 import { SaveVehicleButton } from "@/components/vehicles/SaveVehicleButton";
+import { AddToCartButton } from "@/components/customer/CartActions";
 import { swatchInk } from "@/lib/color-stage";
 import { hasGlbModel } from "@/lib/vehicle-3d";
-import { getSketchfabEmbed } from "@/lib/vehicle-embeds";
+import { SKETCHFAB_WARM_EVENT, getSketchfabEmbed } from "@/lib/vehicle-embeds";
 import { GROWTH_READY_EVENT, GROWTH_SESSION_EVENT, track } from "@/lib/growth-events";
 import {
   assignmentFor,
@@ -465,6 +466,12 @@ export function VehicleDetailClient({ vehicle, initialReviewAggregate = null }: 
       trackExperimentClick("pdp_cta", pdpCta.group, { model: vehicle.slug });
     }
   };
+  const warmSketchfabStage = () => {
+    if (!sketchfabEmbed || typeof window === "undefined") return;
+    window.dispatchEvent(
+      new CustomEvent(SKETCHFAB_WARM_EVENT, { detail: { modelUid: sketchfabEmbed.modelUid } }),
+    );
+  };
 
   useEffect(() => {
     const sync = () => setPdpCta(assignmentFor("pdp_cta"));
@@ -599,6 +606,9 @@ export function VehicleDetailClient({ vehicle, initialReviewAggregate = null }: 
                 </Link>
                 <SaveVehicleButton slug={vehicle.slug} />
                 {activeTrim && (
+                  <AddToCartButton trimId={activeTrim.id} modelName={vehicle.name + " · " + activeTrim.name} />
+                )}
+                {activeTrim && (
                   <LazyModuleBoundary fallback={(retry) => <GarageActionsError onRetry={retry} />}>
                     <GarageActions
                       key={activeTrim.id}
@@ -625,6 +635,9 @@ export function VehicleDetailClient({ vehicle, initialReviewAggregate = null }: 
                 {hasInteractiveModel ? (
                   <a
                     href="#configurator"
+                    onPointerEnter={warmSketchfabStage}
+                    onFocus={warmSketchfabStage}
+                    onClick={warmSketchfabStage}
                     className="inline-flex min-h-11 items-center text-xs font-bold uppercase tracking-[0.1em] text-[#D01828] underline-offset-4 transition hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-2"
                   >
                     {sketchfabEmbed ? "Xem mô hình 3D Sketchfab" : "Xem mô hình 3D theo màu"}

@@ -8,6 +8,19 @@
 
 export type SketchfabEmbedFit = "exact" | "illustrative";
 
+// Origins the public embed document actually contacts (verified against the
+// embed HTML and its preload/dns-prefetch hints). The viewer HTML, bundle and
+// model/texture assets live on these three hosts.
+export const SKETCHFAB_PRECONNECT_ORIGINS = [
+  "https://sketchfab.com",
+  "https://static.sketchfab.com",
+] as const;
+export const SKETCHFAB_DNS_PREFETCH_ORIGINS = ["https://media.sketchfab.com"] as const;
+
+// Storefront intent signal: hero links next to the configurator and the stage
+// itself can warm the viewer before the visitor finishes scrolling to it.
+export const SKETCHFAB_WARM_EVENT = "lv:sketchfab-stage-warm";
+
 export type SketchfabEmbedConfig = {
   modelUid: string;
   modelName: string;

@@ -1,4 +1,5 @@
 import { MaintenanceService } from './maintenance.service';
+import { markRequestActivity, resetRequestActivityForTests } from './common/request-activity';
 import type { GrowthMaintenanceService } from './analytics/growth-maintenance.service';
 import type { InventoryService } from './inventory/inventory.service';
 import type { NotificationsService } from './notifications/notifications.service';
@@ -8,19 +9,27 @@ describe('MaintenanceService', () => {
   const originalInterval = process.env.MAINTENANCE_INTERVAL_MS;
   const originalNodeEnv = process.env.NODE_ENV;
 
+  const originalIdleSkip = process.env.MAINTENANCE_IDLE_SKIP_MS;
+
   beforeEach(() => {
     jest.useFakeTimers();
     delete process.env.MAINTENANCE_ENABLED;
     delete process.env.MAINTENANCE_INTERVAL_MS;
+    delete process.env.MAINTENANCE_IDLE_SKIP_MS;
     process.env.NODE_ENV = 'test';
+    resetRequestActivityForTests();
+    markRequestActivity(Date.now());
   });
 
   afterEach(() => {
     jest.useRealTimers();
+    resetRequestActivityForTests();
     if (originalEnabled === undefined) delete process.env.MAINTENANCE_ENABLED;
     else process.env.MAINTENANCE_ENABLED = originalEnabled;
     if (originalInterval === undefined) delete process.env.MAINTENANCE_INTERVAL_MS;
     else process.env.MAINTENANCE_INTERVAL_MS = originalInterval;
+    if (originalIdleSkip === undefined) delete process.env.MAINTENANCE_IDLE_SKIP_MS;
+    else process.env.MAINTENANCE_IDLE_SKIP_MS = originalIdleSkip;
     if (originalNodeEnv === undefined) delete process.env.NODE_ENV;
     else process.env.NODE_ENV = originalNodeEnv;
   });
@@ -106,6 +115,30 @@ describe('MaintenanceService', () => {
     service.onModuleInit();
     await jest.advanceTimersByTimeAsync(60_000);
     expect(runIfDue).toHaveBeenCalledTimes(1);
+    service.onModuleDestroy();
+  });
+
+  it('skips DB work once real traffic stops and resumes on the next marked request', async () => {
+    process.env.MAINTENANCE_ENABLED = 'true';
+    process.env.MAINTENANCE_INTERVAL_MS = '60000';
+    const { service, releaseExpired, dispatch } = makeService();
+    service.onModuleInit();
+
+    // At 60s traffic is still recent (<=120s): tick performs DB work.
+    await jest.advanceTimersByTimeAsync(60_000);
+    expect(releaseExpired).toHaveBeenCalledTimes(1);
+    expect(dispatch).toHaveBeenCalledTimes(1);
+
+    // At 120s with no new real traffic the tick is skipped entirely.
+    await jest.advanceTimersByTimeAsync(60_000);
+    expect(releaseExpired).toHaveBeenCalledTimes(1);
+    expect(dispatch).toHaveBeenCalledTimes(1);
+
+    // A real request refreshes the gate; next tick runs DB work again.
+    markRequestActivity(Date.now());
+    await jest.advanceTimersByTimeAsync(60_000);
+    expect(releaseExpired).toHaveBeenCalledTimes(2);
+    expect(dispatch).toHaveBeenCalledTimes(2);
     service.onModuleDestroy();
   });
 });

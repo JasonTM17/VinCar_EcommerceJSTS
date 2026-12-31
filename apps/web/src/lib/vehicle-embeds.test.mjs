@@ -137,3 +137,70 @@ test("embed config stays a pure data module", () => {
   const src = readFileSync(new URL("./vehicle-embeds.ts", import.meta.url), "utf8");
   assert.doesNotMatch(src, /from ["'](?:react|three)["']/);
 });
+
+test("viewer origins and intent event stay pinned to the real Sketchfab embed hosts", () => {
+  assert.deepEqual([...mod.SKETCHFAB_PRECONNECT_ORIGINS].sort(), [
+    "https://sketchfab.com",
+    "https://static.sketchfab.com",
+  ]);
+  assert.deepEqual([...mod.SKETCHFAB_DNS_PREFETCH_ORIGINS], ["https://media.sketchfab.com"]);
+  assert.equal(mod.SKETCHFAB_WARM_EVENT, "lv:sketchfab-stage-warm");
+});
+
+test("stage hoists preconnect hints during SSR and the embed provides them for direct mounts", () => {
+  const stage = readFileSync(new URL("../components/vehicles/SketchfabPaintStage.tsx", import.meta.url), "utf8");
+  const embed = readFileSync(new URL("../components/vehicles/SketchfabEmbed.tsx", import.meta.url), "utf8");
+  const layout = readFileSync(new URL("../app/layout.tsx", import.meta.url), "utf8");
+  for (const src of [stage, embed]) {
+    assert.match(src, /rel="preconnect" href="https:\/\/static\.sketchfab\.com"/);
+    assert.match(src, /rel="dns-prefetch" href="https:\/\/media\.sketchfab\.com"/);
+  }
+  assert.match(embed, /showResourceHints = true/);
+  assert.match(stage, /showResourceHints=\{false\}/, "stage renders one hint set before the frame mounts");
+  assert.match(layout, /rel="dns-prefetch" href="https:\/\/sketchfab\.com"/);
+  assert.match(layout, /rel="dns-prefetch" href="https:\/\/static\.sketchfab\.com"/);
+  assert.match(layout, /rel="dns-prefetch" href="https:\/\/media\.sketchfab\.com"/);
+  // The hints must not sit behind the client-only detection gate.
+  const hintsStart = stage.indexOf('<link rel="preconnect"');
+  const detectionGate = stage.indexOf("{detected && !saveData ? (");
+  assert.ok(hintsStart > 0 && detectionGate > hintsStart, "preconnect hints render before the toggle gating");
+});
+
+test("stage warms on idle and intent without loading the iframe in photo mode", () => {
+  const src = readFileSync(new URL("../components/vehicles/SketchfabPaintStage.tsx", import.meta.url), "utf8");
+  assert.match(src, /const showViewer = viewerAvailable && viewMode === "3d"/, "photo mode must not mount the third-party frame");
+  assert.match(src, /const canWarm = detected && !saveData && viewMode === "3d"/);
+  assert.match(src, /requestIdleCallback\(warm, \{ timeout: SKETCHFAB_IDLE_WARM_TIMEOUT_MS \}\)/);
+  assert.match(src, /cancelIdleCallback\?\.\(handle\)/);
+  assert.match(src, /clearTimeout\(timeout\)/);
+  assert.match(src, /window\.addEventListener\(SKETCHFAB_WARM_EVENT, handleIntent\)/);
+  assert.match(src, /window\.removeEventListener\(SKETCHFAB_WARM_EVENT, handleIntent\)/);
+  assert.match(src, /onPointerEnter=\{handleWarmIntent\}/);
+  assert.match(src, /onFocus=\{handleStageFocus\}/);
+  assert.match(src, /if \(event\.target === event\.currentTarget\) handleWarmIntent\(\)/);
+  assert.match(src, /key=\{`\$\{modelUid\}-\$\{mountAttempt\}`\}/, "retry remounts the frame once per attempt");
+  assert.match(src, /setShouldMount\(true\)/);
+});
+
+test("stage keeps the poster immediate and offers honest slow/failure actions while the frame loads", () => {
+  const src = readFileSync(new URL("../components/vehicles/SketchfabPaintStage.tsx", import.meta.url), "utf8");
+  assert.match(src, /SKETCHFAB_SLOW_AFTER_MS = 6000/);
+  assert.match(src, /SKETCHFAB_FAIL_AFTER_MS = 30000/);
+  assert.match(src, /const showSlowNotice = isLoading && slowLoad/);
+  assert.match(src, /const stageState = loaded \? "loaded" : loadFailed \? "failed" : slowLoad \? "slow" : shouldMount \? "loading" : "idle"/);
+  assert.match(src, /data-sketchfab-stage-state=\{stageState\}/);
+  assert.match(src, /Sketchfab tải lâu hơn bình thường\./);
+  assert.match(src, /Mở trên Sketchfab/);
+  assert.match(src, /Mở model trực tiếp trên Sketchfab/);
+  assert.match(src, /onClick=\{handleRetry\}/);
+  assert.match(src, /role="alert"/);
+  assert.match(src, /Đang kết nối Sketchfab…/);
+  assert.doesNotMatch(src, /loadedUid\s*=\s*modelUid[\s\S]{0,80}setTimeout/, "never fake a loaded viewer on timeout");
+});
+
+test("hero 3D anchor warms the stage on hover, focus and click in the detail client", () => {
+  const detail = readFileSync(new URL("../components/vehicles/VehicleDetailClient.tsx", import.meta.url), "utf8");
+  assert.match(detail, /import \{ SKETCHFAB_WARM_EVENT, getSketchfabEmbed \} from "@\/lib\/vehicle-embeds"/);
+  assert.match(detail, /href="#configurator"\s+onPointerEnter=\{warmSketchfabStage\}\s+onFocus=\{warmSketchfabStage\}\s+onClick=\{warmSketchfabStage\}/);
+  assert.match(detail, /new CustomEvent\(SKETCHFAB_WARM_EVENT, \{ detail: \{ modelUid: sketchfabEmbed\.modelUid \} \}\)/);
+});

@@ -24,7 +24,7 @@ const TABS: Array<{ id: ShowcaseTab; label: string }> = [
 ];
 
 export function CatalogShowcase() {
-  const { vehicles, vehiclesStatus, openTool } = useStorefront();
+  const { vehicles, vehiclesStatus, retryVehicles, openTool } = useStorefront();
   const [segment, setSegment] = useState<string | null>(null);
   const [tab, setTab] = useState<ShowcaseTab>("all");
   const [sort, setSort] = useState<ShowcaseSort>("featured");
@@ -206,7 +206,7 @@ export function CatalogShowcase() {
             <p className="font-semibold text-slate-950">Không tải được danh sách xe, vui lòng thử lại.</p>
             <button
               type="button"
-              onClick={() => window.location.reload()}
+              onClick={retryVehicles}
               className="mt-4 inline-flex min-h-11 items-center rounded-full bg-slate-950 px-5 text-xs font-semibold text-white hover:bg-[#0066CC]"
             >
               Tải lại

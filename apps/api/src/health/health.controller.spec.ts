@@ -23,4 +23,16 @@ describe('HealthController', () => {
     const controller = new HealthController(prisma, redis);
     await expect(controller.check()).resolves.toEqual(expect.objectContaining({ status: 'ok', db: 'up', redis: 'down' }));
   });
+
+  it('serves the liveness probe without touching Postgres or Redis', () => {
+    const queryRaw = jest.fn();
+    const ping = jest.fn();
+    const controller = new HealthController(
+      { $queryRaw: queryRaw } as unknown as PrismaService,
+      { enabled: true, ping } as unknown as RedisService,
+    );
+    expect(controller.live()).toEqual(expect.objectContaining({ status: 'ok', mode: 'live' }));
+    expect(queryRaw).not.toHaveBeenCalled();
+    expect(ping).not.toHaveBeenCalled();
+  });
 });

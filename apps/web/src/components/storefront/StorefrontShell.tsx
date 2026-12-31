@@ -6,6 +6,7 @@ import { Header } from "@/components/common/Header";
 import { CustomerToolDialogs } from "@/components/storefront/CustomerToolDialogs";
 import { StorefrontContext, type StorefrontValue } from "@/components/storefront/storefront-context";
 import { apiFetch, type Vehicle } from "@/lib/api";
+import { CATALOG_FETCH_TIMEOUT_MS, fetchCatalogWithRetry } from "@/lib/catalog-retry";
 import {
   applyScrollLock,
   closedOverlay,
@@ -29,15 +30,24 @@ export function StorefrontShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const [vehicles, setVehicles] = useState<CatalogVehicle[]>([]);
   const [vehiclesStatus, setVehiclesStatus] = useState<StorefrontValue["vehiclesStatus"]>("loading");
+  const [vehiclesRetryKey, setVehiclesRetryKey] = useState(0);
   const [overlay, setOverlay] = useState<OverlayState>(closedOverlay);
   const [tool, setTool] = useState<ToolContext>(EMPTY_TOOL);
   // Captured in the click handler before a tool dialog mounts (child
   // autoFocus inputs can otherwise steal document.activeElement first).
   const returnFocusRef = useRef<HTMLElement | null>(null);
 
+  const retryVehicles = useCallback(() => {
+    setVehiclesRetryKey((key) => key + 1);
+  }, []);
+
   useEffect(() => {
     let cancelled = false;
-    apiFetch<{ data: Vehicle[] }>("/vehicles?limit=50")
+    setVehiclesStatus("loading");
+    fetchCatalogWithRetry(
+      () => apiFetch<{ data: Vehicle[] }>("/vehicles?limit=50", { timeoutMs: CATALOG_FETCH_TIMEOUT_MS }),
+      { isCancelled: () => cancelled },
+    )
       .then((response) => {
         if (cancelled) return;
         if (!Array.isArray(response.data)) {
@@ -56,7 +66,7 @@ export function StorefrontShell({ children }: { children: ReactNode }) {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [vehiclesRetryKey]);
 
   // Navigating (from a mega-menu link, tool dialog result, or back/forward)
   // always dismisses any open overlay and releases the scroll lock.
@@ -83,6 +93,7 @@ export function StorefrontShell({ children }: { children: ReactNode }) {
     () => ({
       vehicles,
       vehiclesStatus,
+      retryVehicles,
       overlay,
       tool,
       openMenu: (id) => setOverlay((state) => openMenu(state, id)),
@@ -95,7 +106,7 @@ export function StorefrontShell({ children }: { children: ReactNode }) {
       },
       dismiss,
     }),
-    [vehicles, vehiclesStatus, overlay, tool, dismiss],
+    [vehicles, vehiclesStatus, retryVehicles, overlay, tool, dismiss],
   );
 
   return (
