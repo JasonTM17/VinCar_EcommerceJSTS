@@ -10,6 +10,10 @@ function makeController() {
   const orderFindMany = jest.fn().mockResolvedValue([]);
   const orderFindFirst = jest.fn();
   const orderCount = jest.fn().mockResolvedValue(0);
+  const orderAggregate = jest.fn().mockResolvedValue({
+    _sum: { amountVnd: 0n, depositVnd: 0n, discountVnd: 0n },
+  });
+  const orderGroupBy = jest.fn().mockResolvedValue([]);
   const orderFindUnique = jest.fn();
   const ledgerEntryFindMany = jest.fn().mockResolvedValue([]);
   const auditLogFindMany = jest.fn().mockResolvedValue([]);
@@ -40,7 +44,13 @@ function makeController() {
   };
   const transaction = jest.fn((cb: (client: unknown) => unknown) => cb(tx));
   const prisma = {
-    order: { findMany: orderFindMany, findFirst: orderFindFirst, count: orderCount },
+    order: {
+      findMany: orderFindMany,
+      findFirst: orderFindFirst,
+      count: orderCount,
+      aggregate: orderAggregate,
+      groupBy: orderGroupBy,
+    },
     ledgerEntry: { findMany: ledgerEntryFindMany },
     auditLog: { findMany: auditLogFindMany },
     testDriveSlot: { create: slotCreate },
@@ -61,6 +71,8 @@ function makeController() {
       orderFindMany,
       orderFindFirst,
       orderCount,
+      orderAggregate,
+      orderGroupBy,
       orderFindUnique,
       ledgerEntryFindMany,
       auditLogFindMany,
@@ -208,12 +220,26 @@ describe('AdminController dealer scoping', () => {
     mocks.orderCount.mockResolvedValue(5_221);
     const adminSummary = await controller.ordersSummary(ADMIN);
     expect(mocks.orderCount).toHaveBeenCalledWith({ where: {} });
-    expect(adminSummary).toEqual({ total: 5_221, scoped: false });
+    expect(adminSummary).toEqual({
+      total: 5_221,
+      scoped: false,
+      gmvVnd: '0',
+      depositVnd: '0',
+      discountVnd: '0',
+      byStatus: [],
+    });
 
     mocks.userFindUnique.mockResolvedValue({ dealerId: 'dealer-hcm' });
     const managerSummary = await controller.ordersSummary(MANAGER);
     expect(mocks.orderCount).toHaveBeenLastCalledWith({ where: { dealerId: 'dealer-hcm' } });
-    expect(managerSummary).toEqual({ total: 5_221, scoped: true });
+    expect(managerSummary).toEqual({
+      total: 5_221,
+      scoped: true,
+      gmvVnd: '0',
+      depositVnd: '0',
+      discountVnd: '0',
+      byStatus: [],
+    });
   });
 
   it('a DEALER_MANAGER only sees orders of their own dealer', async () => {
@@ -933,5 +959,300 @@ describe('AdminController order detail', () => {
     expect(result.timeline).toEqual([
       expect.objectContaining({ kind: 'ORDER', type: 'ORDER_CREATED', label: 'Đơn hàng được tạo' }),
     ]);
+  });
+});
+
+describe('AdminController order list filters', () => {
+  it('builds a combined search/status/dealer/date where and applies the allowlisted sort', async () => {
+    const { controller, mocks } = makeController();
+    await controller.orders(
+      ADMIN,
+      '0',
+      '50',
+      '  abc  ',
+      'DEPOSIT_PAID',
+      'dealer-hcm',
+      '2026-01-01',
+      '2026-01-31',
+      'amount_desc',
+    );
+
+    const args = mocks.orderFindMany.mock.calls[0][0];
+    expect(args.skip).toBe(0);
+    expect(args.take).toBe(50);
+    expect(args.orderBy).toEqual([
+      { amountVnd: 'desc' },
+      { createdAt: 'desc' },
+      { id: 'desc' },
+    ]);
+    expect(args.where).toEqual({
+      dealerId: 'dealer-hcm',
+      status: 'DEPOSIT_PAID',
+      createdAt: {
+        gte: new Date('2026-01-01T00:00:00.000Z'),
+        lte: new Date('2026-01-31T23:59:59.999Z'),
+      },
+      OR: [
+        { id: { contains: 'abc', mode: 'insensitive' } },
+        {
+          user: {
+            is: {
+              OR: [
+                { name: { contains: 'abc', mode: 'insensitive' } },
+                { email: { contains: 'abc', mode: 'insensitive' } },
+              ],
+            },
+          },
+        },
+        { dealer: { is: { name: { contains: 'abc', mode: 'insensitive' } } } },
+        { reservation: { is: { vehicleUnit: { is: { vin: { contains: 'abc', mode: 'insensitive' } } } } } },
+      ],
+    });
+    expect(args.include.user).toEqual({ select: { id: true, email: true, name: true, role: true } });
+    expect(JSON.stringify(args.include)).not.toContain('passwordHash');
+  });
+
+  it('parses exact ISO-with-timezone bounds and supports every sort key', async () => {
+    const { controller, mocks } = makeController();
+    await controller.orders(
+      ADMIN,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      '2026-01-01T03:00:00+07:00',
+      '2026-01-02T00:00:00Z',
+      'deposit_asc',
+    );
+    const args = mocks.orderFindMany.mock.calls[0][0];
+    expect(args.where.createdAt).toEqual({
+      gte: new Date('2026-01-01T03:00:00+07:00'),
+      lte: new Date('2026-01-02T00:00:00Z'),
+    });
+    expect(args.orderBy).toEqual([
+      { depositVnd: 'asc' },
+      { createdAt: 'desc' },
+      { id: 'desc' },
+    ]);
+
+    const sorts: Array<[string, unknown]> = [
+      ['createdAt_desc', [{ createdAt: 'desc' }, { id: 'desc' }]],
+      ['createdAt_asc', [{ createdAt: 'asc' }, { id: 'asc' }]],
+      ['amount_asc', [{ amountVnd: 'asc' }, { createdAt: 'desc' }, { id: 'desc' }]],
+      ['deposit_desc', [{ depositVnd: 'desc' }, { createdAt: 'desc' }, { id: 'desc' }]],
+    ];
+    for (const [sort, expected] of sorts) {
+      mocks.orderFindMany.mockClear();
+      await controller.orders(ADMIN, undefined, undefined, undefined, undefined, undefined, undefined, undefined, sort);
+      expect(mocks.orderFindMany.mock.calls[0][0].orderBy).toEqual(expected);
+    }
+  });
+
+  it('pins a DEALER_MANAGER filter to their own dealer and ignores a foreign dealerId', async () => {
+    const { controller, mocks } = makeController();
+    mocks.userFindUnique.mockResolvedValue({ dealerId: 'dealer-hcm' });
+
+    await controller.orders(
+      MANAGER,
+      '0',
+      '100',
+      'vin123',
+      'ALLOCATED',
+      'dealer-hanoi',
+      '2026-01-01',
+      undefined,
+      'deposit_desc',
+    );
+    const args = mocks.orderFindMany.mock.calls[0][0];
+    expect(args.where.dealerId).toBe('dealer-hcm');
+    expect(args.where.status).toBe('ALLOCATED');
+    expect(args.where.createdAt).toEqual({ gte: new Date('2026-01-01T00:00:00.000Z') });
+    expect(args.where.OR[0]).toEqual({ id: { contains: 'vin123', mode: 'insensitive' } });
+
+    mocks.orderCount.mockResolvedValue(4);
+    await controller.ordersSummary(MANAGER, 'vin123', 'ALLOCATED', 'dealer-hanoi');
+    expect(mocks.orderCount).toHaveBeenLastCalledWith({
+      where: expect.objectContaining({ dealerId: 'dealer-hcm', status: 'ALLOCATED' }),
+    });
+  });
+
+  it('rejects malformed filters with 400 before any database read (list and summary)', async () => {
+    const invalidCases: Array<{
+      q?: string;
+      status?: string;
+      dealerId?: string;
+      from?: string;
+      to?: string;
+      sort?: string;
+    }> = [
+      { status: 'paid' },
+      { status: 'UNKNOWN' },
+      { status: '' },
+      { sort: 'createdAt' },
+      { sort: '' },
+      { q: 'a'.repeat(121) },
+      { q: 'bad\u0000value' },
+      { dealerId: 'bad id' },
+      { dealerId: '/' },
+      { dealerId: 'd'.repeat(81) },
+      { dealerId: '' },
+      { from: '2026-13-01' },
+      { from: '2026-02-30' },
+      { from: '2026-01-01T00:00:00' },
+      { to: '01/01/2026' },
+      { from: '' },
+      { from: '2026-02-01', to: '2026-01-01' },
+      { from: '2026-01-02T00:00:00Z', to: '2026-01-01T23:59:59Z' },
+    ];
+    for (const filters of invalidCases) {
+      const { controller, mocks } = makeController();
+      await expect(
+        controller.orders(
+          ADMIN,
+          '0',
+          '100',
+          filters.q,
+          filters.status,
+          filters.dealerId,
+          filters.from,
+          filters.to,
+          filters.sort,
+        ),
+      ).rejects.toMatchObject({ status: 400 });
+      await expect(
+        controller.ordersSummary(
+          ADMIN,
+          filters.q,
+          filters.status,
+          filters.dealerId,
+          filters.from,
+          filters.to,
+          filters.sort,
+        ),
+      ).rejects.toMatchObject({ status: 400 });
+      expect(mocks.orderFindMany).not.toHaveBeenCalled();
+      expect(mocks.orderCount).not.toHaveBeenCalled();
+      expect(mocks.orderAggregate).not.toHaveBeenCalled();
+      expect(mocks.orderGroupBy).not.toHaveBeenCalled();
+      expect(mocks.userFindUnique).not.toHaveBeenCalled();
+    }
+  });
+
+  it('validates filters before the manager scope lookup too', async () => {
+    const { controller, mocks } = makeController();
+    await expect(controller.ordersSummary(MANAGER, undefined, 'nope')).rejects.toMatchObject({ status: 400 });
+    expect(mocks.userFindUnique).not.toHaveBeenCalled();
+    expect(mocks.orderCount).not.toHaveBeenCalled();
+  });
+
+  it('keeps the default newest-first no-filter query backward compatible', async () => {
+    const { controller, mocks } = makeController();
+    await controller.orders(ADMIN);
+    const args = mocks.orderFindMany.mock.calls[0][0];
+    expect(args.where).toEqual({});
+    expect(args.orderBy).toEqual([{ createdAt: 'desc' }, { id: 'desc' }]);
+    expect(args.skip).toBe(0);
+    expect(args.take).toBe(100);
+  });
+});
+
+describe('AdminController order summary aggregates', () => {
+  it('aggregates filtered GMV/deposit/discount and status counts as BigInt-safe strings', async () => {
+    const { controller, mocks } = makeController();
+    mocks.orderCount.mockResolvedValue(7);
+    mocks.orderAggregate.mockResolvedValue({
+      _sum: {
+        amountVnd: 900_000_000_000_000_000n,
+        depositVnd: 95_000_000n,
+        discountVnd: null,
+      },
+    });
+    mocks.orderGroupBy.mockResolvedValue([
+      { status: 'CANCELLED', _count: { _all: 1 } },
+      { status: 'DEPOSIT_PAID', _count: { _all: 3 } },
+      { status: 'LEGACY_STATUS', _count: { _all: 1 } },
+    ]);
+
+    const result = await controller.ordersSummary(
+      ADMIN,
+      '  nguyen  ',
+      'DEPOSIT_PAID',
+      'dealer-hcm',
+      '2026-01-01',
+      '2026-01-31',
+    );
+
+    const where = {
+      dealerId: 'dealer-hcm',
+      status: 'DEPOSIT_PAID',
+      createdAt: {
+        gte: new Date('2026-01-01T00:00:00.000Z'),
+        lte: new Date('2026-01-31T23:59:59.999Z'),
+      },
+      OR: expect.any(Array),
+    };
+    expect(mocks.orderCount).toHaveBeenCalledWith({ where });
+    expect(mocks.orderAggregate).toHaveBeenCalledWith({
+      where,
+      _sum: { amountVnd: true, depositVnd: true, discountVnd: true },
+    });
+    expect(mocks.orderGroupBy).toHaveBeenCalledWith({
+      by: ['status'],
+      where,
+      _count: { _all: true },
+    });
+    expect(result).toEqual({
+      total: 7,
+      scoped: false,
+      gmvVnd: '900000000000000000',
+      depositVnd: '95000000',
+      discountVnd: '0',
+      byStatus: [
+        { status: 'DEPOSIT_PAID', count: 3 },
+        { status: 'CANCELLED', count: 1 },
+        { status: 'LEGACY_STATUS', count: 1 },
+      ],
+    });
+    expect(() => JSON.stringify(result)).not.toThrow();
+    expect(JSON.parse(JSON.stringify(result)).gmvVnd).toBe('900000000000000000');
+  });
+
+  it('returns zero aggregates when no rows match instead of null', async () => {
+    const { controller, mocks } = makeController();
+    mocks.orderCount.mockResolvedValue(0);
+    mocks.orderAggregate.mockResolvedValue({
+      _sum: { amountVnd: null, depositVnd: null, discountVnd: null },
+    });
+    mocks.orderGroupBy.mockResolvedValue([]);
+
+    const result = await controller.ordersSummary(ADMIN, undefined, 'DELIVERED');
+
+    expect(result).toEqual({
+      total: 0,
+      scoped: false,
+      gmvVnd: '0',
+      depositVnd: '0',
+      discountVnd: '0',
+      byStatus: [],
+    });
+  });
+
+  it('scopes summary aggregates for a DEALER_MANAGER and fails closed when unbound', async () => {
+    const { controller, mocks } = makeController();
+    mocks.userFindUnique.mockResolvedValue({ dealerId: 'dealer-hcm' });
+    await controller.ordersSummary(MANAGER, 'abc', 'ALLOCATED', 'dealer-hanoi');
+    const scopedWhere = { dealerId: 'dealer-hcm', status: 'ALLOCATED', OR: expect.any(Array) };
+    expect(mocks.orderCount).toHaveBeenLastCalledWith({ where: scopedWhere });
+    expect(mocks.orderAggregate).toHaveBeenLastCalledWith(
+      expect.objectContaining({ where: scopedWhere }),
+    );
+    expect(mocks.orderGroupBy).toHaveBeenLastCalledWith(
+      expect.objectContaining({ where: scopedWhere }),
+    );
+
+    mocks.userFindUnique.mockResolvedValue({ dealerId: null });
+    await controller.ordersSummary(MANAGER);
+    expect(mocks.orderCount).toHaveBeenLastCalledWith({ where: { dealerId: '__unbound_dealer__' } });
   });
 });

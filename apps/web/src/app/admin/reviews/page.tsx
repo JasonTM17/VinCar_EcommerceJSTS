@@ -1,13 +1,28 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Alert, App, Button, Card, Form, Input, Modal, Popconfirm, Segmented, Space, Table, Typography } from "antd";
+import { Alert, App, Button, Card, Form, Input, Modal, Popconfirm, Segmented, Skeleton, Space, Table, Typography } from "antd";
 import type { TableProps } from "antd";
 import { apiFetch } from "@/lib/api";
 import { apiErrorMessageVi } from "@/lib/api-error-vi";
 import { STORAGE_KEYS } from "@/lib/storage-keys";
 import { TableEmpty } from "@/components/admin/antd/TableEmpty";
 import { ModalFormError } from "@/components/admin/antd/ModalFormError";
+import { AdminAiInsightPanel } from "@/components/admin/AdminAiInsightPanel";
+import {
+  ChartError,
+  DonutChart,
+  GroupedBarChart,
+  KpiCard,
+  RankingBar,
+  StackedBarChart,
+  TrendLineChart,
+} from "@/components/admin/AdminStatCharts";
+import {
+  CHART_COLORS,
+  formatPercentVi,
+  safePercent,
+} from "@/components/admin/AdminStatChartCore";
 import { StatusDotChip } from "@/components/admin/cockpit/StatusDotChip";
 import { StarRating } from "@/components/reviews/StarRating";
 import { REVIEW_REPLY_LABEL, REVIEW_REPLY_MAX_LENGTH } from "@/components/reviews/review-types";
@@ -16,6 +31,7 @@ import {
   reviewMutationErrorMessageVi,
   validateAdminReplyInput,
 } from "@/components/reviews/review-utils";
+import { formatCount } from "@/lib/admin-finance-insights";
 
 type AdminReviewRow = {
   id: string;
@@ -92,12 +108,24 @@ type PsychologyReport = {
   reviewCap: number;
   truncated: boolean;
   totals: { models: number; reviews: number; averageRating: number; distribution: Record<string, number> };
+  aspects?: AspectInsight[];
+  strengths?: AspectInsight[];
+  frictions?: AspectInsight[];
   models: PsychologyModel[];
 };
 
 const ratingText = (value: number) => `${value.toLocaleString("vi-VN", { maximumFractionDigits: 2 })}/5`;
 const aspectText = (items: AspectInsight[]) =>
   items.length === 0 ? "—" : items.slice(0, 3).map((item) => item.label).join(" · ");
+
+const RATING_ORDER = ["1", "2", "3", "4", "5"] as const;
+const RATING_COLORS: Record<string, string> = {
+  "5": CHART_COLORS.green,
+  "4": CHART_COLORS.cyan,
+  "3": CHART_COLORS.amber,
+  "2": CHART_COLORS.purple,
+  "1": CHART_COLORS.rose,
+};
 
 /**
  * Read-only psychology read-out over the same analysis the RAG assistant cites,
@@ -107,9 +135,12 @@ function ReviewPsychologyCard() {
   const [report, setReport] = useState<PsychologyReport | null>(null);
   const [error, setError] = useState("");
   const [loaded, setLoaded] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
+    setError("");
+    setLoaded(false);
     apiFetch<PsychologyReport>("/admin/reviews/psychology", { token: token() })
       .then((result) => {
         if (!cancelled) setReport(result);
@@ -123,7 +154,7 @@ function ReviewPsychologyCard() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [reloadKey]);
 
   const columns: TableProps<PsychologyModel>["columns"] = [
     {
@@ -136,6 +167,63 @@ function ReviewPsychologyCard() {
     { title: "Điểm mạnh", render: (_, row) => <span className="text-xs">{aspectText(row.strengths)}</span> },
     { title: "Điểm cần cải thiện", render: (_, row) => <span className="text-xs">{aspectText(row.frictions)}</span> },
   ];
+
+  const distribution = report?.totals?.distribution ?? {};
+  const ratingValues = RATING_ORDER.map((rating) => Number(distribution?.[rating] ?? 0));
+  const ratingBarBuckets = RATING_ORDER.map((rating) => `${rating} sao`);
+  const ratingBarSeries = [
+    {
+      label: "Số đánh giá",
+      color: CHART_COLORS.amber,
+      values: ratingValues,
+    },
+  ];
+  const ratingDonut = RATING_ORDER.map((rating, index) => ({
+    label: `${rating} sao`,
+    value: ratingValues[index] ?? 0,
+    formatted: `${formatCount(ratingValues[index] ?? 0)} đánh giá`,
+    color: RATING_COLORS[rating] ?? CHART_COLORS.slate,
+  })).filter((entry) => entry.value > 0);
+  const aspects = Array.isArray(report?.aspects) ? report.aspects : [];
+  const aspectBuckets = aspects.map((aspect) => aspect.label);
+  const aspectSentimentSeries = [
+    {
+      label: "Tích cực",
+      color: CHART_COLORS.green,
+      values: aspects.map((aspect) => Number(aspect.positive ?? 0)),
+    },
+    {
+      label: "Trung lập",
+      color: CHART_COLORS.amber,
+      values: aspects.map((aspect) => Number(aspect.neutral ?? 0)),
+    },
+    {
+      label: "Tiêu cực",
+      color: CHART_COLORS.rose,
+      values: aspects.map((aspect) => Number(aspect.negative ?? 0)),
+    },
+  ];
+  const aspectRankingItems = [...aspects]
+    .sort((a, b) => Number(b.mentions ?? 0) - Number(a.mentions ?? 0))
+    .slice(0, 10)
+    .map((aspect) => ({
+      label: aspect.label,
+      value: Number(aspect.mentions ?? 0),
+      formatted: `${formatCount(aspect.mentions)} đề cập`,
+      color:
+        aspect.tone === "strength"
+          ? CHART_COLORS.green
+          : aspect.tone === "friction"
+            ? CHART_COLORS.rose
+            : CHART_COLORS.amber,
+      secondary: `${formatPercentVi(Number(aspect.share ?? 0) * 100, 1)} đánh giá · ${formatCount(
+        aspect.positive,
+      )} tích cực / ${formatCount(aspect.negative)} tiêu cực · TB ${ratingText(Number(aspect.averageRating ?? 0))}`,
+    }));
+  const totalPublished = Number(report?.totals?.reviews ?? 0);
+  const positiveCount = (ratingValues[3] ?? 0) + (ratingValues[4] ?? 0);
+  const negativeCount = (ratingValues[0] ?? 0) + (ratingValues[1] ?? 0);
+  const positiveShare = safePercent(positiveCount, totalPublished, 1);
 
   return (
     <Card
@@ -152,9 +240,22 @@ function ReviewPsychologyCard() {
       }
     >
       {error ? (
-        <Alert type="error" showIcon title={error} />
+        <Alert
+          type="error"
+          showIcon
+          title={error}
+          action={
+            <Button
+              size="small"
+              className="min-h-11 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC]"
+              onClick={() => setReloadKey((key) => key + 1)}
+            >
+              Thử lại
+            </Button>
+          }
+        />
       ) : report ? (
-        <Space orientation="vertical" size={12} style={{ width: "100%" }}>
+        <div className="space-y-4">
           {report.truncated && (
             <Alert
               type="warning"
@@ -163,6 +264,94 @@ function ReviewPsychologyCard() {
               description={`Có hơn ${report.reviewCap.toLocaleString("vi-VN")} đánh giá đã xuất bản; phân tích giữ các đánh giá mới nhất, nên mẫu xe chỉ có đánh giá cũ có thể không xuất hiện.`}
             />
           )}
+          <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4" aria-label="Chỉ số tâm lý khách hàng">
+            <KpiCard
+              title="Đánh giá đã xuất bản"
+              value={formatCount(totalPublished)}
+              meta={`${formatCount(report.totals.models)} mẫu xe được phân tích`}
+            />
+            <KpiCard
+              title="Điểm trung bình"
+              value={ratingText(Number(report.totals.averageRating ?? 0))}
+              meta={positiveShare === null ? "Chưa có đánh giá" : `${formatPercentVi(positiveShare, 1)} đạt 4–5 sao`}
+            />
+            <KpiCard
+              title="Tỷ lệ tích cực (4–5 sao)"
+              value={positiveShare === null ? "—" : formatPercentVi(positiveShare, 1)}
+              meta={`${formatCount(positiveCount)} đánh giá tích cực`}
+            />
+            <KpiCard
+              title="Tiêu cực (1–2 sao)"
+              value={formatCount(negativeCount)}
+              meta={`${formatCount(aspects.length)} khía cạnh được phân tích`}
+            />
+          </section>
+          <div className="grid gap-6 lg:grid-cols-2">
+            <div role="group" aria-label="Phân bố điểm đánh giá theo số sao">
+              <Typography.Title level={3} style={{ marginTop: 0, marginBottom: 10 }}>
+                Phân bố điểm đánh giá
+              </Typography.Title>
+              <GroupedBarChart
+                title="Phân bố điểm đánh giá"
+                ariaLabel="Số đánh giá theo từng mức sao 1 đến 5"
+                buckets={ratingBarBuckets}
+                series={ratingBarSeries}
+                formatValue={(value) => `${formatCount(value)} đánh giá`}
+                formatAxis={(value) => formatCount(value)}
+                height={240}
+                emptyTitle="Chưa có đánh giá đã xuất bản"
+                emptyHint="Đánh giá đã xuất bản sẽ được phân bổ theo số sao."
+              />
+            </div>
+            <div role="group" aria-label="Cơ cấu điểm đánh giá">
+              <Typography.Title level={3} style={{ marginTop: 0, marginBottom: 10 }}>
+                Cơ cấu điểm đánh giá
+              </Typography.Title>
+              <DonutChart
+                title="Cơ cấu điểm đánh giá"
+                ariaLabel="Tỷ trọng đánh giá theo mức sao"
+                data={ratingDonut}
+                centerLabel="Đánh giá"
+                totalFormatted={`${formatCount(totalPublished)} đánh giá`}
+                formatValue={(value) => `${formatCount(value)} đánh giá`}
+                emptyTitle="Chưa có đánh giá đã xuất bản"
+                emptyHint="Phân bổ theo mức sao sẽ hiển thị khi có đánh giá đã xuất bản."
+              />
+            </div>
+          </div>
+          <div className="grid gap-6 lg:grid-cols-2">
+            <div role="group" aria-label="Cảm xúc theo khía cạnh được nhắc">
+              <Typography.Title level={3} style={{ marginTop: 0, marginBottom: 10 }}>
+                Sắc thái theo khía cạnh
+              </Typography.Title>
+              <StackedBarChart
+                title="Cảm xúc theo khía cạnh"
+                ariaLabel="Số đề cập tích cực, trung lập và tiêu cực theo từng khía cạnh"
+                buckets={aspectBuckets}
+                series={aspectSentimentSeries}
+                formatValue={(value) => `${formatCount(value)} đề cập`}
+                formatAxis={(value) => formatCount(value)}
+                formatBucket={(bucket) => (bucket.length > 16 ? `${bucket.slice(0, 15)}…` : bucket)}
+                height={260}
+                emptyTitle="Chưa có khía cạnh nào được nhắc"
+                emptyHint="Phân tích khía cạnh dựa trên nội dung đánh giá đã xuất bản."
+              />
+            </div>
+            <div role="group" aria-label="Xếp hạng khía cạnh theo lượt nhắc">
+              <Typography.Title level={3} style={{ marginTop: 0, marginBottom: 10 }}>
+                Khía cạnh được nhắc nhiều
+              </Typography.Title>
+              <RankingBar
+                title="Khía cạnh được nhắc nhiều"
+                ariaLabel="Xếp hạng khía cạnh theo số lượt nhắc và sắc thái"
+                items={aspectRankingItems}
+                formatValue={(value) => `${formatCount(value)} đề cập`}
+                maxItems={10}
+                emptyTitle="Chưa có khía cạnh nào được nhắc"
+                emptyHint="Khía cạnh xuất hiện trong đánh giá đã xuất bản sẽ được xếp hạng tại đây."
+              />
+            </div>
+          </div>
           <Table<PsychologyModel>
             rowKey="id"
             size="small"
@@ -193,7 +382,16 @@ function ReviewPsychologyCard() {
               ),
             }}
           />
-        </Space>
+        </div>
+      ) : !loaded ? (
+        <div className="space-y-4">
+          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4" aria-hidden="true">
+            {Array.from({ length: 4 }, (_, index) => (
+              <KpiCard key={index} title="" value="" loading />
+            ))}
+          </div>
+          <Skeleton active title={false} paragraph={{ rows: 6 }} />
+        </div>
       ) : null}
     </Card>
   );
@@ -470,8 +668,173 @@ export default function AdminReviewsPage() {
     },
   ];
 
+  const statusLabel = STATUS_FILTER_OPTIONS.find((option) => option.value === statusFilter)?.label ?? "Tất cả";
+  const repliedVisible = rows.filter((row) => normalizeAdminReply(row.adminReply) !== null).length;
+  const replyCoverage = rows.length > 0 ? safePercent(repliedVisible, rows.length, 1) : null;
+  const visibleReplyDonut = [
+    {
+      label: "Đã phản hồi",
+      value: repliedVisible,
+      formatted: `${formatCount(repliedVisible)} đánh giá`,
+      color: CHART_COLORS.green,
+    },
+    {
+      label: "Chưa phản hồi",
+      value: rows.length - repliedVisible,
+      formatted: `${formatCount(rows.length - repliedVisible)} đánh giá`,
+      color: CHART_COLORS.slate,
+    },
+  ].filter((entry) => entry.value > 0);
+  const visibleStatusDonut = [
+    {
+      label: "Đã xuất bản",
+      value: rows.filter((row) => row.status === "PUBLISHED").length,
+      formatted: `${formatCount(rows.filter((row) => row.status === "PUBLISHED").length)} đánh giá`,
+      color: CHART_COLORS.green,
+    },
+    {
+      label: "Đang ẩn",
+      value: rows.filter((row) => row.status === "HIDDEN").length,
+      formatted: `${formatCount(rows.filter((row) => row.status === "HIDDEN").length)} đánh giá`,
+      color: CHART_COLORS.amber,
+    },
+  ].filter((entry) => entry.value > 0);
+  const trendMap = new Map<string, number>();
+  for (const row of rows) {
+    const dateKey = typeof row.createdAt === "string" ? row.createdAt.slice(0, 10) : "";
+    if (/^\d{4}-\d{2}-\d{2}$/.test(dateKey)) {
+      trendMap.set(dateKey, (trendMap.get(dateKey) ?? 0) + 1);
+    }
+  }
+  const trendBuckets = [...trendMap.keys()].sort();
+  const trendCounts = trendBuckets.map((dateKey) => trendMap.get(dateKey) ?? 0);
+  const aiContext = `Bộ lọc: ${statusLabel}${loaded ? ` · ${formatCount(total)} đánh giá` : ""}`;
+  const aiContextNote =
+    "Tín hiệu AI tổng hợp theo cửa sổ 30 ngày gần nhất; bộ lọc/trang hiện tại chỉ là ngữ cảnh cho câu hỏi.";
+  const aiPrompts = [
+    "Khách hàng đang hài lòng và thất vọng điều gì nhất?",
+    "Khía cạnh nào được nhắc nhiều nhưng có nhiều phản hồi tiêu cực?",
+    "Điểm mạnh nào nên đưa vào nội dung bán hàng?",
+    "Mẫu xe nào có rủi ro trải nghiệm cần xử lý trước?",
+    "Tâm lý khách hàng thay đổi thế nào theo mức sao?",
+    "Đánh giá chưa được phản hồi nên ưu tiên thế nào?",
+  ];
+
   return (
     <div className="space-y-6">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <Typography.Title level={2} style={{ margin: 0 }}>
+            Đánh giá &amp; tâm lý khách hàng
+          </Typography.Title>
+          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+            Phân tích cảm xúc, khía cạnh nổi bật và kiểm duyệt đánh giá đã xuất bản.
+          </Typography.Text>
+        </div>
+      </div>
+
+      <AdminAiInsightPanel
+        role="ADMIN"
+        title="Phân tích bằng AI · Đánh giá &amp; tâm lý khách hàng"
+        context={aiContext}
+        contextNote={aiContextNote}
+        prompts={aiPrompts}
+        placeholder="Hỏi về cảm xúc khách hàng, khía cạnh nổi bật hoặc rủi ro đánh giá…"
+      />
+
+      <Card title="Tổng quan kiểm duyệt" size="small">
+        {!loaded ? (
+          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4" aria-hidden="true">
+            {Array.from({ length: 4 }, (_, index) => (
+              <KpiCard key={index} title="" value="" loading />
+            ))}
+          </div>
+        ) : error && rows.length === 0 ? (
+          <ChartError
+            title="Không tải được tổng quan kiểm duyệt"
+            message={error}
+            onRetry={() => void load(page, statusFilter)}
+          />
+        ) : (
+          <div className="space-y-5">
+            <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4" aria-label="Chỉ số kiểm duyệt trên trang hiện tại">
+              <KpiCard
+                title="Đánh giá theo bộ lọc"
+                value={formatCount(total)}
+                meta={`${statusLabel} · ${formatCount(rows.length)} đánh giá trên trang`}
+              />
+              <KpiCard
+                title="Trạng thái đang lọc"
+                value={statusLabel}
+                meta={`Trang ${formatCount(page)} · ${formatCount(total)} đánh giá`}
+              />
+              <KpiCard
+                title="Tỷ lệ phản hồi (trang hiện tại)"
+                value={replyCoverage === null ? "—" : formatPercentVi(replyCoverage, 1)}
+                meta={`${formatCount(repliedVisible)}/${formatCount(rows.length)} đánh giá đã phản hồi`}
+              />
+              <KpiCard
+                title="Chưa phản hồi (trang hiện tại)"
+                value={formatCount(rows.length - repliedVisible)}
+                meta="Chỉ tính các đánh giá đang hiển thị"
+              />
+            </section>
+            <div className="grid gap-6 lg:grid-cols-2">
+              <div role="group" aria-label="Độ phủ phản hồi trên trang hiện tại">
+                <Typography.Title level={3} style={{ marginTop: 0, marginBottom: 10 }}>
+                  Độ phủ phản hồi
+                </Typography.Title>
+                <DonutChart
+                  title="Độ phủ phản hồi trên trang hiện tại"
+                  ariaLabel="Tỷ lệ đánh giá đã phản hồi trên trang hiện tại"
+                  data={visibleReplyDonut}
+                  centerLabel="Trang này"
+                  totalFormatted={`${formatCount(rows.length)} đánh giá`}
+                  formatValue={(value) => `${formatCount(value)} đánh giá`}
+                  emptyTitle="Chưa có đánh giá trên trang này"
+                  emptyHint="API chưa trả về tổng số phản hồi toàn hệ thống; biểu đồ chỉ tính trên đánh giá của trang hiện tại."
+                />
+              </div>
+              <div role="group" aria-label="Trạng thái đánh giá trên trang hiện tại">
+                <Typography.Title level={3} style={{ marginTop: 0, marginBottom: 10 }}>
+                  Trạng thái trên trang
+                </Typography.Title>
+                <DonutChart
+                  title="Trạng thái đánh giá trên trang hiện tại"
+                  ariaLabel="Tỷ lệ đánh giá đã xuất bản và đang ẩn trên trang hiện tại"
+                  data={visibleStatusDonut}
+                  centerLabel="Trang này"
+                  totalFormatted={`${formatCount(rows.length)} đánh giá`}
+                  formatValue={(value) => `${formatCount(value)} đánh giá`}
+                  emptyTitle="Chưa có đánh giá trên trang này"
+                  emptyHint="Đánh giá của trang hiện tại sẽ được phân bổ theo trạng thái kiểm duyệt."
+                />
+              </div>
+            </div>
+            <div role="group" aria-label="Xu hướng số đánh giá theo ngày tạo trên trang hiện tại">
+              <Typography.Title level={3} style={{ marginTop: 0, marginBottom: 10 }}>
+                Xu hướng đánh giá theo ngày tạo
+              </Typography.Title>
+              <TrendLineChart
+                title="Xu hướng đánh giá theo ngày tạo (trang hiện tại)"
+                ariaLabel="Số đánh giá theo ngày tạo trong trang hiện tại"
+                buckets={trendBuckets}
+                series={[{ label: "Số đánh giá", color: CHART_COLORS.blue, values: trendCounts }]}
+                formatValue={(value) => `${formatCount(value)} đánh giá`}
+                formatAxis={(value) => formatCount(value)}
+                height={230}
+                area
+                emptyTitle="Chưa có đánh giá trong trang này"
+                emptyHint="Đánh giá của trang/bộ lọc hiện tại chưa có ngày tạo hợp lệ."
+              />
+              <Typography.Paragraph type="secondary" style={{ marginTop: 8, marginBottom: 0, fontSize: 12 }}>
+                Chỉ tính trên {formatCount(rows.length)} đánh giá đang hiển thị ở trang này; API chưa cung cấp chuỗi thời gian toàn hệ thống.
+              </Typography.Paragraph>
+            </div>
+          </div>
+        )}
+      </Card>
+
       <ReviewPsychologyCard />
       <Card
       title="Kiểm duyệt đánh giá"

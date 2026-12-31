@@ -67,6 +67,8 @@ export const RAG_MAX_PROMPT_CONTEXT_CHARS = 6_000;
 
 /** Admin assistant consulting surface. */
 export const MAX_CONSULT_QUESTION_LENGTH = 800;
+/** Optional order selector on consult endpoints: bounded, URL/id-safe only. */
+export const ORDER_ID_PATTERN = /^[A-Za-z0-9_-]{1,80}$/;
 export const ASSISTANT_CONSULT_RATE_LIMIT = clampInt(process.env.ASSISTANT_RATE_LIMIT, 1, 60, 10);
 export const ASSISTANT_HISTORY_TAKE = 20;
 

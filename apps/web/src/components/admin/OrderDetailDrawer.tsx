@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Alert, Button, Drawer } from "antd";
+import { Popconfirm } from "antd";
 import { X } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { apiErrorMessageVi } from "@/lib/api-error-vi";
@@ -9,6 +10,16 @@ import { formatVND } from "@/lib/formatters";
 import { STORAGE_KEYS } from "@/lib/storage-keys";
 import { statusLabelVi } from "@/components/admin/antd/StatusTag";
 import { StatusDotChip } from "@/components/admin/cockpit/StatusDotChip";
+import { OrderAiPanel } from "@/components/orders/OrderAiPanel";
+import { OrderDetailToolbar } from "@/components/orders/OrderDetailToolbar";
+import {
+  adminRefundReviewApiPath,
+  buildAdminRefundReviewBody,
+  canReviewOrderRefunds,
+  isRequestedRefundStatus,
+  type OrderRefundReviewAction,
+} from "@/components/orders/OrderDetailActions";
+import "../orders/order-print.css";
 import {
   adminOrderDetailApiPath,
   formatOrderDateTimeVi,
@@ -30,7 +41,11 @@ export type OrderDetailDrawerProps = {
   open: boolean;
   orderId: string | null;
   onClose: () => void;
+  /** Staff role; omitted defaults to allowed because the drawer is staff-only. */
+  role?: string | null;
 };
+
+type RefundBusyState = { refundId: string; action: OrderRefundReviewAction } | null;
 
 const LEDGER_TYPE_LABELS_VI: Record<string, string> = {
   COMMISSION_ACCRUAL: "Trích hoa hồng",
@@ -306,7 +321,7 @@ function PaymentCard({ payment }: { payment: AdminOrderDetailPayment }) {
   );
 }
 
-function RefundCard({ refund }: { refund: AdminOrderDetailRefund }) {
+function RefundCard({ refund, children }: { refund: AdminOrderDetailRefund; children?: ReactNode }) {
   return (
     <div className="rounded-lg border border-white/5 bg-[#010f1f]/50 p-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -320,6 +335,7 @@ function RefundCard({ refund }: { refund: AdminOrderDetailRefund }) {
         </div>
         <div>Lý do: {refund.reason ?? "—"}</div>
       </div>
+      {children}
     </div>
   );
 }
@@ -510,12 +526,23 @@ function TimelineList({ entries }: { entries: AdminOrderDetailTimelineEntry[] })
   );
 }
 
-function DetailBody({ detail }: { detail: AdminOrderDetail }) {
+function DetailBody({
+  detail,
+  role,
+  refundBusy,
+  onReviewRefund,
+}: {
+  detail: AdminOrderDetail;
+  role?: string | null;
+  refundBusy: RefundBusyState;
+  onReviewRefund: (refundId: string, action: OrderRefundReviewAction) => void;
+}) {
   const dealerText = detail.dealer
     ? [detail.dealer.name ?? detail.dealer.id, detail.dealer.province].filter(Boolean).join(" · ") || "—"
     : detail.dealerId ?? "—";
   return (
-    <div className="space-y-4">
+    <div className="order-print-root space-y-4">
+      <OrderDetailToolbar orderId={detail.id} variant="dark" />
       <DetailSection title="Tổng quan đơn">
         <InfoRow label="Trạng thái">
           <StatusDotChip status={detail.status} label={statusLabelVi(detail.status)} />
@@ -570,7 +597,48 @@ function DetailBody({ detail }: { detail: AdminOrderDetail }) {
       >
         <div className="space-y-3">
           {detail.refunds.map((refund) => (
-            <RefundCard key={refund.id} refund={refund} />
+            <RefundCard key={refund.id} refund={refund}>
+              {canReviewOrderRefunds(role) && isRequestedRefundStatus(refund.status) ? (
+                <div className="mt-3 flex flex-wrap gap-2 border-t border-white/10 pt-3">
+                  <Popconfirm
+                    title="Duyệt yêu cầu hoàn tiền này?"
+                    description={`Hoàn ${formatVND(refund.amountVnd)} cho khách hàng.`}
+                    okText="Duyệt hoàn tiền"
+                    cancelText="Hủy"
+                    disabled={refundBusy !== null}
+                    onConfirm={() => onReviewRefund(refund.id, "approve")}
+                  >
+                    <Button
+                      type="primary"
+                      size="small"
+                      loading={refundBusy?.refundId === refund.id && refundBusy.action === "approve"}
+                      disabled={refundBusy !== null}
+                      className="min-h-11 focus-visible:ring-2 focus-visible:ring-[#3b9dff]"
+                    >
+                      Duyệt hoàn tiền
+                    </Button>
+                  </Popconfirm>
+                  <Popconfirm
+                    title="Từ chối yêu cầu hoàn tiền này?"
+                    description="Khoản thanh toán được giữ nguyên và khách hàng sẽ được thông báo."
+                    okText="Từ chối"
+                    cancelText="Hủy"
+                    disabled={refundBusy !== null}
+                    onConfirm={() => onReviewRefund(refund.id, "reject")}
+                  >
+                    <Button
+                      danger
+                      size="small"
+                      loading={refundBusy?.refundId === refund.id && refundBusy.action === "reject"}
+                      disabled={refundBusy !== null}
+                      className="min-h-11 focus-visible:ring-2 focus-visible:ring-[#3b9dff]"
+                    >
+                      Từ chối
+                    </Button>
+                  </Popconfirm>
+                </div>
+              ) : null}
+            </RefundCard>
           ))}
         </div>
       </DetailSection>
@@ -638,11 +706,15 @@ function DetailBody({ detail }: { detail: AdminOrderDetail }) {
   );
 }
 
-export function OrderDetailDrawer({ open, orderId, onClose }: OrderDetailDrawerProps) {
+export function OrderDetailDrawer({ open, orderId, onClose, role }: OrderDetailDrawerProps) {
   const [detail, setDetail] = useState<AdminOrderDetail | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [authToken, setAuthToken] = useState<string | null>(null);
+  const [refundBusy, setRefundBusy] = useState<RefundBusyState>(null);
+  const [actionError, setActionError] = useState("");
   const requestSeqRef = useRef(0);
+  const refundBusyRef = useRef(false);
 
   const load = useCallback(async () => {
     if (!orderId) return;
@@ -650,6 +722,7 @@ export function OrderDetailDrawer({ open, orderId, onClose }: OrderDetailDrawerP
     setLoading(true);
     setError("");
     const token = localStorage.getItem(STORAGE_KEYS.token);
+    setAuthToken(token);
     if (!token) {
       if (seq === requestSeqRef.current) {
         setDetail(null);
@@ -671,14 +744,48 @@ export function OrderDetailDrawer({ open, orderId, onClose }: OrderDetailDrawerP
     }
   }, [orderId]);
 
+  const reviewRefund = useCallback(
+    async (refundId: string, action: OrderRefundReviewAction) => {
+      if (refundBusyRef.current) return;
+      const token = localStorage.getItem(STORAGE_KEYS.token);
+      if (!token) {
+        setActionError("Vui lòng đăng nhập với tài khoản quản trị để xử lý hoàn tiền.");
+        return;
+      }
+      refundBusyRef.current = true;
+      setRefundBusy({ refundId, action });
+      setActionError("");
+      try {
+        await apiFetch(adminRefundReviewApiPath(refundId, action), {
+          method: "POST",
+          token,
+          body: JSON.stringify(buildAdminRefundReviewBody()),
+        });
+        await load();
+      } catch (err) {
+        setActionError(apiErrorMessageVi(err));
+      } finally {
+        refundBusyRef.current = false;
+        setRefundBusy(null);
+      }
+    },
+    [load],
+  );
+
   useEffect(() => {
     if (!open || !orderId) {
       requestSeqRef.current += 1;
       setLoading(false);
       setError("");
+      setRefundBusy(null);
+      setActionError("");
+      refundBusyRef.current = false;
       return;
     }
     setDetail(null);
+    setRefundBusy(null);
+    setActionError("");
+    refundBusyRef.current = false;
     void load();
   }, [open, orderId, load]);
 
@@ -767,7 +874,30 @@ export function OrderDetailDrawer({ open, orderId, onClose }: OrderDetailDrawerP
           }
         />
       ) : detail ? (
-        <DetailBody detail={detail} />
+        <div className="space-y-4">
+          {actionError ? (
+            <Alert
+              role="alert"
+              type="error"
+              showIcon
+              title="Không thực hiện được thao tác hoàn tiền"
+              description={actionError}
+            />
+          ) : null}
+          <DetailBody
+            detail={detail}
+            role={role}
+            refundBusy={refundBusy}
+            onReviewRefund={(refundId, action) => void reviewRefund(refundId, action)}
+          />
+          <OrderAiPanel
+            surface="admin"
+            orderId={detail.id}
+            token={authToken}
+            role={role}
+            variant="dark"
+          />
+        </div>
       ) : (
         <Alert type="warning" showIcon title="Chưa có dữ liệu chi tiết đơn hàng." />
       )}

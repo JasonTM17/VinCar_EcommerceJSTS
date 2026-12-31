@@ -15,12 +15,16 @@ export class RoleConsultController {
   @Post('buyer')
   @Throttle({ default: { limit: ASSISTANT_CONSULT_RATE_LIMIT, ttl: 60_000 } })
   buyer(@CurrentUser() user: AuthUser, @Body() dto: ConsultQuestionDto) {
-    return this.consult.buyer(user.sub, dto.question);
+    return dto.orderId === undefined
+      ? this.consult.buyer(user.sub, dto.question)
+      : this.consult.buyer(user.sub, dto.question, dto.orderId);
   }
 
   @Post('seller')
   @Throttle({ default: { limit: ASSISTANT_CONSULT_RATE_LIMIT, ttl: 60_000 } })
   seller(@CurrentUser() user: AuthUser, @Body() dto: ConsultQuestionDto, @Query('dealerId') dealerId?: string) {
-    return this.consult.seller(user, dto.question, dealerId);
+    return dto.orderId === undefined
+      ? this.consult.seller(user, dto.question, dealerId)
+      : this.consult.seller(user, dto.question, dealerId, dto.orderId);
   }
 }

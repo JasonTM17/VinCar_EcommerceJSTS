@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { AuditService } from '../audit/audit.service';
 import { stripControlCharacters } from '../chat/chat-nlu';
@@ -19,6 +19,8 @@ import type { RankedChunk } from './rag-rank';
 import { chatbotUsageAggregate } from './chatbot-usage';
 import { windowedMarketingTotals } from '../marketing/windowed-marketing';
 import { buildRevenueOpportunities, type ModelSignal, type RevenueOpportunity } from './revenue-opportunities';
+import { loadConsultOrderFacts, normalizeOrderId, type ConsultOrderFacts } from './rag-order-facts';
+import { consultOrderText } from './role-consult.copy';
 
 /** Demand rows aggregated by model inside Postgres from the quote snapshot,
  * the same JSONB-extraction contract analytics.series() uses. */
@@ -44,6 +46,9 @@ const ASSISTANT_SYSTEM_PROMPT = [
   'Chỉ ghi tham chiếu [n] khi thực sự dùng kiến thức nội bộ đó; nếu chỉ dùng số liệu thì không cần ghi [n].',
 ].join(' ');
 
+const ASSISTANT_ORDER_INSTRUCTION =
+  'Khi có ĐƠN HÀNG ĐƯỢC CHỌN (JSON), hãy giải thích rõ đơn đó: mã đơn, trạng thái, số tiền/giảm giá/cọc, thanh toán và sự kiện, hoàn cọc kèm lý do, giữ xe/VIN, coupon/referral/trade-in, showroom, kiểm toán/dòng thời gian và bước xử lý tiếp theo; chỉ dùng đúng dữ liệu đơn đó, không bịa thêm và không nêu thông tin cá nhân không có trong JSON.';
+
 /**
  * Deep consulting for admins: retrieval over the knowledge base plus a live,
  * bounded, PII-free business snapshot, answered by the LLM with an offline
@@ -61,7 +66,7 @@ export class AssistantService {
     private readonly llm: RagLlmClient,
   ) {}
 
-  async consult(actorId: string, rawQuestion: string) {
+  async consult(actorId: string, rawQuestion: string, rawOrderId?: string) {
     // Fail closed: an unreadable flag means "off", never a 500 on the surface.
     const enabled = await this.flags
       .isEnabled(RAG_ASSISTANT_FLAG, process.env.RAG_ADMIN_ASSISTANT_ENABLED === 'true')
@@ -70,10 +75,15 @@ export class AssistantService {
 
     const question = stripControlCharacters(rawQuestion).replace(/\s+/g, ' ').trim().slice(0, MAX_CONSULT_QUESTION_LENGTH);
     if (question.length === 0) throw new BadRequestException('Vui lòng nhập câu hỏi.');
+    const orderId = normalizeOrderId(rawOrderId);
+    const selectedOrder = orderId
+      ? await loadConsultOrderFacts(this.prisma, { orderId, includeInternal: true })
+      : null;
+    if (orderId && !selectedOrder) throw new NotFoundException('Order not found');
 
     const [knowledge, snapshot] = await Promise.all([this.retrieveKnowledge(question), this.buildSnapshot()]);
     const { context, used, citations: promptCitations, order } = buildKnowledgeContext(knowledge);
-    const generation = await this.generate(question, snapshot, context, used, promptCitations, order);
+    const generation = await this.generate(question, snapshot, context, used, promptCitations, order, selectedOrder);
 
     const consult = await this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
       const row = await tx.assistantConsult.create({
@@ -91,7 +101,12 @@ export class AssistantService {
         action: 'ASSISTANT_CONSULT',
         resource: 'AssistantConsult',
         resourceId: row.id,
-        meta: { mode: generation.mode, citations: generation.citations.length, questionLength: question.length },
+        meta: {
+          mode: generation.mode,
+          citations: generation.citations.length,
+          questionLength: question.length,
+          ...(selectedOrder ? { orderId: selectedOrder.orderId } : {}),
+        },
       });
       return row;
     });
@@ -103,7 +118,8 @@ export class AssistantService {
       answer: generation.content,
       mode: generation.mode,
       citations: generation.citations,
-      snapshot,
+      snapshot: selectedOrder ? { ...snapshot, orderId: selectedOrder.orderId, order: selectedOrder } : snapshot,
+      ...(selectedOrder ? { orderId: selectedOrder.orderId, order: selectedOrder } : {}),
     };
   }
 
@@ -592,14 +608,20 @@ export class AssistantService {
     knowledge: readonly RankedChunk[],
     promptCitations: readonly RagCitation[],
     order: ReadonlyMap<string, number>,
+    selectedOrder?: ConsultOrderFacts | null,
   ) {
-    const userPrompt = [
+    const promptParts = [
       `SỐ LIỆU ${ASSISTANT_SNAPSHOT_DAYS} NGÀY GẦN NHẤT (JSON): ${JSON.stringify(snapshot)}`,
+      ...(selectedOrder ? [`ĐƠN HÀNG ĐƯỢC CHỌN (JSON): ${JSON.stringify(selectedOrder)}`] : []),
       knowledge.length > 0 ? `KIẾN THỨC NỘI BỘ:\n${context}` : 'KIẾN THỨC NỘI BỘ: (không có mục nào khớp)',
       `CÂU HỎI: ${question}`,
-    ].join('\n\n');
+    ];
+    const userPrompt = promptParts.join('\n\n');
+    const systemPrompt = selectedOrder
+      ? `${ASSISTANT_SYSTEM_PROMPT} ${ASSISTANT_ORDER_INSTRUCTION}`
+      : ASSISTANT_SYSTEM_PROMPT;
     try {
-      const raw = await this.llm.complete(ASSISTANT_SYSTEM_PROMPT, userPrompt);
+      const raw = await this.llm.complete(systemPrompt, userPrompt);
       const content = stripControlCharacters(raw).trim().slice(0, MAX_CONSULT_ANSWER_CHARS);
       if (content.length > 0) {
         const aligned = alignLlmCitations(content, promptCitations);
@@ -611,7 +633,7 @@ export class AssistantService {
       // Fall through to the deterministic snapshot summary below.
     }
     return {
-      content: extractiveConsult(snapshot, knowledge, order),
+      content: extractiveConsult(snapshot, knowledge, order, selectedOrder),
       citations: [...promptCitations],
       mode: 'extractive' as const,
     };
@@ -751,9 +773,14 @@ function extractiveConsult(
   snapshot: Awaited<ReturnType<AssistantService['buildSnapshot']>>,
   knowledge: readonly RankedChunk[],
   order: ReadonlyMap<string, number>,
+  selectedOrder?: ConsultOrderFacts | null,
 ): string {
   const vnd = formatVndText;
   const lines: string[] = [];
+  if (selectedOrder) {
+    lines.push('Đơn hàng được chọn:');
+    lines.push(consultOrderText(selectedOrder, 'admin'));
+  }
   // Lead with money: an operator reads the first three lines and acts. The
   // opportunities are computed deterministically, so this answer is the same
   // with or without an LLM provider.

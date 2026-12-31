@@ -32,7 +32,9 @@ export class AdminAssistantController {
   @Throttle({ default: { limit: ASSISTANT_CONSULT_RATE_LIMIT, ttl: 60_000 } })
   consult(@CurrentUser() user: { sub: string; role: string }, @Body() dto: ConsultQuestionDto) {
     this.requireAdmin(user);
-    return this.assistant.consult(user.sub, dto.question);
+    return dto.orderId === undefined
+      ? this.assistant.consult(user.sub, dto.question)
+      : this.assistant.consult(user.sub, dto.question, dto.orderId);
   }
 
   @Get('consults')

@@ -9,7 +9,19 @@ import { apiErrorMessageVi } from "@/lib/api-error-vi";
 import { STORAGE_KEYS } from "@/lib/storage-keys";
 import { CsvDownloadButton } from "@/components/finance/CsvDownloadButton";
 import { TableEmpty } from "@/components/admin/antd/TableEmpty";
-import { CockpitKpiCard as KpiCard } from "@/components/admin/cockpit/CockpitKpiCard";
+import { AdminAiInsightPanel } from "@/components/admin/AdminAiInsightPanel";
+import {
+  DonutChart,
+  GroupedBarChart,
+  KpiCard,
+  RankingBar,
+  TrendLineChart,
+} from "@/components/admin/AdminStatCharts";
+import {
+  CHART_COLORS,
+  formatCompactNumber,
+  toChartNumber,
+} from "@/components/admin/AdminStatChartCore";
 import { StatusDotChip } from "@/components/admin/cockpit/StatusDotChip";
 import { formatCount, formatVnd, shortDateTimeVi } from "@/lib/admin-finance-insights";
 import { toBigIntOrZero } from "@/lib/formatters";
@@ -188,6 +200,23 @@ function sumVnd(values: string[]): string {
     .toString();
 }
 
+function vndBigInt(value: string): bigint {
+  return /^-?\d+$/.test(value) ? BigInt(value) : 0n;
+}
+
+function compareVndDesc(a: string, b: string): number {
+  const left = vndBigInt(a);
+  const right = vndBigInt(b);
+  return left === right ? 0 : left > right ? -1 : 1;
+}
+
+function maxVndBig(...values: string[]): bigint {
+  return values.reduce((max, value) => {
+    const current = vndBigInt(value);
+    return current > max ? current : max;
+  }, 0n);
+}
+
 function PillChip({ label, color }: { label: string; color: string }) {
   return (
     <span
@@ -208,58 +237,6 @@ function ProgressBar({ value, color, label }: { value: number; color: string; la
         <div className="h-full rounded-full" style={{ width: `${width}%`, backgroundColor: color }} />
       </div>
       <span className="w-20 shrink-0 text-right text-[11px] tabular-nums text-[#8a919e]">{label}</span>
-    </div>
-  );
-}
-
-function DailyBars({ series }: { series: PacingDailyPoint[] }) {
-  const max = series.reduce((current, point) => {
-    const spend = toBigIntOrZero(point.spendVnd);
-    const attributed = toBigIntOrZero(point.attributedValueVnd);
-    const dayMax = spend > attributed ? spend : attributed;
-    return dayMax > current ? dayMax : current;
-  }, 0n);
-  const heightOf = (value: string) => (max > 0n ? Number((toBigIntOrZero(value) * 100n) / max) : 0);
-
-  return (
-    <div
-      className="flex items-end gap-1.5 overflow-x-auto border-b border-white/10 pb-2"
-      role="img"
-      aria-label="Biểu đồ cột chi tiêu và giá trị chuyển đổi theo ngày"
-    >
-      {series.map((point) => {
-        const spendPct = heightOf(point.spendVnd);
-        const attributedPct = heightOf(point.attributedValueVnd);
-        return (
-          <div
-            key={point.date}
-            className="flex min-w-[36px] flex-1 flex-col items-center gap-1"
-            title={`${point.date} · Chi ${formatVnd(point.spendVnd)} · Giá trị ${formatVnd(point.attributedValueVnd)} · ${formatCount(point.conversions)} chuyển đổi`}
-          >
-            <div className="flex h-20 w-full items-end justify-center gap-0.5">
-              <div
-                className="w-2.5 rounded-t-sm"
-                style={{
-                  height: `${Math.max(2, spendPct)}%`,
-                  backgroundColor: "#3b9dff",
-                  opacity: spendPct > 0 ? 1 : 0.15,
-                }}
-              />
-              <div
-                className="w-2.5 rounded-t-sm"
-                style={{
-                  height: `${Math.max(2, attributedPct)}%`,
-                  backgroundColor: "#34d399",
-                  opacity: attributedPct > 0 ? 1 : 0.15,
-                }}
-              />
-            </div>
-            <span className="text-[10px] tabular-nums text-[#8a919e]">
-              {point.date.slice(8, 10)}/{point.date.slice(5, 7)}
-            </span>
-          </div>
-        );
-      })}
     </div>
   );
 }
@@ -571,6 +548,148 @@ export default function AdminMarketingPacingPage() {
       ].filter((part): part is string => Boolean(part))
     : [];
 
+  const campaignChartRows = [...campaigns]
+    .sort((a, b) => {
+      const left = maxVndBig(a.budgetVnd, a.spendVnd);
+      const right = maxVndBig(b.budgetVnd, b.spendVnd);
+      return left === right ? 0 : left > right ? -1 : 1;
+    })
+    .slice(0, 8);
+  const campaignChartBuckets = campaignChartRows.map((row) => row.code);
+  const campaignChartSeries = [
+    {
+      label: "Ngân sách",
+      color: CHART_COLORS.blue,
+      values: campaignChartRows.map((row) => toChartNumber(row.budgetVnd)),
+    },
+    {
+      label: "Đã chi",
+      color: CHART_COLORS.cyan,
+      values: campaignChartRows.map((row) => toChartNumber(row.spendVnd)),
+    },
+    {
+      label: "Dự báo cuối kỳ",
+      color: CHART_COLORS.purple,
+      values: campaignChartRows.map((row) => toChartNumber(row.projectedSpendVnd)),
+    },
+  ];
+  const spendProgressItems = [...campaigns]
+    .filter((row) => row.budgeted)
+    .sort((a, b) => b.spendProgressBps - a.spendProgressBps)
+    .slice(0, 10)
+    .map((row) => {
+      const style = PACING_STATUS_STYLE[row.pacingStatus] ?? { label: row.pacingStatus, color: CHART_COLORS.blue };
+      return {
+        label: `${row.name} (${row.code})`,
+        value: row.spendProgressBps,
+        formatted: `${percentLabel(row.spendProgressBps)} ngân sách`,
+        color: style.color,
+        secondary: `Đã chi ${formatVnd(row.spendVnd)} / ${formatVnd(row.budgetVnd)} · còn ${formatVnd(
+          row.remainingBudgetVnd,
+        )} · ${style.label}`,
+      };
+    });
+  const projectedOverrunItems = [...campaigns]
+    .filter((row) => hasPositiveVnd(row.projectedOverrunVnd))
+    .sort((a, b) => compareVndDesc(a.projectedOverrunVnd, b.projectedOverrunVnd))
+    .slice(0, 10)
+    .map((row) => ({
+      label: `${row.name} (${row.code})`,
+      value: toChartNumber(row.projectedOverrunVnd),
+      formatted: formatVnd(row.projectedOverrunVnd),
+      color:
+        row.pacingStatus === "OVER_BUDGET" ? CHART_COLORS.rose : PACING_STATUS_STYLE[row.pacingStatus]?.color ?? CHART_COLORS.amber,
+      secondary: `Dự kiến chi ${formatVnd(row.projectedSpendVnd)} · ngân sách ${formatVnd(row.budgetVnd)}`,
+    }));
+  const pacingStatusDonut = (
+    [
+      "OVER_BUDGET",
+      "OVER_PACING",
+      "UNDER_PACING",
+      "ON_TRACK",
+      "NO_SPEND",
+      "SCHEDULED",
+      "ENDED",
+    ] as PacingStatus[]
+  )
+    .map((status) => {
+      const style = PACING_STATUS_STYLE[status] ?? { label: status, color: CHART_COLORS.slate };
+      const count = summary?.pacingCounts?.[status] ?? 0;
+      return {
+        label: style.label,
+        value: count,
+        formatted: `${formatCount(count)} chiến dịch`,
+        color: style.color,
+      };
+    })
+    .filter((entry) => entry.value > 0);
+  const roasCampaigns = campaigns.filter(
+    (row): row is PacingCampaign & { roas: number } => typeof row.roas === "number" && Number.isFinite(row.roas),
+  );
+  const roasRankingItems = [...roasCampaigns]
+    .sort((a, b) => b.roas - a.roas)
+    .slice(0, 10)
+    .map((row) => ({
+      label: `${row.name} (${row.code})`,
+      value: row.roas,
+      formatted: `${row.roas.toFixed(2)}x`,
+      color: row.roas < 1 ? CHART_COLORS.rose : CHART_COLORS.green,
+      secondary: `Chi ${formatVnd(row.spendVnd)} · giá trị ${formatVnd(
+        row.attributedValueVnd,
+      )} · dự báo ${row.projectedRoas === null ? "—" : row.projectedRoas.toFixed(2)}x`,
+    }));
+  const dailyBuckets = dailySeries.map((point) => point.date);
+  const dailySpendValues = dailySeries.map((point) => toChartNumber(point.spendVnd));
+  const dailyAttributedValues = dailySeries.map((point) => toChartNumber(point.attributedValueVnd));
+  const dailyConversionValues = dailySeries.map((point) => Number(point.conversions ?? 0));
+  const dailySpendSeries = [
+    {
+      label: "Chi tiêu",
+      color: CHART_COLORS.blue,
+      values: dailySpendValues,
+    },
+    {
+      label: "Giá trị chuyển đổi",
+      color: CHART_COLORS.green,
+      values: dailyAttributedValues,
+    },
+  ];
+  const pacingAlertDonut = [
+    { key: "CRITICAL" as AlertSeverity, label: SEVERITY_STYLE.CRITICAL.label, color: SEVERITY_STYLE.CRITICAL.color },
+    { key: "WARNING" as AlertSeverity, label: SEVERITY_STYLE.WARNING.label, color: SEVERITY_STYLE.WARNING.color },
+    { key: "INFO" as AlertSeverity, label: SEVERITY_STYLE.INFO.label, color: SEVERITY_STYLE.INFO.color },
+  ]
+    .map((meta) => ({
+      label: meta.label,
+      color: meta.color,
+      value: alerts.filter((alert) => alert.severity === meta.key).length,
+    }))
+    .filter((entry) => entry.value > 0);
+  const suggestionTotal = sumVnd(suggestions.map((row) => row.amountVnd));
+  const suggestionItems = [...suggestions]
+    .sort((a, b) => compareVndDesc(a.amountVnd, b.amountVnd))
+    .slice(0, 10)
+    .map((row) => ({
+    label: `${row.fromCode} → ${row.toCode}`,
+    value: toChartNumber(row.amountVnd),
+    formatted: formatVnd(row.amountVnd),
+    color: CHART_COLORS.green,
+    secondary: `${row.fromName} → ${row.toName} · ROAS đích ${row.targetRoas.toFixed(2)} · lệch nguồn ${signedBps(
+      row.sourceGapBps,
+    )}`,
+  }));
+  const aiContext = `Mốc đánh giá: ${report ? shortDateTimeVi(report.asOf) : "hiện tại"}`;
+  const aiContextNote =
+    "Tín hiệu AI tổng hợp theo cửa sổ 30 ngày gần nhất; mốc đánh giá đang chọn chỉ là ngữ cảnh cho câu hỏi.";
+  const aiPrompts = [
+    "Chiến dịch nào đang vượt nhịp hoặc vượt ngân sách cần xử lý?",
+    "Đề xuất điều chuyển ngân sách nào nên thực hiện trước?",
+    "Vì sao blended ROAS thay đổi và nên cắt chi ở đâu?",
+    "Chiến dịch nào chi chậm nên tăng hoặc dừng?",
+    "Dự báo vượt ngân sách cuối kỳ đến từ chiến dịch nào?",
+    "Cảnh báo nhịp ngân sách nào nghiêm trọng nhất?",
+  ];
+
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
@@ -624,7 +743,33 @@ export default function AdminMarketingPacingPage() {
         </Typography.Paragraph>
       </Card>
 
-      {error ? <Alert type="error" showIcon title={error} closable onClose={() => setError("")} /> : null}
+      {error ? (
+        <Alert
+          type="error"
+          showIcon
+          title={error}
+          closable
+          onClose={() => setError("")}
+          action={
+            <Button
+              size="small"
+              className="min-h-11 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC]"
+              onClick={() => void fetchReport(appliedAt)}
+            >
+              Thử lại
+            </Button>
+          }
+        />
+      ) : null}
+
+      <AdminAiInsightPanel
+        role="ADMIN"
+        title="Phân tích bằng AI · Nhịp ngân sách tiếp thị"
+        context={aiContext}
+        contextNote={aiContextNote}
+        prompts={aiPrompts}
+        placeholder="Hỏi về nhịp ngân sách, ROAS, dự báo vượt ngân sách hoặc điều chuyển…"
+      />
 
       {report?.truncated ? (
         <Alert
@@ -652,23 +797,39 @@ export default function AdminMarketingPacingPage() {
                 Không có cảnh báo nhịp ngân sách.
               </Typography.Text>
             ) : (
-              <ul className="m-0 list-none space-y-2 p-0">
-                {alerts.map((alert, index) => {
-                  const severity = SEVERITY_STYLE[alert.severity] ?? { label: alert.severity, color: "#c0c7d4" };
-                  return (
-                    <li
-                      key={`${alert.campaignId}-${alert.code}-${index}`}
-                      className="flex flex-wrap items-start gap-2 rounded-lg border border-white/10 p-2.5"
-                    >
-                      <PillChip label={severity.label} color={severity.color} />
-                      <span className="rounded bg-white/5 px-1.5 py-0.5 font-mono text-[11px] text-[#c0c7d4]">
-                        {alert.campaignCode}
-                      </span>
-                      <span className="min-w-[220px] flex-1 text-xs leading-5 text-[#e2e8f0]">{alert.message}</span>
-                    </li>
-                  );
-                })}
-              </ul>
+              <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_260px]">
+                <ul className="m-0 list-none space-y-2 p-0">
+                  {alerts.map((alert, index) => {
+                    const severity = SEVERITY_STYLE[alert.severity] ?? { label: alert.severity, color: "#c0c7d4" };
+                    return (
+                      <li
+                        key={`${alert.campaignId}-${alert.code}-${index}`}
+                        className="flex flex-wrap items-start gap-2 rounded-lg border border-white/10 p-2.5"
+                      >
+                        <PillChip label={severity.label} color={severity.color} />
+                        <span className="rounded bg-white/5 px-1.5 py-0.5 font-mono text-[11px] text-[#c0c7d4]">
+                          {alert.campaignCode}
+                        </span>
+                        <span className="min-w-[220px] flex-1 text-xs leading-5 text-[#e2e8f0]">{alert.message}</span>
+                      </li>
+                    );
+                  })}
+                </ul>
+                <div role="group" aria-label="Phân bố cảnh báo nhịp ngân sách theo mức độ">
+                  <Typography.Title level={3} style={{ marginTop: 0, marginBottom: 8 }}>
+                    Mức độ cảnh báo
+                  </Typography.Title>
+                  <DonutChart
+                    title="Phân bố cảnh báo nhịp ngân sách theo mức độ"
+                    ariaLabel="Số cảnh báo nhịp ngân sách theo mức độ nghiêm trọng"
+                    data={pacingAlertDonut}
+                    centerLabel="Cảnh báo"
+                    formatValue={(value) => `${formatCount(value)} cảnh báo`}
+                    emptyTitle="Không có cảnh báo"
+                    emptyHint="Không có cảnh báo nhịp ngân sách tại mốc đánh giá."
+                  />
+                </div>
+              </div>
             )}
           </Card>
 
@@ -677,19 +838,18 @@ export default function AdminMarketingPacingPage() {
               title="Tổng ngân sách"
               value={formatVnd(summary.totalBudgetVnd)}
               meta={`${formatCount(summary.totalCampaigns)} chiến dịch`}
-              sparkline="none"
             />
             <KpiCard
               title="Đã chi"
               value={formatVnd(summary.totalSpendVnd)}
               meta={`${spentShareText} · còn ${formatVnd(summary.totalRemainingBudgetVnd)}`}
-              sparkline="none"
+              sparklineValues={dailySpendValues}
+              sparkColor={CHART_COLORS.blue}
             />
             <KpiCard
               title="Dự báo chi cuối kỳ"
               value={formatVnd(summary.totalProjectedSpendVnd)}
               meta={`Giá trị chuyển đổi ${formatVnd(summary.totalAttributedValueVnd)}`}
-              sparkline="none"
             />
             <KpiCard
               title="Dự báo vượt ngân sách"
@@ -699,7 +859,6 @@ export default function AdminMarketingPacingPage() {
                   ? "Trong kế hoạch ngân sách"
                   : "Cần điều chỉnh ngân sách hoặc nhịp chi"
               }
-              sparkline="none"
             />
             <KpiCard
               title="Blended ROAS"
@@ -709,15 +868,94 @@ export default function AdminMarketingPacingPage() {
                   ? "Chưa có chi tiêu"
                   : `Trên ${formatVnd(summary.totalSpendVnd)} đã chi`
               }
-              sparkline="none"
             />
             <KpiCard
               title="Chiến dịch lệch nhịp"
               value={formatCount(offTrackCount)}
               meta={`${formatCount(summary.alertCount)} cảnh báo · ${formatCount(summary.activeRunningCount)} đang chạy`}
-              sparkline="none"
             />
           </section>
+
+          <Card title="Ngân sách vs chi tiêu theo chiến dịch" size="small">
+            <div className="grid gap-6 lg:grid-cols-2">
+              <div role="group" aria-label="Biểu đồ ngân sách, chi tiêu và dự báo cuối kỳ">
+                <Typography.Title level={3} style={{ marginTop: 0, marginBottom: 10 }}>
+                  Ngân sách, đã chi và dự báo
+                </Typography.Title>
+                <GroupedBarChart
+                  title="Ngân sách, chi tiêu và dự báo cuối kỳ"
+                  ariaLabel="So sánh ngân sách, chi tiêu thực tế và dự báo cuối kỳ của các chiến dịch lớn"
+                  buckets={campaignChartBuckets}
+                  series={campaignChartSeries}
+                  formatValue={formatVnd}
+                  formatAxis={formatCompactNumber}
+                  height={260}
+                  emptyTitle="Chưa có chiến dịch để so sánh ngân sách"
+                  emptyHint="Chiến dịch có ngân sách hoặc chi tiêu sẽ hiển thị tại đây."
+                />
+              </div>
+              <div role="group" aria-label="Tiến độ chi ngân sách theo chiến dịch">
+                <Typography.Title level={3} style={{ marginTop: 0, marginBottom: 10 }}>
+                  Tiến độ chi ngân sách
+                </Typography.Title>
+                <RankingBar
+                  title="Tiến độ chi ngân sách theo chiến dịch"
+                  ariaLabel="Xếp hạng chiến dịch theo tỷ lệ ngân sách đã chi"
+                  items={spendProgressItems}
+                  formatValue={(value) => `${percentLabel(value)} ngân sách`}
+                  maxItems={10}
+                  emptyTitle="Chưa có chiến dịch có ngân sách"
+                  emptyHint="Chiến dịch có ngân sách sẽ hiển thị tiến độ chi tại đây."
+                />
+              </div>
+            </div>
+          </Card>
+
+          <Card title="Trạng thái nhịp &amp; dự báo vượt ngân sách" size="small">
+            <div className="grid gap-6 lg:grid-cols-2">
+              <div role="group" aria-label="Cơ cấu trạng thái nhịp ngân sách">
+                <Typography.Title level={3} style={{ marginTop: 0, marginBottom: 10 }}>
+                  Trạng thái nhịp ngân sách
+                </Typography.Title>
+                <DonutChart
+                  title="Cơ cấu trạng thái nhịp ngân sách"
+                  ariaLabel="Tỷ trọng chiến dịch theo trạng thái nhịp ngân sách"
+                  data={pacingStatusDonut}
+                  centerLabel="Chiến dịch"
+                  totalFormatted={`${formatCount(summary.totalCampaigns)} chiến dịch`}
+                  formatValue={(value) => `${formatCount(value)} chiến dịch`}
+                  emptyTitle="Chưa có chiến dịch để phân loại nhịp"
+                  emptyHint="Chiến dịch tại mốc đánh giá sẽ được xếp loại theo nhịp ngân sách."
+                />
+              </div>
+              <div role="group" aria-label="Dự báo vượt ngân sách theo chiến dịch">
+                <Typography.Title level={3} style={{ marginTop: 0, marginBottom: 10 }}>
+                  Dự báo vượt ngân sách
+                </Typography.Title>
+                <RankingBar
+                  title="Dự báo vượt ngân sách theo chiến dịch"
+                  ariaLabel="Xếp hạng chiến dịch theo số tiền dự kiến vượt ngân sách"
+                  items={projectedOverrunItems}
+                  formatValue={formatVnd}
+                  maxItems={10}
+                  emptyTitle="Không có chiến dịch dự kiến vượt ngân sách"
+                  emptyHint="Tất cả chiến dịch có ngân sách đều được dự báo nằm trong ngân sách tại mốc này."
+                />
+              </div>
+            </div>
+          </Card>
+
+          <Card title="Xếp hạng ROAS theo chiến dịch" size="small">
+            <RankingBar
+              title="Xếp hạng ROAS theo chiến dịch"
+              ariaLabel="Xếp hạng chiến dịch theo ROAS thực tế"
+              items={roasRankingItems}
+              formatValue={(value) => `${value.toFixed(2)}x`}
+              maxItems={10}
+              emptyTitle="Chưa có ROAS để xếp hạng"
+              emptyHint="Chiến dịch có chi tiêu và giá trị chuyển đổi sẽ xuất hiện tại đây."
+            />
+          </Card>
 
           <Card
             title="Chiến dịch theo nhịp ngân sách"
@@ -748,6 +986,22 @@ export default function AdminMarketingPacingPage() {
           </Card>
 
           <Card title="Đề xuất điều chuyển ngân sách" size="small">
+            <div role="group" aria-label="Trực quan đề xuất điều chuyển ngân sách" className="mb-5">
+              <Typography.Title level={3} style={{ marginTop: 0, marginBottom: 10 }}>
+                Trực quan điều chuyển
+              </Typography.Title>
+              <RankingBar
+                title="Đề xuất điều chuyển ngân sách"
+                ariaLabel="Xếp hạng đề xuất điều chuyển ngân sách theo số tiền"
+                items={suggestionItems}
+                formatValue={formatVnd}
+                maxItems={10}
+                showShare
+                shareTotal={toChartNumber(suggestionTotal)}
+                emptyTitle="Không có đề xuất điều chuyển"
+                emptyHint="Cần ít nhất một chiến dịch chi chậm/chưa chi và một chiến dịch đúng nhịp còn dư địa ngân sách."
+              />
+            </div>
             <Table<PacingSuggestion>
               size="small"
               rowKey="fromCampaignId"
@@ -776,17 +1030,47 @@ export default function AdminMarketingPacingPage() {
               </Typography.Text>
             }
           >
-            <div className="mb-3 flex flex-wrap items-center gap-4 text-[11px] text-[#8a919e]">
-              <span className="inline-flex items-center gap-1.5">
-                <span aria-hidden className="h-2 w-2 rounded-sm bg-[#3b9dff]" />
-                Chi tiêu
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <span aria-hidden className="h-2 w-2 rounded-sm bg-[#34d399]" />
-                Giá trị chuyển đổi
-              </span>
+            <div className="grid gap-6 lg:grid-cols-2">
+              <div role="group" aria-label="Biểu đồ chi tiêu và giá trị chuyển đổi theo ngày">
+                <Typography.Title level={3} style={{ marginTop: 0, marginBottom: 10 }}>
+                  Chi tiêu và giá trị chuyển đổi
+                </Typography.Title>
+                <GroupedBarChart
+                  title="Chi tiêu và giá trị chuyển đổi theo ngày"
+                  ariaLabel="So sánh chi tiêu và giá trị chuyển đổi theo từng ngày"
+                  buckets={dailyBuckets}
+                  series={dailySpendSeries}
+                  formatValue={formatVnd}
+                  formatAxis={formatCompactNumber}
+                  height={250}
+                  emptyTitle="Chưa có dữ liệu chuỗi ngày"
+                  emptyHint="Chuỗi 14 ngày sẽ được lấp đầy 0 khi chưa phát sinh sự kiện."
+                />
+              </div>
+              <div role="group" aria-label="Biểu đồ số chuyển đổi theo ngày">
+                <Typography.Title level={3} style={{ marginTop: 0, marginBottom: 10 }}>
+                  Chuyển đổi theo ngày
+                </Typography.Title>
+                <TrendLineChart
+                  title="Chuyển đổi theo ngày"
+                  ariaLabel="Số lượng chuyển đổi theo từng ngày trong chuỗi 14 ngày"
+                  buckets={dailyBuckets}
+                  series={[
+                    {
+                      label: "Chuyển đổi",
+                      color: CHART_COLORS.green,
+                      values: dailyConversionValues,
+                    },
+                  ]}
+                  formatValue={(value) => `${formatCount(value)} chuyển đổi`}
+                  formatAxis={(value) => formatCount(value)}
+                  height={250}
+                  area
+                  emptyTitle="Chưa có chuyển đổi trong chuỗi ngày"
+                  emptyHint="Số chuyển đổi theo ngày sẽ hiển thị khi chiến dịch phát sinh chuyển đổi."
+                />
+              </div>
             </div>
-            <DailyBars series={dailySeries} />
             <Table<PacingDailyPoint>
               className="mt-3"
               size="small"

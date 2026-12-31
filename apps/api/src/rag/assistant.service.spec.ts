@@ -1,4 +1,4 @@
-import { BadRequestException, ServiceUnavailableException } from '@nestjs/common';
+import { BadRequestException, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import type { AuditService } from '../audit/audit.service';
 import type { PrismaService } from '../prisma/prisma.service';
 import type { FeatureFlagService } from './feature-flag.service';
@@ -45,6 +45,7 @@ function makePrisma() {
         ]);
       }),
       aggregate: jest.fn().mockResolvedValue({ _sum: { amountVnd: 2_000_000_000n, depositVnd: 200_000_000n } }),
+      findFirst: jest.fn().mockResolvedValue(null),
     },
     payment: {
       groupBy: jest.fn().mockResolvedValue([
@@ -96,6 +97,9 @@ function makePrisma() {
       groupBy: jest.fn().mockResolvedValue([]),
       findMany: jest.fn().mockResolvedValue([]),
     },
+    auditLog: {
+      findMany: jest.fn().mockResolvedValue([]),
+    },
     $transaction: jest.fn(async (fn: (client: unknown) => Promise<unknown>) => fn(tx)),
   };
   return { prisma: prisma as unknown as PrismaService, tx };
@@ -131,6 +135,97 @@ function makeService(options: { flagEnabled: boolean; llm: 'ok' | 'fail' }) {
         : jest.fn().mockRejectedValue(new Error('provider down')),
   } as unknown as RagLlmClient;
   return { service: new AssistantService(prisma, audit, flags, index, llm), prisma, tx, audit, flags, llm, index };
+}
+
+function adminOrderRow(overrides: Record<string, unknown> = {}) {
+  return {
+    id: 'order-admin-123456',
+    status: 'CANCELLED',
+    createdAt: new Date('2025-05-01T09:00:00Z'),
+    amountVnd: 600_000_000n,
+    discountVnd: 25_000_000n,
+    depositVnd: 57_500_000n,
+    tradeInCreditVnd: 40_000_000n,
+    tradeInRequestId: 'trade-admin-1',
+    campaignCode: 'CAMP-ADMIN',
+    referralCode: 'LV-REFADMIN',
+    commissionRateBps: 250,
+    commissionVnd: 2_500_000n,
+    dealer: { name: 'Lạc Việt Thủ Đức', province: 'TP.HCM', city: 'TP.HCM' },
+    quote: {
+      totalVnd: 640_000_000n,
+      config: { trimId: 'trim-admin-1', colorId: 'color-admin-1' },
+      snapshot: {
+        configuration: {
+          modelName: 'LV-7 MPV',
+          modelSlug: 'lv-7-mpv',
+          trimName: 'Luxury',
+          colorName: 'Trắng Ngọc',
+        },
+      },
+    },
+    payments: [
+      {
+        provider: 'mock',
+        amountVnd: 57_500_000n,
+        status: 'FAILED',
+        createdAt: new Date('2025-05-01T09:05:00Z'),
+        providerRef: 'mock_admin_secret_ref',
+        events: [
+          {
+            type: 'payment.failed',
+            createdAt: new Date('2025-05-01T09:06:00Z'),
+            raw: { secret: 'admin-raw-secret' },
+          },
+        ],
+      },
+    ],
+    refunds: [
+      {
+        status: 'REQUESTED',
+        amountVnd: 57_500_000n,
+        reason: 'Khách hủy vì giao xe trễ',
+        createdAt: new Date('2025-05-02T01:00:00Z'),
+      },
+    ],
+    reservation: {
+      status: 'RELEASED',
+      expiresAt: new Date('2025-05-04T00:00:00Z'),
+      createdAt: new Date('2025-05-01T09:01:00Z'),
+      vehicleUnit: {
+        vin: 'VINADMIN000001',
+        status: 'IN_STOCK',
+        model: { name: 'LV-7 MPV' },
+        trim: { name: 'Luxury' },
+      },
+    },
+    couponRedemption: {
+      discountVnd: 25_000_000n,
+      createdAt: new Date('2025-05-01T09:00:00Z'),
+      coupon: { code: 'ADMIN25', name: 'Giảm 25 triệu' },
+    },
+    referral: {
+      code: 'LV-REFADMIN',
+      status: 'QUALIFIED',
+      rewardType: 'CREDIT',
+      rewardVnd: 500_000n,
+      createdAt: new Date('2025-05-01T09:00:00Z'),
+    },
+    tradeInRequest: {
+      brand: 'VinFast',
+      model: 'VFe34',
+      year: 2021,
+      mileageKm: 20_000,
+      status: 'ACCEPTED',
+      offerVnd: 40_000_000n,
+      createdAt: new Date('2025-04-30T08:00:00Z'),
+    },
+    // Extra columns that must never leak through the admin consult.
+    userId: 'user-admin',
+    idempotencyKey: 'admin-secret-idem',
+    user: { email: 'admin-secret@example.com', passwordHash: 'admin-hash-secret', tokenVersion: 3 },
+    ...overrides,
+  };
 }
 
 describe('AssistantService', () => {
@@ -724,5 +819,211 @@ describe('AssistantService', () => {
     expect(snapshot.riskAlerts.some((alert) => alert.code === 'PAYMENT_PENDING')).toBe(false);
     expect(snapshot.orderCount).toBe(2);
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('paymentsByStatus'), expect.anything());
+  });
+
+  describe('order-aware admin consult', () => {
+    function wireOrder() {
+      const made = makeService({ flagEnabled: true, llm: 'ok' });
+      const db = made.prisma as unknown as {
+        order: { findFirst: jest.Mock };
+        auditLog: { findMany: jest.Mock };
+      };
+      db.order.findFirst.mockResolvedValue(adminOrderRow());
+      db.auditLog.findMany.mockResolvedValue([
+        {
+          action: 'ORDER_CANCELLED',
+          resource: 'Order',
+          resourceId: 'order-admin-123456',
+          createdAt: new Date('2025-05-02T00:30:00Z'),
+        },
+        {
+          action: 'REFUND_REQUESTED',
+          resource: 'Order',
+          resourceId: 'order-admin-123456',
+          createdAt: new Date('2025-05-02T01:00:00Z'),
+        },
+      ]);
+      return made;
+    }
+
+    it('fails closed with 503 and reads no order when the admin flag is off even with orderId', async () => {
+      const { service, prisma, llm } = makeService({ flagEnabled: false, llm: 'ok' });
+      const db = prisma as unknown as { order: { findFirst: jest.Mock } };
+
+      await expect(service.consult('admin-1', 'Vì sao đơn này bị hủy?', 'order-admin-123456')).rejects.toBeInstanceOf(
+        ServiceUnavailableException,
+      );
+      expect(db.order.findFirst).not.toHaveBeenCalled();
+      expect((llm as unknown as { complete: jest.Mock }).complete).not.toHaveBeenCalled();
+    });
+
+    it('answers 404 for a missing admin order without calling the LLM or persisting a consult', async () => {
+      const { service, prisma, llm, tx } = makeService({ flagEnabled: true, llm: 'ok' });
+      const db = prisma as unknown as { order: { findFirst: jest.Mock } };
+      db.order.findFirst.mockResolvedValue(null);
+
+      await expect(service.consult('admin-1', 'Xem đơn này', 'order-missing-1')).rejects.toBeInstanceOf(
+        NotFoundException,
+      );
+      expect(db.order.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { id: 'order-missing-1' } }),
+      );
+      expect((llm as unknown as { complete: jest.Mock }).complete).not.toHaveBeenCalled();
+      expect(tx.assistantConsult.create).not.toHaveBeenCalled();
+    });
+
+    it('loads bounded admin order detail with audit/timeline, includes it in the prompt, persists audit metadata and returns it in the snapshot', async () => {
+      const { service, prisma, tx, audit, llm } = wireOrder();
+      const db = prisma as unknown as {
+        order: { findFirst: jest.Mock };
+        auditLog: { findMany: jest.Mock };
+      };
+
+      const result = await service.consult('admin-1', 'Vì sao đơn này bị hủy?', 'order-admin-123456');
+
+      expect(db.order.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: 'order-admin-123456' },
+          select: expect.objectContaining({
+            status: true,
+            amountVnd: true,
+            discountVnd: true,
+            depositVnd: true,
+            payments: expect.any(Object),
+            refunds: expect.any(Object),
+            reservation: expect.any(Object),
+            couponRedemption: expect.any(Object),
+            referral: expect.any(Object),
+            tradeInRequest: expect.any(Object),
+          }),
+        }),
+      );
+      const selectJson = JSON.stringify(db.order.findFirst.mock.calls[0][0].select);
+      expect(selectJson).not.toMatch(/passwordHash|tokenVersion|providerRef|"raw"|idempotencyKey|user: true/);
+      expect(db.auditLog.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            OR: [
+              { resource: 'Order', resourceId: 'order-admin-123456' },
+              { resource: 'TradeInRequest', resourceId: 'trade-admin-1' },
+            ],
+          },
+          take: expect.any(Number),
+          orderBy: { createdAt: 'asc' },
+        }),
+      );
+
+      expect(result.mode).toBe('llm');
+      expect(result.orderId).toBe('order-admin-123456');
+      expect(result.order).toMatchObject({
+        orderId: 'order-admin-123456',
+        orderCode: '123456',
+        status: 'CANCELLED',
+        dealer: { name: 'Lạc Việt Thủ Đức' },
+        vehicle: { modelName: 'LV-7 MPV', trimName: 'Luxury', colorName: 'Trắng Ngọc' },
+        amounts: {
+          amountVnd: '600000000',
+          discountVnd: '25000000',
+          depositVnd: '57500000',
+          payableVnd: '575000000',
+          refundPendingVnd: '57500000',
+        },
+        coupon: { code: 'ADMIN25', discountVnd: '25000000' },
+        referral: { code: 'LV-REFADMIN', status: 'QUALIFIED', rewardVnd: '500000' },
+        tradeIn: { brand: 'VinFast', model: 'VFe34', creditVnd: '40000000' },
+        reservation: { status: 'RELEASED', vin: 'VINADMIN000001' },
+        commissionVnd: '2500000',
+      });
+      expect(result.order?.auditLogs?.map((row) => row.action)).toEqual([
+        'ORDER_CANCELLED',
+        'REFUND_REQUESTED',
+      ]);
+      expect(result.order?.timeline.map((entry) => entry.kind)).toEqual(
+        expect.arrayContaining(['ORDER_CREATED', 'PAYMENT_EVENT', 'REFUND_CREATED', 'AUDIT']),
+      );
+      expect(result.order?.payments[0].events[0].type).toBe('payment.failed');
+      expect(result.order?.refunds[0].reason).toBe('Khách hủy vì giao xe trễ');
+
+      expect(result.snapshot).toMatchObject({
+        orderCount: expect.any(Number),
+        orderId: 'order-admin-123456',
+        order: expect.objectContaining({ orderId: 'order-admin-123456', status: 'CANCELLED' }),
+      });
+      expect(result.snapshot.revenueOpportunities).toEqual(expect.any(Array));
+
+      expect(tx.assistantConsult.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ userId: 'admin-1', mode: 'llm' }),
+        }),
+      );
+      expect(audit.record).toHaveBeenCalledWith(
+        tx,
+        expect.objectContaining({
+          action: 'ASSISTANT_CONSULT',
+          meta: expect.objectContaining({ orderId: 'order-admin-123456' }),
+        }),
+      );
+
+      const prompt = (llm as unknown as { complete: jest.Mock }).complete.mock.calls[0][1] as string;
+      expect(prompt).toContain('ĐƠN HÀNG ĐƯỢC CHỌN (JSON):');
+      expect(prompt).toContain('"orderId":"order-admin-123456"');
+      expect(prompt).toContain('"reason":"Khách hủy vì giao xe trễ"');
+      expect(prompt).toContain('"vin":"VINADMIN000001"');
+      expect(prompt).toContain('"action":"ORDER_CANCELLED"');
+      expect(prompt).not.toContain('admin-hash-secret');
+      expect(prompt).not.toContain('admin-secret@example.com');
+      expect(prompt).not.toContain('admin-raw-secret');
+      expect(prompt).not.toContain('admin-secret-idem');
+      const serialized = JSON.stringify(result);
+      expect(serialized).not.toContain('admin-hash-secret');
+      expect(serialized).not.toContain('admin-secret@example.com');
+      expect(serialized).not.toContain('mock_admin_secret_ref');
+    });
+
+    it('includes the selected order status, amounts, payment/refund reasons and audit in the deterministic fallback when the LLM fails', async () => {
+      const made = makeService({ flagEnabled: true, llm: 'fail' });
+      const db = made.prisma as unknown as {
+        order: { findFirst: jest.Mock };
+        auditLog: { findMany: jest.Mock };
+      };
+      db.order.findFirst.mockResolvedValue(adminOrderRow());
+      db.auditLog.findMany.mockResolvedValue([
+        {
+          action: 'ORDER_CANCELLED',
+          resource: 'Order',
+          resourceId: 'order-admin-123456',
+          createdAt: new Date('2025-05-02T00:30:00Z'),
+        },
+      ]);
+
+      const result = await made.service.consult('admin-1', 'Giải thích đơn này', 'order-admin-123456');
+
+      expect(result.mode).toBe('extractive');
+      expect(result.answer).toContain('Đơn hàng được chọn:');
+      expect(result.answer).toContain('Mã đơn: order-admin-123456');
+      expect(result.answer).toContain('trạng thái đã hủy (CANCELLED)');
+      expect(result.answer).toContain('575.000.000');
+      expect(result.answer).toContain('Khách hủy vì giao xe trễ');
+      expect(result.answer).toContain('Giải thích thanh toán: giao dịch gần nhất thất bại');
+      expect(result.answer).toContain('Giải thích hoàn cọc');
+      expect(result.answer).toContain('VIN VINADMIN000001');
+      expect(result.answer).toContain('Kiểm toán:');
+      expect(result.answer).toContain('ORDER_CANCELLED');
+      expect(result.answer).toContain('Hoa hồng nền tảng: 2.500.000');
+      expect(result.answer).not.toContain('admin-hash-secret');
+      expect(result.answer).not.toContain('admin-secret@example.com');
+    });
+
+    it('keeps the existing snapshot response shape when no orderId is supplied', async () => {
+      const { service } = makeService({ flagEnabled: true, llm: 'ok' });
+
+      const result = await service.consult('admin-1', 'Doanh thu tháng này?');
+
+      expect(result).not.toHaveProperty('order');
+      expect(result).not.toHaveProperty('orderId');
+      expect(result.snapshot).not.toHaveProperty('order');
+      expect(result.snapshot).not.toHaveProperty('orderId');
+      expect(result.snapshot).toMatchObject(snapshotResult());
+    });
   });
 });

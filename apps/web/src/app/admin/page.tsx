@@ -25,6 +25,21 @@ import { BarChart3, Download, Store, TrendingUp, TriangleAlert } from "lucide-re
 import { apiFetch } from "@/lib/api";
 import { apiErrorMessageVi } from "@/lib/api-error-vi";
 import { selectedOrderIdFromSearch, withSelectedOrderParam } from "@/lib/admin-orders-ui";
+import {
+  ADMIN_ORDER_SEARCH_MAX_LENGTH,
+  adminOrderStatusCountList,
+  adminOrdersDateRangeError,
+  adminOrdersFilterKey,
+  adminOrdersFilterSuffix,
+  adminOrdersListPath,
+  adminOrdersSummaryPath,
+  hasActiveAdminOrderFilters,
+  normalizeAdminOrderFilters,
+  normalizeAdminOrdersSummary,
+  type AdminOrderSort,
+  type AdminOrdersFilters,
+  type AdminOrdersSummary,
+} from "@/lib/admin-orders-query";
 import { orderDeliveryApiPath } from "@/lib/order-delivery";
 import { STORAGE_KEYS } from "@/lib/storage-keys";
 import { statusLabelVi } from "@/components/admin/antd/StatusTag";
@@ -202,6 +217,14 @@ const PERIOD_OPTIONS: Array<{ label: string; value: PeriodKey }> = [
   { label: "12 tháng", value: "12m" },
 ];
 
+const ORDER_SORT_OPTIONS: Array<{ label: string; value: AdminOrderSort }> = [
+  { label: "Mới nhất", value: "createdAt_desc" },
+  { label: "Cũ nhất", value: "createdAt_asc" },
+  { label: "Giá trị cao nhất", value: "amount_desc" },
+  { label: "Giá trị thấp nhất", value: "amount_asc" },
+  { label: "Tiền cọc cao nhất", value: "deposit_desc" },
+];
+
 function computePeriodRange(key: PeriodKey): { from: string; to: string; granularity: "DAILY" | "MONTHLY" } {
   const to = new Date();
   const from = new Date();
@@ -259,8 +282,20 @@ export default function Admin() {
   const loadSeqRef = useRef(0);
 
   const [orderSearch, setOrderSearch] = useState("");
+  const [debouncedOrderSearch, setDebouncedOrderSearch] = useState("");
   const [orderStatusFilter, setOrderStatusFilter] = useState("");
   const [orderDealerFilter, setOrderDealerFilter] = useState("");
+  const [orderFrom, setOrderFrom] = useState("");
+  const [orderTo, setOrderTo] = useState("");
+  const [orderSort, setOrderSort] = useState<AdminOrderSort>("createdAt_desc");
+  const [orderSummary, setOrderSummary] = useState<AdminOrdersSummary | null>(null);
+  const [ordersRefreshing, setOrdersRefreshing] = useState(false);
+  const [orderListError, setOrderListError] = useState("");
+  // Every list/summary request captures this sequence; debounced filter
+  // changes, period reloads and retries bump it so stale responses cannot
+  // overwrite the newest filter's rows or summary cards.
+  const orderQuerySeqRef = useRef(0);
+  const lastOrderFilterKeyRef = useRef("");
 
   const [allocOrder, setAllocOrder] = useState<Order | null>(null);
   const [allocUnitId, setAllocUnitId] = useState("");
@@ -310,12 +345,102 @@ export default function Admin() {
     return () => window.removeEventListener("popstate", syncFromLocation);
   }, []);
 
+  const activeOrderFilters = useMemo<AdminOrdersFilters>(
+    () => ({
+      q: debouncedOrderSearch,
+      status: orderStatusFilter,
+      dealerId: orderDealerFilter,
+      from: orderFrom,
+      to: orderTo,
+      sort: orderSort,
+    }),
+    [debouncedOrderSearch, orderStatusFilter, orderDealerFilter, orderFrom, orderTo, orderSort],
+  );
+  const activeOrderFiltersRef = useRef<AdminOrdersFilters>(activeOrderFilters);
+  activeOrderFiltersRef.current = activeOrderFilters;
+
+  // Debounce only free-text search; every filter change then refetches page 1
+  // plus the filtered summary from the server instead of filtering loaded rows.
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedOrderSearch(orderSearch.trim());
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [orderSearch]);
+
+  const loadOrders = useCallback(async (filtersInput?: AdminOrdersFilters) => {
+    const filters = normalizeAdminOrderFilters(filtersInput ?? activeOrderFiltersRef.current);
+    const filterKey = adminOrdersFilterKey(filters);
+    lastOrderFilterKeyRef.current = filterKey;
+    const dateError = adminOrdersDateRangeError(filters.from, filters.to);
+    const cancelPending = () => {
+      orderQuerySeqRef.current += 1;
+      loadMoreReqRef.current += 1;
+      setLoadingMoreOrders(false);
+    };
+    if (dateError) {
+      cancelPending();
+      setOrdersRefreshing(false);
+      setOrderListError(dateError);
+      setOrders([]);
+      setOrderSummary(null);
+      setOrderTotal(0);
+      orderOffsetRef.current = 0;
+      setOrderOffset(0);
+      setOrdersExhausted(true);
+      setOrderListShifted(false);
+      return;
+    }
+    const token = localStorage.getItem(tokenStorageKey);
+    if (!token) return;
+    if (role !== "ADMIN" && role !== "DEALER_MANAGER") return;
+    const seq = orderQuerySeqRef.current + 1;
+    orderQuerySeqRef.current = seq;
+    loadMoreReqRef.current += 1;
+    setLoadingMoreOrders(false);
+    setOrdersRefreshing(true);
+    setOrderListError("");
+    try {
+      const [orderData, summaryData] = await Promise.all([
+        apiFetch<Order[]>(adminOrdersListPath(filters, { skip: 0, take: 100 }), { token }),
+        apiFetch<unknown>(adminOrdersSummaryPath(filters), { token }),
+      ]);
+      if (seq !== orderQuerySeqRef.current) return;
+      const rawOrders = Array.isArray(orderData) ? orderData : [];
+      const summary = normalizeAdminOrdersSummary(summaryData, rawOrders.length);
+      orderOffsetRef.current = rawOrders.length;
+      setOrderOffset(rawOrders.length);
+      setOrdersExhausted(rawOrders.length === 0 || rawOrders.length >= summary.total);
+      setOrderListShifted(false);
+      setOrders(rawOrders);
+      setOrderSummary(summary);
+      setOrderTotal(summary.total);
+    } catch (e) {
+      if (seq !== orderQuerySeqRef.current) return;
+      setOrderListError(apiErrorMessageVi(e));
+      setOrders([]);
+      setOrderSummary(null);
+      setOrderTotal(0);
+      orderOffsetRef.current = 0;
+      setOrderOffset(0);
+      setOrdersExhausted(true);
+      setOrderListShifted(false);
+    } finally {
+      if (seq === orderQuerySeqRef.current) setOrdersRefreshing(false);
+    }
+  }, [role]);
+
   const load = useCallback(async () => {
     const seq = loadSeqRef.current + 1;
     loadSeqRef.current = seq;
     // Any in-flight load-more belongs to the previous load/period.
     loadMoreReqRef.current += 1;
     setLoadingMoreOrders(false);
+    // A full reload supersedes any in-flight filter query too.
+    const orderSeqAtStart = orderQuerySeqRef.current + 1;
+    orderQuerySeqRef.current = orderSeqAtStart;
+    setOrdersRefreshing(false);
+    setOrderListError("");
     setError("");
     const token = localStorage.getItem(tokenStorageKey);
     const rawUser = localStorage.getItem(STORAGE_KEYS.user);
@@ -348,6 +473,11 @@ export default function Admin() {
         }
       };
 
+      const orderFilters = activeOrderFiltersRef.current;
+      const orderFilterKey = adminOrdersFilterKey(orderFilters);
+      const orderListUrl = adminOrdersListPath(orderFilters, { skip: 0, take: 100 });
+      const orderSummaryUrl = adminOrdersSummaryPath(orderFilters);
+
       if (userRole === "ADMIN") {
         const dealerData = await apiFetch<Dealer[]>("/dealers");
         if (seq !== loadSeqRef.current) return;
@@ -358,9 +488,9 @@ export default function Admin() {
         );
 
         const range = computePeriodRange(periodKey);
-        const [orderData, orderSummary, analyticsData, unitData, statsData] = await Promise.all([
-          apiFetch<Order[]>("/admin/orders", { token }),
-          apiFetch<{ total: number }>("/admin/orders/summary", { token }).catch(() => null),
+        const [orderData, orderSummaryData, analyticsData, unitData, statsData] = await Promise.all([
+          apiFetch<Order[]>(orderListUrl, { token }),
+          apiFetch<unknown>(orderSummaryUrl, { token }),
           captureSection("analytics", apiFetch<Analytics>("/admin/analytics", { token }), null),
           captureSection("inventory", apiFetch<VehicleUnit[]>("/admin/inventory", { token }), [] as VehicleUnit[]),
           captureSection(
@@ -373,13 +503,18 @@ export default function Admin() {
           ),
         ]);
         if (seq !== loadSeqRef.current) return;
-        const rawOrders = Array.isArray(orderData) ? orderData : [];
-        orderOffsetRef.current = rawOrders.length;
-        setOrderOffset(rawOrders.length);
-        setOrdersExhausted(rawOrders.length === 0);
-        setOrderListShifted(false);
-        setOrders(rawOrders);
-        setOrderTotal(orderSummary?.total ?? rawOrders.length);
+        if (orderSeqAtStart === orderQuerySeqRef.current) {
+          const rawOrders = Array.isArray(orderData) ? orderData : [];
+          const summary = normalizeAdminOrdersSummary(orderSummaryData, rawOrders.length);
+          orderOffsetRef.current = rawOrders.length;
+          setOrderOffset(rawOrders.length);
+          setOrdersExhausted(rawOrders.length === 0 || rawOrders.length >= summary.total);
+          setOrderListShifted(false);
+          setOrders(rawOrders);
+          setOrderSummary(summary);
+          setOrderTotal(summary.total);
+          lastOrderFilterKeyRef.current = orderFilterKey;
+        }
         setAnalytics(analyticsData);
         setUnits(Array.isArray(unitData) ? unitData : []);
         setSettlementStats(statsData);
@@ -389,20 +524,25 @@ export default function Admin() {
         // DEALER_MANAGER: the server pins an omitted dealerId to the manager's
         // bound dealer. Do not guess/probe a foreign dealer client-side; an
         // unbound account must surface as an error instead of falling open.
-        const [orderData, orderSummary, mOverview, mStats] = await Promise.all([
-          apiFetch<Order[]>("/admin/orders", { token }),
-          apiFetch<{ total: number }>("/admin/orders/summary", { token }).catch(() => null),
+        const [orderData, orderSummaryData, mOverview, mStats] = await Promise.all([
+          apiFetch<Order[]>(orderListUrl, { token }),
+          apiFetch<unknown>(orderSummaryUrl, { token }),
           captureSection("managerOverview", apiFetch<ManagerDealerOverview>("/selling/overview", { token }), null),
           captureSection("managerStats", apiFetch<ManagerDealerStats>("/selling/stats?months=6", { token }), null),
         ]);
         if (seq !== loadSeqRef.current) return;
-        const rawOrders = Array.isArray(orderData) ? orderData : [];
-        orderOffsetRef.current = rawOrders.length;
-        setOrderOffset(rawOrders.length);
-        setOrdersExhausted(rawOrders.length === 0);
-        setOrderListShifted(false);
-        setOrders(rawOrders);
-        setOrderTotal(orderSummary?.total ?? rawOrders.length);
+        if (orderSeqAtStart === orderQuerySeqRef.current) {
+          const rawOrders = Array.isArray(orderData) ? orderData : [];
+          const summary = normalizeAdminOrdersSummary(orderSummaryData, rawOrders.length);
+          orderOffsetRef.current = rawOrders.length;
+          setOrderOffset(rawOrders.length);
+          setOrdersExhausted(rawOrders.length === 0 || rawOrders.length >= summary.total);
+          setOrderListShifted(false);
+          setOrders(rawOrders);
+          setOrderSummary(summary);
+          setOrderTotal(summary.total);
+          lastOrderFilterKeyRef.current = orderFilterKey;
+        }
         setManagerOverview(mOverview);
         setManagerStats(mStats);
         setAnalytics(null);
@@ -437,6 +577,25 @@ export default function Admin() {
     void load();
   }, [load]);
 
+  // Filter changes fetch the matching page from the backend after the search
+  // debounce; role transitions from the initial load keep the same filter key
+  // so they never trigger a duplicate request.
+  useEffect(() => {
+    if (role !== "ADMIN" && role !== "DEALER_MANAGER") return;
+    if (adminOrdersFilterKey(activeOrderFilters) === lastOrderFilterKeyRef.current) return;
+    void loadOrders(activeOrderFilters);
+  }, [activeOrderFilters, role, loadOrders]);
+
+  function clearOrderFilters() {
+    setOrderSearch("");
+    setDebouncedOrderSearch("");
+    setOrderStatusFilter("");
+    setOrderDealerFilter("");
+    setOrderFrom("");
+    setOrderTo("");
+    setOrderSort("createdAt_desc");
+  }
+
   async function loadMoreOrders() {
     if (loadingMoreOrders || ordersExhausted) return;
     if (orderOffset >= orderTotal && !orderListShifted) return;
@@ -445,9 +604,10 @@ export default function Admin() {
     const loadSeqAtStart = loadSeqRef.current;
     const requestSeq = ++loadMoreReqRef.current;
     const offset = orderOffsetRef.current;
+    const filterSuffix = adminOrdersFilterSuffix(activeOrderFiltersRef.current);
     setLoadingMoreOrders(true);
     try {
-      const next = await apiFetch<Order[]>(`/admin/orders?skip=${offset}&take=100`, { token });
+      const next = await apiFetch<Order[]>(`/admin/orders?skip=${offset}&take=100${filterSuffix}`, { token });
       if (loadSeqAtStart !== loadSeqRef.current || requestSeq !== loadMoreReqRef.current) return;
       const items = Array.isArray(next) ? next : [];
       if (items.length === 0) {
@@ -610,22 +770,6 @@ export default function Admin() {
       setDeliveringOrderId(null);
     }
   }
-
-  const filteredOrders = useMemo(() => {
-    const q = orderSearch.trim().toLowerCase();
-    return orders.filter((o) => {
-      if (orderStatusFilter && o.status !== orderStatusFilter) return false;
-      const effectiveDealer = o.dealerId ?? o.dealer?.id ?? "";
-      if (orderDealerFilter && effectiveDealer !== orderDealerFilter) return false;
-      if (!q) return true;
-      return (
-        o.id.toLowerCase().includes(q) ||
-        (o.user?.name ?? "").toLowerCase().includes(q) ||
-        (o.user?.email ?? "").toLowerCase().includes(q) ||
-        (o.reservation?.vehicleUnit?.vin ?? "").toLowerCase().includes(q)
-      );
-    });
-  }, [orders, orderSearch, orderStatusFilter, orderDealerFilter]);
 
   const inventorySummary = useMemo(() => {
     const counts: Record<string, number> = {};
@@ -1396,7 +1540,9 @@ export default function Admin() {
             <Space wrap>
               <Typography.Text type="secondary">
                 {loaded
-                  ? `${filteredOrders.length}/${orderTotal.toLocaleString("vi-VN")} đơn hàng đã tải`
+                  ? ordersRefreshing
+                    ? "Đang tải đơn hàng theo bộ lọc…"
+                    : `${orders.length.toLocaleString("vi-VN")}/${orderTotal.toLocaleString("vi-VN")} đơn khớp bộ lọc`
                   : "Đang tải dữ liệu…"}
               </Typography.Text>
               {loaded && !ordersExhausted && (orderOffset < orderTotal || orderListShifted) && (
@@ -1410,12 +1556,12 @@ export default function Admin() {
                 <Button
                   size="small"
                   icon={<Download size={15} />}
-                  disabled={filteredOrders.length === 0}
+                  disabled={orders.length === 0}
                   onClick={() =>
                     downloadCsvFile(
                       "lacviet-orders-manager.csv",
                       ["Ma_Don", "Khach_Hang", "Thu_Dien_Tu", "Dai_Ly", "Trang_Thai", "Gia_Tri_VND", "Dat_Coc_VND", "Ngay_Tao"],
-                      filteredOrders.map((o) => [
+                      orders.map((o) => [
                         o.id,
                         o.user?.name ?? "",
                         o.user?.email ?? "",
@@ -1428,17 +1574,84 @@ export default function Admin() {
                     )
                   }
                 >
-                  Xuất CSV ({filteredOrders.length})
+                  Xuất CSV ({orders.length})
                 </Button>
               )}
             </Space>
           }
         >
+          <div
+            className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4"
+            aria-label="Thống kê đơn hàng theo bộ lọc"
+            aria-busy={ordersRefreshing}
+          >
+            {[
+              {
+                label: "Đơn khớp bộ lọc",
+                value: orderSummary ? orderSummary.total.toLocaleString("vi-VN") : "—",
+              },
+              {
+                label: "GMV theo bộ lọc",
+                value: orderSummary ? vnd(orderSummary.gmvVnd) : "—",
+              },
+              {
+                label: "Tiền cọc theo bộ lọc",
+                value: orderSummary ? vnd(orderSummary.depositVnd) : "—",
+              },
+              {
+                label: "Giảm giá theo bộ lọc",
+                value: orderSummary ? vnd(orderSummary.discountVnd) : "—",
+              },
+            ].map((item) => (
+              <div key={item.label} className="admin-glass-card rounded-xl p-3">
+                <span className="block text-[11px] uppercase leading-4 tracking-[0.04em] text-[#8a919e]">
+                  {item.label}
+                </span>
+                <strong className="mt-1 block text-[15px] font-semibold leading-5 text-[#d4e4fa]">
+                  {ordersRefreshing ? "…" : item.value}
+                </strong>
+              </div>
+            ))}
+          </div>
+          {orderSummary ? (
+            <div
+              className="mb-4 flex flex-wrap items-center gap-2"
+              aria-label="Số đơn theo trạng thái theo bộ lọc"
+            >
+              {adminOrderStatusCountList(orderSummary).map((row) => (
+                <span
+                  key={row.status}
+                  className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.04] px-3 py-1.5"
+                >
+                  <StatusDotChip status={row.status} />
+                  <strong className="text-[12px] font-semibold text-[#d4e4fa]">
+                    {row.count.toLocaleString("vi-VN")}
+                  </strong>
+                </span>
+              ))}
+            </div>
+          ) : null}
+          {orderListError ? (
+            <Alert
+              className="mb-4"
+              type="error"
+              showIcon
+              title="Không tải được danh sách đơn hàng theo bộ lọc"
+              description={orderListError}
+              action={
+                <Button size="small" onClick={() => void loadOrders()}>
+                  Thử lại
+                </Button>
+              }
+            />
+          ) : null}
+
           <div className="mb-4 flex flex-wrap items-center gap-3">
             <Input.Search
               enterButton={<><span className="sr-only">Tìm kiếm</span><SearchOutlined aria-hidden="true" /></>}
               aria-label="Tìm kiếm đơn hàng"
               allowClear
+              maxLength={ADMIN_ORDER_SEARCH_MAX_LENGTH}
               placeholder="Tìm theo mã đơn, tên khách, thư điện tử hoặc số VIN..."
               value={orderSearch}
               onChange={(e) => setOrderSearch(e.target.value)}
@@ -1465,12 +1678,38 @@ export default function Admin() {
               aria-label="Lọc đơn hàng theo đại lý"
               options={[{ label: "Tất cả đại lý / phòng trưng bày", value: "" }, ...dealers.map((d) => ({ label: d.name, value: d.id }))]}
             />
+            <Input
+              type="date"
+              aria-label="Lọc đơn hàng từ ngày"
+              value={orderFrom}
+              onChange={(e) => setOrderFrom(e.target.value)}
+              style={{ width: "min(100%, 160px)" }}
+            />
+            <Input
+              type="date"
+              aria-label="Lọc đơn hàng đến ngày"
+              value={orderTo}
+              onChange={(e) => setOrderTo(e.target.value)}
+              style={{ width: "min(100%, 160px)" }}
+            />
+            <Select
+              value={orderSort}
+              onChange={(v) => setOrderSort(v as AdminOrderSort)}
+              style={{ width: "min(100%, 190px)" }}
+              aria-label="Sắp xếp đơn hàng"
+              options={ORDER_SORT_OPTIONS}
+            />
+            {hasActiveAdminOrderFilters(activeOrderFilters) ? (
+              <Button size="small" onClick={clearOrderFilters}>
+                Xóa bộ lọc
+              </Button>
+            ) : null}
           </div>
 
           <Table<Order>
             size="middle"
             rowKey="id"
-            loading={!loaded}
+            loading={!loaded || ordersRefreshing}
             pagination={{ pageSize: 10, hideOnSinglePage: true }}
             scroll={{ x: 960 }}
             onRow={(order) => ({
@@ -1496,7 +1735,7 @@ export default function Admin() {
               ),
             }}
             columns={orderColumns}
-            dataSource={filteredOrders}
+            dataSource={orders}
           />
         </Card>
       </section>
@@ -1560,6 +1799,7 @@ export default function Admin() {
       <OrderDetailDrawer
         open={Boolean(detailOrderId) && (role === "ADMIN" || role === "DEALER_MANAGER")}
         orderId={detailOrderId}
+        role={role}
         onClose={closeOrderDetail}
       />
     </div>

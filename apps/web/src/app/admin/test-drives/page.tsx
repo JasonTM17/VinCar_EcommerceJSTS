@@ -9,7 +9,14 @@ import { STORAGE_KEYS } from "@/lib/storage-keys";
 import { formatCount, formatVnd, shortDateTimeVi } from "@/lib/admin-finance-insights";
 import { CsvDownloadButton } from "@/components/finance/CsvDownloadButton";
 import { TableEmpty } from "@/components/admin/antd/TableEmpty";
-import { CockpitKpiCard as KpiCard } from "@/components/admin/cockpit/CockpitKpiCard";
+import { AdminAiInsightPanel } from "@/components/admin/AdminAiInsightPanel";
+import {
+  DonutChart,
+  GroupedBarChart,
+  KpiCard,
+  RankingBar,
+} from "@/components/admin/AdminStatCharts";
+import { CHART_COLORS, bucketLabel, formatPercentVi } from "@/components/admin/AdminStatChartCore";
 import { StatusDotChip } from "@/components/admin/cockpit/StatusDotChip";
 import { formatServiceDayVi } from "@/components/service/service-meta";
 
@@ -165,6 +172,29 @@ const DELIVERY_LABELS: Record<string, string> = {
   AT_DEALER: "Tại đại lý",
   AT_HOME: "Tại nhà",
 };
+
+const STATUS_COLORS: Record<string, string> = {
+  CONFIRMED: CHART_COLORS.blue,
+  COMPLETED: CHART_COLORS.green,
+  CANCELLED: CHART_COLORS.rose,
+  NO_SHOW: CHART_COLORS.amber,
+};
+
+const DELIVERY_COLORS: Record<string, string> = {
+  AT_DEALER: CHART_COLORS.blue,
+  AT_HOME: CHART_COLORS.purple,
+};
+
+function bpsToPercent(bps: number | null | undefined): number {
+  const value = Number(bps ?? 0);
+  return Number.isFinite(value) ? Math.round((value / 100) * 10) / 10 : 0;
+}
+
+function utilizationColor(utilizationBps: number): string {
+  if (utilizationBps > 10000) return CHART_COLORS.rose;
+  if (utilizationBps < 3000) return CHART_COLORS.amber;
+  return CHART_COLORS.green;
+}
 
 function bpsPct(bps: number | null | undefined): string {
   const value = Number(bps ?? 0);
@@ -364,6 +394,101 @@ export default function AdminTestDriveOpsPage() {
   );
   const combinedError = overviewError || bookingsError;
 
+  const selectedDealerName = dealers.find((dealer) => dealer.id === dealerId)?.name;
+  const aiContext = `Cửa sổ ${overview?.days ?? days} ngày · chuyển đổi ${overview?.conversionWindowDays ?? conversionWindowDays} ngày · ${selectedDealerName ?? "Tất cả đại lý"}`;
+  const aiContextNote =
+    "Tín hiệu AI tổng hợp theo cửa sổ 30 ngày gần nhất; bộ lọc lái thử hiện tại chỉ là ngữ cảnh cho câu hỏi.";
+  const aiPrompts = [
+    `Vì sao tỷ lệ chuyển đổi lái thử sang đơn hàng đang ở mức ${bpsPct(summary?.conversionRateBps)}?`,
+    "Tỷ lệ hủy và khách vắng mặt nên được xử lý thế nào?",
+    "Đại lý hoặc dòng xe nào chuyển đổi tốt nhất và kém nhất?",
+    "Công suất khung giờ lái thử có đang lãng phí hoặc quá tải không?",
+    "Agenda 7 ngày tới cần chuẩn bị những gì?",
+    "GMV gắn attribution từ lái thử có đáng tin cậy không?",
+  ];
+
+  const statusDonut = STATUS_ORDER.map((key) => ({
+    label: statusLabel(key),
+    value: summary?.byStatus?.[key] ?? 0,
+    color: STATUS_COLORS[key] ?? CHART_COLORS.slate,
+    formatted: `${formatCount(summary?.byStatus?.[key] ?? 0)} lịch`,
+  })).filter((item) => item.value > 0);
+  const statusRanking = STATUS_ORDER.map((key) => ({
+    label: statusLabel(key),
+    value: summary?.byStatus?.[key] ?? 0,
+    formatted: `${formatCount(summary?.byStatus?.[key] ?? 0)} lịch`,
+    secondary: `${formatPercentVi(totalInWindow > 0 ? ((summary?.byStatus?.[key] ?? 0) / totalInWindow) * 100 : null, 1)} tổng lịch`,
+    color: STATUS_COLORS[key] ?? CHART_COLORS.slate,
+  }));
+  const deliveryDonut = ["AT_DEALER", "AT_HOME"]
+    .map((key) => ({
+      label: deliveryLabel(key),
+      value: summary?.byDeliveryMode?.[key] ?? 0,
+      color: DELIVERY_COLORS[key] ?? CHART_COLORS.slate,
+      formatted: `${formatCount(summary?.byDeliveryMode?.[key] ?? 0)} lịch`,
+    }))
+    .filter((item) => item.value > 0);
+  const rateBuckets = ["Hoàn tất", "Chuyển đổi", "Hủy", "Vắng mặt", "Lấp đầy slot"];
+  const rateValues = [
+    bpsToPercent(summary?.completionRateBps),
+    bpsToPercent(summary?.conversionRateBps),
+    bpsToPercent(summary?.cancellationRateBps),
+    bpsToPercent(summary?.noShowRateBps),
+    bpsToPercent(summary?.slotCapacity?.utilizationBps),
+  ];
+  const rateSeries = [
+    {
+      label: "Tỷ lệ (%)",
+      color: CHART_COLORS.blue,
+      values: rateValues,
+    },
+  ];
+  const dealerConversionRanking = [...(overview?.byDealer ?? [])]
+    .sort((a, b) => b.conversionRateBps - a.conversionRateBps)
+    .slice(0, 10)
+    .map((dealer) => ({
+      label: dealer.dealerName,
+      value: dealer.completedBookings > 0 ? dealer.conversionRateBps : 0,
+      formatted: dealer.completedBookings > 0 ? bpsPct(dealer.conversionRateBps) : "—",
+      secondary: `${formatCount(dealer.convertedBookings)}/${formatCount(dealer.completedBookings)} lịch hoàn tất · ${formatCount(dealer.total)} tổng · GMV ${formatVnd(dealer.attributedGmvVnd)}`,
+      color: dealer.completedBookings > 0 && dealer.conversionRateBps < 1000 ? CHART_COLORS.amber : CHART_COLORS.cyan,
+    }));
+  const modelConversionRanking = [...(overview?.byModel ?? [])]
+    .sort((a, b) => b.conversionRateBps - a.conversionRateBps)
+    .slice(0, 10)
+    .map((model) => ({
+      label: model.modelSlug,
+      value: model.completedBookings > 0 ? model.conversionRateBps : 0,
+      formatted: model.completedBookings > 0 ? bpsPct(model.conversionRateBps) : "—",
+      secondary: `${formatCount(model.convertedBookings)}/${formatCount(model.completedBookings)} lịch hoàn tất · ${formatCount(model.total)} tổng · GMV ${formatVnd(model.attributedGmvVnd)}`,
+      color: model.completedBookings > 0 && model.conversionRateBps < 1000 ? CHART_COLORS.amber : CHART_COLORS.cyan,
+    }));
+  const slotUtilizationRanking = [...(overview?.byDealer ?? [])]
+    .filter((dealer) => dealer.slotCapacity && dealer.slotCapacity.capacity > 0)
+    .sort((a, b) => b.slotCapacity.utilizationBps - a.slotCapacity.utilizationBps)
+    .slice(0, 10)
+    .map((dealer) => ({
+      label: dealer.dealerName,
+      value: dealer.slotCapacity.utilizationBps,
+      formatted: bpsPct(dealer.slotCapacity.utilizationBps),
+      secondary: `${formatCount(dealer.slotCapacity.booked)}/${formatCount(dealer.slotCapacity.capacity)} lượt · còn ${formatCount(dealer.slotCapacity.openCapacity)} · ${dealer.province || "—"}`,
+      color: utilizationColor(dealer.slotCapacity.utilizationBps),
+    }));
+  const upcomingByDate = new Map<string, number>();
+  for (const item of overview?.upcoming ?? []) {
+    const dateKey = item.slot?.date;
+    if (!dateKey) continue;
+    upcomingByDate.set(dateKey, (upcomingByDate.get(dateKey) ?? 0) + 1);
+  }
+  const upcomingAgendaBuckets = [...upcomingByDate.keys()].sort();
+  const upcomingAgendaSeries = [
+    {
+      label: "Lịch hẹn",
+      color: CHART_COLORS.blue,
+      values: upcomingAgendaBuckets.map((dateKey) => upcomingByDate.get(dateKey) ?? 0),
+    },
+  ];
+
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
@@ -435,38 +560,53 @@ export default function AdminTestDriveOpsPage() {
         </div>
       ) : null}
 
+      <AdminAiInsightPanel
+        role="ADMIN"
+        title="Phân tích bằng AI · Vận hành lái thử"
+        context={aiContext}
+        contextNote={aiContextNote}
+        prompts={aiPrompts}
+        placeholder="Hỏi về phễu lái thử, chuyển đổi, hủy/vắng mặt, công suất slot hoặc đại lý…"
+      />
+
       {!overview && overviewLoading ? (
-        <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4 2xl:grid-cols-7" aria-hidden="true">
-          {Array.from({ length: 7 }, (_, index) => (
+        <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4 2xl:grid-cols-8" aria-hidden="true">
+          {Array.from({ length: 8 }, (_, index) => (
             <KpiCard key={index} title="" value="" loading />
           ))}
         </section>
       ) : overview && summary ? (
         <>
-          <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4 2xl:grid-cols-7">
+          <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4 2xl:grid-cols-8" aria-label="Chỉ số vận hành lái thử">
             <KpiCard
               title="Lịch lái thử"
               value={formatCount(summary.totalBookings)}
               meta={`${overview.days} ngày qua`}
-              sparkline="none"
+              deltaHint={`Hôm nay ${formatCount(summary.todayCount)} · xác nhận ${formatCount(summary.futureConfirmedCount)}`}
             />
             <KpiCard
               title="Hoàn tất"
               value={formatCount(summary.byStatus.COMPLETED ?? 0)}
               meta={`${formatCount(summary.byStatus.CONFIRMED ?? 0)} xác nhận · ${formatCount(summary.byStatus.CANCELLED ?? 0)} hủy · ${formatCount(summary.noShowCount ?? 0)} vắng mặt`}
-              sparkline="none"
+              deltaHint={`Hoàn tất ${bpsPct(summary.completionRateBps)}`}
             />
             <KpiCard
               title="Tỷ lệ hủy"
               value={bpsPct(summary.cancellationRateBps)}
               meta={`Hoàn tất ${bpsPct(summary.completionRateBps)}`}
-              sparkline="none"
+              deltaHint={`${formatCount(summary.byStatus.CANCELLED ?? 0)} lịch đã hủy`}
+            />
+            <KpiCard
+              title="Vắng mặt"
+              value={formatCount(summary.noShowCount ?? 0)}
+              meta={`Tỷ lệ ${bpsPct(summary.noShowRateBps)}`}
+              deltaHint={`Trong ${formatCount(summary.totalBookings)} lịch`}
             />
             <KpiCard
               title="Sắp tới 7 ngày"
               value={formatCount(summary.upcoming7dCount)}
               meta={`Hôm nay ${formatCount(summary.todayCount)} · xác nhận ${formatCount(summary.futureConfirmedCount)}`}
-              sparkline="none"
+              deltaHint={`${formatCount(summary.futureConfirmedCount)} lịch đã xác nhận`}
             />
             <KpiCard
               title="Công suất slot"
@@ -476,7 +616,11 @@ export default function AdminTestDriveOpsPage() {
                   ? `${formatCount(summary.slotCapacity.booked)}/${formatCount(summary.slotCapacity.capacity)} lượt · ${overview.days} ngày tới`
                   : `${overview.days} ngày tới · chưa có khung giờ`
               }
-              sparkline="none"
+              deltaHint={
+                summary.slotCapacity.capacity > 0
+                  ? `Còn ${formatCount(summary.slotCapacity.openCapacity)} lượt trống`
+                  : "Chưa có khung giờ"
+              }
             />
             <KpiCard
               title="Tỷ lệ chuyển đổi"
@@ -484,14 +628,161 @@ export default function AdminTestDriveOpsPage() {
               meta={`${formatCount(summary.convertedBookings)}/${formatCount(summary.completedBookings)} lịch hoàn tất${
                 overview.truncated.completedBookings ? " · rút gọn" : ""
               }`}
-              sparkline="none"
+              deltaHint={`Cửa sổ chuyển đổi ${overview.conversionWindowDays} ngày`}
             />
             <KpiCard
               title="GMV gắn attribution"
               value={formatVnd(summary.attributedGmvVnd)}
               meta={`${formatCount(summary.attributedOrders)} đơn · TB ${formatVnd(summary.attributedAvgOrderValueVnd)}`}
-              sparkline="none"
+              deltaHint={`${formatCount(summary.attributedOrders)} đơn gắn attribution`}
             />
+          </section>
+
+          <section className="grid gap-4 xl:grid-cols-2" aria-label="Biểu đồ phễu và tỷ lệ lái thử">
+            <Card title="Phễu trạng thái & hình thức nhận xe" size="small">
+              <div className="grid gap-5 lg:grid-cols-2">
+                <div>
+                  <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                    Xếp hạng theo trạng thái
+                  </Typography.Text>
+                  <div className="mt-2">
+                    <RankingBar
+                      title="Phễu trạng thái lái thử"
+                      ariaLabel="Số lịch lái thử theo trạng thái"
+                      items={statusRanking}
+                      formatValue={(value) => `${formatCount(value)} lịch`}
+                      showShare
+                      shareTotal={totalInWindow}
+                      emptyTitle="Chưa có lịch lái thử trong cửa sổ này"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                    Cơ cấu trạng thái
+                  </Typography.Text>
+                  <div className="mt-2">
+                    <DonutChart
+                      title="Cơ cấu trạng thái lái thử"
+                      ariaLabel="Phân bố trạng thái lịch lái thử"
+                      data={statusDonut}
+                      centerLabel="Lịch"
+                      totalFormatted={`${formatCount(totalInWindow)} lịch`}
+                      formatValue={(value) => `${formatCount(value)} lịch`}
+                      emptyTitle="Chưa có lịch lái thử trong cửa sổ này"
+                    />
+                  </div>
+                </div>
+              </div>
+              <div className="mt-5 border-t border-white/10 pt-5">
+                <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                  Hình thức nhận xe
+                </Typography.Text>
+                <div className="mt-3">
+                  <DonutChart
+                    title="Cơ cấu hình thức nhận xe"
+                    ariaLabel="Phân bố hình thức nhận xe khi lái thử"
+                    data={deliveryDonut}
+                    centerLabel="Lịch"
+                    totalFormatted={`${formatCount(totalByDeliveryMode)} lịch`}
+                    formatValue={(value) => `${formatCount(value)} lịch`}
+                    emptyTitle="Chưa có dữ liệu hình thức nhận xe"
+                  />
+                </div>
+              </div>
+            </Card>
+
+            <Card title="Hiệu suất vận hành & chuyển đổi" size="small">
+              <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                So sánh tỷ lệ hủy, vắng mặt, hoàn tất, chuyển đổi và lấp đầy slot (%)
+              </Typography.Text>
+              <div className="mt-3">
+                <GroupedBarChart
+                  title="Hiệu suất vận hành lái thử"
+                  ariaLabel="Tỷ lệ hoàn tất, chuyển đổi, hủy, vắng mặt và lấp đầy slot"
+                  buckets={rateBuckets}
+                  series={rateSeries}
+                  height={240}
+                  formatValue={(value) => formatPercentVi(value, 1)}
+                  formatBucket={(bucket) => bucket}
+                  emptyTitle="Chưa có số liệu vận hành để hiển thị"
+                />
+              </div>
+            </Card>
+          </section>
+
+          <section className="grid gap-4 xl:grid-cols-2" aria-label="Xếp hạng chuyển đổi và công suất slot">
+            <Card title="Chuyển đổi theo đại lý & dòng xe" size="small">
+              <div className="space-y-5">
+                <div>
+                  <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                    Theo đại lý
+                  </Typography.Text>
+                  <div className="mt-2">
+                    <RankingBar
+                      title="Tỷ lệ chuyển đổi theo đại lý"
+                      ariaLabel="Xếp hạng đại lý theo tỷ lệ chuyển đổi lái thử"
+                      items={dealerConversionRanking}
+                      formatValue={(value) => bpsPct(value)}
+                      maxItems={8}
+                      emptyTitle="Chưa có dữ liệu chuyển đổi theo đại lý"
+                    />
+                  </div>
+                </div>
+                <div className="border-t border-white/10 pt-5">
+                  <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                    Theo dòng xe
+                  </Typography.Text>
+                  <div className="mt-2">
+                    <RankingBar
+                      title="Tỷ lệ chuyển đổi theo dòng xe"
+                      ariaLabel="Xếp hạng dòng xe theo tỷ lệ chuyển đổi lái thử"
+                      items={modelConversionRanking}
+                      formatValue={(value) => bpsPct(value)}
+                      maxItems={8}
+                      emptyTitle="Chưa có dữ liệu chuyển đổi theo dòng xe"
+                    />
+                  </div>
+                </div>
+              </div>
+            </Card>
+
+            <Card title="Công suất khung giờ & agenda sắp tới" size="small">
+              <div className="space-y-5">
+                <div>
+                  <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                    Tỷ lệ lấp đầy slot theo đại lý
+                  </Typography.Text>
+                  <div className="mt-2">
+                    <RankingBar
+                      title="Lấp đầy khung giờ theo đại lý"
+                      ariaLabel="Tỷ lệ lấp đầy khung giờ lái thử theo đại lý"
+                      items={slotUtilizationRanking}
+                      formatValue={(value) => bpsPct(value)}
+                      maxItems={8}
+                      emptyTitle="Chưa có khung giờ lái thử để tính công suất"
+                    />
+                  </div>
+                </div>
+                <div className="border-t border-white/10 pt-5">
+                  <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                    Agenda sắp tới theo ngày
+                  </Typography.Text>
+                  <div className="mt-2">
+                    <GroupedBarChart
+                      title="Agenda lái thử sắp tới theo ngày"
+                      ariaLabel="Số lịch lái thử sắp tới theo ngày"
+                      buckets={upcomingAgendaBuckets}
+                      series={upcomingAgendaSeries}
+                      height={200}
+                      formatValue={(value) => `${formatCount(value)} lịch`}
+                      formatBucket={(bucket) => bucketLabel(bucket)}
+                      emptyTitle="Không có lịch trong 7 ngày tới"
+                    />
+                  </div>
+                </div>
+              </div>
+            </Card>
           </section>
 
           <Card title="Phễu lái thử & chuyển đổi" size="small">

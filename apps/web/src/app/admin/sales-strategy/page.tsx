@@ -9,7 +9,21 @@ import { apiFetch } from "@/lib/api";
 import { apiErrorMessageVi } from "@/lib/api-error-vi";
 import { STORAGE_KEYS } from "@/lib/storage-keys";
 import { TableEmpty } from "@/components/admin/antd/TableEmpty";
-import { CockpitKpiCard as KpiCard } from "@/components/admin/cockpit/CockpitKpiCard";
+import { AdminAiInsightPanel } from "@/components/admin/AdminAiInsightPanel";
+import {
+  DonutChart,
+  GroupedBarChart,
+  KpiCard,
+  RankingBar,
+  StackedBarChart,
+} from "@/components/admin/AdminStatCharts";
+import {
+  CHART_COLORS,
+  chartColor,
+  formatPercentVi,
+  toChartNumber,
+  truncateLabel,
+} from "@/components/admin/AdminStatChartCore";
 import { formatCount, formatVnd } from "@/lib/admin-finance-insights";
 
 type DayWindow = 90 | 180 | 365;
@@ -219,6 +233,18 @@ function formatPercent(value: number | null | undefined): string {
   if (typeof value !== "number" || !Number.isFinite(value)) return "—";
   const percent = Math.abs(value) <= 1 ? value * 100 : value;
   return `${percent.toLocaleString("vi-VN", { maximumFractionDigits: 1 })}%`;
+}
+
+function toPercentPoints(value: number | null | undefined): number {
+  if (typeof value !== "number" || !Number.isFinite(value)) return 0;
+  return Math.abs(value) <= 1 ? value * 100 : value;
+}
+
+function reviewTrendPct(recent: number | null | undefined, previous: number | null | undefined): number | null {
+  const prev = Number(previous ?? 0);
+  const curr = Number(recent ?? 0);
+  if (!Number.isFinite(prev) || !Number.isFinite(curr) || prev <= 0) return null;
+  return Math.round(((curr - prev) / prev) * 1000) / 10;
 }
 
 function formatSignedPercent(value: number | null | undefined): string {
@@ -586,6 +612,139 @@ export default function AdminSalesStrategyPage() {
   const topics = report?.topics ?? [];
   const recommendations = [...(report?.recommendations ?? [])].sort((a, b) => (a.rank ?? 0) - (b.rank ?? 0));
 
+  const aiContext = `Cửa sổ phân tích: ${report?.window?.days ?? days} ngày · ${report?.dataQuality?.modelsWithReviews ?? 0} mẫu có đánh giá`;
+  const aiContextNote =
+    "Tín hiệu AI tổng hợp theo cửa sổ 30 ngày gần nhất; cửa sổ phân tích chỉ là ngữ cảnh cho câu hỏi.";
+  const aiPrompts = [
+    "Cảm xúc khách hàng theo chủ đề nào cần ưu tiên cải thiện?",
+    "Mẫu xe nào có điểm đánh giá thấp và xu hướng 90 ngày giảm?",
+    "Tồn kho và doanh số theo mẫu đang lệch ở đâu?",
+    "Nên xử lý tồn kho hay đẩy bán mẫu nào trước?",
+    "Khuyến nghị chiến lược nào nên thực hiện trong 30 ngày tới?",
+    "Tỷ lệ phản hồi đánh giá đang ảnh hưởng thế nào đến niềm tin khách hàng?",
+  ];
+
+  const reviewSummary = report?.summary?.reviews;
+  const reviewTotal = reviewSummary?.total ?? 0;
+  const rawModels = report?.models ?? [];
+  const ratingRanking = [5, 4, 3, 2, 1].map((star) => {
+    const count = distCount(reviewSummary?.distribution, star);
+    const color =
+      star === 5
+        ? CHART_COLORS.green
+        : star === 4
+          ? CHART_COLORS.cyan
+          : star === 3
+            ? CHART_COLORS.amber
+            : CHART_COLORS.rose;
+    return {
+      label: `${star} sao`,
+      value: count,
+      formatted: `${formatCount(count)} đánh giá`,
+      color,
+    };
+  });
+  const sentimentDonut = [
+    {
+      label: "Tích cực",
+      value: toPercentPoints(reviewSummary?.positiveRate),
+      formatted: formatPercent(reviewSummary?.positiveRate),
+      color: CHART_COLORS.green,
+    },
+    {
+      label: "Trung lập",
+      value: toPercentPoints(reviewSummary?.neutralRate),
+      formatted: formatPercent(reviewSummary?.neutralRate),
+      color: CHART_COLORS.slate,
+    },
+    {
+      label: "Tiêu cực",
+      value: toPercentPoints(reviewSummary?.negativeRate),
+      formatted: formatPercent(reviewSummary?.negativeRate),
+      color: CHART_COLORS.rose,
+    },
+  ].filter((item) => item.value > 0);
+  const topicSentimentSeries = [
+    {
+      label: "Tích cực",
+      color: CHART_COLORS.green,
+      values: topics.map((topic) => Math.max(topic.positiveMentions ?? 0, 0)),
+    },
+    {
+      label: "Trung lập",
+      color: CHART_COLORS.slate,
+      values: topics.map((topic) =>
+        Math.max((topic.mentions ?? 0) - (topic.positiveMentions ?? 0) - (topic.negativeMentions ?? 0), 0),
+      ),
+    },
+    {
+      label: "Tiêu cực",
+      color: CHART_COLORS.rose,
+      values: topics.map((topic) => Math.max(topic.negativeMentions ?? 0, 0)),
+    },
+  ];
+  const trendModels = [...rawModels]
+    .sort((a, b) => (b.review?.recent90dCount ?? 0) - (a.review?.recent90dCount ?? 0))
+    .slice(0, 10);
+  const trendSeries = [
+    {
+      label: "90 ngày trước",
+      color: CHART_COLORS.slate,
+      values: trendModels.map((model) => Math.max(model.review?.previous90dCount ?? 0, 0)),
+    },
+    {
+      label: "90 ngày gần nhất",
+      color: CHART_COLORS.blue,
+      values: trendModels.map((model) => Math.max(model.review?.recent90dCount ?? 0, 0)),
+    },
+  ];
+  const stockModels = [...rawModels]
+    .sort(
+      (a, b) =>
+        (b.inventory?.inStockUnits ?? 0) +
+        (b.inventory?.allocatedUnits ?? 0) -
+        ((a.inventory?.inStockUnits ?? 0) + (a.inventory?.allocatedUnits ?? 0)),
+    )
+    .slice(0, 10);
+  const stockSeries = [
+    {
+      label: "Tồn kho",
+      color: CHART_COLORS.blue,
+      values: stockModels.map((model) => Math.max(model.inventory?.inStockUnits ?? 0, 0)),
+    },
+    {
+      label: "Đã phân bổ",
+      color: CHART_COLORS.purple,
+      values: stockModels.map((model) => Math.max(model.inventory?.allocatedUnits ?? 0, 0)),
+    },
+  ];
+  const revenueRanking = [...rawModels]
+    .sort((a, b) => {
+      const left = parseBigIntSafe(a.sales?.revenueVnd);
+      const right = parseBigIntSafe(b.sales?.revenueVnd);
+      return left === right ? 0 : right > left ? 1 : -1;
+    })
+    .slice(0, 10)
+    .map((model, index) => ({
+      label: model.name || model.slug || "—",
+      value: Math.max(0, toChartNumber(model.sales?.revenueVnd)),
+      formatted: formatVnd(model.sales?.revenueVnd),
+      secondary: `${formatCount(model.sales?.orders)} đơn · ${formatCount(model.sales?.quotes)} báo giá · chuyển đổi ${formatPercent(model.sales?.conversionRate)}`,
+      color: chartColor(index),
+    }));
+  const stockTotal = rawModels.reduce((sum, model) => sum + Math.max(model.inventory?.inStockUnits ?? 0, 0), 0);
+  const stockRanking = [...rawModels]
+    .sort((a, b) => (b.inventory?.inStockUnits ?? 0) - (a.inventory?.inStockUnits ?? 0))
+    .slice(0, 10)
+    .map((model, index) => ({
+      label: model.name || model.slug || "—",
+      value: Math.max(model.inventory?.inStockUnits ?? 0, 0),
+      formatted: `${formatCount(model.inventory?.inStockUnits)} xe`,
+      secondary: `Đã phân bổ ${formatCount(model.inventory?.allocatedUnits)} · ưu tiên ${formatScore(model.priorityScore)} · ★ ${formatRating(model.review?.averageRating)}`,
+      color: chartColor(index),
+    }));
+  const summaryTrendPct = reviewTrendPct(reviewSummary?.recent90dCount, reviewSummary?.previous90dCount);
+
   return (
     <div className="min-w-0 space-y-6">
       <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
@@ -630,6 +789,15 @@ export default function AdminSalesStrategyPage() {
           }
         />
       ) : null}
+
+      <AdminAiInsightPanel
+        role="ADMIN"
+        title="Phân tích bằng AI · Chiến lược doanh số"
+        context={aiContext}
+        contextNote={aiContextNote}
+        prompts={aiPrompts}
+        placeholder="Hỏi về cảm xúc đánh giá, chủ đề khách hàng, tồn kho, doanh số hoặc khuyến nghị…"
+      />
 
       {!loaded ? (
         <div className="space-y-4">
@@ -681,49 +849,56 @@ export default function AdminSalesStrategyPage() {
               title="Điểm trung bình"
               value={`★ ${formatRating(report.summary?.reviews?.averageRating)}/5`}
               meta="Thang điểm 5 sao"
-              sparkline="none"
+              deltaHint={`Tổng ${formatCount(report.summary?.reviews?.total)} đánh giá`}
             />
             <KpiCard
               title="Tổng đánh giá"
               value={formatCount(report.summary?.reviews?.total)}
               meta={`${formatCount(report.summary?.reviews?.recent90dCount)} trong 90 ngày gần nhất`}
-              sparkline="none"
+              deltaHint={`Phản hồi ${formatPercent(report.summary?.reviews?.replyCoverageRate)} đánh giá`}
             />
             <KpiCard
               title="Cảm xúc tích cực"
               value={formatPercent(report.summary?.reviews?.positiveRate)}
               meta={`Tiêu cực ${formatPercent(report.summary?.reviews?.negativeRate)}`}
-              sparkline="none"
+              deltaHint={`Trung lập ${formatPercent(report.summary?.reviews?.neutralRate)}`}
             />
             <KpiCard
               title="Doanh thu"
               value={formatVnd(report.summary?.sales?.revenueVnd)}
               meta={`${formatCount(report.summary?.sales?.deliveredOrders)} đơn đã giao`}
-              sparkline="none"
+              deltaHint={`TB đơn ${formatVnd(report.summary?.sales?.averageOrderValueVnd)}`}
             />
             <KpiCard
               title="Đơn hàng / báo giá"
               value={`${formatCount(report.summary?.sales?.orders)} / ${formatCount(report.summary?.sales?.quotes)}`}
               meta={`Chuyển đổi ${formatPercent(report.summary?.sales?.conversionRate)}`}
-              sparkline="none"
+              deltaHint={`${formatCount(report.summary?.sales?.deliveredOrders)} đơn đã giao`}
             />
             <KpiCard
               title="Phản hồi đánh giá"
               value={formatPercent(report.summary?.reviews?.replyCoverageRate)}
               meta="Tỷ lệ đánh giá có phản hồi"
-              sparkline="none"
+              deltaHint={`${formatCount(report.summary?.reviews?.total)} đánh giá được phân tích`}
             />
             <KpiCard
               title="Đánh giá 90 ngày"
               value={formatCount(report.summary?.reviews?.recent90dCount)}
+              deltaPct={summaryTrendPct}
               meta={`Kỳ trước ${formatCount(report.summary?.reviews?.previous90dCount)}`}
-              sparkline="none"
+              deltaHint={`Kỳ trước ${formatCount(report.summary?.reviews?.previous90dCount)}`}
+              sparklineValues={
+                (report.summary?.reviews?.recent90dCount ?? 0) + (report.summary?.reviews?.previous90dCount ?? 0) > 0
+                  ? [report.summary?.reviews?.previous90dCount ?? 0, report.summary?.reviews?.recent90dCount ?? 0]
+                  : undefined
+              }
+              sparkColor={CHART_COLORS.blue}
             />
             <KpiCard
               title="Tồn kho"
               value={formatCount(report.summary?.inventory?.inStockUnits)}
               meta={`Đã phân bổ ${formatCount(report.summary?.inventory?.allocatedUnits)}`}
-              sparkline="none"
+              deltaHint={`${formatCount(rawModels.length)} mẫu xe đang theo dõi`}
             />
           </section>
 
@@ -842,6 +1017,114 @@ export default function AdminSalesStrategyPage() {
               </div>
             </Card>
           ) : null}
+
+          <section className="grid gap-4 xl:grid-cols-2" aria-label="Biểu đồ đánh giá và cảm xúc khách hàng">
+            <Card title="Phân bố đánh giá & cảm xúc" size="small">
+              <div className="grid gap-5 md:grid-cols-2">
+                <div>
+                  <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                    Phân bố số sao
+                  </Typography.Text>
+                  <div className="mt-2">
+                    <RankingBar
+                      title="Phân bố đánh giá theo số sao"
+                      ariaLabel="Phân bố đánh giá 1 đến 5 sao"
+                      items={ratingRanking}
+                      formatValue={(value) => `${formatCount(value)} đánh giá`}
+                      showShare
+                      shareTotal={reviewTotal}
+                      emptyTitle="Chưa có đánh giá để phân bố số sao"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                    Cơ cấu cảm xúc
+                  </Typography.Text>
+                  <div className="mt-2">
+                    <DonutChart
+                      title="Cơ cấu cảm xúc đánh giá khách hàng"
+                      ariaLabel="Tỷ trọng đánh giá tích cực, trung lập và tiêu cực"
+                      data={sentimentDonut}
+                      centerLabel="Cảm xúc"
+                      totalFormatted={`${formatCount(reviewTotal)} đánh giá`}
+                      formatValue={(value) => formatPercentVi(value, 1)}
+                      emptyTitle="Chưa có dữ liệu cảm xúc đánh giá"
+                    />
+                  </div>
+                </div>
+              </div>
+            </Card>
+
+            <Card title="Cảm xúc theo chủ đề khách hàng nhắc tới" size="small">
+              <StackedBarChart
+                title="Cảm xúc theo chủ đề khách hàng"
+                ariaLabel="Số lượt nhắc tích cực, trung lập và tiêu cực theo chủ đề"
+                buckets={topics.map((topic) => topic.label)}
+                series={topicSentimentSeries}
+                height={280}
+                formatValue={(value) => `${formatCount(value)} lượt`}
+                formatBucket={(bucket) => truncateLabel(bucket, 16)}
+                emptyTitle="Chưa có chủ đề nào được nhắc tới"
+                emptyHint="Chủ đề sẽ xuất hiện khi có đánh giá được phân tích."
+              />
+            </Card>
+          </section>
+
+          <section className="grid gap-4 xl:grid-cols-3" aria-label="Biểu đồ xu hướng và doanh số theo mẫu xe">
+            <Card title="Xu hướng đánh giá 90 ngày theo mẫu xe" size="small" className="xl:col-span-2">
+              <GroupedBarChart
+                title="So sánh đánh giá 90 ngày gần nhất và 90 ngày trước"
+                ariaLabel="Số đánh giá 90 ngày gần nhất so với 90 ngày trước theo mẫu xe"
+                buckets={trendModels.map((model) => model.name || model.slug || "—")}
+                series={trendSeries}
+                height={280}
+                formatValue={(value) => `${formatCount(value)} đánh giá`}
+                formatBucket={(bucket) => truncateLabel(bucket, 14)}
+                emptyTitle="Chưa có đánh giá trong 180 ngày gần đây"
+                emptyHint="Xu hướng so sánh số đánh giá trong 90 ngày gần nhất với 90 ngày trước đó."
+              />
+            </Card>
+
+            <Card title="Xếp hạng doanh thu theo mẫu xe" size="small">
+              <RankingBar
+                title="Doanh thu theo mẫu xe"
+                ariaLabel="Xếp hạng mẫu xe theo doanh thu"
+                items={revenueRanking}
+                formatValue={(value) => formatVnd(value)}
+                maxItems={8}
+                emptyTitle="Chưa có doanh thu theo mẫu xe"
+              />
+            </Card>
+          </section>
+
+          <section className="grid gap-4 xl:grid-cols-2" aria-label="Biểu đồ tồn kho và phân bổ theo mẫu xe">
+            <Card title="Tồn kho & phân bổ theo mẫu xe" size="small">
+              <GroupedBarChart
+                title="Tồn kho và đã phân bổ theo mẫu xe"
+                ariaLabel="Số xe tồn kho và đã phân bổ theo mẫu"
+                buckets={stockModels.map((model) => model.name || model.slug || "—")}
+                series={stockSeries}
+                height={260}
+                formatValue={(value) => `${formatCount(value)} xe`}
+                formatBucket={(bucket) => truncateLabel(bucket, 14)}
+                emptyTitle="Chưa có dữ liệu tồn kho theo mẫu xe"
+              />
+            </Card>
+
+            <Card title="Xếp hạng tồn kho theo mẫu xe" size="small">
+              <RankingBar
+                title="Tồn kho hiện tại theo mẫu xe"
+                ariaLabel="Xếp hạng mẫu xe theo số lượng tồn kho"
+                items={stockRanking}
+                formatValue={(value) => `${formatCount(value)} xe`}
+                showShare
+                shareTotal={stockTotal}
+                maxItems={8}
+                emptyTitle="Chưa có tồn kho theo mẫu xe"
+              />
+            </Card>
+          </section>
 
           <Card
             title="Thống kê theo mẫu xe"

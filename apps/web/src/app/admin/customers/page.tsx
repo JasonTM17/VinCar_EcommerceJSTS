@@ -9,7 +9,15 @@ import { apiErrorMessageVi } from "@/lib/api-error-vi";
 import { STORAGE_KEYS } from "@/lib/storage-keys";
 import { CsvDownloadButton } from "@/components/finance/CsvDownloadButton";
 import { TableEmpty } from "@/components/admin/antd/TableEmpty";
-import { CockpitKpiCard as KpiCard } from "@/components/admin/cockpit/CockpitKpiCard";
+import { AdminAiInsightPanel } from "@/components/admin/AdminAiInsightPanel";
+import {
+  DonutChart,
+  Heatmap,
+  KpiCard,
+  RankingBar,
+  TrendLineChart,
+} from "@/components/admin/AdminStatCharts";
+import { CHART_COLORS, formatPercentVi, toChartNumber } from "@/components/admin/AdminStatChartCore";
 import { StatusDotChip } from "@/components/admin/cockpit/StatusDotChip";
 import { formatCount, formatVnd, shortDateTimeVi } from "@/lib/admin-finance-insights";
 
@@ -198,6 +206,16 @@ function formatBps(value: number | null | undefined): string {
 
 function monthLabelVi(value: string): string {
   return /^\d{4}-\d{2}$/.test(value) ? `Tháng ${value.slice(5, 7)}/${value.slice(0, 4)}` : value;
+}
+
+function vndBigInt(value: string): bigint {
+  return /^-?\d+$/.test(value) ? BigInt(value) : 0n;
+}
+
+function compareVndDesc(a: string, b: string): number {
+  const left = vndBigInt(a);
+  const right = vndBigInt(b);
+  return left === right ? 0 : left > right ? -1 : 1;
 }
 
 function RfmBadges({ rfm }: { rfm: RfmScores }) {
@@ -570,6 +588,84 @@ export default function AdminCustomersPage() {
     })),
   ];
 
+  const segments = report?.segments ?? [];
+  const alertSeverityDonut = [
+    { key: "CRITICAL", label: "Nghiêm trọng", color: CHART_COLORS.rose },
+    { key: "WARNING", label: "Cảnh báo", color: CHART_COLORS.amber },
+    { key: "INFO", label: "Thông tin", color: CHART_COLORS.cyan },
+  ]
+    .map((meta) => ({
+      label: meta.label,
+      color: meta.color,
+      value: (report?.alerts ?? []).filter((alert) => alert.severity === meta.key).length,
+    }))
+    .filter((entry) => entry.value > 0);
+  const segmentDonut = segments
+    .filter((segment) => segment.count > 0)
+    .map((segment) => ({
+      label: SEGMENT_LABELS[segment.segment] ?? segment.segment,
+      value: segment.count,
+      formatted: `${formatCount(segment.count)} khách`,
+      color: SEGMENT_COLOR[segment.segment] ?? CHART_COLORS.slate,
+    }));
+  const segmentRevenueItems = [...segments]
+    .sort((a, b) => compareVndDesc(a.revenueVnd, b.revenueVnd))
+    .map((segment) => ({
+      label: SEGMENT_LABELS[segment.segment] ?? segment.segment,
+      value: toChartNumber(segment.revenueVnd),
+      formatted: formatVnd(segment.revenueVnd),
+      color: SEGMENT_COLOR[segment.segment] ?? CHART_COLORS.slate,
+      secondary: `${formatCount(segment.count)} khách · ${formatBps(segment.revenueShareBps)} doanh thu`,
+    }));
+  const maxCohortOffset = Math.max(
+    0,
+    (report?.monthLabels?.length ?? 1) - 1,
+    ...(report?.cohorts ?? []).flatMap((row) => row.retention.map((cell) => cell.monthOffset)),
+  );
+  const cohortColumnsLabels = Array.from({ length: maxCohortOffset + 1 }, (_, offset) =>
+    offset === 0 ? "+0" : `+${offset}`,
+  );
+  const cohortHeatRows = (report?.cohorts ?? []).map((row) => monthLabelVi(row.cohort));
+  const cohortHeatValues = (report?.cohorts ?? []).map((row) =>
+    cohortColumnsLabels.map((_, offset) => {
+      if (row.size <= 0) return null;
+      const cell = row.retention.find((item) => item.monthOffset === offset);
+      return cell ? cell.rateBps / 100 : null;
+    }),
+  );
+  const cohortAverageRetention = cohortColumnsLabels.map((_, offset) => {
+    let retained = 0;
+    let size = 0;
+    for (const row of report?.cohorts ?? []) {
+      if (row.size <= 0) continue;
+      const cell = row.retention.find((item) => item.monthOffset === offset);
+      if (!cell) continue;
+      retained += cell.retained;
+      size += row.size;
+    }
+    return size > 0 ? (retained / size) * 100 : 0;
+  });
+  const topSpendItems = (report?.topCustomers ?? []).slice(0, 10).map((customer, index) => ({
+    label: `#${index + 1} ${customer.name}`,
+    value: toChartNumber(customer.totalSpendVnd),
+    formatted: formatVnd(customer.totalSpendVnd),
+    color: SEGMENT_COLOR[customer.segment] ?? CHART_COLORS.blue,
+    secondary: `${customer.maskedEmail} · ${formatCount(customer.orderCount)} đơn · ${
+      SEGMENT_LABELS[customer.segment] ?? customer.segment
+    }`,
+  }));
+  const aiContext = `Cửa sổ: ${applied.days} ngày · cohort ${applied.months} tháng`;
+  const aiContextNote =
+    "Tín hiệu AI tổng hợp theo cửa sổ 30 ngày gần nhất; bộ lọc cửa sổ/cohort chỉ là ngữ cảnh cho câu hỏi.";
+  const aiPrompts = [
+    "Phân khúc RFM nào đang chiếm tỷ trọng doanh thu cao nhất?",
+    "Cohort nào giữ chân tốt hoặc suy giảm nhanh nhất?",
+    "Nhóm khách hàng nào có nguy cơ rời bỏ cao cần win-back?",
+    "Khách hàng trung thành nên được chăm sóc thế nào?",
+    "Vì sao tỷ lệ quay lại thay đổi và nên cải thiện ra sao?",
+    "Top khách hàng chi tiêu đang tập trung vào phân khúc nào?",
+  ];
+
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
@@ -622,7 +718,24 @@ export default function AdminCustomersPage() {
         </Form>
       </Card>
 
-      {error ? <Alert type="error" showIcon title={error} closable onClose={() => setError("")} /> : null}
+      {error ? (
+        <Alert
+          type="error"
+          showIcon
+          title={error}
+          closable
+          onClose={() => setError("")}
+          action={
+            <Button
+              size="small"
+              className="min-h-11 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC]"
+              onClick={refresh}
+            >
+              Thử lại
+            </Button>
+          }
+        />
+      ) : null}
 
       {report?.truncated || report?.cohortTruncated ? (
         <Alert
@@ -636,6 +749,15 @@ export default function AdminCustomersPage() {
           }
         />
       ) : null}
+
+      <AdminAiInsightPanel
+        role="ADMIN"
+        title="Phân tích bằng AI · Khách hàng &amp; giữ chân"
+        context={aiContext}
+        contextNote={aiContextNote}
+        prompts={aiPrompts}
+        placeholder="Hỏi về phân khúc RFM, cohort, giữ chân hoặc rủi ro rời bỏ…"
+      />
 
       {!report && loading ? (
         <>
@@ -653,41 +775,55 @@ export default function AdminCustomersPage() {
               title="Tổng khách hàng"
               value={formatCount(summary.totalCustomers)}
               meta={`${formatCount(summary.customersWithOrders)} đã mua · ${formatCount(summary.newCustomersInWindow)} mới trong kỳ`}
-              sparkline="none"
             />
             <KpiCard
               title="Khách hoạt động"
               value={formatCount(summary.activeCustomers)}
               meta={`Trong ${formatCount(report.window.days)} ngày gần nhất`}
-              sparkline="none"
             />
             <KpiCard
               title="Tỷ lệ quay lại"
               value={formatBps(summary.repeatRateBps)}
               meta={`${formatCount(summary.repeatCustomers)} khách mua từ 2 lần`}
-              sparkline="none"
             />
             <KpiCard
               title="Tổng doanh thu"
               value={formatVnd(summary.totalRevenueVnd)}
               meta={`Trong kỳ ${formatVnd(summary.windowRevenueVnd)}`}
-              sparkline="none"
             />
             <KpiCard
               title="LTV trung bình"
               value={formatVnd(summary.avgLifetimeValueVnd)}
               meta={`${summary.avgOrdersPerCustomer.toLocaleString("vi-VN")} đơn/khách`}
-              sparkline="none"
             />
             <KpiCard
               title="Khách rủi ro / win-back"
               value={formatCount(summary.winBackCustomers)}
               meta={`Nguy cơ rời bỏ ${formatCount(summary.atRiskCount)} · Đã rời bỏ ${formatCount(summary.churnedCount)}`}
-              sparkline="none"
             />
           </section>
 
-          <AlertList alerts={report.alerts} />
+          {report.alerts.length > 0 ? (
+            <Card title={`Cảnh báo &amp; lưu ý (${formatCount(report.alerts.length)})`} size="small">
+              <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_260px]">
+                <AlertList alerts={report.alerts} />
+                <div role="group" aria-label="Phân bố cảnh báo theo mức độ">
+                  <Typography.Title level={3} style={{ marginTop: 0, marginBottom: 8 }}>
+                    Mức độ cảnh báo
+                  </Typography.Title>
+                  <DonutChart
+                    title="Phân bố cảnh báo theo mức độ"
+                    ariaLabel="Số cảnh báo theo mức độ nghiêm trọng"
+                    data={alertSeverityDonut}
+                    centerLabel="Cảnh báo"
+                    formatValue={(value) => `${formatCount(value)} cảnh báo`}
+                    emptyTitle="Không có cảnh báo"
+                    emptyHint="Hiện không có cảnh báo khách hàng trong cửa sổ đã chọn."
+                  />
+                </div>
+              </div>
+            </Card>
+          ) : null}
 
           <Card
             title="Phân bố phân khúc RFM"
@@ -736,6 +872,41 @@ export default function AdminCustomersPage() {
             </div>
           </Card>
 
+          <Card title="Phân khúc theo quy mô &amp; doanh thu" size="small">
+            <div className="grid gap-6 lg:grid-cols-2">
+              <div role="group" aria-label="Cơ cấu khách hàng theo phân khúc">
+                <Typography.Title level={3} style={{ marginTop: 0, marginBottom: 10 }}>
+                  Cơ cấu khách hàng
+                </Typography.Title>
+                <DonutChart
+                  title="Cơ cấu khách hàng theo phân khúc"
+                  ariaLabel="Tỷ trọng số khách hàng theo phân khúc RFM"
+                  data={segmentDonut}
+                  centerLabel="Khách hàng"
+                  totalFormatted={`${formatCount(summary.totalCustomers)} khách`}
+                  formatValue={(value) => `${formatCount(value)} khách`}
+                  emptyTitle="Chưa có khách hàng theo phân khúc"
+                  emptyHint="Phân khúc RFM sẽ hiển thị khi cửa sổ có dữ liệu khách hàng."
+                />
+              </div>
+              <div role="group" aria-label="Xếp hạng phân khúc theo doanh thu">
+                <Typography.Title level={3} style={{ marginTop: 0, marginBottom: 10 }}>
+                  Đóng góp doanh thu theo phân khúc
+                </Typography.Title>
+                <RankingBar
+                  title="Doanh thu theo phân khúc RFM"
+                  ariaLabel="Xếp hạng phân khúc theo doanh thu và tỷ trọng"
+                  items={segmentRevenueItems}
+                  formatValue={formatVnd}
+                  showShare
+                  shareTotal={toChartNumber(summary.totalRevenueVnd)}
+                  emptyTitle="Chưa có doanh thu theo phân khúc"
+                  emptyHint="Doanh thu phân khúc chỉ tính đơn không hủy trong phạm vi khách hàng hiện tại."
+                />
+              </div>
+            </div>
+          </Card>
+
           <Card
             title="Giữ chân theo cohort"
             size="small"
@@ -745,6 +916,47 @@ export default function AdminCustomersPage() {
               </Typography.Text>
             }
           >
+            <div className="mb-5 grid gap-6 lg:grid-cols-2">
+              <div role="group" aria-label="Bản đồ nhiệt giữ chân theo cohort">
+                <Typography.Title level={3} style={{ marginTop: 0, marginBottom: 10 }}>
+                  Bản đồ nhiệt giữ chân
+                </Typography.Title>
+                <Heatmap
+                  title="Tỷ lệ giữ chân theo cohort"
+                  ariaLabel="Bảng nhiệt tỷ lệ giữ chân khách hàng theo cohort và tháng tuổi"
+                  rows={cohortHeatRows}
+                  columns={cohortColumnsLabels}
+                  values={cohortHeatValues}
+                  formatValue={(value) => formatPercentVi(value, 1)}
+                  color={CHART_COLORS.green}
+                  emptyTitle="Chưa có dữ liệu giữ chân cohort"
+                  emptyHint="Chọn số tháng cohort và bấm Áp dụng để xem tỷ lệ giữ chân."
+                />
+              </div>
+              <div role="group" aria-label="Xu hướng giữ chân trung bình theo tháng tuổi">
+                <Typography.Title level={3} style={{ marginTop: 0, marginBottom: 10 }}>
+                  Giữ chân trung bình theo tháng tuổi
+                </Typography.Title>
+                <TrendLineChart
+                  title="Tỷ lệ giữ chân trung bình theo tháng tuổi"
+                  ariaLabel="Tỷ lệ giữ chân trung bình có trọng số theo tháng tuổi cohort"
+                  buckets={cohortColumnsLabels}
+                  series={[
+                    {
+                      label: "Tỷ lệ giữ chân TB",
+                      color: CHART_COLORS.green,
+                      values: cohortAverageRetention,
+                    },
+                  ]}
+                  formatValue={(value) => formatPercentVi(value, 1)}
+                  formatAxis={(value) => `${value.toLocaleString("vi-VN", { maximumFractionDigits: 1 })}%`}
+                  height={230}
+                  area
+                  emptyTitle="Chưa có dữ liệu giữ chân trung bình"
+                  emptyHint="Tỷ lệ trung bình chỉ tính các cohort có phát sinh khách trong tháng tuổi tương ứng."
+                />
+              </div>
+            </div>
             <Table<CohortRow>
               size="small"
               rowKey="cohort"
@@ -760,6 +972,22 @@ export default function AdminCustomersPage() {
           </Card>
 
           <Card title="Top khách hàng theo chi tiêu" size="small">
+            <div role="group" aria-label="Xếp hạng khách hàng theo tổng chi tiêu" className="mb-5">
+              <Typography.Title level={3} style={{ marginTop: 0, marginBottom: 10 }}>
+                Khách hàng chi tiêu cao nhất
+              </Typography.Title>
+              <RankingBar
+                title="Top khách hàng theo tổng chi tiêu"
+                ariaLabel="Xếp hạng khách hàng theo tổng chi tiêu và tỷ trọng doanh thu"
+                items={topSpendItems}
+                formatValue={formatVnd}
+                maxItems={10}
+                showShare
+                shareTotal={toChartNumber(summary.totalRevenueVnd)}
+                emptyTitle="Chưa có khách mua hàng để xếp hạng"
+                emptyHint="Khách hàng có đơn không hủy trong phạm vi hiện tại sẽ xuất hiện tại đây."
+              />
+            </div>
             <Table<TopCustomer>
               size="small"
               rowKey="customerId"

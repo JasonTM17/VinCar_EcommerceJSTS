@@ -8,7 +8,19 @@ import { apiErrorMessageVi } from "@/lib/api-error-vi";
 import { STORAGE_KEYS } from "@/lib/storage-keys";
 import { formatCount, shortDateTimeVi } from "@/lib/admin-finance-insights";
 import { TableEmpty } from "@/components/admin/antd/TableEmpty";
-import { CockpitKpiCard as KpiCard } from "@/components/admin/cockpit/CockpitKpiCard";
+import { AdminAiInsightPanel } from "@/components/admin/AdminAiInsightPanel";
+import {
+  DonutChart,
+  KpiCard,
+  RankingBar,
+  StackedBarChart,
+} from "@/components/admin/AdminStatCharts";
+import {
+  CHART_COLORS,
+  chartColor,
+  formatPercentVi,
+  truncateLabel,
+} from "@/components/admin/AdminStatChartCore";
 import { StatusDotChip } from "@/components/admin/cockpit/StatusDotChip";
 import { formatServiceDayVi, serviceStatusMeta, serviceTypeLabelVi } from "@/components/service/service-meta";
 
@@ -139,6 +151,25 @@ const STATUS_TONE: Record<string, string> = {
   COMPLETED: "COMPLETED",
   CANCELLED: "CANCELLED",
 };
+
+const SERVICE_STATUS_ORDER = ["BOOKED", "CONFIRMED", "IN_SERVICE", "COMPLETED", "CANCELLED"];
+const SERVICE_STATUS_COLORS: Record<string, string> = {
+  BOOKED: CHART_COLORS.purple,
+  CONFIRMED: CHART_COLORS.cyan,
+  IN_SERVICE: CHART_COLORS.amber,
+  COMPLETED: CHART_COLORS.green,
+  CANCELLED: CHART_COLORS.rose,
+};
+
+function serviceStatusColor(status: string): string {
+  return SERVICE_STATUS_COLORS[status] ?? CHART_COLORS.slate;
+}
+
+function serviceUtilizationColor(utilizationBps: number): string {
+  if (utilizationBps > 10000) return CHART_COLORS.rose;
+  if (utilizationBps < 3000) return CHART_COLORS.amber;
+  return CHART_COLORS.green;
+}
 
 const ACTION_META: Record<ServiceOpsAllowedAction, { label: string; confirmTitle: string; success: string }> = {
   confirm: {
@@ -347,6 +378,83 @@ export default function AdminServiceOpsPage() {
   const totalByType = Object.values(summary?.byServiceType ?? {}).reduce((sum, count) => sum + count, 0);
   const combinedError = overviewError || bookingsError;
 
+  const selectedDealerName = dealers.find((dealer) => dealer.id === dealerId)?.name;
+  const aiContext = `Cửa sổ ${overview?.days ?? days} ngày · ${selectedDealerName ?? "Tất cả đại lý"}`;
+  const aiContextNote =
+    "Tín hiệu AI tổng hợp theo cửa sổ 30 ngày gần nhất; bộ lọc hậu mãi hiện tại chỉ là ngữ cảnh cho câu hỏi.";
+  const aiPrompts = [
+    `Lịch bảo dưỡng quá hạn (${formatCount(summary?.overdueCount ?? 0)}) nên xử lý thế nào?`,
+    "Đại lý nào đang tắc nghẽn công suất khung giờ hoặc quá hạn nhiều?",
+    "Loại dịch vụ nào chiếm tỷ trọng cao và có rủi ro hủy lịch?",
+    "Dòng xe nào cần chuẩn bị năng lực xưởng tốt hơn?",
+    "Agenda 7 ngày tới cần điều phối ra sao?",
+    "Tỷ lệ hoàn tất và hủy lịch đang phản ánh điều gì?",
+  ];
+
+  const statusKeys = [
+    ...SERVICE_STATUS_ORDER,
+    ...Object.keys(summary?.byStatus ?? {}).filter((key) => !SERVICE_STATUS_ORDER.includes(key)),
+  ];
+  const statusDonut = statusKeys
+    .map((key) => ({
+      label: serviceStatusMeta(key).label,
+      value: summary?.byStatus?.[key] ?? 0,
+      color: serviceStatusColor(key),
+      formatted: `${formatCount(summary?.byStatus?.[key] ?? 0)} lịch`,
+    }))
+    .filter((item) => item.value > 0);
+  const serviceTypeDonut = Object.entries(summary?.byServiceType ?? {})
+    .map(([key, count], index) => ({
+      label: serviceTypeLabelVi(key),
+      value: count,
+      color: chartColor(index),
+      formatted: `${formatCount(count)} lịch`,
+    }))
+    .filter((item) => item.value > 0)
+    .sort((a, b) => b.value - a.value);
+  const dealerStatusSeries = SERVICE_STATUS_ORDER.map((status) => ({
+    label: serviceStatusMeta(status).label,
+    color: serviceStatusColor(status),
+    values: (overview?.byDealer ?? []).map((dealer) => dealer.byStatus?.[status] ?? 0),
+  }));
+  const dealerVolumeRanking = [...(overview?.byDealer ?? [])]
+    .sort((a, b) => b.total - a.total)
+    .map((dealer) => ({
+      label: dealer.dealerName,
+      value: dealer.total,
+      formatted: `${formatCount(dealer.total)} lịch`,
+      secondary: `${dealer.province || "—"} · hoàn tất ${bpsPct(dealer.completionRateBps)} · quá hạn ${formatCount(dealer.overdueCount)}`,
+      color: dealer.overdueCount > 0 ? CHART_COLORS.amber : CHART_COLORS.blue,
+    }));
+  const dealerCompletionRanking = [...(overview?.byDealer ?? [])]
+    .sort((a, b) => b.completionRateBps - a.completionRateBps)
+    .map((dealer) => ({
+      label: dealer.dealerName,
+      value: dealer.total > 0 ? dealer.completionRateBps : 0,
+      formatted: dealer.total > 0 ? bpsPct(dealer.completionRateBps) : "—",
+      secondary: `${formatCount(dealer.completed)}/${formatCount(dealer.total)} hoàn tất · hủy ${formatCount(dealer.cancelled)} · quá hạn ${formatCount(dealer.overdueCount)}`,
+      color: dealer.completionRateBps < 5000 ? CHART_COLORS.amber : CHART_COLORS.green,
+    }));
+  const modelVolumeRanking = [...(overview?.byModel ?? [])]
+    .sort((a, b) => b.total - a.total)
+    .map((model, index) => ({
+      label: model.modelSlug,
+      value: model.total,
+      formatted: `${formatCount(model.total)} lịch`,
+      secondary: `Hoàn tất ${formatCount(model.byStatus?.COMPLETED ?? 0)} · đang làm ${formatCount(model.byStatus?.IN_SERVICE ?? 0)} · hủy ${formatCount(model.byStatus?.CANCELLED ?? 0)}`,
+      color: chartColor(index),
+    }));
+  const slotUtilizationRanking = [...(overview?.byDealer ?? [])]
+    .filter((dealer) => dealer.slotCapacity && dealer.slotCapacity.capacity > 0)
+    .sort((a, b) => b.slotCapacity.utilizationBps - a.slotCapacity.utilizationBps)
+    .map((dealer) => ({
+      label: dealer.dealerName,
+      value: dealer.slotCapacity.utilizationBps,
+      formatted: bpsPct(dealer.slotCapacity.utilizationBps),
+      secondary: `${formatCount(dealer.slotCapacity.booked)}/${formatCount(dealer.slotCapacity.capacity)} lượt · còn ${formatCount(dealer.slotCapacity.openCapacity)} · ${dealer.province || "—"}`,
+      color: serviceUtilizationColor(dealer.slotCapacity.utilizationBps),
+    }));
+
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
@@ -414,6 +522,15 @@ export default function AdminServiceOpsPage() {
         </div>
       ) : null}
 
+      <AdminAiInsightPanel
+        role="ADMIN"
+        title="Phân tích bằng AI · Vận hành hậu mãi"
+        context={aiContext}
+        contextNote={aiContextNote}
+        prompts={aiPrompts}
+        placeholder="Hỏi về lịch quá hạn, công suất xưởng, loại dịch vụ, đại lý hoặc dòng xe…"
+      />
+
       {!overview && overviewLoading ? (
         <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-6" aria-hidden="true">
           {Array.from({ length: 6 }, (_, index) => (
@@ -422,40 +539,40 @@ export default function AdminServiceOpsPage() {
         </section>
       ) : overview && summary ? (
         <>
-          <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-6">
+          <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-6" aria-label="Chỉ số vận hành hậu mãi">
             <KpiCard
               title="Tổng lịch"
               value={formatCount(totalInWindow)}
               meta={`${overview.days} ngày qua`}
-              sparkline="none"
+              deltaHint={`${formatCount(summary.todayCount)} lịch hôm nay`}
             />
             <KpiCard
               title="Hoàn tất"
               value={formatCount(completedCount)}
               meta={`${formatCount(cancelledCount)} đã hủy · ${formatCount(inServiceCount)} đang làm`}
-              sparkline="none"
+              deltaHint={`Hoàn tất ${bpsPct(summary.completionRateBps)}`}
             />
             <KpiCard
               title="Tỷ lệ hoàn tất"
               value={bpsPct(summary.completionRateBps)}
               meta={`Tỷ lệ hủy ${bpsPct(summary.cancellationRateBps)}`}
-              sparkline="none"
+              deltaHint={`${formatCount(cancelledCount)} lịch đã hủy`}
             />
             <KpiCard
               title="Quá hạn"
               value={formatCount(summary.overdueCount)}
               meta={
-                <span className={summary.overdueCount > 0 ? "text-red-400" : undefined}>
+                <span className={summary.overdueCount > 0 ? "text-[#ffb4ab]" : undefined}>
                   {summary.overdueCount > 0 ? "Cần xử lý ngay" : "Không có lịch quá hạn"}
                 </span>
               }
-              sparkline="none"
+              deltaHint={`${formatPercentVi(totalInWindow > 0 ? (summary.overdueCount / totalInWindow) * 100 : null, 1)} tổng lịch`}
             />
             <KpiCard
               title="Sắp tới 7 ngày"
               value={formatCount(summary.upcoming7dCount)}
               meta={`Hôm nay ${formatCount(summary.todayCount)} lịch`}
-              sparkline="none"
+              deltaHint={`${formatCount(overview.upcoming.length)} lịch trong danh sách sắp tới`}
             />
             <KpiCard
               title="Công suất slot"
@@ -465,57 +582,47 @@ export default function AdminServiceOpsPage() {
                   ? `${formatCount(summary.slotCapacity.booked)}/${formatCount(summary.slotCapacity.capacity)} lượt · ${overview.days} ngày tới`
                   : `${overview.days} ngày tới · chưa có khung giờ`
               }
-              sparkline="none"
+              deltaHint={
+                summary.slotCapacity.capacity > 0
+                  ? `Còn ${formatCount(summary.slotCapacity.openCapacity)} lượt trống`
+                  : "Chưa có khung giờ"
+              }
             />
           </section>
 
-          <div className="grid gap-4 xl:grid-cols-2">
+          <section className="grid gap-4 xl:grid-cols-2" aria-label="Biểu đồ cơ cấu hậu mãi">
             <Card title="Phân bố trạng thái & loại dịch vụ" size="small">
               <div className="grid gap-5 md:grid-cols-2">
                 <div>
                   <Typography.Text type="secondary" style={{ fontSize: 12 }}>
                     Theo trạng thái
                   </Typography.Text>
-                  <div className="mt-2 space-y-3">
-                    {Object.entries(summary.byStatus).map(([key, count]) => {
-                      const share = totalInWindow > 0 ? Math.round((count / totalInWindow) * 100) : 0;
-                      return (
-                        <div key={key}>
-                          <div className="flex items-center justify-between gap-2 text-xs">
-                            <ServiceStatusChip status={key} />
-                            <span className="font-semibold tabular-nums text-white">
-                              {formatCount(count)} <span className="font-normal text-slate-400">· {share}%</span>
-                            </span>
-                          </div>
-                          <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-white/10">
-                            <div className="h-full rounded-full bg-sky-500" style={{ width: `${share}%` }} />
-                          </div>
-                        </div>
-                      );
-                    })}
+                  <div className="mt-2">
+                    <DonutChart
+                      title="Cơ cấu trạng thái lịch bảo dưỡng"
+                      ariaLabel="Phân bố lịch bảo dưỡng theo trạng thái"
+                      data={statusDonut}
+                      centerLabel="Lịch hẹn"
+                      totalFormatted={`${formatCount(totalInWindow)} lịch`}
+                      formatValue={(value) => `${formatCount(value)} lịch`}
+                      emptyTitle="Chưa có lịch hẹn trong cửa sổ này"
+                    />
                   </div>
                 </div>
                 <div>
                   <Typography.Text type="secondary" style={{ fontSize: 12 }}>
                     Theo loại dịch vụ
                   </Typography.Text>
-                  <div className="mt-2 space-y-3">
-                    {Object.entries(summary.byServiceType).map(([key, count]) => {
-                      const share = totalByType > 0 ? Math.round((count / totalByType) * 100) : 0;
-                      return (
-                        <div key={key}>
-                          <div className="flex items-center justify-between gap-2 text-xs">
-                            <span className="font-medium text-slate-200">{serviceTypeLabelVi(key)}</span>
-                            <span className="font-semibold tabular-nums text-white">
-                              {formatCount(count)} <span className="font-normal text-slate-400">· {share}%</span>
-                            </span>
-                          </div>
-                          <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-white/10">
-                            <div className="h-full rounded-full bg-indigo-500" style={{ width: `${share}%` }} />
-                          </div>
-                        </div>
-                      );
-                    })}
+                  <div className="mt-2">
+                    <DonutChart
+                      title="Cơ cấu loại dịch vụ hậu mãi"
+                      ariaLabel="Phân bố lịch bảo dưỡng theo loại dịch vụ"
+                      data={serviceTypeDonut}
+                      centerLabel="Lịch hẹn"
+                      totalFormatted={`${formatCount(totalByType)} lịch`}
+                      formatValue={(value) => `${formatCount(value)} lịch`}
+                      emptyTitle="Chưa có lịch hẹn theo loại dịch vụ"
+                    />
                   </div>
                 </div>
               </div>
@@ -575,7 +682,81 @@ export default function AdminServiceOpsPage() {
                 ]}
               />
             </Card>
-          </div>
+          </section>
+
+          <section className="grid gap-4 xl:grid-cols-2" aria-label="Biểu đồ phân tích theo đại lý và dòng xe">
+            <Card title="Cơ cấu trạng thái theo đại lý" size="small">
+              <StackedBarChart
+                title="Cơ cấu trạng thái lịch hẹn theo đại lý"
+                ariaLabel="Số lịch hẹn theo trạng thái cho từng đại lý"
+                buckets={(overview.byDealer ?? []).map((dealer) => dealer.dealerName)}
+                series={dealerStatusSeries}
+                height={280}
+                formatValue={(value) => `${formatCount(value)} lịch`}
+                formatBucket={(bucket) => truncateLabel(bucket, 16)}
+                emptyTitle="Chưa có lịch hẹn theo đại lý"
+              />
+            </Card>
+            <Card title="Khối lượng & tỷ lệ hoàn tất theo đại lý" size="small">
+              <div className="grid gap-5 md:grid-cols-2">
+                <div>
+                  <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                    Số lịch theo đại lý
+                  </Typography.Text>
+                  <div className="mt-2">
+                    <RankingBar
+                      title="Khối lượng lịch hẹn theo đại lý"
+                      ariaLabel="Xếp hạng đại lý theo số lịch hẹn hậu mãi"
+                      items={dealerVolumeRanking}
+                      formatValue={(value) => `${formatCount(value)} lịch`}
+                      showShare
+                      shareTotal={totalInWindow}
+                      emptyTitle="Chưa có lịch hẹn theo đại lý"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                    Tỷ lệ hoàn tất theo đại lý
+                  </Typography.Text>
+                  <div className="mt-2">
+                    <RankingBar
+                      title="Tỷ lệ hoàn tất lịch hẹn theo đại lý"
+                      ariaLabel="Xếp hạng đại lý theo tỷ lệ hoàn tất lịch hẹn"
+                      items={dealerCompletionRanking}
+                      formatValue={(value) => bpsPct(value)}
+                      emptyTitle="Chưa có dữ liệu hoàn tất theo đại lý"
+                    />
+                  </div>
+                </div>
+              </div>
+            </Card>
+          </section>
+
+          <section className="grid gap-4 xl:grid-cols-2" aria-label="Xếp hạng dòng xe và công suất khung giờ">
+            <Card title="Xếp hạng dòng xe theo số lịch" size="small">
+              <RankingBar
+                title="Khối lượng lịch hẹn theo dòng xe"
+                ariaLabel="Xếp hạng dòng xe theo số lịch hẹn hậu mãi"
+                items={modelVolumeRanking}
+                formatValue={(value) => `${formatCount(value)} lịch`}
+                showShare
+                shareTotal={totalInWindow}
+                emptyTitle="Chưa có lịch hẹn theo dòng xe"
+                emptyHint="Lịch hẹn trong cửa sổ này sẽ được tổng hợp theo modelSlug."
+              />
+            </Card>
+            <Card title="Công suất khung giờ theo đại lý" size="small">
+              <RankingBar
+                title="Tỷ lệ lấp đầy khung giờ hậu mãi theo đại lý"
+                ariaLabel="Tỷ lệ lấp đầy khung giờ bảo dưỡng theo đại lý"
+                items={slotUtilizationRanking}
+                formatValue={(value) => bpsPct(value)}
+                emptyTitle="Chưa có khung giờ hậu mãi để tính công suất"
+                emptyHint="Công suất được tính trên các khung giờ đã mở trong cửa sổ công suất."
+              />
+            </Card>
+          </section>
 
           <Card
             title="Theo đại lý"

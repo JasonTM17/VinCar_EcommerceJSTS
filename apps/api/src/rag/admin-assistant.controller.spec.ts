@@ -46,6 +46,19 @@ describe('AdminAssistantController', () => {
     expect(assistant.buildSnapshot).toHaveBeenCalled();
   });
 
+  it('forwards an optional orderId on ADMIN consult and still rejects non-admin callers with 403', async () => {
+    const { controller, assistant } = makeController();
+    const user = { sub: 'admin-1', role: 'ADMIN' };
+    await controller.consult(user, { question: 'Vì sao đơn này bị hủy?', orderId: 'order-admin-1' });
+    expect(assistant.consult).toHaveBeenCalledWith('admin-1', 'Vì sao đơn này bị hủy?', 'order-admin-1');
+
+    const forbidden = { sub: 'user-1', role: 'SELLER' };
+    expect(() =>
+      controller.consult(forbidden as never, { question: 'Xem đơn', orderId: 'order-admin-1' }),
+    ).toThrow(ForbiddenException);
+    expect(assistant.consult).toHaveBeenCalledTimes(1);
+  });
+
   it('serves the snapshot only while the assistant flag is on', async () => {
     const { controller, assistant, flags } = makeController({ flagEnabled: false });
     const user = { sub: 'admin-1', role: 'ADMIN' };

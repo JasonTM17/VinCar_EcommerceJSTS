@@ -1,8 +1,16 @@
 "use client";
-import { SearchOutlined } from "@ant-design/icons";
+import {
+  CalendarOutlined,
+  CheckCircleOutlined,
+  ClockCircleOutlined,
+  FileTextOutlined,
+  SearchOutlined,
+  ToolOutlined,
+  WarningOutlined,
+} from "@ant-design/icons";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Alert, App, Button, Card, Col, Input, Popconfirm, Row, Segmented, Skeleton, Space, Statistic, Table, Tag, Typography } from "antd";
+import { Alert, App, Button, Card, Col, Input, Popconfirm, Row, Segmented, Skeleton, Space, Table, Tag, Typography } from "antd";
 import type { TableColumnsType } from "antd";
 import { apiFetch } from "@/lib/api";
 import { apiErrorMessageVi } from "@/lib/api-error-vi";
@@ -10,12 +18,19 @@ import { getDisplayVehicleName } from "@/lib/car-assets";
 import { SellerGuard } from "@/app/seller/SellerGuard";
 import { TableEmpty } from "@/components/admin/antd/TableEmpty";
 import {
+  SERVICE_TYPE_META,
+  SERVICE_TYPES,
   formatServiceDayVi,
   serviceDayKey,
+  serviceSlotInstantMs,
   serviceStatusMeta,
   serviceTypeLabelVi,
   vietnamTodayKey,
 } from "@/components/service/service-meta";
+import { RoleStatsAiGate } from "@/components/consult/RoleStatsAiGate";
+import { BarChart, DonutChart, HorizontalBarList, KpiCard } from "@/components/charts";
+import type { HorizontalBarRow } from "@/components/charts";
+import { CHART_PALETTE, CHART_SERIES_COLORS, compactCount, percentOf } from "@/lib/charts";
 import {
   DealerScopeGate,
   isSellerScopeBlocked,
@@ -25,6 +40,8 @@ import {
   shortId,
   useSellerDealerScope,
 } from "@/app/seller/_shared";
+
+const CONTROL_CLASS = "min-h-11 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC]";
 
 /** Row of GET /selling/service-bookings (slot + user embedded server-side). */
 type SellerServiceBooking = {
@@ -47,6 +64,29 @@ const STATUS_FILTERS: Array<{ value: string; label: string }> = [
   { value: "IN_SERVICE", label: "Đang bảo dưỡng" },
   { value: "COMPLETED", label: "Hoàn thành" },
   { value: "CANCELLED", label: "Đã hủy" },
+];
+
+const SERVICE_STATUS_CHART_COLORS: Record<string, string> = {
+  BOOKED: CHART_PALETTE.amber,
+  CONFIRMED: CHART_PALETTE.blue,
+  IN_SERVICE: CHART_PALETTE.cyan,
+  COMPLETED: CHART_PALETTE.emerald,
+  CANCELLED: CHART_PALETTE.rose,
+};
+
+const SERVICE_TYPE_CHART_COLORS: Record<string, string> = {
+  MAINTENANCE: CHART_PALETTE.blue,
+  BATTERY_CHECK: CHART_PALETTE.emerald,
+  SOFTWARE_UPDATE: CHART_PALETTE.violet,
+  REPAIR_INSPECTION: CHART_PALETTE.amber,
+  OTHER: CHART_PALETTE.slate,
+};
+
+const SERVICE_AI_PROMPTS = [
+  "Lịch bảo dưỡng hôm nay và sắp tới cần lưu ý gì?",
+  "Có lịch nào quá giờ hoặc chờ xác nhận không?",
+  "Loại dịch vụ nào khách đặt nhiều nhất?",
+  "Nên ưu tiên xử lý lịch nào trước?",
 ];
 
 /**
@@ -158,15 +198,104 @@ function SellerServiceContent() {
 
   const summary = useMemo(() => {
     const todayKey = vietnamTodayKey();
+    const now = Date.now();
     let today = 0;
+    let upcoming = 0;
+    let overdue = 0;
     let awaitingConfirm = 0;
     let inService = 0;
     for (const row of rows) {
       if (serviceDayKey(row.slot?.date ?? "") === todayKey) today += 1;
       if (row.status === "BOOKED") awaitingConfirm += 1;
       if (row.status === "IN_SERVICE") inService += 1;
+      const instant = serviceSlotInstantMs(row.slot?.date ?? "", row.slot?.startTime ?? "");
+      if (Number.isFinite(instant)) {
+        if (
+          (row.status === "BOOKED" || row.status === "CONFIRMED" || row.status === "IN_SERVICE") &&
+          instant >= now
+        ) {
+          upcoming += 1;
+        }
+        if ((row.status === "BOOKED" || row.status === "CONFIRMED") && instant < now) {
+          overdue += 1;
+        }
+      }
     }
-    return { total: rows.length, today, awaitingConfirm, inService };
+    return { total: rows.length, today, upcoming, overdue, awaitingConfirm, inService };
+  }, [rows]);
+
+  const statusRows = useMemo(() => {
+    const order = STATUS_FILTERS.filter((item) => item.value).map((item) => item.value);
+    const counts = new Map<string, number>(order.map((key) => [key, 0]));
+    for (const row of rows) {
+      const key = row.status || "UNKNOWN";
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+    return [...counts.entries()].map(([key, value]) => ({
+      status: key,
+      label: serviceStatusMeta(key).label,
+      color: SERVICE_STATUS_CHART_COLORS[key] ?? CHART_PALETTE.slate,
+      count: value,
+    }));
+  }, [rows]);
+
+  const statusSlices = statusRows
+    .filter((row) => row.count > 0)
+    .map((row) => ({ label: row.label, value: row.count, color: row.color }));
+
+  const typeRows: HorizontalBarRow[] = useMemo(() => {
+    if (rows.length === 0) return [];
+    const counts = new Map<string, number>();
+    for (const row of rows) {
+      const key = (SERVICE_TYPES as readonly string[]).includes(row.serviceType) ? row.serviceType : "OTHER";
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+    const keys: string[] = [
+      ...SERVICE_TYPES,
+      ...(counts.get("OTHER") ? ["OTHER"] : []),
+    ];
+    return keys.map((key) => {
+      const value = counts.get(key) ?? 0;
+      const label = key === "OTHER" ? "Dịch vụ khác" : (SERVICE_TYPE_META[key as keyof typeof SERVICE_TYPE_META]?.label ?? serviceTypeLabelVi(key));
+      return {
+        label,
+        value,
+        display: `${count(value)} lịch`,
+        color: SERVICE_TYPE_CHART_COLORS[key] ?? CHART_PALETTE.slate,
+        sharePct: percentOf(value, rows.length) ?? 0,
+      };
+    });
+  }, [rows]);
+
+  const dayChart = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const row of rows) {
+      const key = serviceDayKey(row.slot?.date ?? "");
+      if (/^\d{4}-\d{2}-\d{2}$/.test(key)) counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+    const keys = [...counts.keys()].sort().slice(0, 10);
+    return {
+      labels: keys.map((key) => formatServiceDayVi(key)),
+      values: keys.map((key) => counts.get(key) ?? 0),
+    };
+  }, [rows]);
+
+  const slotRows: HorizontalBarRow[] = useMemo(() => {
+    if (rows.length === 0) return [];
+    const counts = new Map<string, number>();
+    for (const row of rows) {
+      const key = row.slot?.startTime?.trim();
+      if (key) counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+    return [...counts.entries()]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([slot, value], index) => ({
+        label: slot,
+        value,
+        display: `${count(value)} lịch`,
+        color: CHART_SERIES_COLORS[index % CHART_SERIES_COLORS.length],
+        sharePct: percentOf(value, rows.length) ?? 0,
+      }));
   }, [rows]);
 
   const columns: TableColumnsType<SellerServiceBooking> = [
@@ -251,9 +380,11 @@ function SellerServiceContent() {
             title={edge.confirmTitle}
             okText={edge.label}
             cancelText="Hủy"
+            okButtonProps={{ className: CONTROL_CLASS }}
+            cancelButtonProps={{ className: CONTROL_CLASS }}
             onConfirm={() => void transition(row)}
           >
-            <Button type="primary" size="small" loading={busyId === row.id}>
+            <Button type="primary" size="small" loading={busyId === row.id} className={CONTROL_CLASS}>
               {edge.label}
             </Button>
           </Popconfirm>
@@ -285,47 +416,153 @@ function SellerServiceContent() {
 
       <DealerScopeGate scope={scope} />
 
+      {scope.ready && (
+        <RoleStatsAiGate
+          endpoint="/consult/seller"
+          dealerId={scopeDealerId}
+          title="Phân tích AI lịch bảo dưỡng"
+          detail="Chỉ dùng lịch hẹn bảo dưỡng của phạm vi đại lý đang xem."
+          prompts={SERVICE_AI_PROMPTS}
+        />
+      )}
+
       {error && (
         <Alert
           type="error"
           showIcon
           title={error}
           action={
-            <Button size="small" onClick={() => void load()}>
+            <Button size="small" className={CONTROL_CLASS} onClick={() => void load()}>
               Thử lại
             </Button>
           }
         />
       )}
 
-      {!loading && (
-        <Row gutter={[16, 16]}>
-          <Col xs={12} md={6}>
-            <Card size="small">
-              <Statistic title="Lịch hẹn sắp tới" value={count(summary.total)} />
-            </Card>
-          </Col>
-          <Col xs={12} md={6}>
-            <Card size="small">
-              <Statistic title="Hôm nay" value={count(summary.today)} />
-            </Card>
-          </Col>
-          <Col xs={12} md={6}>
-            <Card size="small">
-              <Statistic title="Chờ xác nhận" value={count(summary.awaitingConfirm)} />
-            </Card>
-          </Col>
-          <Col xs={12} md={6}>
-            <Card size="small">
-              <Statistic title="Đang bảo dưỡng" value={count(summary.inService)} />
-            </Card>
-          </Col>
-        </Row>
+      {loading ? (
+        <section aria-label="Chỉ số lịch bảo dưỡng" className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+          {Array.from({ length: 6 }, (_, index) => (
+            <KpiCard key={index} label={`Đang tải chỉ số lịch hẹn ${index + 1}`} value="" loading deltaLabel="" />
+          ))}
+        </section>
+      ) : (
+        <>
+          <section aria-label="Chỉ số lịch bảo dưỡng" className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+            <KpiCard
+              label="Tổng lịch hẹn"
+              value={count(summary.total)}
+              definition="Lịch trong danh sách đang tải (từ hôm nay trở đi)."
+              deltaLabel=""
+              tone="primary"
+              icon={<CalendarOutlined />}
+            />
+            <KpiCard
+              label="Sắp tới"
+              value={count(summary.upcoming)}
+              definition="Lịch đang hoạt động có giờ hẹn từ hiện tại trở đi."
+              deltaLabel=""
+              tone="success"
+              icon={<CheckCircleOutlined />}
+            />
+            <KpiCard
+              label="Quá giờ"
+              value={count(summary.overdue)}
+              definition="Lịch chờ xác nhận hoặc đã xác nhận nhưng đã qua giờ hẹn."
+              deltaLabel=""
+              tone={summary.overdue > 0 ? "danger" : "default"}
+              icon={<WarningOutlined />}
+            />
+            <KpiCard
+              label="Hôm nay"
+              value={count(summary.today)}
+              definition="Tất cả lịch hẹn trong ngày hôm nay (giờ Việt Nam)."
+              deltaLabel=""
+              icon={<ClockCircleOutlined />}
+            />
+            <KpiCard
+              label="Chờ xác nhận"
+              value={count(summary.awaitingConfirm)}
+              definition="Lịch trạng thái BOOKED cần đại lý xác nhận."
+              deltaLabel=""
+              tone={summary.awaitingConfirm > 0 ? "warning" : "default"}
+              icon={<FileTextOutlined />}
+            />
+            <KpiCard
+              label="Đang bảo dưỡng"
+              value={count(summary.inService)}
+              definition="Lịch đã bắt đầu, chưa hoàn thành."
+              deltaLabel=""
+              icon={<ToolOutlined />}
+            />
+          </section>
+
+          <Row gutter={[16, 16]}>
+            <Col xs={24} lg={9}>
+              <Card
+                title="Cơ cấu trạng thái lịch hẹn"
+                size="small"
+                extra={<Typography.Text type="secondary">Theo bộ lọc hiện tại</Typography.Text>}
+              >
+                <DonutChart
+                  slices={statusSlices}
+                  centerValue={count(summary.total)}
+                  centerLabel="lịch"
+                  valueFormatter={(value) => `${count(value)} lịch`}
+                  ariaLabel="Cơ cấu trạng thái lịch bảo dưỡng"
+                  emptyTitle="Chưa có lịch bảo dưỡng nào để hiển thị cơ cấu."
+                />
+              </Card>
+            </Col>
+            <Col xs={24} lg={15}>
+              <Card
+                title="Lịch hẹn theo ngày"
+                size="small"
+                extra={<Typography.Text type="secondary">10 ngày gần nhất</Typography.Text>}
+              >
+                <BarChart
+                  categories={dayChart.labels}
+                  height={240}
+                  valueFormatter={(value) => `${count(value)} lịch`}
+                  axisFormatter={compactCount}
+                  ariaLabel="Số lượng lịch bảo dưỡng theo ngày hẹn"
+                  emptyTitle="Chưa có lịch bảo dưỡng nào để hiển thị theo ngày."
+                  series={[{ label: "Số lịch", color: CHART_PALETTE.blue, values: dayChart.values }]}
+                />
+              </Card>
+            </Col>
+          </Row>
+
+          <Row gutter={[16, 16]}>
+            <Col xs={24} lg={12}>
+              <Card title="Cơ cấu loại dịch vụ" size="small">
+                <HorizontalBarList
+                  rows={typeRows}
+                  maxValue={rows.length || undefined}
+                  valueFormatter={(value) => `${count(value)} lịch`}
+                  ariaLabel="Cơ cấu lịch bảo dưỡng theo loại dịch vụ"
+                  emptyTitle="Chưa có lịch bảo dưỡng nào để hiển thị loại dịch vụ."
+                />
+              </Card>
+            </Col>
+            <Col xs={24} lg={12}>
+              <Card title="Khung giờ có nhiều lịch" size="small">
+                <HorizontalBarList
+                  rows={slotRows}
+                  maxValue={rows.length || undefined}
+                  valueFormatter={(value) => `${count(value)} lịch`}
+                  ariaLabel="Các khung giờ có nhiều lịch bảo dưỡng"
+                  emptyTitle="Chưa có khung giờ nào được đặt."
+                />
+              </Card>
+            </Col>
+          </Row>
+        </>
       )}
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="max-w-full overflow-x-auto">
           <Segmented
+            className={CONTROL_CLASS}
             options={STATUS_FILTERS}
             value={status}
             onChange={(value) => setStatus(String(value))}
@@ -334,6 +571,7 @@ function SellerServiceContent() {
         </div>
         <Space>
           <Input.Search
+            className={CONTROL_CLASS}
             enterButton={<><span className="sr-only">Tìm kiếm</span><SearchOutlined aria-hidden="true" /></>}
             allowClear
             placeholder="Tìm khách hàng, biển số hoặc mã lịch..."
@@ -356,6 +594,13 @@ function SellerServiceContent() {
               <div aria-busy="true" aria-label="Đang tải lịch bảo dưỡng">
                 <Skeleton active title={false} paragraph={{ rows: 6 }} />
               </div>
+            ) : error ? (
+              <TableEmpty title="Không tải được lịch bảo dưỡng." hint="Kiểm tra kết nối và thử lại." />
+            ) : rows.length > 0 && filteredRows.length === 0 ? (
+              <TableEmpty
+                title="Không có lịch phù hợp bộ lọc."
+                hint="Thử từ khóa khác hoặc chọn lại trạng thái."
+              />
             ) : (
               <TableEmpty
                 title="Chưa có lịch bảo dưỡng nào sắp tới."

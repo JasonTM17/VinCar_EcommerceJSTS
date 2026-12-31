@@ -1,10 +1,98 @@
-import { ForbiddenException, ServiceUnavailableException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { RoleConsultService } from './role-consult.service';
 import { buyerConsultText, sellerConsultText } from './role-consult.copy';
 import type { FeatureFlagService } from './feature-flag.service';
 import type { RagIndexService } from './rag-index.service';
 import type { RagLlmClient } from './rag-llm.client';
 import type { SellingService } from '../selling/selling.service';
+
+function selectedOrderRow(overrides: Record<string, unknown> = {}) {
+  return {
+    id: 'order-own-123456',
+    status: 'CANCELLED',
+    createdAt: new Date('2025-04-02T10:00:00Z'),
+    amountVnd: 850_000_000n,
+    discountVnd: 20_000_000n,
+    depositVnd: 83_000_000n,
+    tradeInCreditVnd: 30_000_000n,
+    tradeInRequestId: 'trade-1',
+    campaignCode: 'CAMP1',
+    referralCode: 'LV-REF01',
+    commissionRateBps: 250,
+    commissionVnd: 5_000_000n,
+    dealer: { name: 'Lạc Việt Quận 1', province: 'TP.HCM', city: 'TP.HCM' },
+    quote: {
+      totalVnd: 880_000_000n,
+      config: { trimId: 'trim-1', colorId: 'color-1' },
+      snapshot: {
+        configuration: {
+          modelName: 'LV-5 SUV',
+          modelSlug: 'lv-5-suv',
+          trimName: 'Plus',
+          colorName: 'Đỏ Đậm',
+        },
+      },
+    },
+    payments: [
+      {
+        provider: 'mock',
+        amountVnd: 83_000_000n,
+        status: 'FAILED',
+        createdAt: new Date('2025-04-02T10:05:00Z'),
+        providerRef: 'mock_secret_ref',
+        events: [
+          { type: 'payment.failed', createdAt: new Date('2025-04-02T10:06:00Z'), raw: { secret: 'raw-secret' } },
+        ],
+      },
+    ],
+    refunds: [
+      {
+        status: 'REQUESTED',
+        amountVnd: 83_000_000n,
+        reason: 'Khách đổi ý',
+        createdAt: new Date('2025-04-03T08:00:00Z'),
+      },
+    ],
+    reservation: {
+      status: 'RELEASED',
+      expiresAt: new Date('2025-04-05T00:00:00Z'),
+      createdAt: new Date('2025-04-02T10:01:00Z'),
+      vehicleUnit: {
+        vin: 'VIN1234567890',
+        status: 'IN_STOCK',
+        model: { name: 'LV-5 SUV' },
+        trim: { name: 'Plus' },
+      },
+    },
+    couponRedemption: {
+      discountVnd: 15_000_000n,
+      createdAt: new Date('2025-04-02T10:00:00Z'),
+      coupon: { code: 'LV10', name: 'Giảm 10%' },
+    },
+    referral: {
+      code: 'LV-REF01',
+      status: 'QUALIFIED',
+      rewardType: 'CREDIT',
+      rewardVnd: 500_000n,
+      qualifiedAt: new Date('2025-04-02T11:00:00Z'),
+      createdAt: new Date('2025-04-02T10:00:00Z'),
+    },
+    tradeInRequest: {
+      brand: 'VinFast',
+      model: 'VFe34',
+      year: 2022,
+      mileageKm: 12_000,
+      status: 'ACCEPTED',
+      offerVnd: 30_000_000n,
+      createdAt: new Date('2025-04-02T09:00:00Z'),
+    },
+    // Extra columns a careless mapper might copy: none may reach the response/prompt.
+    userId: 'user-1',
+    idempotencyKey: 'secret-idem-key',
+    user: { email: 'secret@example.com', passwordHash: 'hash-secret', tokenVersion: 9 },
+    ...overrides,
+  };
+}
 
 function makeService(options?: { enabled?: boolean; llm?: jest.Mock }) {
   const prisma = {
@@ -35,6 +123,7 @@ function makeService(options?: { enabled?: boolean; llm?: jest.Mock }) {
         _sum: { amountVnd: 900_000_000n, discountVnd: 10_000_000n, depositVnd: 1000n },
         _count: { _all: 1 },
       }),
+      findFirst: jest.fn().mockResolvedValue(null),
       groupBy: jest.fn().mockResolvedValue([
         {
           status: 'DEPOSIT_PAID',
@@ -80,6 +169,13 @@ function makeService(options?: { enabled?: boolean; llm?: jest.Mock }) {
     },
     vehicleTrim: {
       findMany: jest.fn().mockResolvedValue([{ id: 'trim-1', name: 'Eco', model: { name: 'LV-5 SUV' } }]),
+      findUnique: jest.fn().mockResolvedValue(null),
+    },
+    exteriorColor: {
+      findUnique: jest.fn().mockResolvedValue(null),
+    },
+    auditLog: {
+      findMany: jest.fn().mockResolvedValue([]),
     },
     dealer: { findUnique: jest.fn().mockResolvedValue({ name: 'Lạc Việt Quận 1' }) },
     vehicleUnit: {
@@ -513,5 +609,207 @@ describe('RoleConsultService', () => {
     expect(prisma.couponRedemption.aggregate).toHaveBeenCalledWith(
       expect.objectContaining({ where: { order: { dealerId: 'd-own' } } }),
     );
+  });
+
+  describe('order-aware consults', () => {
+    it('loads a buyer owned order with id+userId scope and includes its bounded facts in prompt and response', async () => {
+      const llm = jest.fn().mockResolvedValue('Đơn của bạn đã bị hủy.');
+      const { service, prisma } = makeService({ llm });
+      (prisma.order.findFirst as jest.Mock).mockResolvedValue(selectedOrderRow());
+
+      const result = await service.buyer('user-1', 'Vì sao đơn của tôi bị hủy?', 'order-own-123456');
+
+      expect(prisma.order.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { id: 'order-own-123456', userId: 'user-1' } }),
+      );
+      const selectJson = JSON.stringify((prisma.order.findFirst as jest.Mock).mock.calls[0][0].select);
+      expect(selectJson).not.toMatch(/passwordHash|tokenVersion|providerRef|"raw"|idempotencyKey|userId: true/);
+      expect(result.order).toMatchObject({
+        orderId: 'order-own-123456',
+        orderCode: '123456',
+        status: 'CANCELLED',
+        dealer: { name: 'Lạc Việt Quận 1' },
+        vehicle: {
+          modelName: 'LV-5 SUV',
+          modelSlug: 'lv-5-suv',
+          trimName: 'Plus',
+          colorName: 'Đỏ Đậm',
+        },
+        amounts: {
+          amountVnd: '850000000',
+          discountVnd: '20000000',
+          depositVnd: '83000000',
+          payableVnd: '830000000',
+          paidVnd: '0',
+          refundPendingVnd: '83000000',
+          outstandingDepositVnd: '83000000',
+        },
+        campaignCode: 'CAMP1',
+        coupon: { code: 'LV10', name: 'Giảm 10%', discountVnd: '15000000' },
+        referral: { code: 'LV-REF01', status: 'QUALIFIED', rewardVnd: '500000' },
+        tradeIn: { brand: 'VinFast', model: 'VFe34', creditVnd: '30000000' },
+        reservation: { status: 'RELEASED', vin: 'VIN1234567890', unitStatus: 'IN_STOCK' },
+      });
+      expect(result.order?.payments).toEqual([
+        expect.objectContaining({
+          status: 'FAILED',
+          amountVnd: '83000000',
+          provider: 'mock',
+          events: [{ type: 'payment.failed', createdAt: '2025-04-02T10:06:00.000Z' }],
+        }),
+      ]);
+      expect(result.order?.refunds[0]).toMatchObject({
+        status: 'REQUESTED',
+        amountVnd: '83000000',
+        reason: 'Khách đổi ý',
+      });
+      expect(result.order?.timeline.map((entry) => entry.kind)).toEqual(
+        expect.arrayContaining(['ORDER_CREATED', 'PAYMENT_CREATED', 'PAYMENT_EVENT', 'REFUND_CREATED']),
+      );
+      expect(result.brief.order?.orderId).toBe('order-own-123456');
+      expect(result.mode).toBe('llm');
+
+      const prompt = llm.mock.calls[0][1] as string;
+      expect(prompt).toContain('"orderId":"order-own-123456"');
+      expect(prompt).toContain('"colorName":"Đỏ Đậm"');
+      expect(prompt).toContain('"reason":"Khách đổi ý"');
+      expect(prompt).toContain('"type":"payment.failed"');
+      expect(prompt).toContain('"vin":"VIN1234567890"');
+
+      const serialized = JSON.stringify(result);
+      expect(serialized).not.toContain('hash-secret');
+      expect(serialized).not.toContain('secret@example.com');
+      expect(serialized).not.toContain('secret-idem-key');
+      expect(serialized).not.toContain('raw-secret');
+      expect(serialized).not.toContain('mock_secret_ref');
+    });
+
+    it('answers a buyer selected order deterministically with status, amounts, payment/refund reasons and next steps when the LLM fails', async () => {
+      const { service, prisma } = makeService();
+      (prisma.order.findFirst as jest.Mock).mockResolvedValue(selectedOrderRow());
+
+      const result = await service.buyer('user-1', 'Tiền cọc và hoàn cọc của đơn này thế nào?', 'order-own-123456');
+
+      expect(result.mode).toBe('extractive');
+      expect(result.answer).toContain('Lý do trạng thái: đơn đã hủy');
+      expect(result.answer).toContain('Bước tiếp theo');
+      expect(result.answer).toContain('Giải thích thanh toán: giao dịch gần nhất thất bại');
+      expect(result.answer).toContain('83.000.000');
+      expect(result.answer).toContain('850.000.000');
+      expect(result.answer).toContain('Khách đổi ý');
+      expect(result.answer).toContain('Hoàn cọc: chờ duyệt');
+      expect(result.answer).toContain('VIN VIN1234567890');
+      expect(result.answer).toContain('Coupon: LV10');
+      expect(result.answer).toContain('LV-REF01');
+      expect(result.answer).toContain('VinFast VFe34 2022');
+      expect(result.answer).not.toContain('hash-secret');
+      expect(result.answer).not.toContain('secret@example.com');
+      expect(result.answer).not.toContain('mock_secret_ref');
+    });
+
+    it('answers 404 for a missing or foreign buyer order without reading another user row', async () => {
+      const { service, prisma } = makeService();
+      (prisma.order.findFirst as jest.Mock).mockResolvedValue(null);
+
+      await expect(service.buyer('user-1', 'Xem đơn này', 'order-foreign-1')).rejects.toBeInstanceOf(
+        NotFoundException,
+      );
+      expect(prisma.order.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { id: 'order-foreign-1', userId: 'user-1' } }),
+      );
+    });
+
+    it('fails closed with 503 and reads no order when the buyer flag is off even with orderId', async () => {
+      const { service, prisma, index } = makeService({ enabled: false });
+      await expect(
+        service.buyer('user-1', 'Vì sao đơn bị hủy?', 'order-own-123456'),
+      ).rejects.toBeInstanceOf(ServiceUnavailableException);
+      expect(prisma.order.findFirst).not.toHaveBeenCalled();
+      expect(prisma.order.findMany).not.toHaveBeenCalled();
+      expect(index.retrieve).not.toHaveBeenCalled();
+    });
+
+    it('scopes a seller selected order to the resolved dealer and includes order facts plus dealer aggregates', async () => {
+      const llm = jest.fn().mockResolvedValue('Đơn đã hủy, cần xử lý hoàn cọc.');
+      const { service, prisma, selling } = makeService({ llm });
+      (prisma.order.findFirst as jest.Mock).mockResolvedValue(selectedOrderRow());
+
+      const result = await service.seller(
+        { sub: 'seller-1', email: 's@e.test', role: 'SELLER' },
+        'Vì sao đơn này bị hủy?',
+        undefined,
+        'order-own-123456',
+      );
+
+      expect(selling.requireSeller).toHaveBeenCalledWith(expect.objectContaining({ sub: 'seller-1' }), undefined);
+      expect(prisma.order.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { id: 'order-own-123456', dealerId: 'd-own' } }),
+      );
+      expect(result.order).toMatchObject({
+        orderId: 'order-own-123456',
+        status: 'CANCELLED',
+        amounts: { amountVnd: '850000000', refundPendingVnd: '83000000' },
+      });
+      expect(result.brief.order?.orderId).toBe('order-own-123456');
+      expect(result.brief.dealerName).toBe('Lạc Việt Quận 1');
+      expect(result.brief.recentOrders?.[0].orderCode).toBe('ABC123');
+      const prompt = llm.mock.calls[0][1] as string;
+      expect(prompt).toContain('"orderId":"order-own-123456"');
+      expect(prompt).toContain('ordersByStatus: [{"status":"DEPOSIT_PAID"');
+      expect(prompt).toContain('"reason":"Khách đổi ý"');
+      expect(prompt).not.toContain('hash-secret');
+      expect(prompt).not.toContain('secret@example.com');
+    });
+
+    it('answers a seller selected order deterministically with payment/refund explanation when the LLM fails', async () => {
+      const { service, prisma } = makeService();
+      (prisma.order.findFirst as jest.Mock).mockResolvedValue(selectedOrderRow());
+
+      const result = await service.seller(
+        { sub: 'seller-1', email: 's@e.test', role: 'SELLER' },
+        'Đơn này cần làm gì tiếp?',
+        undefined,
+        'order-own-123456',
+      );
+
+      expect(result.mode).toBe('extractive');
+      expect(result.answer).toContain('Tư vấn vận hành showroom Lạc Việt Quận 1');
+      expect(result.answer).toContain('Đơn theo trạng thái:');
+      expect(result.answer).toContain('Đơn đang xem của showroom:');
+      expect(result.answer).toContain('Lý do trạng thái: đơn đã hủy');
+      expect(result.answer).toContain('Giải thích hoàn cọc');
+      expect(result.answer).toContain('Khách đổi ý');
+      expect(result.answer).toContain('83.000.000');
+    });
+
+    it('answers 404 when the selected seller order is outside the resolved dealer scope', async () => {
+      const { service, prisma } = makeService();
+      (prisma.order.findFirst as jest.Mock).mockResolvedValue(null);
+
+      await expect(
+        service.seller({ sub: 'seller-1', email: 's@e.test', role: 'SELLER' }, 'Xem đơn', undefined, 'order-foreign-9'),
+      ).rejects.toBeInstanceOf(NotFoundException);
+      expect(prisma.order.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { id: 'order-foreign-9', dealerId: 'd-own' } }),
+      );
+    });
+
+    it('fails closed with 503 and reads no order when the seller flag is off even with orderId', async () => {
+      const { service, prisma, index } = makeService({ enabled: false });
+      await expect(
+        service.seller({ sub: 'seller-1', email: 's@e.test', role: 'SELLER' }, 'Xem đơn', undefined, 'order-own-123456'),
+      ).rejects.toBeInstanceOf(ServiceUnavailableException);
+      expect(prisma.order.findFirst).not.toHaveBeenCalled();
+      expect(prisma.order.findMany).not.toHaveBeenCalled();
+      expect(index.retrieve).not.toHaveBeenCalled();
+    });
+
+    it('rejects an invalid orderId when the service is called directly', async () => {
+      const { service, prisma } = makeService();
+      await expect(service.buyer('user-1', 'Xem đơn', 'bad order id!')).rejects.toBeInstanceOf(
+        BadRequestException,
+      );
+      expect(prisma.order.findFirst).not.toHaveBeenCalled();
+    });
   });
 });

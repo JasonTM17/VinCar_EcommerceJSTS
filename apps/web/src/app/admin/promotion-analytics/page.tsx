@@ -9,7 +9,18 @@ import { apiErrorMessageVi } from "@/lib/api-error-vi";
 import { STORAGE_KEYS } from "@/lib/storage-keys";
 import { CsvDownloadButton } from "@/components/finance/CsvDownloadButton";
 import { TableEmpty } from "@/components/admin/antd/TableEmpty";
-import { CockpitKpiCard as KpiCard } from "@/components/admin/cockpit/CockpitKpiCard";
+import { AdminAiInsightPanel } from "@/components/admin/AdminAiInsightPanel";
+import {
+  DonutChart,
+  GroupedBarChart,
+  KpiCard,
+  RankingBar,
+} from "@/components/admin/AdminStatCharts";
+import {
+  CHART_COLORS,
+  chartColor,
+  toChartNumber,
+} from "@/components/admin/AdminStatChartCore";
 import { StatusDotChip } from "@/components/admin/cockpit/StatusDotChip";
 import { formatCount, formatVnd } from "@/lib/admin-finance-insights";
 
@@ -105,6 +116,16 @@ const formatBps = (bps: number | null | undefined) =>
 
 function sumVnd(values: string[]): string {
   return values.reduce((sum, value) => sum + (/^-?\d+$/.test(value) ? BigInt(value) : 0n), 0n).toString();
+}
+
+function vndBigInt(value: string): bigint {
+  return /^-?\d+$/.test(value) ? BigInt(value) : 0n;
+}
+
+function compareVndDesc(a: string, b: string): number {
+  const left = vndBigInt(a);
+  const right = vndBigInt(b);
+  return left === right ? 0 : left > right ? -1 : 1;
 }
 
 const PROMOTION_STATUS_LABEL: Record<string, string> = {
@@ -348,6 +369,145 @@ export default function AdminPromotionAnalyticsPage() {
   const csvPath = `/admin/reports/promotion-performance.csv?from=${encodeURIComponent(applied.from)}&to=${encodeURIComponent(applied.to)}`;
   const rangeOk = isValidRange(draft.from, draft.to);
 
+  const funnelRankingItems = funnel
+    ? [
+        {
+          label: "Tổng báo giá",
+          value: funnel.totalQuotes,
+          formatted: `${formatCount(funnel.totalQuotes)} báo giá`,
+          color: CHART_COLORS.blue,
+          secondary: `Giá trị ${formatVnd(funnel.totalQuoteValueVnd)} · TB ${formatVnd(funnel.avgQuoteValueVnd)}`,
+        },
+        {
+          label: "Báo giá đã phân tích",
+          value: funnel.analyzedQuotes,
+          formatted: `${formatCount(funnel.analyzedQuotes)} báo giá`,
+          color: CHART_COLORS.cyan,
+          secondary: "Tính theo từng bản ghi báo giá trong kỳ",
+        },
+        {
+          label: "Có khuyến mãi",
+          value: funnel.quotesWithPromotion,
+          formatted: `${formatCount(funnel.quotesWithPromotion)} báo giá`,
+          color: CHART_COLORS.purple,
+          secondary: `Không khuyến mãi ${formatCount(funnel.quotesWithoutPromotion)} báo giá`,
+        },
+        {
+          label: "Đã chuyển đổi",
+          value: funnel.convertedQuotes,
+          formatted: `${formatCount(funnel.convertedQuotes)} báo giá`,
+          color: CHART_COLORS.green,
+          secondary: `Tỷ lệ chuyển đổi ${formatBps(funnel.conversionRateBps)}`,
+        },
+        {
+          label: "Đơn từ báo giá",
+          value: funnel.ordersFromQuotes,
+          formatted: `${formatCount(funnel.ordersFromQuotes)} đơn`,
+          color: CHART_COLORS.teal,
+          secondary: `GMV đã đặt ${formatVnd(funnel.orderedGmvVnd)}`,
+        },
+      ]
+    : [];
+  const quoteStatusColors: Record<string, string> = {
+    ACTIVE: CHART_COLORS.blue,
+    EXPIRED: CHART_COLORS.amber,
+    CONVERTED: CHART_COLORS.green,
+  };
+  const quoteStatusDonut = Object.entries(funnel?.statusCounts ?? {})
+    .filter(([, count]) => count > 0)
+    .map(([status, count], index) => ({
+      label: QUOTE_STATUS_LABEL[status] ?? status,
+      value: count,
+      formatted: `${formatCount(count)} báo giá`,
+      color: quoteStatusColors[status] ?? chartColor(index),
+    }));
+  const promotionStatusColor = (status: string, index: number) =>
+    status === "ACTIVE" ? CHART_COLORS.green : status === "DISABLED" ? CHART_COLORS.slate : chartColor(index);
+  const promotionGmvTotal = sumVnd(promotions.map((row) => row.gmvVnd));
+  const promotionDiscountTotal = sumVnd(promotions.map((row) => row.discountVnd));
+  const promotionGmvItems = [...promotions]
+    .sort((a, b) => compareVndDesc(a.gmvVnd, b.gmvVnd))
+    .slice(0, 8)
+    .map((row, index) => ({
+      label: `${row.name} (${row.code})`,
+      value: toChartNumber(row.gmvVnd),
+      formatted: formatVnd(row.gmvVnd),
+      color: promotionStatusColor(row.status, index),
+      secondary: `Giảm ${formatVnd(row.discountVnd)} · ${formatBps(row.conversionRateBps)} · ${formatCount(
+        row.convertedQuoteCount,
+      )}/${formatCount(row.quoteCount)} báo giá`,
+    }));
+  const promotionDiscountItems = [...promotions]
+    .sort((a, b) => compareVndDesc(a.discountVnd, b.discountVnd))
+    .slice(0, 8)
+    .map((row, index) => ({
+      label: `${row.name} (${row.code})`,
+      value: toChartNumber(row.discountVnd),
+      formatted: formatVnd(row.discountVnd),
+      color: promotionStatusColor(row.status, index),
+      secondary: `Chiếm ${formatBps(row.discountShareBps)} giá trị báo giá · GMV ${formatVnd(row.gmvVnd)}`,
+    }));
+  const couponRowsSorted = [...coupons].sort((a, b) => Number(b.redemptions ?? 0) - Number(a.redemptions ?? 0));
+  const couponBarRows = couponRowsSorted.slice(0, 8).filter((row) => Number(row.redemptions ?? 0) > 0);
+  const couponBarBuckets = couponBarRows.map((row) => row.code);
+  const couponBarSeries = [
+    {
+      label: "Lượt đổi hợp lệ",
+      color: CHART_COLORS.green,
+      values: couponBarRows.map((row) => Number(row.nonCancelledRedemptions ?? 0)),
+    },
+    {
+      label: "Lượt đổi đã hủy",
+      color: CHART_COLORS.rose,
+      values: couponBarRows.map((row) => Number(row.cancelledRedemptions ?? 0)),
+    },
+  ];
+  const couponDonutSource = couponRowsSorted.filter((row) => Number(row.redemptions ?? 0) > 0);
+  const couponDonutTop = couponDonutSource.slice(0, 6);
+  const couponDonutRest = couponDonutSource.slice(6);
+  const couponDonut = [
+    ...couponDonutTop.map((row, index) => ({
+      label: row.code,
+      value: Number(row.redemptions ?? 0),
+      formatted: `${formatCount(row.redemptions)} lượt`,
+      color: chartColor(index),
+    })),
+    ...(couponDonutRest.length > 0
+      ? [
+          {
+            label: `Mã khác (${formatCount(couponDonutRest.length)})`,
+            value: couponDonutRest.reduce((sum, row) => sum + Number(row.redemptions ?? 0), 0),
+            formatted: `${formatCount(
+              couponDonutRest.reduce((sum, row) => sum + Number(row.redemptions ?? 0), 0),
+            )} lượt`,
+            color: CHART_COLORS.slate,
+          },
+        ]
+      : []),
+  ].filter((entry) => entry.value > 0);
+  const promotionAlertSeverityDonut = [
+    { key: "critical", label: "Nghiêm trọng", color: CHART_COLORS.rose },
+    { key: "warning", label: "Cảnh báo", color: CHART_COLORS.amber },
+    { key: "info", label: "Thông tin", color: CHART_COLORS.cyan },
+  ]
+    .map((meta) => ({
+      label: meta.label,
+      color: meta.color,
+      value: alerts.filter((alert) => alert.severity === meta.key).length,
+    }))
+    .filter((entry) => entry.value > 0);
+  const aiContext = `Kỳ báo cáo: ${applied.from} → ${applied.to}`;
+  const aiContextNote =
+    "Tín hiệu AI tổng hợp theo cửa sổ 30 ngày gần nhất; kỳ báo cáo đang chọn chỉ là ngữ cảnh cho câu hỏi.";
+  const aiPrompts = [
+    "Vì sao báo giá có khuyến mãi chuyển đổi thấp hơn?",
+    "Mã khuyến mãi nào nên tắt hoặc điều chỉnh mức giảm?",
+    "Mã giảm giá nào đang lãng phí lượt đổi?",
+    "Danh mục coupon nên mở rộng hay thu hẹp?",
+    "GMV từ báo giá tập trung ở nhóm khuyến mãi nào?",
+    "Cảnh báo giảm giá cao nên xử lý thế nào?",
+  ];
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -415,12 +575,25 @@ export default function AdminPromotionAnalyticsPage() {
           closable
           onClose={() => setError("")}
           action={
-            <Button size="small" onClick={() => void load()}>
+            <Button
+              size="small"
+              className="min-h-11 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC]"
+              onClick={() => void load()}
+            >
               Thử lại
             </Button>
           }
         />
       )}
+
+      <AdminAiInsightPanel
+        role="ADMIN"
+        title="Phân tích bằng AI · Khuyến mãi &amp; phễu báo giá"
+        context={aiContext}
+        contextNote={aiContextNote}
+        prompts={aiPrompts}
+        placeholder="Hỏi về khuyến mãi, coupon, phễu báo giá hoặc tỷ lệ chuyển đổi…"
+      />
 
       {!loaded || (loading && !report) ? (
         <div className="space-y-4" aria-hidden="true">
@@ -436,23 +609,39 @@ export default function AdminPromotionAnalyticsPage() {
       ) : report && funnel ? (
         <>
           {alerts.length > 0 && (
-            <Card title="Cảnh báo & lưu ý">
-              <div className="space-y-3">
-                {unusedCouponAlerts.length > 0 && (
-                  <Alert
-                    type="info"
-                    showIcon
-                    title="Mã giảm giá chưa được sử dụng"
-                    description={`${formatCount(unusedCouponAlerts.length)} mã đang bật nhưng chưa có lượt đổi trong kỳ: ${unusedCouponAlerts
-                      .slice(0, 12)
-                      .map((alert) => alert.couponCode ?? alert.subject)
-                      .join(", ")}${unusedCouponAlerts.length > 12 ? ` và ${formatCount(unusedCouponAlerts.length - 12)} mã khác` : ""}.`}
+            <Card title="Cảnh báo &amp; lưu ý">
+              <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_260px]">
+                <div className="space-y-3">
+                  {unusedCouponAlerts.length > 0 && (
+                    <Alert
+                      type="info"
+                      showIcon
+                      title="Mã giảm giá chưa được sử dụng"
+                      description={`${formatCount(unusedCouponAlerts.length)} mã đang bật nhưng chưa có lượt đổi trong kỳ: ${unusedCouponAlerts
+                        .slice(0, 12)
+                        .map((alert) => alert.couponCode ?? alert.subject)
+                        .join(", ")}${unusedCouponAlerts.length > 12 ? ` và ${formatCount(unusedCouponAlerts.length - 12)} mã khác` : ""}.`}
+                    />
+                  )}
+                  {otherAlerts.map((alert, index) => {
+                    const copy = alertCopy(alert);
+                    return <Alert key={`${alert.code}-${alert.subject}-${index}`} type={copy.type} showIcon title={copy.title} description={copy.detail} />;
+                  })}
+                </div>
+                <div role="group" aria-label="Phân bố cảnh báo khuyến mãi theo mức độ">
+                  <Typography.Title level={3} style={{ marginTop: 0, marginBottom: 8 }}>
+                    Mức độ cảnh báo
+                  </Typography.Title>
+                  <DonutChart
+                    title="Phân bố cảnh báo khuyến mãi theo mức độ"
+                    ariaLabel="Số cảnh báo khuyến mãi theo mức độ"
+                    data={promotionAlertSeverityDonut}
+                    centerLabel="Cảnh báo"
+                    formatValue={(value) => `${formatCount(value)} cảnh báo`}
+                    emptyTitle="Không có cảnh báo"
+                    emptyHint="Không có cảnh báo khuyến mãi trong kỳ báo cáo."
                   />
-                )}
-                {otherAlerts.map((alert, index) => {
-                  const copy = alertCopy(alert);
-                  return <Alert key={`${alert.code}-${alert.subject}-${index}`} type={copy.type} showIcon title={copy.title} description={copy.detail} />;
-                })}
+                </div>
               </div>
             </Card>
           )}
@@ -471,39 +660,66 @@ export default function AdminPromotionAnalyticsPage() {
               title="Tổng báo giá"
               value={formatCount(funnel.totalQuotes)}
               meta={`Giá trị ${formatVnd(funnel.totalQuoteValueVnd)}`}
-              sparkline="none"
             />
             <KpiCard
               title="Tỷ lệ chuyển đổi"
               value={formatBps(funnel.conversionRateBps)}
               meta={`${formatCount(funnel.convertedQuotes)} báo giá đã chuyển đổi`}
-              sparkline="none"
             />
             <KpiCard
               title="GMV đã đặt"
               value={formatVnd(funnel.orderedGmvVnd)}
               meta={`${formatCount(funnel.ordersFromQuotes)} đơn từ báo giá`}
-              sparkline="none"
             />
             <KpiCard
               title="Giảm giá khuyến mãi"
               value={formatVnd(funnel.totalPromotionDiscountVnd)}
               meta={`${formatCount(funnel.quotesWithPromotion)} báo giá có khuyến mãi`}
-              sparkline="none"
             />
             <KpiCard
               title="Giá trị báo giá TB"
               value={formatVnd(funnel.avgQuoteValueVnd)}
               meta="Trên toàn bộ báo giá trong kỳ"
-              sparkline="none"
             />
             <KpiCard
               title="Lượt đổi mã giảm giá"
               value={formatCount(couponRedemptions)}
               meta={`Giảm ${formatVnd(couponDiscount)}`}
-              sparkline="none"
             />
           </section>
+
+          <Card title="Phễu chuyển đổi &amp; trạng thái báo giá">
+            <div className="grid gap-6 lg:grid-cols-2">
+              <div role="group" aria-label="Xếp hạng các bước phễu báo giá">
+                <Typography.Title level={3} style={{ marginTop: 0, marginBottom: 10 }}>
+                  Các bước phễu báo giá
+                </Typography.Title>
+                <RankingBar
+                  title="Phễu báo giá"
+                  ariaLabel="Số lượng báo giá và đơn hàng theo từng bước phễu"
+                  items={funnelRankingItems}
+                  formatValue={(value) => formatCount(value)}
+                  emptyTitle="Chưa có dữ liệu phễu báo giá"
+                  emptyHint="Thử mở rộng khoảng thời gian báo cáo."
+                />
+              </div>
+              <div role="group" aria-label="Cơ cấu trạng thái báo giá">
+                <Typography.Title level={3} style={{ marginTop: 0, marginBottom: 10 }}>
+                  Trạng thái báo giá
+                </Typography.Title>
+                <DonutChart
+                  title="Cơ cấu trạng thái báo giá"
+                  ariaLabel="Tỷ trọng báo giá theo trạng thái hiệu lực"
+                  data={quoteStatusDonut}
+                  centerLabel="Báo giá"
+                  totalFormatted={`${formatCount(funnel.totalQuotes)} báo giá`}
+                  formatValue={(value) => `${formatCount(value)} báo giá`}
+                  emptyTitle="Chưa có báo giá trong kỳ"
+                  emptyHint="Báo giá phát sinh trong kỳ báo cáo sẽ được phân bổ theo trạng thái."
+                />
+              </div>
+            </div>
+          </Card>
 
           <Card title="Phễu báo giá">
             <Table<FunnelRow>
@@ -515,6 +731,50 @@ export default function AdminPromotionAnalyticsPage() {
               scroll={{ x: 560 }}
               locale={{ emptyText: <TableEmpty title="Chưa có dữ liệu báo giá" hint="Thử mở rộng khoảng thời gian báo cáo." /> }}
             />
+          </Card>
+
+          <Card
+            title="Xếp hạng hiệu quả khuyến mãi"
+            extra={
+              <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                {statusFilter === "ALL" ? "Tất cả trạng thái" : `Trạng thái: ${PROMOTION_STATUS_LABEL[statusFilter] ?? statusFilter}`}
+              </Typography.Text>
+            }
+          >
+            <div className="grid gap-6 lg:grid-cols-2">
+              <div role="group" aria-label="Xếp hạng khuyến mãi theo GMV">
+                <Typography.Title level={3} style={{ marginTop: 0, marginBottom: 10 }}>
+                  GMV theo khuyến mãi
+                </Typography.Title>
+                <RankingBar
+                  title="Top khuyến mãi theo GMV"
+                  ariaLabel="Xếp hạng mã khuyến mãi theo GMV đã đặt"
+                  items={promotionGmvItems}
+                  formatValue={(value) => formatCount(value)}
+                  maxItems={8}
+                  showShare
+                  shareTotal={toChartNumber(promotionGmvTotal)}
+                  emptyTitle="Chưa có khuyến mãi để xếp hạng"
+                  emptyHint="Mã khuyến mãi phát sinh trong báo giá sẽ hiển thị tại đây."
+                />
+              </div>
+              <div role="group" aria-label="Xếp hạng khuyến mãi theo giảm giá">
+                <Typography.Title level={3} style={{ marginTop: 0, marginBottom: 10 }}>
+                  Giảm giá theo khuyến mãi
+                </Typography.Title>
+                <RankingBar
+                  title="Top khuyến mãi theo giảm giá"
+                  ariaLabel="Xếp hạng mã khuyến mãi theo tổng giảm giá"
+                  items={promotionDiscountItems}
+                  formatValue={(value) => formatCount(value)}
+                  maxItems={8}
+                  showShare
+                  shareTotal={toChartNumber(promotionDiscountTotal)}
+                  emptyTitle="Chưa có dữ liệu giảm giá khuyến mãi"
+                  emptyHint="Tổng giảm giá theo mã sẽ hiển thị khi báo giá có áp dụng khuyến mãi."
+                />
+              </div>
+            </div>
           </Card>
 
           <Card
@@ -556,6 +816,41 @@ export default function AdminPromotionAnalyticsPage() {
                 ),
               }}
             />
+          </Card>
+
+          <Card title="Lượt đổi mã giảm giá">
+            <div className="grid gap-6 lg:grid-cols-2">
+              <div role="group" aria-label="Lượt đổi hợp lệ và đã hủy theo mã giảm giá">
+                <Typography.Title level={3} style={{ marginTop: 0, marginBottom: 10 }}>
+                  Lượt đổi theo mã
+                </Typography.Title>
+                <GroupedBarChart
+                  title="Lượt đổi theo mã giảm giá"
+                  ariaLabel="So sánh lượt đổi hợp lệ và lượt đổi đã hủy của các mã giảm giá"
+                  buckets={couponBarBuckets}
+                  series={couponBarSeries}
+                  formatValue={(value) => `${formatCount(value)} lượt`}
+                  formatAxis={(value) => formatCount(value)}
+                  emptyTitle="Chưa có lượt đổi mã giảm giá"
+                  emptyHint="Mã giảm giá có lượt đổi trong kỳ báo cáo sẽ hiển thị tại đây."
+                />
+              </div>
+              <div role="group" aria-label="Cơ cấu lượt đổi theo mã giảm giá">
+                <Typography.Title level={3} style={{ marginTop: 0, marginBottom: 10 }}>
+                  Cơ cấu lượt đổi
+                </Typography.Title>
+                <DonutChart
+                  title="Cơ cấu lượt đổi mã giảm giá"
+                  ariaLabel="Tỷ trọng lượt đổi theo mã giảm giá"
+                  data={couponDonut}
+                  centerLabel="Lượt đổi"
+                  totalFormatted={`${formatCount(couponRedemptions)} lượt`}
+                  formatValue={(value) => `${formatCount(value)} lượt`}
+                  emptyTitle="Chưa có lượt đổi mã giảm giá"
+                  emptyHint="Các mã có lượt đổi trong kỳ sẽ được nhóm thành mã chính và mã khác."
+                />
+              </div>
+            </div>
           </Card>
 
           <Card title="Hiệu quả mã giảm giá">

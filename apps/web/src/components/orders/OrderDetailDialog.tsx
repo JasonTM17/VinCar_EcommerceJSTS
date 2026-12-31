@@ -6,6 +6,7 @@ import { apiFetch } from "@/lib/api";
 import { apiErrorMessageVi } from "@/lib/api-error-vi";
 import { customerOrderDetailApiPath, type OrderDetail } from "@/lib/order-detail";
 import { OrderDetailBody } from "@/components/orders/OrderDetailBody";
+import { OrderAiPanel } from "@/components/orders/OrderAiPanel";
 
 export interface OrderDetailDialogProps {
   orderId: string | null;
@@ -151,7 +152,12 @@ export function OrderDetailDialog({ orderId, token, onClose }: OrderDetailDialog
           </div>
         )}
 
-        {!loading && !error && detail && <OrderDetailBody detail={detail} />}
+        {!loading && !error && detail && (
+          <div className="space-y-4">
+            <OrderDetailBody detail={detail} />
+            <OrderAiPanel surface="customer" orderId={detail.id} token={token} />
+          </div>
+        )}
       </div>
     </div>
   );

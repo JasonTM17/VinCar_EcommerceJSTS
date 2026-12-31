@@ -1,5 +1,15 @@
 "use client";
-import { SearchOutlined } from "@ant-design/icons";
+import {
+  CheckCircleOutlined,
+  ClockCircleOutlined,
+  DollarOutlined,
+  FileTextOutlined,
+  InboxOutlined,
+  PercentageOutlined,
+  SearchOutlined,
+  SwapOutlined,
+  TagOutlined,
+} from "@ant-design/icons";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
@@ -17,7 +27,6 @@ import {
   Segmented,
   Skeleton,
   Space,
-  Statistic,
   Table,
   Tag,
   Typography,
@@ -27,6 +36,11 @@ import { apiFetch } from "@/lib/api";
 import { apiErrorMessageVi } from "@/lib/api-error-vi";
 import { SellerGuard } from "@/app/seller/SellerGuard";
 import { TableEmpty } from "@/components/admin/antd/TableEmpty";
+import { RoleStatsAiGate } from "@/components/consult/RoleStatsAiGate";
+import { DonutChart, HorizontalBarList, KpiCard } from "@/components/charts";
+import type { HorizontalBarRow } from "@/components/charts";
+import { CHART_PALETTE, formatPctVi, percentOf } from "@/lib/charts";
+import { eligibleTradeInCredits } from "@/lib/trade-in-credit";
 import {
   DealerScopeGate,
   isSellerScopeBlocked,
@@ -38,6 +52,8 @@ import {
   useSellerDealerScope,
   vnd,
 } from "@/app/seller/_shared";
+
+const CONTROL_CLASS = "min-h-11 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC]";
 
 /** Row of GET /selling/trade-in-requests (customer + dealer embedded server-side). */
 type SellerTradeInRequest = {
@@ -54,6 +70,8 @@ type SellerTradeInRequest = {
   offerVnd?: string | null;
   offerNote?: string | null;
   rejectionReason?: string | null;
+  appliedOrderId?: string | null;
+  appliedAt?: string | null;
   createdAt: string;
   user: { id: string; name: string };
   dealer?: { id: string; name: string; province: string; city: string } | null;
@@ -76,17 +94,44 @@ const STATUS_FILTERS: Array<{ value: string; label: string }> = [
   { value: "CANCELLED", label: "Đã hủy" },
 ];
 
-const TRADE_IN_STATUS_META: Record<string, { label: string; tagColor: string }> = {
-  SUBMITTED: { label: "Đã gửi", tagColor: "gold" },
-  REVIEWING: { label: "Đang thẩm định", tagColor: "blue" },
-  OFFERED: { label: "Có báo giá", tagColor: "cyan" },
-  ACCEPTED: { label: "Đã chấp nhận", tagColor: "green" },
-  REJECTED: { label: "Từ chối", tagColor: "red" },
-  CANCELLED: { label: "Đã hủy", tagColor: "default" },
+const TRADE_IN_STATUS_META: Record<string, { label: string; tagColor: string; chartColor: string }> = {
+  SUBMITTED: { label: "Đã gửi", tagColor: "gold", chartColor: CHART_PALETTE.amber },
+  REVIEWING: { label: "Đang thẩm định", tagColor: "blue", chartColor: CHART_PALETTE.blue },
+  OFFERED: { label: "Có báo giá", tagColor: "cyan", chartColor: CHART_PALETTE.cyan },
+  ACCEPTED: { label: "Đã chấp nhận", tagColor: "green", chartColor: CHART_PALETTE.emerald },
+  REJECTED: { label: "Từ chối", tagColor: "red", chartColor: CHART_PALETTE.rose },
+  CANCELLED: { label: "Đã hủy", tagColor: "default", chartColor: CHART_PALETTE.slate },
 };
 
+const TRADE_IN_FALLBACK_META = { label: "Đang xử lý", tagColor: "default", chartColor: CHART_PALETTE.slate };
+
+const PIPELINE_ORDER = ["SUBMITTED", "REVIEWING", "OFFERED", "ACCEPTED", "REJECTED", "CANCELLED"];
+
+const PIPELINE_HINTS: Record<string, string> = {
+  SUBMITTED: "Khách vừa gửi yêu cầu, chờ tiếp nhận.",
+  REVIEWING: "Đại lý đang kiểm tra và thẩm định xe cũ.",
+  OFFERED: "Đã gửi báo giá, chờ khách phản hồi.",
+  ACCEPTED: "Khách đã đồng ý với báo giá.",
+  REJECTED: "Đại lý từ chối tiếp nhận.",
+  CANCELLED: "Khách đã hủy yêu cầu.",
+};
+
+const TRADE_IN_AI_PROMPTS = [
+  "Phễu thu cũ đổi mới đang tắc ở bước nào?",
+  "Báo giá nào nên ưu tiên xử lý?",
+  "Tín dụng thu cũ đổi mới chưa dùng còn bao nhiêu?",
+  "Tỷ lệ chấp nhận báo giá đang thế nào?",
+];
+
+function parseVnd(value: string | number | bigint | null | undefined): bigint {
+  if (typeof value === "bigint") return value;
+  if (typeof value === "number") return Number.isFinite(value) ? BigInt(Math.trunc(value)) : 0n;
+  const raw = String(value ?? "").trim();
+  return /^-?\d+$/.test(raw) ? BigInt(raw) : 0n;
+}
+
 function tradeInStatusMeta(status: string) {
-  return TRADE_IN_STATUS_META[status] ?? { label: "Đang xử lý", tagColor: "default" };
+  return TRADE_IN_STATUS_META[status] ?? TRADE_IN_FALLBACK_META;
 }
 
 function photoUrls(row: SellerTradeInRequest): string[] {
@@ -269,13 +314,71 @@ function SellerTradeInContent() {
     let submitted = 0;
     let reviewing = 0;
     let offered = 0;
+    let accepted = 0;
+    let totalOfferVnd = 0n;
     for (const row of rows) {
       if (row.status === "SUBMITTED") submitted += 1;
       if (row.status === "REVIEWING") reviewing += 1;
       if (row.status === "OFFERED") offered += 1;
+      if (row.status === "ACCEPTED") accepted += 1;
+      const offer = parseVnd(row.offerVnd);
+      if (offer > 0n) totalOfferVnd += offer;
     }
-    return { total: rows.length, submitted, reviewing, offered };
+    const eligibleCreditVnd = eligibleTradeInCredits(rows).reduce((sum, row) => sum + row.creditVnd, 0n);
+    return {
+      total: rows.length,
+      submitted,
+      reviewing,
+      offered,
+      accepted,
+      totalOfferVnd,
+      eligibleCreditVnd,
+    };
   }, [rows]);
+
+  const statusRows = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const row of rows) {
+      const key = row.status || "UNKNOWN";
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+    const ordered: Array<{ status: string; label: string; color: string; count: number; hint: string }> = PIPELINE_ORDER.map(
+      (key) => {
+        const meta = tradeInStatusMeta(key);
+        return {
+          status: key,
+          label: meta.label,
+          color: meta.chartColor,
+          count: counts.get(key) ?? 0,
+          hint: PIPELINE_HINTS[key] ?? "",
+        };
+      },
+    );
+    for (const [key, value] of counts.entries()) {
+      if (PIPELINE_ORDER.includes(key)) continue;
+      const meta = tradeInStatusMeta(key);
+      ordered.push({ status: key, label: meta.label, color: meta.chartColor, count: value, hint: "Trạng thái khác" });
+    }
+    return ordered;
+  }, [rows]);
+
+  const statusSlices = statusRows
+    .filter((row) => row.count > 0)
+    .map((row) => ({ label: row.label, value: row.count, color: row.color }));
+
+  const funnelRows: HorizontalBarRow[] =
+    rows.length > 0
+      ? statusRows.map((row) => ({
+          label: row.label,
+          value: row.count,
+          display: `${count(row.count)} hồ sơ`,
+          color: row.color,
+          sharePct: percentOf(row.count, rows.length) ?? 0,
+          hint: row.hint,
+        }))
+      : [];
+
+  const acceptRatePct = percentOf(summary.accepted, summary.total);
 
   const columns: TableColumnsType<SellerTradeInRequest> = [
     {
@@ -397,20 +500,34 @@ function SellerTradeInContent() {
                 title="Bắt đầu thẩm định yêu cầu này?"
                 okText="Bắt đầu"
                 cancelText="Hủy"
+                okButtonProps={{ className: CONTROL_CLASS }}
+                cancelButtonProps={{ className: CONTROL_CLASS }}
                 onConfirm={() => void patch(row, { action: "START_REVIEW" })}
               >
-                <Button type="primary" size="small" loading={busyId === row.id}>
+                <Button type="primary" size="small" loading={busyId === row.id} className={CONTROL_CLASS}>
                   Bắt đầu thẩm định
                 </Button>
               </Popconfirm>
             ) : null}
             {canOffer ? (
-              <Button type="primary" size="small" loading={busyId === row.id} onClick={() => openOfferModal(row)}>
+              <Button
+                type="primary"
+                size="small"
+                loading={busyId === row.id}
+                onClick={() => openOfferModal(row)}
+                className={CONTROL_CLASS}
+              >
                 Báo giá
               </Button>
             ) : null}
             {canReject ? (
-              <Button danger size="small" loading={busyId === row.id} onClick={() => openRejectModal(row)}>
+              <Button
+                danger
+                size="small"
+                loading={busyId === row.id}
+                onClick={() => openRejectModal(row)}
+                className={CONTROL_CLASS}
+              >
                 Từ chối
               </Button>
             ) : null}
@@ -446,47 +563,142 @@ function SellerTradeInContent() {
 
       <DealerScopeGate scope={scope} />
 
+      {scope.ready && (
+        <RoleStatsAiGate
+          endpoint="/consult/seller"
+          dealerId={scopeDealerId}
+          title="Phân tích AI thu cũ đổi mới"
+          detail="Chỉ dùng yêu cầu thu cũ đổi mới của phạm vi đại lý đang xem."
+          prompts={TRADE_IN_AI_PROMPTS}
+        />
+      )}
+
       {error && (
         <Alert
           type="error"
           showIcon
           title={error}
           action={
-            <Button size="small" onClick={() => void load()}>
+            <Button size="small" className={CONTROL_CLASS} onClick={() => void load()}>
               Thử lại
             </Button>
           }
         />
       )}
 
-      {!loading && (
-        <Row gutter={[16, 16]}>
-          <Col xs={12} md={6}>
-            <Card size="small">
-              <Statistic title="Tổng yêu cầu" value={count(summary.total)} />
-            </Card>
-          </Col>
-          <Col xs={12} md={6}>
-            <Card size="small">
-              <Statistic title="Đã gửi" value={count(summary.submitted)} />
-            </Card>
-          </Col>
-          <Col xs={12} md={6}>
-            <Card size="small">
-              <Statistic title="Đang thẩm định" value={count(summary.reviewing)} />
-            </Card>
-          </Col>
-          <Col xs={12} md={6}>
-            <Card size="small">
-              <Statistic title="Có báo giá" value={count(summary.offered)} />
-            </Card>
-          </Col>
-        </Row>
+      {loading ? (
+        <section aria-label="Chỉ số thu cũ đổi mới" className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          {Array.from({ length: 8 }, (_, index) => (
+            <KpiCard key={index} label={`Đang tải chỉ số thu cũ đổi mới ${index + 1}`} value="" loading deltaLabel="" />
+          ))}
+        </section>
+      ) : (
+        <>
+          <section aria-label="Chỉ số thu cũ đổi mới" className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            <KpiCard
+              label="Tổng yêu cầu"
+              value={count(summary.total)}
+              definition="Hồ sơ thu cũ đổi mới trong danh sách đang tải."
+              deltaLabel=""
+              tone="primary"
+              icon={<InboxOutlined />}
+            />
+            <KpiCard
+              label="Đã gửi"
+              value={count(summary.submitted)}
+              definition="Chờ đại lý tiếp nhận thẩm định."
+              deltaLabel=""
+              tone={summary.submitted > 0 ? "warning" : "default"}
+              icon={<FileTextOutlined />}
+            />
+            <KpiCard
+              label="Đang thẩm định"
+              value={count(summary.reviewing)}
+              definition="Đang kiểm tra và thẩm định xe cũ."
+              deltaLabel=""
+              tone="primary"
+              icon={<ClockCircleOutlined />}
+            />
+            <KpiCard
+              label="Có báo giá"
+              value={count(summary.offered)}
+              definition="Đã gửi báo giá, chờ khách phản hồi."
+              deltaLabel=""
+              icon={<TagOutlined />}
+            />
+            <KpiCard
+              label="Đã chấp nhận"
+              value={count(summary.accepted)}
+              definition="Khách đã đồng ý với báo giá."
+              deltaLabel=""
+              tone="success"
+              icon={<CheckCircleOutlined />}
+            />
+            <KpiCard
+              label="Tổng giá trị báo giá"
+              value={vnd(summary.totalOfferVnd)}
+              definition="Tổng giá trị các báo giá đã đưa ra."
+              deltaLabel=""
+              tone="warning"
+              icon={<DollarOutlined />}
+            />
+            <KpiCard
+              label="Tín dụng khả dụng"
+              value={vnd(summary.eligibleCreditVnd)}
+              definition="Báo giá đã chấp nhận và chưa dùng cho đơn hàng."
+              deltaLabel=""
+              tone="success"
+              icon={<SwapOutlined />}
+            />
+            <KpiCard
+              label="Tỷ lệ chấp nhận"
+              value={formatPctVi(acceptRatePct)}
+              definition={`${count(summary.accepted)}/${count(summary.total)} hồ sơ đã chấp nhận báo giá.`}
+              deltaLabel=""
+              icon={<PercentageOutlined />}
+            />
+          </section>
+
+          <Row gutter={[16, 16]}>
+            <Col xs={24} lg={10}>
+              <Card
+                title="Phân bố trạng thái yêu cầu"
+                size="small"
+                extra={<Typography.Text type="secondary">Theo bộ lọc hiện tại</Typography.Text>}
+              >
+                <DonutChart
+                  slices={statusSlices}
+                  centerValue={count(summary.total)}
+                  centerLabel="hồ sơ"
+                  valueFormatter={(value) => `${count(value)} hồ sơ`}
+                  ariaLabel="Phân bố yêu cầu thu cũ đổi mới theo trạng thái"
+                  emptyTitle="Chưa có yêu cầu thu cũ đổi mới nào."
+                />
+              </Card>
+            </Col>
+            <Col xs={24} lg={14}>
+              <Card
+                title="Phễu xử lý hồ sơ"
+                size="small"
+                extra={<Typography.Text type="secondary">Tất cả trạng thái</Typography.Text>}
+              >
+                <HorizontalBarList
+                  rows={funnelRows}
+                  maxValue={rows.length || undefined}
+                  valueFormatter={(value) => `${count(value)} hồ sơ`}
+                  ariaLabel="Phễu xử lý yêu cầu thu cũ đổi mới theo trạng thái"
+                  emptyTitle="Chưa có yêu cầu thu cũ đổi mới nào để hiển thị phễu."
+                />
+              </Card>
+            </Col>
+          </Row>
+        </>
       )}
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="max-w-full overflow-x-auto">
           <Segmented
+            className={CONTROL_CLASS}
             options={STATUS_FILTERS}
             value={status}
             onChange={(value) => setStatus(String(value))}
@@ -495,6 +707,7 @@ function SellerTradeInContent() {
         </div>
         <Space>
           <Input.Search
+            className={CONTROL_CLASS}
             enterButton={<><span className="sr-only">Tìm kiếm</span><SearchOutlined aria-hidden="true" /></>}
             allowClear
             placeholder="Tìm khách hàng, xe hoặc mã yêu cầu..."
@@ -517,6 +730,13 @@ function SellerTradeInContent() {
               <div aria-busy="true" aria-label="Đang tải yêu cầu thu cũ đổi mới">
                 <Skeleton active title={false} paragraph={{ rows: 6 }} />
               </div>
+            ) : error ? (
+              <TableEmpty title="Không tải được yêu cầu thu cũ đổi mới." hint="Kiểm tra kết nối và thử lại." />
+            ) : rows.length > 0 && filteredRows.length === 0 ? (
+              <TableEmpty
+                title="Không có yêu cầu phù hợp bộ lọc."
+                hint="Thử từ khóa khác hoặc chọn lại trạng thái."
+              />
             ) : (
               <TableEmpty
                 title="Chưa có yêu cầu thu cũ đổi mới nào."
@@ -533,7 +753,8 @@ function SellerTradeInContent() {
         okText="Gửi báo giá"
         cancelText="Hủy"
         confirmLoading={offerBusy}
-        cancelButtonProps={{ disabled: offerBusy }}
+        okButtonProps={{ className: CONTROL_CLASS }}
+        cancelButtonProps={{ disabled: offerBusy, className: CONTROL_CLASS }}
         mask={{ closable: !offerBusy }}
         onOk={() => void submitOffer()}
         onCancel={() => {
@@ -555,7 +776,7 @@ function SellerTradeInContent() {
               onChange={(value) => setOfferVndInput(value ?? "")}
               placeholder="Ví dụ: 150000000"
               maxLength={19}
-              className="w-full"
+              className="w-full min-h-11 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC]"
             />
           </Form.Item>
           <Form.Item label="Ghi chú báo giá (không bắt buộc)">
@@ -566,6 +787,7 @@ function SellerTradeInContent() {
               value={offerNote}
               onChange={(e) => setOfferNote(e.target.value)}
               placeholder="Ví dụ: báo giá sau khi kiểm tra trực tiếp"
+              className="min-h-11 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC]"
             />
           </Form.Item>
         </Form>
@@ -577,7 +799,8 @@ function SellerTradeInContent() {
         okText="Xác nhận từ chối"
         cancelText="Hủy"
         confirmLoading={rejectBusy}
-        cancelButtonProps={{ disabled: rejectBusy }}
+        okButtonProps={{ className: CONTROL_CLASS }}
+        cancelButtonProps={{ disabled: rejectBusy, className: CONTROL_CLASS }}
         mask={{ closable: !rejectBusy }}
         onOk={() => void submitReject()}
         onCancel={() => {
@@ -593,6 +816,7 @@ function SellerTradeInContent() {
               value={rejectReason}
               onChange={(e) => setRejectReason(e.target.value)}
               placeholder="Ví dụ: xe không thuộc diện tiếp nhận"
+              className="min-h-11 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC]"
             />
           </Form.Item>
         </Form>

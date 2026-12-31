@@ -1,6 +1,8 @@
 "use client";
 
 import type { ReactNode } from "react";
+import { OrderDetailToolbar } from "@/components/orders/OrderDetailToolbar";
+import "./order-print.css";
 import {
   couponTypeLabelVi,
   formatCouponValueVi,
@@ -90,7 +92,8 @@ export function OrderDetailBody({ detail }: { detail: OrderDetail }) {
   const statusLabel = orderStatusLabelVi(detail.status);
 
   return (
-    <div className="space-y-4">
+    <div className="order-print-root space-y-4">
+      <OrderDetailToolbar orderId={detail.id} />
       <div className="flex flex-wrap items-start justify-between gap-2 rounded-2xl border border-slate-200 bg-slate-50 p-4">
         <div>
           <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Mã đơn hàng</p>

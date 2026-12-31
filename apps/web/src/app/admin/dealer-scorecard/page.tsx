@@ -9,7 +9,15 @@ import { apiErrorMessageVi } from "@/lib/api-error-vi";
 import { STORAGE_KEYS } from "@/lib/storage-keys";
 import { CsvDownloadButton } from "@/components/finance/CsvDownloadButton";
 import { TableEmpty } from "@/components/admin/antd/TableEmpty";
-import { CockpitKpiCard as KpiCard } from "@/components/admin/cockpit/CockpitKpiCard";
+import { AdminAiInsightPanel } from "@/components/admin/AdminAiInsightPanel";
+import { DonutChart, KpiCard, RankingBar, StackedBarChart } from "@/components/admin/AdminStatCharts";
+import {
+  CHART_COLORS,
+  chartColor,
+  formatPercentVi,
+  toChartNumber,
+  truncateLabel,
+} from "@/components/admin/AdminStatChartCore";
 import { StatusDotChip } from "@/components/admin/cockpit/StatusDotChip";
 import { formatCount, formatVnd, shortDateTimeVi } from "@/lib/admin-finance-insights";
 import { toBigIntOrZero } from "@/lib/formatters";
@@ -133,12 +141,12 @@ const DEFINITION_LABELS: Record<string, string> = {
 
 type ComponentKey = "salesScore" | "orderHealthScore" | "leadScore" | "serviceScore" | "inventoryScore";
 
-const COMPONENTS: Array<{ key: ComponentKey; max: number; label: string; formula: string }> = [
-  { key: "salesScore", max: 40, label: "Doanh số (GMV)", formula: "round(40 × GMV / GMV lớn nhất)" },
-  { key: "orderHealthScore", max: 15, label: "Sức khỏe đơn", formula: "round(15 × đơn không hủy / tổng đơn)" },
-  { key: "leadScore", max: 15, label: "Lái thử", formula: "round(15 × lái thử hoàn tất / tổng lái thử)" },
-  { key: "serviceScore", max: 15, label: "Bảo dưỡng", formula: "round(15 × hoàn tất / tổng) − 2 × quá hạn (tối thiểu 0)" },
-  { key: "inventoryScore", max: 15, label: "Tồn kho", formula: "round(15 × (1 − tồn lâu / tồn kho))" },
+const COMPONENTS: Array<{ key: ComponentKey; max: number; label: string; formula: string; color: string }> = [
+  { key: "salesScore", max: 40, label: "Doanh số (GMV)", formula: "round(40 × GMV / GMV lớn nhất)", color: CHART_COLORS.blue },
+  { key: "orderHealthScore", max: 15, label: "Sức khỏe đơn", formula: "round(15 × đơn không hủy / tổng đơn)", color: CHART_COLORS.green },
+  { key: "leadScore", max: 15, label: "Lái thử", formula: "round(15 × lái thử hoàn tất / tổng lái thử)", color: CHART_COLORS.cyan },
+  { key: "serviceScore", max: 15, label: "Bảo dưỡng", formula: "round(15 × hoàn tất / tổng) − 2 × quá hạn (tối thiểu 0)", color: CHART_COLORS.amber },
+  { key: "inventoryScore", max: 15, label: "Tồn kho", formula: "round(15 × (1 − tồn lâu / tồn kho))", color: CHART_COLORS.purple },
 ];
 
 function defaultRange(): { from: string; to: string } {
@@ -403,6 +411,70 @@ export default function AdminDealerScorecardPage() {
   const csvPath = `/admin/reports/dealer-scorecard.csv?${filterParams(applied).toString()}`;
   const windowValid = isWindowValid(filters.from, filters.to);
 
+  const selectedDealerName = dealers.find((dealer) => dealer.id === applied.dealerId)?.name;
+  const aiContext = `Kỳ ${applied.from} → ${applied.to} · tồn lâu ≥ ${applied.staleDays} ngày · ${selectedDealerName ?? "Tất cả đại lý"}`;
+  const aiContextNote =
+    "Tín hiệu AI tổng hợp theo cửa sổ 30 ngày gần nhất; kỳ bảng điểm đang chọn chỉ là ngữ cảnh cho câu hỏi.";
+  const aiPrompts = [
+    `Đại lý nào có điểm thành phần yếu nhất trong kỳ ${applied.from} → ${applied.to}?`,
+    "Vì sao tỷ lệ hủy đơn hoặc bảo dưỡng quá hạn của một đại lý tăng?",
+    "Đại lý hạng C/D cần ưu tiên cải thiện chỉ số nào trước?",
+    "Cảnh báo tồn kho lâu ảnh hưởng thế nào đến điểm đại lý?",
+    "Đại lý dẫn đầu đang giữ lợi thế ở chỉ số nào?",
+    "Nên điều chỉnh chính sách vận hành đại lý ra sao?",
+  ];
+
+  const rankedDealers = [...dealersList].sort((a, b) => a.scores.rank - b.scores.rank);
+  const componentSeries = COMPONENTS.map((component) => ({
+    label: component.label,
+    color: component.color,
+    values: rankedDealers.map((dealer) => dealer.scores[component.key]),
+  }));
+  const scoreRanking = [...dealersList]
+    .sort((a, b) => b.scores.totalScore - a.scores.totalScore)
+    .slice(0, 10)
+    .map((dealer) => ({
+      label: dealer.name,
+      value: dealer.scores.totalScore,
+      formatted: `${dealer.scores.totalScore}/100`,
+      secondary: `Hạng ${dealer.scores.band} · ${BAND_STYLE[dealer.scores.band].label} · GMV ${formatVnd(dealer.metrics.sales.gmvVnd)}`,
+      color: BAND_STYLE[dealer.scores.band].color,
+    }));
+  const gmvTotal = dealersList.reduce((sum, dealer) => sum + Math.max(0, toChartNumber(dealer.metrics.sales.gmvVnd)), 0);
+  const gmvRanking = [...dealersList]
+    .sort((a, b) => toChartNumber(b.metrics.sales.gmvVnd) - toChartNumber(a.metrics.sales.gmvVnd))
+    .slice(0, 10)
+    .map((dealer) => ({
+      label: dealer.name,
+      value: Math.max(0, toChartNumber(dealer.metrics.sales.gmvVnd)),
+      formatted: formatVnd(dealer.metrics.sales.gmvVnd),
+      secondary: `${formatCount(dealer.metrics.sales.orderCount)} đơn · hủy ${formatBps(dealer.metrics.sales.cancelRateBps)} · ${dealer.province}`,
+      color: BAND_STYLE[dealer.scores.band].color,
+    }));
+  const bandDonut = (["A", "B", "C", "D"] as const)
+    .map((band) => ({
+      label: `Hạng ${band} · ${BAND_STYLE[band].label}`,
+      value: summary?.bandCounts?.[band] ?? 0,
+      color: BAND_STYLE[band].color,
+      formatted: `${formatCount(summary?.bandCounts?.[band] ?? 0)} đại lý`,
+    }))
+    .filter((item) => item.value > 0);
+  const alertCounts = new Map<string, number>();
+  for (const dealer of dealersList) {
+    for (const alert of dealer.alerts) {
+      alertCounts.set(alert.code, (alertCounts.get(alert.code) ?? 0) + 1);
+    }
+  }
+  const alertRanking = [...alertCounts.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .map(([code, count], index) => ({
+      label: ALERT_META[code]?.label ?? code,
+      value: count,
+      formatted: `${formatCount(count)} lượt`,
+      secondary: `${formatPercentVi(dealersList.length > 0 ? (count / dealersList.length) * 100 : 0, 1)} đại lý trong kỳ`,
+      color: ALERT_META[code]?.tone === "EXPIRED" ? CHART_COLORS.rose : chartColor(index),
+    }));
+
   const columns: TableProps<DealerScorecardDealer>["columns"] = [
     {
       title: "#",
@@ -658,6 +730,15 @@ export default function AdminDealerScorecardPage() {
         />
       ) : null}
 
+      <AdminAiInsightPanel
+        role="ADMIN"
+        title="Phân tích bằng AI · Hiệu suất đại lý"
+        context={aiContext}
+        contextNote={aiContextNote}
+        prompts={aiPrompts}
+        placeholder="Hỏi về điểm thành phần, hạng đại lý, hủy đơn, bảo dưỡng quá hạn hoặc tồn kho…"
+      />
+
       {!scorecard && loading ? (
         <>
           <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5" aria-hidden="true">
@@ -669,25 +750,30 @@ export default function AdminDealerScorecardPage() {
         </>
       ) : summary ? (
         <>
-          <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
-            <KpiCard title="Số đại lý" value={formatCount(summary.dealerCount)} meta="Đang được chấm điểm" sparkline="none" />
+          <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5" aria-label="Chỉ số bảng điểm đại lý">
+            <KpiCard
+              title="Số đại lý"
+              value={formatCount(summary.dealerCount)}
+              meta="Đang được chấm điểm"
+              deltaHint={`${formatCount(dealersList.length)} đại lý trong bảng`}
+            />
             <KpiCard
               title="Điểm trung bình"
               value={`${summary.avgScore.toLocaleString("vi-VN", { maximumFractionDigits: 1 })}/100`}
               meta={`${formatCount(summary.bandCounts.A + summary.bandCounts.B)} đại lý đạt hạng A/B`}
-              sparkline="none"
+              deltaHint={`${formatCount(summary.bandCounts.C)} hạng C · ${formatCount(summary.bandCounts.D)} hạng D`}
             />
             <KpiCard
               title="Tổng GMV trong kỳ"
               value={formatVnd(summary.totalGmvVnd)}
               meta={`${formatCount(summary.totalOrders)} đơn hàng`}
-              sparkline="none"
+              deltaHint={topDealer ? `Dẫn đầu ${topDealer.name}` : "Chưa có đại lý"}
             />
             <KpiCard
               title="Đại lý dẫn đầu"
               value={summary.topDealerName ?? "—"}
               meta={topDealer ? `${topDealer.scores.totalScore}/100 · Hạng ${topDealer.scores.band}` : "Chưa có đại lý"}
-              sparkline="none"
+              deltaHint={topDealer ? `${formatVnd(topDealer.metrics.sales.gmvVnd)} GMV` : undefined}
             />
             <KpiCard
               title="Phân bố hạng A/B/C/D"
@@ -701,7 +787,7 @@ export default function AdminDealerScorecardPage() {
                   ))}
                 </span>
               }
-              sparkline="none"
+              deltaHint={`${formatCount(summary.bandCounts.D)} đại lý cần cải thiện`}
             />
           </section>
 
@@ -740,6 +826,66 @@ export default function AdminDealerScorecardPage() {
               </div>
             </section>
           ) : null}
+
+          <section className="grid gap-4 xl:grid-cols-3" aria-label="Biểu đồ hiệu suất đại lý">
+            <Card title="Cấu trúc điểm thành phần theo đại lý" size="small" className="xl:col-span-2">
+              <StackedBarChart
+                title="Cấu trúc điểm thành phần theo đại lý"
+                ariaLabel="Điểm thành phần xếp chồng theo từng đại lý"
+                buckets={rankedDealers.map((dealer) => dealer.name)}
+                series={componentSeries}
+                height={300}
+                formatValue={(value) => `${value.toLocaleString("vi-VN", { maximumFractionDigits: 1 })} điểm`}
+                formatBucket={(bucket) => truncateLabel(bucket, 16)}
+                emptyTitle="Chưa có đại lý để phân tích điểm thành phần"
+                emptyHint="Áp dụng bộ lọc để chọn kỳ báo cáo có đại lý hoạt động."
+              />
+            </Card>
+            <Card title="Phân bố hạng A/B/C/D" size="small">
+              <DonutChart
+                title="Phân bố hạng đại lý A/B/C/D"
+                ariaLabel="Phân bố đại lý theo hạng A, B, C, D"
+                data={bandDonut}
+                centerLabel="Đại lý"
+                totalFormatted={`${formatCount(summary.dealerCount)} đại lý`}
+                formatValue={(value) => `${formatCount(value)} đại lý`}
+                emptyTitle="Chưa có đại lý để phân bố hạng"
+              />
+            </Card>
+          </section>
+
+          <section className="grid gap-4 xl:grid-cols-3" aria-label="Xếp hạng và cảnh báo đại lý">
+            <Card title="Xếp hạng điểm tổng" size="small">
+              <RankingBar
+                title="Xếp hạng điểm tổng đại lý"
+                ariaLabel="Xếp hạng đại lý theo điểm tổng"
+                items={scoreRanking}
+                formatValue={(value) => `${value.toLocaleString("vi-VN", { maximumFractionDigits: 1 })} / 100 điểm`}
+                emptyTitle="Chưa có đại lý để xếp hạng điểm"
+              />
+            </Card>
+            <Card title="Xếp hạng GMV" size="small">
+              <RankingBar
+                title="Xếp hạng GMV đại lý"
+                ariaLabel="Xếp hạng đại lý theo GMV trong kỳ"
+                items={gmvRanking}
+                formatValue={(value) => formatVnd(value)}
+                showShare
+                shareTotal={gmvTotal}
+                emptyTitle="Chưa có GMV đại lý trong kỳ"
+              />
+            </Card>
+            <Card title="Cảnh báo theo loại" size="small">
+              <RankingBar
+                title="Cảnh báo đại lý theo loại"
+                ariaLabel="Số đại lý theo từng loại cảnh báo"
+                items={alertRanking}
+                formatValue={(value) => `${formatCount(value)} lượt`}
+                emptyTitle="Không có cảnh báo đại lý trong kỳ"
+                emptyHint="Mọi đại lý trong kỳ đang không phát sinh cảnh báo."
+              />
+            </Card>
+          </section>
 
           <Card
             title="Bảng xếp hạng đại lý"

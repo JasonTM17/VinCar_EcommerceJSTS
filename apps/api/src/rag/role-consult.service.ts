@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, ServiceUnavailableException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { stripControlCharacters } from '../chat/chat-nlu';
 import { PrismaService } from '../prisma/prisma.service';
 import type { AuthUser } from '../selling/selling.service';
@@ -8,6 +8,7 @@ import { FeatureFlagService } from './feature-flag.service';
 import { alignLlmCitations, buildKnowledgeContext, sourceId, type RagCitation } from './rag-citations';
 import { RagIndexService } from './rag-index.service';
 import { RagLlmClient } from './rag-llm.client';
+import { loadConsultOrderFacts, normalizeOrderId } from './rag-order-facts';
 import {
   buyerConsultText,
   sellerConsultText,
@@ -35,6 +36,12 @@ const BUYER_PROMPT = [
   'Kết thúc bằng một câu hỏi mở hoặc đề xuất hành động tiếp theo để tiếp tục hội thoại.',
 ].join(' ');
 
+const BUYER_ORDER_INSTRUCTION =
+  'Khi HỒ SƠ có trường order (đơn đang xem), hãy giải thích rõ vì sao đơn ở trạng thái hiện tại, số tiền/giảm giá/cọc, thanh toán và hoàn cọc (kèm lý do), coupon/referral/trade-in, giữ xe/VIN, dòng thời gian và bước tiếp theo cụ thể; nêu mã đơn.';
+
+const SELLER_ORDER_INSTRUCTION =
+  'Khi HỒ SƠ có trường order (đơn đang xem của showroom), hãy giải thích rõ trạng thái đơn, thanh toán/hoàn cọc, giữ xe/VIN, coupon/referral/trade-in, dòng thời gian và bước xử lý tiếp theo cho showroom; chỉ dùng dữ liệu đúng showroom này.';
+
 const SELLER_PROMPT = [
   'Bạn là tư vấn vận hành cao cấp cho một showroom Lạc Việt EV.',
   'Trả lời tiếng Việt, tối đa 220 từ: tồn kho, đơn đang xử lý, lịch lái thử và payout của đúng showroom này.',
@@ -60,21 +67,47 @@ export class RoleConsultService {
     private readonly selling: SellingService,
   ) {}
 
-  async buyer(userId: string, rawQuestion: string) {
+  async buyer(userId: string, rawQuestion: string, rawOrderId?: string) {
     const question = cleanQuestion(rawQuestion);
     await this.assertEnabled();
-    const brief = await this.buyerBrief(userId);
-    const generation = await this.answer(question, BUYER_PROMPT, formatBrief(brief), buyerConsultText(brief, question));
-    return { audience: 'buyer' as const, question, brief, ...generation };
+    const orderId = normalizeOrderId(rawOrderId);
+    const [briefBase, selectedOrder] = await Promise.all([
+      this.buyerBrief(userId),
+      orderId ? loadConsultOrderFacts(this.prisma, { orderId, userId }) : Promise.resolve(null),
+    ]);
+    if (orderId && !selectedOrder) throw new NotFoundException('Order not found');
+    const brief: BuyerBrief = selectedOrder ? { ...briefBase, order: selectedOrder } : briefBase;
+    const system = selectedOrder ? `${BUYER_PROMPT} ${BUYER_ORDER_INSTRUCTION}` : BUYER_PROMPT;
+    const generation = await this.answer(question, system, formatBrief(brief), buyerConsultText(brief, question));
+    return {
+      audience: 'buyer' as const,
+      question,
+      brief,
+      ...(selectedOrder ? { order: selectedOrder } : {}),
+      ...generation,
+    };
   }
 
-  async seller(user: AuthUser, rawQuestion: string, dealerIdQuery?: string) {
+  async seller(user: AuthUser, rawQuestion: string, dealerIdQuery?: string, rawOrderId?: string) {
     const dealerId = await this.selling.requireSeller(user, dealerIdQuery);
     const question = cleanQuestion(rawQuestion);
     await this.assertEnabled();
-    const brief = await this.sellerBrief(dealerId);
-    const generation = await this.answer(question, SELLER_PROMPT, formatBrief(labelRecentOrders(brief)), sellerConsultText(brief));
-    return { audience: 'seller' as const, question, brief, ...generation };
+    const orderId = normalizeOrderId(rawOrderId);
+    const [briefBase, selectedOrder] = await Promise.all([
+      this.sellerBrief(dealerId),
+      orderId ? loadConsultOrderFacts(this.prisma, { orderId, dealerId }) : Promise.resolve(null),
+    ]);
+    if (orderId && !selectedOrder) throw new NotFoundException('Order not found');
+    const brief: SellerBrief = selectedOrder ? { ...briefBase, order: selectedOrder } : briefBase;
+    const system = selectedOrder ? `${SELLER_PROMPT} ${SELLER_ORDER_INSTRUCTION}` : SELLER_PROMPT;
+    const generation = await this.answer(question, system, formatBrief(labelRecentOrders(brief)), sellerConsultText(brief));
+    return {
+      audience: 'seller' as const,
+      question,
+      brief,
+      ...(selectedOrder ? { order: selectedOrder } : {}),
+      ...generation,
+    };
   }
 
   private async assertEnabled() {
@@ -529,6 +562,7 @@ function labelRecentOrders(brief: SellerBrief): Record<string, unknown> {
     couponRedemptions: brief.couponRedemptions,
     couponDiscountVnd: brief.couponDiscountVnd,
     recentOrders: brief.recentOrders,
+    ...(brief.order ? { order: brief.order } : {}),
   };
 }
 

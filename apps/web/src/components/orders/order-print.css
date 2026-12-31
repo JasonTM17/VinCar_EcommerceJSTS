@@ -1,0 +1,138 @@
+/*
+ * Print-only styling for the order detail surfaces (customer dialog, seller
+ * drawer, admin drawer). `printOrderDetail()` adds `html.order-printing`
+ * right before window.print() and the print dialog fires afterprint to remove
+ * it, so normal screens are never affected.
+ *
+ * In print, only the active `.order-print-root` sheet is visible, dialog and
+ * drawer chrome is neutralized to static flow, dark admin palette classes are
+ * forced to ink-friendly light colors and cards avoid mid-box page breaks.
+ */
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 12mm;
+  }
+
+  html.order-printing,
+  html.order-printing body {
+    height: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+  }
+
+  html.order-printing body * {
+    visibility: hidden !important;
+  }
+
+  html.order-printing .order-print-root,
+  html.order-printing .order-print-root * {
+    visibility: visible !important;
+  }
+
+  /* Escape fixed overlay / antd drawer positioning so the sheet flows on A4. */
+  html.order-printing .fixed:has(.order-print-root),
+  html.order-printing [role="dialog"]:has(.order-print-root),
+  html.order-printing .ant-drawer:has(.order-print-root),
+  html.order-printing .ant-drawer-content-wrapper:has(.order-print-root),
+  html.order-printing .ant-drawer-content:has(.order-print-root),
+  html.order-printing .ant-drawer-section:has(.order-print-root),
+  html.order-printing .ant-drawer-body:has(.order-print-root),
+  html.order-printing .ant-drawer-header:has(.order-print-root) {
+    position: static !important;
+    inset: auto !important;
+    transform: none !important;
+    display: block !important;
+    width: 100% !important;
+    max-width: none !important;
+    height: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+    box-shadow: none !important;
+    border: 0 !important;
+    backdrop-filter: none !important;
+  }
+
+  html.order-printing .order-print-root {
+    position: static !important;
+    display: block !important;
+    width: 100% !important;
+    max-width: none !important;
+    max-height: none !important;
+    overflow: visible !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+    font-size: 11pt;
+    line-height: 1.45;
+  }
+
+  /* Ink-friendly overrides: admin dark classes/inline colors become ink. */
+  html.order-printing .order-print-root,
+  html.order-printing .order-print-root * {
+    color: #0f172a !important;
+    background-color: transparent !important;
+    box-shadow: none !important;
+    text-shadow: none !important;
+  }
+
+  /* Drop controls and interactive chrome from the paper sheet. */
+  html.order-printing .order-print-root .no-print,
+  html.order-printing .order-print-root [data-no-print],
+  html.order-printing .order-print-root button,
+  html.order-printing .order-print-root details:not([open]) {
+    display: none !important;
+  }
+
+  html.order-printing .order-print-root section,
+  html.order-printing .order-print-root .admin-glass-card,
+  html.order-printing .order-print-root .rounded-2xl,
+  html.order-printing .order-print-root .rounded-xl {
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+    background-color: #ffffff !important;
+    border: 1px solid #cbd5e1 !important;
+    border-radius: 6px !important;
+  }
+
+  html.order-printing .order-print-root h3,
+  html.order-printing .order-print-root h4 {
+    color: #334155 !important;
+    break-after: avoid !important;
+    page-break-after: avoid !important;
+  }
+
+  html.order-printing .order-print-root .admin-status-chip {
+    border: 1px solid #64748b !important;
+    border-radius: 9999px !important;
+    padding: 1px 8px !important;
+  }
+
+  html.order-printing .order-print-root a {
+    color: #0f172a !important;
+    text-decoration: underline !important;
+  }
+
+  html.order-printing .order-print-root pre {
+    white-space: pre-wrap !important;
+    word-break: break-word !important;
+    overflow: visible !important;
+    max-height: none !important;
+  }
+
+  html.order-printing .order-print-root details {
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
+
+  html.order-printing .order-print-root img,
+  html.order-printing .order-print-root table,
+  html.order-printing .order-print-root li {
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
+}
