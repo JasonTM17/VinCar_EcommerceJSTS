@@ -9,6 +9,7 @@ import {
   type EmailTrackingConfig,
 } from './email-tracking';
 import { slotStartAt } from './test-drive-reminders';
+import { CART_DISCOUNT_ALERT_TYPE, enqueueCartDeals, selectCartDeals } from './cart-deals';
 
 export { DisabledEmailSender, EmailProviderError, HttpRelayEmailSender, NoopEmailSender, ResendEmailSender, SmtpEmailSender, createEmailSenderFromEnv, emailConfigurationProblems, emailConfigurationWarnings, parseEmailEnabled, parseEmailProvider } from './email';
 export type { EmailLogSink, EmailProvider, EmailSendResult, EmailSender, SmtpSendInfo, SmtpTransportFactory, SmtpTransportLike, SmtpTransportMessage, SmtpTransportOptions, TransactionalEmailMessage } from './email';
@@ -61,6 +62,15 @@ export {
   isTestDriveReminderDue,
   remindTestDrives,
 } from './test-drive-reminders';
+export {
+  CART_DISCOUNT_ALERT_TYPE,
+  computeCartDiscount,
+  selectCartDeals,
+  enqueueCartDeals,
+  enqueueCartDealsForCartItem,
+  enqueueCartDealsForOwner,
+} from './cart-deals';
+export type { CartPromotionRow, SelectedCartDeal } from './cart-deals';
 
 type OutboxEvent = { id: string; type: string; payload: unknown; attempts?: number };
 type Payload = Record<string, unknown>;
@@ -116,6 +126,10 @@ const TITLES: Record<string, (payload: Payload) => { title: string; body: string
   PRICE_DROP_ALERT: (p) => ({
     title: 'Giá xe bạn theo dõi vừa giảm',
     body: `${[p.model, p.trim].filter(Boolean).join(' · ')} vừa giảm giá.`,
+  }),
+  CART_DISCOUNT_ALERT: (p) => ({
+    title: 'Ưu đãi cho xe trong giỏ hàng',
+    body: `${[p.model, p.trim].filter(Boolean).join(' · ')} đang có ưu đãi ${p.promotionName ?? ''}.`.trim(),
   }),
   ORDER_CREATED: (p) => ({
     title: 'Đơn đặt cọc đã tạo',
@@ -208,7 +222,7 @@ async function sendEventEmail(
   if (!userId) throw new PermanentOutboxError(`Outbox event ${event.id} cannot be emailed without payload.userId`);
   const recipient = await prisma.user.findUnique({
     where: { id: userId },
-    select: { email: true, priceAlertEmail: true, marketingEmail: true },
+    select: { email: true, priceAlertEmail: true, marketingEmail: true, cartDealEmail: true },
   });
   if (!recipient?.email) throw new PermanentOutboxError(`Outbox event ${event.id} recipient user is missing or has no email`);
 
@@ -217,6 +231,75 @@ async function sendEventEmail(
   // event still completes PROCESSED without writing an inbox row.
   if (event.type === 'PRICE_DROP_ALERT' && recipient.priceAlertEmail !== true) {
     return;
+  }
+  if (event.type === CART_DISCOUNT_ALERT_TYPE) {
+    if (recipient.cartDealEmail !== true) return;
+    const cartItemId = typeof payload.cartItemId === 'string' && payload.cartItemId.trim() ? payload.cartItemId.trim() : null;
+    if (!cartItemId) return;
+    const item = await prisma.cartItem.findFirst({
+      where: { id: cartItemId, ownerId: userId },
+      select: {
+        id: true,
+        modelId: true,
+        trimId: true,
+        trim: { select: { basePriceVnd: true, model: { select: { status: true } } } },
+      },
+    });
+    if (!item || item.trim.model.status !== 'PUBLISHED' || item.trim.basePriceVnd <= 0n) return;
+
+    // Structured ids are preferred; legacy queued events fall back to codes.
+    const promotionIds = Array.isArray(payload.promotionIds)
+      ? [...new Set(payload.promotionIds.filter((value): value is string => typeof value === 'string' && value.trim() !== '').map((value) => value.trim()))]
+      : [];
+    const promotionCodes =
+      typeof payload.promotionCode === 'string'
+        ? [...new Set(payload.promotionCode.split(',').map((code) => code.trim()).filter(Boolean))]
+        : [];
+    if ((promotionIds.length === 0 && promotionCodes.length === 0) || (Array.isArray(payload.promotionIds) && promotionIds.length === 0)) {
+      return;
+    }
+    const nowDate = new Date();
+    const promotions = await prisma.promotion.findMany({
+      where: {
+        status: 'ACTIVE',
+        startsAt: { lte: nowDate },
+        endsAt: { gte: nowDate },
+        ...(promotionIds.length > 0 ? { id: { in: promotionIds } } : { code: { in: promotionCodes } }),
+      },
+      select: {
+        id: true,
+        code: true,
+        name: true,
+        discountType: true,
+        discountValue: true,
+        maxDiscountVnd: true,
+        minVehiclePriceVnd: true,
+        stacking: true,
+        startsAt: true,
+        endsAt: true,
+        models: { select: { modelId: true } },
+        excludedTrims: { select: { trimId: true } },
+      },
+    });
+    const selected = selectCartDeals(item.trim.basePriceVnd, item.modelId, item.trimId, promotions, nowDate);
+    if (selected.selected.length === 0) return;
+    if (promotionIds.length > 0) {
+      const selectedIds = selected.selected.map((entry) => entry.promotion.id).sort();
+      const expectedIds = [...promotionIds].sort();
+      if (selectedIds.length !== expectedIds.length || selectedIds.some((id, index) => id !== expectedIds[index])) return;
+    } else {
+      const selectedCodes = selected.selected.map((entry) => entry.promotion.code).sort();
+      const expectedCodes = [...promotionCodes].sort();
+      if (selectedCodes.length !== expectedCodes.length || selectedCodes.some((code, index) => code !== expectedCodes[index])) return;
+    }
+    if (
+      payload.discountVnd !== undefined &&
+      selected.discountVnd.toString() !== String(payload.discountVnd)
+    ) {
+      return;
+    }
+    const expectedFinal = (item.trim.basePriceVnd - selected.discountVnd).toString();
+    if (payload.finalPrice !== undefined && String(payload.finalPrice) !== expectedFinal) return;
   }
   if (event.type === 'PROMOTION_OCCASION') {
     if (recipient.marketingEmail !== true) return;

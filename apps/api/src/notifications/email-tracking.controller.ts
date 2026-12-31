@@ -138,13 +138,16 @@ export class EmailTrackingController {
     try {
       const owner = await this.prisma.user.findUnique({
         where: { id: userId },
-        select: { email: true, marketingEmail: true },
+        select: { email: true, marketingEmail: true, cartDealEmail: true },
       });
       if (!owner) return;
-      if (owner.marketingEmail) {
+      if (owner.marketingEmail || owner.cartDealEmail) {
         await this.prisma.user.updateMany({
-          where: { id: userId, marketingEmail: true },
-          data: { marketingEmail: false },
+          where: {
+            id: userId,
+            OR: [{ marketingEmail: true }, { cartDealEmail: true }],
+          },
+          data: { marketingEmail: false, cartDealEmail: false },
         });
       }
       if (owner.email) {

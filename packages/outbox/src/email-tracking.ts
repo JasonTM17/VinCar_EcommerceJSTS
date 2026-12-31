@@ -16,8 +16,8 @@ export type EmailTrackingConfig = {
   baseUrl: string;
 };
 
-export const TRACKED_EMAIL_TYPES: readonly string[] = ['PROMOTION_OCCASION', 'USER_REGISTERED'];
-export const UNSUBSCRIBE_HEADER_EMAIL_TYPES: readonly string[] = ['PROMOTION_OCCASION', 'USER_REGISTERED'];
+export const TRACKED_EMAIL_TYPES: readonly string[] = ['PROMOTION_OCCASION', 'USER_REGISTERED', 'CART_DISCOUNT_ALERT'];
+export const UNSUBSCRIBE_HEADER_EMAIL_TYPES: readonly string[] = ['PROMOTION_OCCASION', 'USER_REGISTERED', 'CART_DISCOUNT_ALERT'];
 
 const SITE_BASE_URL = 'https://lacviet-ev.vercel.app';
 const UNSUBSCRIBE_PATH = '/unsubscribe';

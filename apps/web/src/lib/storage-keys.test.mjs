@@ -21,6 +21,7 @@ test("account switch clears quote, configured car and chat but keeps identity/co
   localStorage.setItem(STORAGE_KEYS.configuredCar, '{"slug":"lv-5-suv"}');
   localStorage.setItem(STORAGE_KEYS.chatSessionId, "chat-a");
   localStorage.setItem(STORAGE_KEYS.checkoutAttempt, '{"quoteId":"q","key":"k"}');
+  localStorage.setItem(STORAGE_KEYS.guestCart, '["trim_1"]');
   localStorage.setItem(STORAGE_KEYS.utmCampaign, "LAUNCH");
   localStorage.setItem("ev.personal", "yes");
 

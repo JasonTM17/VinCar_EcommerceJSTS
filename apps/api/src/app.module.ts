@@ -15,6 +15,7 @@ import { AdminModule } from './admin/admin.module';
 import { FinanceModule } from './finance/finance.module';
 import { PricingModule } from './pricing/pricing.module';
 import { PromotionsModule } from './promotions/promotions.module';
+import { CartModule } from './cart/cart.module';
 import { BatteryRentalModule } from './battery-rental/battery-rental.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { InventoryModule } from './inventory/inventory.module';
@@ -62,6 +63,7 @@ import { RedisThrottlerStorage } from './common/redis-throttler.storage';
     }),
     AuthModule,
     CatalogModule,
+    CartModule,
     RecommendationsModule,
     PricingModule,
     PromotionsModule,

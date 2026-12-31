@@ -122,8 +122,8 @@ export class MarketingService {
     // links: matching accounts stop receiving occasion campaigns immediately
     // (the outbox dispatcher additionally re-checks the flag at send time).
     await this.prisma.user.updateMany({
-      where: { email, marketingEmail: true },
-      data: { marketingEmail: false },
+      where: { email, OR: [{ marketingEmail: true }, { cartDealEmail: true }] },
+      data: { marketingEmail: false, cartDealEmail: false },
     });
     return { ok: true as const };
   }

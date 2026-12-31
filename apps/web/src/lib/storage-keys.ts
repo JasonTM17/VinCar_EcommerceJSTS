@@ -11,6 +11,7 @@ export const STORAGE_KEYS = {
   checkoutAttempt: "lacviet_checkout_attempt",
   sellerScopeDealer: "lacviet_seller_scope_dealer",
   chatSessionId: "lacviet_chat_session_id",
+  guestCart: "lacviet_guest_cart",
 } as const;
 
 export type StorageKey = (typeof STORAGE_KEYS)[keyof typeof STORAGE_KEYS];
@@ -19,7 +20,13 @@ export type StorageKey = (typeof STORAGE_KEYS)[keyof typeof STORAGE_KEYS];
  * Guest sign-in keeps the cart/quote it built before authenticating. */
 export function clearAccountScopedStorage(): void {
   try {
-    for (const key of [STORAGE_KEYS.quote, STORAGE_KEYS.configuredCar, STORAGE_KEYS.checkoutAttempt, STORAGE_KEYS.chatSessionId]) {
+    for (const key of [
+      STORAGE_KEYS.quote,
+      STORAGE_KEYS.configuredCar,
+      STORAGE_KEYS.checkoutAttempt,
+      STORAGE_KEYS.chatSessionId,
+      STORAGE_KEYS.guestCart,
+    ]) {
       localStorage.removeItem(key);
     }
   } catch {

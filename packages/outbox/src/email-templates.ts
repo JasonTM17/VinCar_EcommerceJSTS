@@ -689,6 +689,35 @@ function promotionOccasion(payload: Payload): RenderedTransactionalEmail {
   });
 }
 
+function cartDiscountAlert(payload: Payload): RenderedTransactionalEmail {
+  const model = singleLine(payload.model) ?? singleLine(payload.modelSlug) ?? 'Mẫu xe trong giỏ hàng';
+  const trim = singleLine(payload.trim);
+  const subjectName = trim ? `${model} · ${trim}` : model;
+  const promotionName = singleLine(payload.promotionName) ?? 'ưu đãi đang áp dụng';
+  const promotionCode = singleLine(payload.promotionCode);
+  const endsAt = shortDateValue(payload.endsAt);
+  return finish({
+    subject: `Ưu đãi cho ${subjectName} trong giỏ hàng của bạn`,
+    preheader: `${subjectName} trong giỏ hàng đang được giảm giá: ${promotionName}.`,
+    eyebrow: 'Giỏ hàng',
+    title: 'Xe trong giỏ hàng của bạn đang được giảm giá',
+    intro: 'Mẫu xe bạn đã thêm vào giỏ hàng đang có chương trình ưu đãi. Xem chi tiết và giữ chỗ trước khi ưu đãi kết thúc.',
+    lines: [
+      ...line('Mẫu xe', model),
+      ...line('Phiên bản', trim),
+      ...line('Chương trình', promotionName),
+      ...line('Mã ưu đãi', promotionCode),
+      ...line('Mức giảm', moneyValue(payload.discountVnd)),
+      ...line('Giá sau giảm', moneyValue(payload.finalPrice)),
+      ...line('Ưu đãi đến hết', endsAt),
+    ],
+    href: storefrontUrl(payload.href, `${SITE_BASE_URL}/cart`),
+    cta: 'Xem giỏ hàng',
+    footerNote: 'Bạn nhận được email này vì đã bật nhận thông báo ưu đãi cho xe trong giỏ hàng. Có thể tắt bất kỳ lúc nào trong trang giỏ hàng hoặc qua liên kết hủy nhận bên dưới.',
+    unsubscribe: true,
+  });
+}
+
 const TEMPLATES: Record<string, (payload: Payload) => RenderedTransactionalEmail> = {
   ORDER_CREATED: orderCreated,
   PAYMENT_SUCCEEDED: depositPaid,
@@ -696,6 +725,7 @@ const TEMPLATES: Record<string, (payload: Payload) => RenderedTransactionalEmail
   TEST_DRIVE_REMINDER: testDriveReminder,
   SERVICE_BOOKING_BOOKED: serviceBookingBooked,
   PRICE_DROP_ALERT: priceDropAlert,
+  CART_DISCOUNT_ALERT: cartDiscountAlert,
   ORDER_CANCELLED: orderCancelled,
   REFUND_REQUESTED: refundRequested,
   REFUND_PROCESSED: refundProcessed,

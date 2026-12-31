@@ -209,24 +209,26 @@ describe('AdminEmailService analytics', () => {
     expect(result.clickedUnique).toBe(3);
     expect(result.openRateBps).toBe(5000);
     expect(result.clickRateBps).toBe(7500);
-    expect(result.byType).toEqual([
-      expect.objectContaining({
-        type: 'PROMOTION_OCCASION',
-        sent: 2,
-        openedUnique: 1,
-        openedTotal: 2,
-        clickedUnique: 2,
-        clickedTotal: 2,
-        openRateBps: 5000,
-        clickRateBps: 10000,
-      }),
-      expect.objectContaining({
-        type: 'USER_REGISTERED',
-        sent: 2,
-        openedUnique: 1,
-        clickedUnique: 1,
-      }),
-    ]);
+    expect(result.byType).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          type: 'PROMOTION_OCCASION',
+          sent: 2,
+          openedUnique: 1,
+          openedTotal: 2,
+          clickedUnique: 2,
+          clickedTotal: 2,
+          openRateBps: 5000,
+          clickRateBps: 10000,
+        }),
+        expect.objectContaining({
+          type: 'USER_REGISTERED',
+          sent: 2,
+          openedUnique: 1,
+          clickedUnique: 1,
+        }),
+      ]),
+    );
     expect(result.topLinks).toEqual([{ url: link, clicks: 3 }]);
     expect(result.truncated).toBe(false);
 

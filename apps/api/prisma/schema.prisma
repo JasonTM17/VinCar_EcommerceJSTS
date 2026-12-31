@@ -37,6 +37,9 @@ model User {
   /// Optional birthday (stored as UTC midnight for a YYYY-MM-DD date) used for
   /// opt-in birthday offers; never exposed on public endpoints.
   dateOfBirth      DateTime?
+  /// Explicit opt-in for cart discount emails. Defaults OFF; only opted-in
+  /// customers receive emails about promotions on vehicles saved in their cart.
+  cartDealEmail    Boolean       @default(false)
   createdAt        DateTime      @default(now())
   orders           Order[]
   referralsMade    Referral[]    @relation("ReferralReferrer")
@@ -54,6 +57,7 @@ model User {
   flagsUpdated     FeatureFlag[] @relation("FeatureFlagUpdatedBy")
   consults         AssistantConsult[]
   savedVehicles    SavedVehicle[]
+  cartItems        CartItem[]
   garageDrafts GarageDraft[]
   watches PriceWatch[]
   vehicleReviews   VehicleReview[]
@@ -97,6 +101,7 @@ model VehicleModel {
   promotions PromotionModel[]
   units      VehicleUnit[]
   savedBy    SavedVehicle[]
+  cartItems  CartItem[]
   reviews    VehicleReview[]
   waitlistEntries WaitlistEntry[]
 
@@ -159,6 +164,7 @@ model VehicleTrim {
   colors       ExteriorColor[]
   options      TrimOption[]
   watches PriceWatch[]
+  cartItems    CartItem[]
   waitlistEntries WaitlistEntry[]
   excludedFrom PromotionExcludedTrim[]
   units        VehicleUnit[]
@@ -1072,6 +1078,24 @@ model GarageDraft {
  version Int @default(1)
  updatedAt DateTime @updatedAt
  @@index([ownerId,updatedAt])
+}
+/// One saved configuration in a customer's cart. Keyset-ordered by id for the
+/// discount sweep; unique per owner + trim so adding the same car twice is idempotent.
+model CartItem {
+  id        String       @id @default(cuid())
+  ownerId   String
+  owner     User         @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  modelId   String
+  model     VehicleModel @relation(fields: [modelId], references: [id], onDelete: Cascade)
+  trimId    String
+  trim      VehicleTrim  @relation(fields: [trimId], references: [id], onDelete: Cascade)
+  createdAt DateTime     @default(now())
+  updatedAt DateTime     @updatedAt
+
+  @@unique([ownerId, trimId])
+  @@index([ownerId, createdAt])
+  @@index([modelId])
+  @@index([ownerId, updatedAt])
 }
 model PriceWatch {
  id String @id @default(cuid())

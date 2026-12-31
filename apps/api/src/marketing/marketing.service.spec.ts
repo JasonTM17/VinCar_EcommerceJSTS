@@ -828,8 +828,8 @@ describe('MarketingService.subscribeNewsletter', () => {
       data: { status: 'UNSUBSCRIBED' },
     });
     expect(userUpdateMany).toHaveBeenCalledWith({
-      where: { email: 'a@b.com', marketingEmail: true },
-      data: { marketingEmail: false },
+      where: { email: 'a@b.com', OR: [{ marketingEmail: true }, { cartDealEmail: true }] },
+      data: { marketingEmail: false, cartDealEmail: false },
     });
   });
 });
