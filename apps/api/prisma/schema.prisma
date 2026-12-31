@@ -94,6 +94,8 @@ model VehicleModel {
   reviews    VehicleReview[]
   waitlistEntries WaitlistEntry[]
 
+  /// Public catalog lists filter status=PUBLISHED and order newest first.
+  @@index([status, createdAt])
   @@index([status, category])
 }
 
@@ -211,6 +213,8 @@ model Dealer {
   payouts         Payout[]
   chatLeads       ChatLead[]
 
+  /// Public dealer picker filters active dealers and sorts by name.
+  @@index([status, name])
   @@index([status, province])
 }
 
@@ -722,6 +726,8 @@ model Promotion {
   models             PromotionModel[]
   excludedTrims      PromotionExcludedTrim[]
 
+  /// Active storefront promotions filter status + startsAt/endsAt window.
+  @@index([status, startsAt, endsAt])
   @@index([status, endsAt])
 }
 

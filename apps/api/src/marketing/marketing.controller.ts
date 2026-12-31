@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Post, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Header, Post, Query, UseGuards } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { AuthGuard } from '../auth/auth.guard';
 import { CurrentUser } from '../auth/current-user.decorator';
@@ -16,6 +16,7 @@ export class MarketingController {
   constructor(private readonly marketing: MarketingService) {}
 
   @Get('marketing/banners')
+  @Header('Cache-Control', 'public, max-age=30, stale-while-revalidate=60')
   listBanners(@Query('placement') placement?: string) {
     return this.marketing.listBanners(placement || 'HOME_HERO');
   }

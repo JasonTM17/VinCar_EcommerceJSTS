@@ -350,7 +350,7 @@ test("admin chat-leads updates use PATCH with only changed fields, per-row busy/
   assert.equal(saveEditBlock.includes("await load()"), false);
   assert.equal(saveEditBlock.includes("load("), false);
   assert.ok(adminPage.includes("}, [page, appliedQ, appliedStatus, reloadKey]);"));
-  assert.ok(adminPage.includes("useEffect(() => {\n    void load();\n  }, [load]);"));
+  assert.match(adminPage, /useEffect\(\(\) => \{\s*void load\(\);\s*\}, \[load\]\);/);
   assert.ok(adminPage.includes("const seq = ++seqRef.current;"));
   assert.ok(adminPage.includes("if (seq !== seqRef.current) return;"));
 

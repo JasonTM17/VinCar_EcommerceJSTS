@@ -1,4 +1,4 @@
-import { Controller, Get, NotFoundException, Param, Query } from '@nestjs/common';
+import { Controller, Get, Header, NotFoundException, Param, Query } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { selectRelatedVehicles } from './related-vehicles';
 import { serializeVehicle } from './serialize-vehicle';
@@ -10,6 +10,7 @@ const RELATED_CANDIDATE_LIMIT = 100;
 export class CatalogController {
   constructor(private readonly prisma: PrismaService) {}
   @Get()
+  @Header('Cache-Control', 'public, max-age=30, stale-while-revalidate=60')
   async list(@Query('category') category?: string, @Query('q') q?: string, @Query('page') page = '1', @Query('limit') limit = '12') {
     const requestedPage = Number(page);
     const requestedLimit = Number(limit);

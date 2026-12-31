@@ -1,4 +1,4 @@
-import { Body, Controller, ForbiddenException, Get, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, ForbiddenException, Get, Header, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import { AuthGuard } from '../auth/auth.guard';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { Roles } from '../auth/roles.decorator';
@@ -16,6 +16,7 @@ export class PromotionsController {
   }
 
   @Get('promotions')
+  @Header('Cache-Control', 'public, max-age=30, stale-while-revalidate=60')
   listActive(@Query('modelId') modelId?: string) {
     const now = new Date();
     return this.prisma.promotion.findMany({

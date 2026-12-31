@@ -126,15 +126,18 @@ describe('AdminOnRoadFeeService', () => {
       createdAt: new Date('2025-01-01T00:00:00.000Z'),
     };
     const { service, tx, audit } = makeService([]);
+    // Keep the effectiveTo horizon relative to now so the computed ACTIVE
+    // status assertion does not expire as the calendar advances.
+    const futureEffectiveTo = new Date(now + 30 * 86_400_000).toISOString();
     tx.onRoadFeeRule.findUnique.mockResolvedValue(existingRow);
     tx.onRoadFeeRule.update.mockResolvedValue({
       ...existingRow,
       amountVnd: 12_000_000n,
-      effectiveTo: new Date('2026-12-31T00:00:00.000Z'),
+      effectiveTo: new Date(futureEffectiveTo),
     });
     const result = await service.update(
       'rule-1',
-      { amountVnd: '12000000', effectiveTo: '2026-12-31T00:00:00.000Z' },
+      { amountVnd: '12000000', effectiveTo: futureEffectiveTo },
       'admin-1',
     );
     expect(result).toMatchObject({ id: 'rule-1', amountVnd: '12000000', status: 'ACTIVE' });

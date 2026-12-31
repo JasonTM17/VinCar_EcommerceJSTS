@@ -1,4 +1,4 @@
-import { Controller, Get } from '@nestjs/common';
+import { Controller, Get, Header } from '@nestjs/common';
 import { growthKeys } from '../analytics/growth-events';
 import { FEATURE_FLAG_KEYS, FeatureFlagService } from './feature-flag.service';
 
@@ -19,6 +19,7 @@ export class PublicFeatureFlagsController {
   constructor(private readonly flags: FeatureFlagService) {}
 
   @Get()
+  @Header('Cache-Control', 'public, max-age=10, stale-while-revalidate=30')
   async list() {
     const all = await this.flags.list();
     return all

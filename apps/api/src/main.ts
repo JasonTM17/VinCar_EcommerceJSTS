@@ -1,6 +1,7 @@
 import { Logger, ValidationPipe } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { NestExpressApplication } from '@nestjs/platform-express';
+import compression from 'compression';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { AppModule } from './app.module';
 import { BigIntInterceptor } from './common/bigint.interceptor';
@@ -20,6 +21,9 @@ async function bootstrap() {
   if (!['0', 'false', 'off'].includes(trustProxy.toLowerCase())) {
     app.set('trust proxy', trustProxy.toLowerCase() === 'true' ? 1 : /^\d+$/.test(trustProxy) ? Number(trustProxy) : trustProxy);
   }
+  // Gzip/deflate responses above 1 KB. Large public catalog JSON shrinks ~5-8x
+  // on the wire; health/status responses stay uncompressed to keep tiny calls cheap.
+  app.use(compression({ threshold: 1024 }));
   app.use(securityHeaders);
   app.setGlobalPrefix('api/v1');
   // Without this, SIGTERM (Render redeploy, Ctrl+C) kills the process before

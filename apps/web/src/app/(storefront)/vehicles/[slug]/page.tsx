@@ -20,6 +20,30 @@ import {
 
 export const revalidate = 60;
 
+type VehicleListResponse = { data?: Vehicle[] };
+
+/**
+ * Prerender every published model at build time so vehicle pages are served
+ * from Vercel's CDN with ISR (revalidate 60s) instead of paying an origin/API
+ * round-trip per request. A build-time API outage must not fail the build:
+ * returning [] keeps the route dynamic-on-demand as before.
+ */
+export async function generateStaticParams(): Promise<Array<{ slug: string }>> {
+  try {
+    const payload = await apiFetch<VehicleListResponse>("/vehicles?limit=50", {
+      timeoutMs: 20_000,
+      next: { revalidate: 3600 },
+    });
+    const rows = Array.isArray(payload?.data) ? payload.data : [];
+    return rows
+      .map((vehicle) => vehicle?.slug)
+      .filter((slug): slug is string => typeof slug === "string" && /^[a-z0-9-]{1,80}$/.test(slug))
+      .map((slug) => ({ slug }));
+  } catch {
+    return [];
+  }
+}
+
 const SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000").replace(/\/+$/, "");
 
 function trimHighlights(vehicle: Vehicle): { lowestPriceVnd: string | null; maxRangeKm: number } {

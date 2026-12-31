@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Header, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import { AuthGuard } from '../auth/auth.guard';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { CreateReviewDto, ListReviewsQueryDto, ReviewSummaryQueryDto, UpdateReviewDto } from './dto';
@@ -20,6 +20,7 @@ export class ReviewsController {
    * (one segment) or `GET vehicles/:modelId/reviews` (literal `reviews` tail).
    */
   @Get('vehicles/reviews/summary')
+  @Header('Cache-Control', 'public, max-age=30, stale-while-revalidate=60')
   summary(@Query() query: ReviewSummaryQueryDto) {
     return this.reviews.modelSummaries(query.modelIds);
   }
