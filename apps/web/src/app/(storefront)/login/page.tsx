@@ -12,9 +12,11 @@ import { mergeGuestCart } from "@/lib/guest-cart-merge";
 import { notifyAuthChanged } from "@/hooks/useAuth";
 import { clearJourney } from "@/lib/growth-events";
 import { isSafeInternalPath } from "@/lib/formatters";
+import { DEMO_ACCOUNTS, demoAccountsVisible, demoLoginDestination } from "@/lib/demo-accounts";
 
 export default function Login() {
   const router = useRouter();
+  const showDemoAccounts = demoAccountsVisible();
   const [mode, setMode] = useState<"login" | "register" | "forgot" | "reset">("login");
 
   useEffect(() => {
@@ -50,6 +52,52 @@ export default function Login() {
     setLoading(false);
     setError("");
     setMsg("");
+  }
+
+  function completeLogin(res: { token: string; user?: { name?: string } | null }) {
+    // Never carry an anonymous or previous-account session/history into this account.
+    // A guest login keeps the quote/configuration it was building for checkout.
+    const previousToken = localStorage.getItem(STORAGE_KEYS.token);
+    clearJourney();
+    if (previousToken) clearAccountScopedStorage();
+    localStorage.setItem(STORAGE_KEYS.token, res.token);
+    localStorage.setItem(STORAGE_KEYS.user, JSON.stringify(res.user));
+    // Merge the guest cart in the background; sign-in/redirect must not block on it.
+    void mergeGuestCart(res.token).catch(() => undefined);
+    notifyAuthChanged();
+  }
+
+  function redirectAfterLogin(fallback: string) {
+    redirectTimerRef.current = window.setTimeout(() => {
+      const next = new URLSearchParams(window.location.search).get("next");
+      router.push(isSafeInternalPath(next) ? next : fallback);
+    }, 450);
+  }
+
+  async function quickLogin(account: (typeof DEMO_ACCOUNTS)[number]) {
+    if (loading) return;
+    setError("");
+    setMsg("");
+    setEmail(account.email);
+    setPassword(account.password);
+    setLoading(true);
+    try {
+      const res = await apiFetch<{ token: string; user: { name?: string } }>("/auth/login", {
+        method: "POST",
+        body: JSON.stringify({ email: account.email, password: account.password }),
+      });
+      completeLogin(res);
+      setMsg(`Đăng nhập thành công! Xin chào ${res.user?.name ?? account.roleLabel}`);
+      redirectAfterLogin(demoLoginDestination(account, new URLSearchParams(window.location.search).get("next")));
+    } catch (err) {
+      setError(
+        apiErrorMessageVi(err, {
+          401: "Email hoặc mật khẩu chưa đúng. Vui lòng kiểm tra lại rồi thử lại.",
+        }),
+      );
+    } finally {
+      setLoading(false);
+    }
   }
 
   async function submit(e?: React.FormEvent) {
@@ -121,25 +169,13 @@ export default function Login() {
         method: "POST",
         body: JSON.stringify(payload),
       });
-      // Never carry an anonymous or previous-account session/history into this account.
-      // A guest login keeps the quote/configuration it was building for checkout.
-      const previousToken = localStorage.getItem(STORAGE_KEYS.token);
-      clearJourney();
-      if (previousToken) clearAccountScopedStorage();
-      localStorage.setItem(STORAGE_KEYS.token, res.token);
-      localStorage.setItem(STORAGE_KEYS.user, JSON.stringify(res.user));
-      // Merge the guest cart in the background; sign-in/redirect must not block on it.
-      void mergeGuestCart(res.token).catch(() => undefined);
-      notifyAuthChanged();
+      completeLogin(res);
       setMsg(
         mode === "login"
           ? `Đăng nhập thành công! Xin chào ${res.user.name}`
           : `Đăng ký thành công! Chào mừng ${res.user.name} đến với Lạc Việt EV`,
       );
-      redirectTimerRef.current = window.setTimeout(() => {
-        const next = new URLSearchParams(window.location.search).get("next");
-        router.push(isSafeInternalPath(next) ? next : "/");
-      }, 450);
+      redirectAfterLogin("/");
     } catch (err) {
       // Status-keyed Vietnamese copy only — the raw server message stays in
       // the error object for logs and never reaches the UI (F-41).
@@ -322,6 +358,46 @@ export default function Login() {
                     : "Xác nhận đổi mật khẩu"}
           </button>
         </form>
+
+        {showDemoAccounts && mode === "login" && (
+          <section
+            aria-label="Tài khoản demo"
+            className="rounded-2xl border border-slate-200 bg-slate-50 p-4 text-xs"
+          >
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <h2 className="text-[11px] font-bold uppercase tracking-[0.12em] text-slate-700">Tài khoản demo</h2>
+              <span className="text-[10px] font-medium text-slate-500">Bấm để đăng nhập nhanh</span>
+            </div>
+            <ul className="mt-3 space-y-2">
+              {DEMO_ACCOUNTS.map((account) => (
+                <li key={account.id}>
+                  <button
+                    type="button"
+                    disabled={loading}
+                    onClick={() => void quickLogin(account)}
+                    aria-label={`Đăng nhập nhanh ${account.roleLabel}: ${account.email}`}
+                    className="flex min-h-11 w-full items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-3 py-2 text-left transition hover:border-[#0066CC] hover:bg-blue-50/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-2 disabled:cursor-wait disabled:opacity-60 cursor-pointer"
+                  >
+                    <span className="min-w-0">
+                      <span className="block text-[11px] font-bold text-[#0066CC]">{account.roleLabel}</span>
+                      <span className="block break-all font-mono text-[11px] font-semibold text-slate-800">
+                        {account.email}
+                      </span>
+                      <span className="block font-mono text-[10px] text-slate-500">{account.password}</span>
+                      <span className="mt-0.5 block text-[10px] leading-snug text-slate-500">{account.note}</span>
+                    </span>
+                    <span className="shrink-0 rounded-full bg-slate-100 px-2.5 py-1 text-[10px] font-semibold text-slate-700">
+                      Dùng ngay
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+            <p className="mt-2 text-[10px] leading-relaxed text-slate-500">
+              Tài khoản demo công khai, chỉ dùng cho thuyết trình.
+            </p>
+          </section>
+        )}
 
         <div className="text-center pt-2">
           <Link href="/" className="text-xs text-[#0066CC] font-semibold hover:underline">

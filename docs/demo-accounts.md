@@ -5,6 +5,12 @@ mọi vai trò. Toàn bộ tài khoản dưới đây là **dữ liệu demo cô
 seed vào môi trường demo — không phải người dùng thật. Không ghi secret hạ
 tầng (database password, token Render/Vercel, API key) vào tài liệu này.
 
+Trang `/login` hiển thị sẵn khối **Tài khoản demo** gồm 5 vai trò chính
+(quản trị viên, quản lý đại lý, nhân viên bán hàng, khách hàng, khách hàng demo
+nhiều dữ liệu); bấm một dòng để đăng nhập nhanh và tự chuyển tới đúng trang
+demo (`/admin`, `/seller`, `/me` hoặc storefront). Khi triển khai ngoài mục
+đích demo, đặt `NEXT_PUBLIC_DEMO_ACCOUNTS=false` lúc build để ẩn khối này.
+
 ## URL production
 
 | Thành phần | URL |
