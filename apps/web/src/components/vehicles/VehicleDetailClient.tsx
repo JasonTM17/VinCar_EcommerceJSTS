@@ -25,7 +25,6 @@ import { useFeatureFlag } from "@/lib/feature-flags";
 import { normalizeReviewAggregate } from "@/lib/seo";
 import { formatRatingVi } from "@/components/reviews/review-utils";
 import { SaveVehicleButton } from "@/components/vehicles/SaveVehicleButton";
-import { AddToCartButton } from "@/components/customer/CartActions";
 import { swatchInk } from "@/lib/color-stage";
 import { hasGlbModel } from "@/lib/vehicle-3d";
 import { SKETCHFAB_WARM_EVENT, getSketchfabEmbed } from "@/lib/vehicle-embeds";
@@ -605,9 +604,6 @@ export function VehicleDetailClient({ vehicle, initialReviewAggregate = null }: 
                   Đăng ký lái thử
                 </Link>
                 <SaveVehicleButton slug={vehicle.slug} />
-                {activeTrim && (
-                  <AddToCartButton trimId={activeTrim.id} modelName={vehicle.name + " · " + activeTrim.name} />
-                )}
                 {activeTrim && (
                   <LazyModuleBoundary fallback={(retry) => <GarageActionsError onRetry={retry} />}>
                     <GarageActions
