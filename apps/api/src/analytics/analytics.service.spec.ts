@@ -161,22 +161,34 @@ describe('AnalyticsService.series', () => {
   const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
   type RawResponses = {
-    orderDays?: Array<{ day: string; count: number }>;
+    orderDays?: Array<{ day: string; count: number; revenueVnd?: bigint | null; discountsVnd?: bigint | null }>;
     paymentDays?: Array<{ day: string; totalVnd: bigint }>;
     testDriveDays?: Array<{ day: string; count: number }>;
     subscriberDays?: Array<{ day: string; count: number }>;
+    refundDays?: Array<{ day: string; count: number; totalVnd: bigint }>;
+    newCustomerDays?: Array<{ day: string; count: number }>;
+    previousTotals?: {
+      orderCount: number;
+      revenueVnd: bigint;
+      depositsVnd: bigint;
+      newCustomers: number;
+    };
     vehicles?: Array<{ modelName: string; modelSlug: string | null; orders: number; revenueVnd: bigint }>;
   };
 
   /**
-   * Routes the five $queryRaw templates by their SQL text. Tagged-template
+   * Routes the bounded $queryRaw templates by their SQL text. Tagged-template
    * calls land here as (strings, ...values); joining the strings is enough
-   * to tell the tables apart.
+   * to tell the tables apart. The previous-window aggregate is checked first
+   * because it contains subqueries against "Order"/"Payment"/"User".
    */
   function rawRouter(responses: RawResponses) {
     return jest.fn().mockImplementation(async (strings: TemplateStringsArray) => {
       const sql = strings.join('?');
+      if (sql.includes('AS "orderCount"')) return responses.previousTotals ? [responses.previousTotals] : [];
       if (sql.includes('JOIN "Quote"')) return responses.vehicles ?? [];
+      if (sql.includes('FROM "Refund"')) return responses.refundDays ?? [];
+      if (sql.includes('FROM "User"')) return responses.newCustomerDays ?? [];
       if (sql.includes('FROM "Order"')) return responses.orderDays ?? [];
       if (sql.includes('FROM "Payment"')) return responses.paymentDays ?? [];
       if (sql.includes('FROM "TestDrive"')) return responses.testDriveDays ?? [];
@@ -403,6 +415,163 @@ describe('AnalyticsService.series', () => {
     const lte = dealerWhere.createdAt.lte as Date;
     expect(lte.getTime() - gte.getTime()).toBeLessThanOrEqual(90 * MS_PER_DAY);
     expect((prisma.testDrive.groupBy as jest.Mock).mock.calls[0][0].where.createdAt).toEqual({ gte, lte });
+  });
+
+  it('zero-fills the new per-day metrics and reports an honest empty-DB previous period', async () => {
+    const prisma = seriesPrisma(
+      {},
+      {
+        dealerGroups: [],
+        testDriveStatusGroups: [],
+        bookedToOrder: 0,
+        marketingEvents: [],
+        marketingEventCount: 0,
+      },
+    );
+    const service = new AnalyticsService(prisma as unknown as PrismaService);
+
+    const result = await service.series(3);
+
+    expect(result.series).toHaveLength(3);
+    for (const day of result.series) {
+      expect(day).toMatchObject({
+        orders: 0,
+        revenueVnd: '0',
+        discountsVnd: '0',
+        depositsVnd: '0',
+        refundsVnd: '0',
+        refundsCount: 0,
+        newCustomers: 0,
+        testDrives: 0,
+        newsletterSubscribes: 0,
+      });
+    }
+    expect(result.previousPeriod).toEqual({
+      from: new Date(new Date(result.from).getTime() - 3 * MS_PER_DAY).toISOString(),
+      to: result.from,
+      orderCount: 0,
+      revenueVnd: '0',
+      depositsVnd: '0',
+      newCustomers: 0,
+    });
+    expect(result.deltaPct).toEqual({
+      orderCount: null,
+      revenueVnd: null,
+      depositsVnd: null,
+      newCustomers: null,
+    });
+    expect(result.definitions.revenueVnd).toContain('non-cancelled');
+    expect(result.definitions.deltaPct).toContain('null');
+  });
+
+  it('maps per-day revenue/discounts/refunds/new customers as exact BigInt strings and computes previous-period deltas', async () => {
+    const today = dayKeyOf(daysAgo(0));
+    const largeDiscount = 9_007_199_254_740_995n;
+    const largeRefund = 9_007_199_254_740_993n;
+    const prisma = seriesPrisma(
+      {
+        ...defaultRaw,
+        orderDays: [{ day: today, count: 4, revenueVnd: 3_000n, discountsVnd: largeDiscount }],
+        paymentDays: [{ day: today, totalVnd: 50n }],
+        refundDays: [
+          { day: today, count: 2, totalVnd: largeRefund },
+          // Out-of-window rows must be ignored instead of creating phantom buckets.
+          { day: '1999-01-01', count: 99, totalVnd: 999n },
+        ],
+        newCustomerDays: [{ day: today, count: 3 }],
+        previousTotals: { orderCount: 2, revenueVnd: 2_000n, depositsVnd: 0n, newCustomers: 1 },
+      },
+      { dealerGroups: [], testDriveStatusGroups: [], bookedToOrder: 0 },
+    );
+    const service = new AnalyticsService(prisma as unknown as PrismaService);
+
+    const result = await service.series(3);
+
+    const bucket = result.series[2];
+    expect(bucket).toMatchObject({
+      date: today,
+      orders: 4,
+      revenueVnd: '3000',
+      discountsVnd: largeDiscount.toString(),
+      depositsVnd: '50',
+      refundsVnd: largeRefund.toString(),
+      refundsCount: 2,
+      newCustomers: 3,
+    });
+    // Other days stay zero-filled without leaking the out-of-window row.
+    expect(result.series[0]).toMatchObject({
+      revenueVnd: '0',
+      discountsVnd: '0',
+      refundsVnd: '0',
+      refundsCount: 0,
+      newCustomers: 0,
+    });
+    expect(result.previousPeriod).toMatchObject({
+      orderCount: 2,
+      revenueVnd: '2000',
+      depositsVnd: '0',
+      newCustomers: 1,
+    });
+    // 4 vs 2 orders = +100%, 3000 vs 2000 revenue = +50%,
+    // deposits previous 0 = null (honest, no fabricated percentage), 3 vs 1 customers = +200%.
+    expect(result.deltaPct).toEqual({
+      orderCount: 100,
+      revenueVnd: 50,
+      depositsVnd: null,
+      newCustomers: 200,
+    });
+  });
+
+  it('uses UTC day boundaries and a fixed bounded query count with no per-day N+1', async () => {
+    jest.useFakeTimers();
+    try {
+      jest.setSystemTime(new Date('2026-12-31T03:00:00.000Z'));
+      const prisma = seriesPrisma(defaultRaw);
+      const service = new AnalyticsService(prisma as unknown as PrismaService);
+
+      const result = await service.series(2);
+
+      expect(result.from).toBe('2026-12-30T00:00:00.000Z');
+      expect(result.to).toBe('2026-12-31T03:00:00.000Z');
+      expect(result.series.map((day) => day.date)).toEqual(['2026-12-30', '2026-12-31']);
+      expect(result.previousPeriod.from).toBe('2026-12-28T00:00:00.000Z');
+      expect(result.previousPeriod.to).toBe('2026-12-30T00:00:00.000Z');
+
+      const raw = prisma.$queryRaw as jest.Mock;
+      // Eight bounded aggregates total: orders, payments, test drives,
+      // subscribers, refunds, new customers, vehicles, previous window.
+      expect(raw).toHaveBeenCalledTimes(8);
+
+      const previousCall = raw.mock.calls.find(([strings]) => (strings as TemplateStringsArray).join('?').includes('AS "orderCount"'));
+      expect(previousCall).toBeDefined();
+      const previousValues = (previousCall as unknown[]).slice(1);
+      expect(previousValues).toEqual([
+        new Date('2026-12-28T00:00:00.000Z'),
+        new Date('2026-12-30T00:00:00.000Z'),
+        new Date('2026-12-28T00:00:00.000Z'),
+        new Date('2026-12-30T00:00:00.000Z'),
+        new Date('2026-12-28T00:00:00.000Z'),
+        new Date('2026-12-30T00:00:00.000Z'),
+        new Date('2026-12-28T00:00:00.000Z'),
+        new Date('2026-12-30T00:00:00.000Z'),
+      ]);
+
+      const orderCall = raw.mock.calls.find(([strings]) =>
+        (strings as TemplateStringsArray).join('?').includes('"discountsVnd"'),
+      );
+      expect(orderCall).toBeDefined();
+      const orderValues = (orderCall as unknown[]).slice(1);
+      expect(orderValues).toEqual([new Date('2026-12-30T00:00:00.000Z'), new Date('2026-12-31T03:00:00.000Z')]);
+
+      // 90 days still issues the same constant number of aggregates, not one per day.
+      const prisma90 = seriesPrisma(defaultRaw);
+      const service90 = new AnalyticsService(prisma90 as unknown as PrismaService);
+      const wide = await service90.series(90);
+      expect(wide.series).toHaveLength(90);
+      expect(prisma90.$queryRaw).toHaveBeenCalledTimes(8);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });
 

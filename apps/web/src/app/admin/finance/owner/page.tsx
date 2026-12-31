@@ -1,18 +1,28 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Alert, Card, Form, Input, Segmented, Skeleton, Space, Table, Typography } from "antd";
+import { Alert, Button, Card, Form, Input, Segmented, Skeleton, Space, Table, Typography } from "antd";
 import type { TableProps } from "antd";
 import { apiFetch } from "@/lib/api";
 import { apiErrorMessageVi } from "@/lib/api-error-vi";
 import { STORAGE_KEYS } from "@/lib/storage-keys";
+import { AdminAiInsightPanel } from "@/components/admin/AdminAiInsightPanel";
 import { CsvDownloadButton } from "@/components/finance/CsvDownloadButton";
 import { TableEmpty } from "@/components/admin/antd/TableEmpty";
 import { CockpitKpiCard as KpiCard } from "@/components/admin/cockpit/CockpitKpiCard";
 import { CockpitRatioChip as RatioChip } from "@/components/admin/cockpit/CockpitRatioChip";
-import { DarkTrendChart as TrendChart } from "@/components/admin/cockpit/DarkTrendChart";
+import { compactVnd } from "@/components/admin/cockpit/DarkTrendChart";
 import { StatusDotChip } from "@/components/admin/cockpit/StatusDotChip";
-import { formatCount, formatVnd as vnd, shortDateTimeVi } from "@/lib/admin-finance-insights";
+import {
+  DonutChart,
+  GroupedBarChart,
+  KpiCard as StatKpiCard,
+  RankingBar,
+  TrendLineChart,
+  WaterfallChart,
+} from "@/components/admin/AdminStatCharts";
+import { CHART_COLORS, CHART_PALETTE, toChartNumber, type StatWaterfallStep } from "@/components/admin/AdminStatChartCore";
+import { formatCount, formatVnd as vnd, shortDateTimeVi, sumVndStrings } from "@/lib/admin-finance-insights";
 import {
   computeOwnerScenario,
   formatOwnerBps,
@@ -21,6 +31,9 @@ import {
   type OwnerFinanceCampaignRow,
   type OwnerFinanceSummary,
 } from "@/lib/owner-finance";
+
+const FOCUS =
+  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0d1c2d]";
 
 const token = () => localStorage.getItem(STORAGE_KEYS.token);
 
@@ -141,14 +154,238 @@ export default function AdminOwnerFinance() {
       })
     : null;
 
-  const trendData = series.map((row) => ({
-    bucket: row.bucket,
-    values: [
-      { label: "Doanh thu hoa hồng", value: Number(row.commissionVnd ?? 0), color: "#3b9dff" },
-      { label: "Chi phí tiếp thị", value: Number(row.marketingSpendVnd ?? 0), color: "#fbbf24" },
-      { label: "Lợi nhuận vận hành", value: Number(row.operatingProfitVnd ?? 0), color: "#34d399" },
-    ],
-  }));
+  const seriesBuckets = series.map((row) => row.bucket);
+  const ownerSeries = {
+    gmv: series.map((row) => toChartNumber(row.gmvVnd)),
+    netRevenue: series.map((row) => toChartNumber(row.netRevenueVnd)),
+    commission: series.map((row) => toChartNumber(row.commissionVnd)),
+    marketing: series.map((row) => toChartNumber(row.marketingSpendVnd)),
+    referral: series.map((row) => toChartNumber(row.referralRewardCostVnd)),
+    profit: series.map((row) => toChartNumber(row.operatingProfitVnd)),
+    deposits: series.map((row) => toChartNumber(row.depositsVnd)),
+    refunds: series.map((row) => toChartNumber(row.refundsVnd)),
+    payouts: series.map((row) => toChartNumber(row.payoutsVnd)),
+    netCashFlow: series.map(
+      (row) => toChartNumber(row.depositsVnd) - toChartNumber(row.refundsVnd) - toChartNumber(row.payoutsVnd),
+    ),
+  };
+  const ownerTrendSeries = [
+    { label: "Doanh thu hoa hồng", color: CHART_COLORS.blue, values: ownerSeries.commission },
+    { label: "Chi phí tiếp thị", color: CHART_COLORS.amber, values: ownerSeries.marketing },
+    { label: "Thưởng giới thiệu", color: CHART_COLORS.purple, values: ownerSeries.referral },
+    { label: "Lợi nhuận vận hành", color: CHART_COLORS.green, values: ownerSeries.profit },
+  ];
+  const ownerCashFlowSeries = [
+    { label: "Cọc thu", color: CHART_COLORS.cyan, values: ownerSeries.deposits },
+    { label: "Hoàn tiền", color: CHART_COLORS.rose, values: ownerSeries.refunds },
+    { label: "Payout", color: CHART_COLORS.amber, values: ownerSeries.payouts },
+  ];
+  const costLabel = (value: string | null | undefined) =>
+    toChartNumber(value ?? 0) > 0 ? `−${vnd(value ?? "0")}` : vnd(value ?? "0");
+  const pnlWaterfallSteps: StatWaterfallStep[] = pnl
+    ? [
+        {
+          label: "Hoa hồng",
+          value: toChartNumber(pnl.commissionRevenueVnd),
+          formatted: vnd(pnl.commissionRevenueVnd),
+          kind: "delta",
+        },
+        {
+          label: "Tiếp thị",
+          value: -toChartNumber(pnl.marketingSpendVnd),
+          formatted: costLabel(pnl.marketingSpendVnd),
+          kind: "delta",
+        },
+        {
+          label: "Giới thiệu",
+          value: -toChartNumber(pnl.referralRewardCostVnd),
+          formatted: costLabel(pnl.referralRewardCostVnd),
+          kind: "delta",
+        },
+        {
+          label: "Lợi nhuận",
+          value: toChartNumber(pnl.operatingProfitVnd),
+          formatted: vnd(pnl.operatingProfitVnd),
+          kind: "total",
+        },
+      ]
+    : [];
+  const pnlComparisonBuckets = [
+    "GMV",
+    "Doanh thu thuần",
+    "Hoa hồng",
+    "Chi phí tiếp thị",
+    "Thưởng giới thiệu",
+    "Lợi nhuận vận hành",
+  ];
+  const pnlComparisonSeries =
+    pnl && previous
+      ? [
+          {
+            label: "Kỳ này",
+            color: CHART_COLORS.blue,
+            values: [
+              toChartNumber(pnl.gmvVnd),
+              toChartNumber(pnl.netRevenueVnd),
+              toChartNumber(pnl.commissionRevenueVnd),
+              toChartNumber(pnl.marketingSpendVnd),
+              toChartNumber(pnl.referralRewardCostVnd),
+              toChartNumber(pnl.operatingProfitVnd),
+            ],
+          },
+          {
+            label: "Kỳ trước",
+            color: CHART_COLORS.slate,
+            values: [
+              toChartNumber(previous.gmvVnd),
+              toChartNumber(previous.netRevenueVnd),
+              toChartNumber(previous.commissionRevenueVnd),
+              toChartNumber(previous.marketingSpendVnd),
+              toChartNumber(previous.referralRewardCostVnd),
+              toChartNumber(previous.operatingProfitVnd),
+            ],
+          },
+        ]
+      : [];
+  const expenseDonut = pnl
+    ? [
+        {
+          label: "Chi phí tiếp thị",
+          value: toChartNumber(pnl.marketingSpendVnd),
+          formatted: vnd(pnl.marketingSpendVnd),
+          color: CHART_COLORS.amber,
+        },
+        {
+          label: "Thưởng giới thiệu",
+          value: toChartNumber(pnl.referralRewardCostVnd),
+          formatted: vnd(pnl.referralRewardCostVnd),
+          color: CHART_COLORS.purple,
+        },
+      ].filter((item) => item.value > 0)
+    : [];
+  const cashFlowWaterfallSteps: StatWaterfallStep[] = cashFlow
+    ? [
+        {
+          label: "Cọc thu",
+          value: toChartNumber(cashFlow.depositsCollectedVnd),
+          formatted: vnd(cashFlow.depositsCollectedVnd),
+          kind: "delta",
+        },
+        {
+          label: "Hoàn tiền",
+          value: -toChartNumber(cashFlow.refundsPaidVnd),
+          formatted: costLabel(cashFlow.refundsPaidVnd),
+          kind: "delta",
+        },
+        {
+          label: "Payout",
+          value: -toChartNumber(cashFlow.payoutsPaidVnd),
+          formatted: costLabel(cashFlow.payoutsPaidVnd),
+          kind: "delta",
+        },
+        {
+          label: "Thuần",
+          value: toChartNumber(cashFlow.netCashFlowVnd),
+          formatted: vnd(cashFlow.netCashFlowVnd),
+          kind: "total",
+        },
+      ]
+    : [];
+  const alertSeverityDonut = [
+    {
+      label: "Nghiêm trọng",
+      value: alerts.filter((alert) => alert.severity === "critical").length,
+      color: CHART_COLORS.rose,
+    },
+    {
+      label: "Cảnh báo",
+      value: alerts.filter((alert) => alert.severity === "warning").length,
+      color: CHART_COLORS.amber,
+    },
+    {
+      label: "Thông tin",
+      value: alerts.filter((alert) => alert.severity === "info").length,
+      color: CHART_COLORS.blue,
+    },
+  ];
+  const obligationsDonut = obligations
+    ? [
+        {
+          label: "Công nợ đại lý",
+          value: toChartNumber(obligations.dealerPayableVnd),
+          formatted: vnd(obligations.dealerPayableVnd),
+          color: CHART_COLORS.blue,
+        },
+        {
+          label: "Hoàn tiền chờ",
+          value: toChartNumber(obligations.refundsOutstandingVnd),
+          formatted: vnd(obligations.refundsOutstandingVnd),
+          color: CHART_COLORS.amber,
+        },
+      ]
+    : [];
+  const dealerConcentrationItems = concentration
+    ? concentration.topDealers.map((row, index) => ({
+        label: row.dealerName,
+        value: toChartNumber(row.gmvVnd),
+        formatted: vnd(row.gmvVnd),
+        secondary: `${formatCount(row.orders)} đơn · ${formatOwnerBps(row.shareBps)} thị phần`,
+        color: CHART_PALETTE[index % CHART_PALETTE.length] ?? CHART_COLORS.blue,
+      }))
+    : [];
+  const modelConcentrationItems = concentration
+    ? concentration.topModels.map((row, index) => ({
+        label: row.modelName,
+        value: toChartNumber(row.gmvVnd),
+        formatted: vnd(row.gmvVnd),
+        secondary: `${formatCount(row.orders)} đơn · ${formatOwnerBps(row.shareBps)} thị phần`,
+        color: CHART_PALETTE[(index + 2) % CHART_PALETTE.length] ?? CHART_COLORS.cyan,
+      }))
+    : [];
+  const dealerConcentrationRemainder = (() => {
+    if (!concentration) return "0";
+    try {
+      const total = BigInt(concentration.totalDealerGmvVnd || "0");
+      const top = BigInt(sumVndStrings(concentration.topDealers.map((row) => row.gmvVnd)) || "0");
+      const remainder = total - top;
+      return remainder > 0n ? remainder.toString() : "0";
+    } catch {
+      return "0";
+    }
+  })();
+  const dealerConcentrationDonut = concentration
+    ? [
+        ...concentration.topDealers.map((row, index) => ({
+          label: row.dealerName,
+          value: toChartNumber(row.gmvVnd),
+          formatted: vnd(row.gmvVnd),
+          color: CHART_PALETTE[index % CHART_PALETTE.length] ?? CHART_COLORS.blue,
+        })),
+        ...(toChartNumber(dealerConcentrationRemainder) > 0
+          ? [
+              {
+                label: "Đại lý khác",
+                value: toChartNumber(dealerConcentrationRemainder),
+                formatted: vnd(dealerConcentrationRemainder),
+                color: CHART_COLORS.slate,
+              },
+            ]
+          : []),
+      ]
+    : [];
+  const campaignRanking = campaigns
+    .map((campaign, index) => ({
+      label: campaign.name || campaign.code,
+      value: toChartNumber(campaign.spendVnd),
+      formatted: vnd(campaign.spendVnd),
+      secondary: `Ngân sách ${vnd(campaign.budgetVnd)} · ${campaign.utilizationBps === null ? "—" : formatOwnerBps(campaign.utilizationBps)} sử dụng · ROAS ${
+        campaign.roas === null ? "—" : `${campaign.roas.toLocaleString("vi-VN", { maximumFractionDigits: 2 })}x`
+      }${campaign.overBudget ? " · Vượt ngân sách" : ""}`,
+      color: campaign.overBudget
+        ? CHART_COLORS.rose
+        : CHART_PALETTE[index % CHART_PALETTE.length] ?? CHART_COLORS.blue,
+    }))
+    .sort((left, right) => right.value - left.value);
 
   const pnlRows: PnlRow[] = pnl
     ? [
@@ -323,6 +560,20 @@ export default function AdminOwnerFinance() {
     },
   ];
 
+  const aiContext = isReportWindowValid(from, to)
+    ? `Kỳ báo cáo: ${from} → ${to} · ${granularity === "DAILY" ? "theo ngày" : "theo tháng"}`
+    : `Kỳ báo cáo: ${from} → ${to} (chưa hợp lệ)`;
+  const aiContextNote =
+    "Tín hiệu AI tổng hợp theo cửa sổ 30 ngày gần nhất; kỳ báo cáo đang chọn chỉ là ngữ cảnh cho câu hỏi.";
+  const aiPrompts = [
+    `Lợi nhuận vận hành kỳ ${from} → ${to} thay đổi thế nào so với kỳ trước?`,
+    "Dòng tiền thuần và nghĩa vụ hiện tại có rủi ro gì?",
+    "Chiến dịch nào vượt ngân sách hoặc dùng ngân sách kém hiệu quả?",
+    "Mức độ tập trung doanh thu theo đại lý và mẫu xe có đáng lo không?",
+    "Cảnh báo điều hành nào cần xử lý trước?",
+    "Kịch bản tăng trưởng và điểm hoà vốn gợi ý điều gì?",
+  ];
+
   return (
     <div className="space-y-6">
       <Typography.Title level={2} style={{ marginTop: 0, marginBottom: 0 }}>
@@ -380,7 +631,27 @@ export default function AdminOwnerFinance() {
         )}
       </Card>
 
-      {error && <Alert type="error" showIcon title={error} />}
+      {error && (
+        <Alert
+          type="error"
+          showIcon
+          title={error}
+          action={
+            <Button size="small" className={`min-h-11 ${FOCUS}`} onClick={() => void load()}>
+              Thử lại
+            </Button>
+          }
+        />
+      )}
+
+      <AdminAiInsightPanel
+        role="ADMIN"
+        title="Phân tích bằng AI · Tài chính chủ doanh nghiệp"
+        context={aiContext}
+        contextNote={aiContextNote}
+        prompts={aiPrompts}
+        placeholder="Hỏi về P&L, dòng tiền, ngân sách chiến dịch, tập trung doanh thu, cảnh báo hoặc kịch bản…"
+      />
 
       {!loaded || (loading && !summary) ? (
         <div className="space-y-4" aria-hidden="true">
@@ -397,69 +668,87 @@ export default function AdminOwnerFinance() {
         <>
           {alerts.length > 0 && (
             <Card title="Cảnh báo điều hành">
-              <div className="space-y-3">
-                {alerts.map((alert) => {
-                  const copy = ownerAlertCopy(alert);
-                  const type = alert.severity === "critical" ? "error" : alert.severity === "warning" ? "warning" : "info";
-                  return <Alert key={alert.code} type={type} showIcon title={copy.title} description={copy.detail} />;
-                })}
+              <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_260px]">
+                <div className="space-y-3">
+                  {alerts.map((alert) => {
+                    const copy = ownerAlertCopy(alert);
+                    const type = alert.severity === "critical" ? "error" : alert.severity === "warning" ? "warning" : "info";
+                    return <Alert key={alert.code} type={type} showIcon title={copy.title} description={copy.detail} />;
+                  })}
+                </div>
+                <div role="group" aria-label="Phân bố cảnh báo theo mức độ">
+                  <Typography.Title level={3} style={{ marginTop: 0, marginBottom: 8 }}>
+                    Mức độ cảnh báo
+                  </Typography.Title>
+                  <DonutChart
+                    title="Phân bố cảnh báo theo mức độ"
+                    data={alertSeverityDonut}
+                    centerLabel="Cảnh báo"
+                    formatValue={(value) => `${value.toLocaleString("vi-VN")} cảnh báo`}
+                    emptyTitle="Không có cảnh báo"
+                  />
+                </div>
               </div>
             </Card>
           )}
 
           <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-            <KpiCard
+            <StatKpiCard
               title="Doanh thu hoa hồng"
               value={vnd(pnl.commissionRevenueVnd)}
               deltaPct={deltas.commissionRevenuePct}
               deltaHint="(kỳ trước)"
-              sparkline="none"
+              sparklineValues={ownerSeries.commission}
+              sparkColor={CHART_COLORS.blue}
             />
-            <KpiCard
+            <StatKpiCard
               title="Lợi nhuận vận hành"
               value={vnd(pnl.operatingProfitVnd)}
               deltaPct={deltas.operatingProfitPct}
               deltaHint="(kỳ trước)"
-              sparkline="none"
+              sparklineValues={ownerSeries.profit}
+              sparkColor={CHART_COLORS.green}
             />
-            <KpiCard
+            <StatKpiCard
               title="Doanh thu thuần xe"
               value={vnd(pnl.netRevenueVnd)}
               deltaPct={deltas.netRevenuePct}
               deltaHint="(kỳ trước)"
-              sparkline="none"
+              sparklineValues={ownerSeries.netRevenue}
+              sparkColor={CHART_COLORS.cyan}
             />
-            <KpiCard
+            <StatKpiCard
               title="Tổng giá trị giao dịch"
               value={vnd(pnl.gmvVnd)}
               deltaPct={deltas.gmvPct}
               deltaHint="(kỳ trước)"
-              sparkline="none"
+              sparklineValues={ownerSeries.gmv}
+              sparkColor={CHART_COLORS.purple}
             />
-            <KpiCard
+            <StatKpiCard
               title="Chi phí tiếp thị"
               value={vnd(pnl.marketingSpendVnd)}
               deltaPct={deltas.marketingSpendPct}
               deltaHint="(kỳ trước)"
-              sparkline="none"
+              sparklineValues={ownerSeries.marketing}
+              sparkColor={CHART_COLORS.amber}
             />
-            <KpiCard
+            <StatKpiCard
               title="Dòng tiền thuần kỳ"
               value={vnd(cashFlow.netCashFlowVnd)}
               meta="Cọc thu − hoàn − payout"
-              sparkline="none"
+              sparklineValues={ownerSeries.netCashFlow}
+              sparkColor={CHART_COLORS.teal}
             />
-            <KpiCard
+            <StatKpiCard
               title="Tổng nghĩa vụ hiện tại"
               value={vnd(obligations.totalObligationsVnd)}
               meta="Công nợ đại lý + hoàn chờ"
-              sparkline="none"
             />
-            <KpiCard
+            <StatKpiCard
               title="Giá trị đơn TB"
               value={vnd(pnl.avgOrderValueVnd)}
               meta={`${formatCount(pnl.orders)} đơn trong kỳ`}
-              sparkline="none"
             />
           </section>
 
@@ -482,11 +771,69 @@ export default function AdminOwnerFinance() {
               dataSource={pnlRows}
               scroll={{ x: 620 }}
             />
-            <div className="mt-5">
-              <Typography.Title level={2} style={{ marginTop: 0, marginBottom: 8 }}>
-                Xu hướng hoa hồng, chi phí tiếp thị và lợi nhuận vận hành
-              </Typography.Title>
-              <TrendChart data={trendData} height={280} />
+            <div className="mt-5 grid gap-6 lg:grid-cols-2">
+              <div role="group" aria-label="Từ doanh thu hoa hồng đến lợi nhuận vận hành">
+                <Typography.Title level={3} style={{ marginTop: 0, marginBottom: 8 }}>
+                  Từ doanh thu hoa hồng đến lợi nhuận vận hành
+                </Typography.Title>
+                <WaterfallChart
+                  title="Từ doanh thu hoa hồng đến lợi nhuận vận hành"
+                  steps={pnlWaterfallSteps}
+                  height={230}
+                  formatValue={vnd}
+                  formatAxis={compactVnd}
+                  emptyTitle="Chưa có dữ liệu lãi lỗ trong kỳ"
+                  emptyHint="Doanh thu hoa hồng và chi phí phát sinh sẽ hiển thị tại đây."
+                />
+              </div>
+              <div role="group" aria-label="So sánh chỉ tiêu lãi lỗ kỳ này và kỳ trước">
+                <Typography.Title level={3} style={{ marginTop: 0, marginBottom: 8 }}>
+                  So sánh kỳ này và kỳ trước
+                </Typography.Title>
+                <GroupedBarChart
+                  title="So sánh chỉ tiêu lãi lỗ kỳ này và kỳ trước"
+                  buckets={pnlComparisonBuckets}
+                  series={pnlComparisonSeries}
+                  height={230}
+                  formatValue={vnd}
+                  formatAxis={compactVnd}
+                  formatBucket={(bucket) => bucket}
+                  emptyTitle="Chưa có dữ liệu so sánh kỳ trước"
+                  emptyHint="Kỳ liền trước chưa có chỉ tiêu để so sánh."
+                />
+              </div>
+            </div>
+            <div className="mt-6 grid gap-6 lg:grid-cols-3">
+              <div role="group" aria-label="Xu hướng hoa hồng, chi phí và lợi nhuận vận hành" className="lg:col-span-2">
+                <Typography.Title level={3} style={{ marginTop: 0, marginBottom: 8 }}>
+                  Xu hướng hoa hồng, chi phí và lợi nhuận vận hành
+                </Typography.Title>
+                <TrendLineChart
+                  title="Xu hướng hoa hồng, chi phí và lợi nhuận vận hành"
+                  buckets={seriesBuckets}
+                  series={ownerTrendSeries}
+                  height={270}
+                  formatValue={vnd}
+                  formatAxis={compactVnd}
+                  emptyTitle="Chưa có dữ liệu xu hướng trong kỳ"
+                  emptyHint="Hoạt động hoa hồng, chi phí và lợi nhuận sẽ hiển thị theo kỳ."
+                />
+              </div>
+              <div role="group" aria-label="Cơ cấu chi phí biến động">
+                <Typography.Title level={3} style={{ marginTop: 0, marginBottom: 8 }}>
+                  Cơ cấu chi phí biến động
+                </Typography.Title>
+                <DonutChart
+                  title="Cơ cấu chi phí biến động"
+                  ariaLabel="Tỷ trọng chi phí tiếp thị và thưởng giới thiệu"
+                  data={expenseDonut}
+                  centerLabel="Chi phí"
+                  formatValue={vnd}
+                  totalFormatted={vnd(breakEven.totalCostsVnd)}
+                  emptyTitle="Chưa có chi phí biến động trong kỳ"
+                  emptyHint="Chi phí tiếp thị và thưởng giới thiệu phát sinh sẽ hiển thị tại đây."
+                />
+              </div>
             </div>
             <div className="mt-5 grid gap-4 sm:grid-cols-3">
               <KpiCard
@@ -523,6 +870,20 @@ export default function AdminOwnerFinance() {
                 columns={flowColumns}
                 dataSource={cashFlowRows}
               />
+              <div role="group" aria-label="Từ tiền cọc thu đến dòng tiền thuần" className="mt-4 border-t border-white/5 pt-4">
+                <Typography.Title level={3} style={{ marginTop: 0, marginBottom: 8 }}>
+                  Từ tiền cọc thu đến dòng tiền thuần
+                </Typography.Title>
+                <WaterfallChart
+                  title="Từ tiền cọc thu đến dòng tiền thuần"
+                  steps={cashFlowWaterfallSteps}
+                  height={220}
+                  formatValue={vnd}
+                  formatAxis={compactVnd}
+                  emptyTitle="Chưa có dòng tiền trong kỳ"
+                  emptyHint="Tiền cọc, hoàn tiền và chi trả đại lý phát sinh sẽ hiển thị tại đây."
+                />
+              </div>
             </Card>
             <Card
               title="Công nợ & nghĩa vụ hiện tại"
@@ -535,13 +896,77 @@ export default function AdminOwnerFinance() {
                 columns={flowColumns}
                 dataSource={obligationRows}
               />
+              <div role="group" aria-label="Cơ cấu nghĩa vụ hiện tại" className="mt-4 border-t border-white/5 pt-4">
+                <Typography.Title level={3} style={{ marginTop: 0, marginBottom: 8 }}>
+                  Cơ cấu nghĩa vụ hiện tại
+                </Typography.Title>
+                <DonutChart
+                  title="Cơ cấu nghĩa vụ hiện tại"
+                  ariaLabel="Tỷ trọng công nợ đại lý và hoàn tiền đang chờ"
+                  data={obligationsDonut}
+                  centerLabel="Nghĩa vụ"
+                  formatValue={vnd}
+                  totalFormatted={vnd(obligations.totalObligationsVnd)}
+                  emptyTitle="Không có nghĩa vụ hiện tại"
+                  emptyHint="Tổng nghĩa vụ gồm công nợ đại lý và hoàn tiền đang chờ."
+                />
+              </div>
             </Card>
           </div>
+
+          <Card title="Dòng tiền theo kỳ">
+            <div className="grid gap-6 lg:grid-cols-2">
+              <div role="group" aria-label="Dòng tiền thuần theo kỳ">
+                <Typography.Title level={3} style={{ marginTop: 0, marginBottom: 8 }}>
+                  Dòng tiền thuần theo kỳ
+                </Typography.Title>
+                <TrendLineChart
+                  title="Dòng tiền thuần theo kỳ"
+                  buckets={seriesBuckets}
+                  series={[{ label: "Dòng tiền thuần", color: CHART_COLORS.teal, values: ownerSeries.netCashFlow }]}
+                  height={250}
+                  formatValue={vnd}
+                  formatAxis={compactVnd}
+                  emptyTitle="Chưa có dòng tiền trong kỳ"
+                  emptyHint="Dòng tiền thuần từng kỳ sẽ hiển thị khi phát sinh giao dịch."
+                />
+              </div>
+              <div role="group" aria-label="Cọc thu, hoàn tiền và payout theo kỳ">
+                <Typography.Title level={3} style={{ marginTop: 0, marginBottom: 8 }}>
+                  Cọc thu, hoàn tiền và payout theo kỳ
+                </Typography.Title>
+                <GroupedBarChart
+                  title="Cọc thu, hoàn tiền và payout theo kỳ"
+                  buckets={seriesBuckets}
+                  series={ownerCashFlowSeries}
+                  height={250}
+                  formatValue={vnd}
+                  formatAxis={compactVnd}
+                  emptyTitle="Chưa có dòng tiền trong kỳ"
+                  emptyHint="Các dòng tiền cọc, hoàn tiền và chi trả sẽ hiển thị theo kỳ."
+                />
+              </div>
+            </div>
+          </Card>
 
           <Card
             title="Ngân sách & hiệu quả chiến dịch"
             extra={<Typography.Text type="secondary">{formatCount(campaigns.length)} chiến dịch trong kỳ</Typography.Text>}
           >
+            <div role="group" aria-label="Chiến dịch theo chi tiêu" className="mb-5">
+              <Typography.Title level={3} style={{ marginTop: 0, marginBottom: 8 }}>
+                Chiến dịch theo chi tiêu
+              </Typography.Title>
+              <RankingBar
+                title="Chiến dịch theo chi tiêu"
+                ariaLabel="Xếp hạng chiến dịch theo số tiền đã chi"
+                items={campaignRanking}
+                formatValue={vnd}
+                maxItems={8}
+                emptyTitle="Chưa có chiến dịch trong kỳ"
+                emptyHint="Chiến dịch có thời gian chạy giao với kỳ báo cáo sẽ xuất hiện tại đây."
+              />
+            </div>
             <Table<OwnerFinanceCampaignRow>
               size="middle"
               rowKey="id"
@@ -575,9 +1000,52 @@ export default function AdminOwnerFinance() {
                 </strong>
               </span>
             </div>
+            <div className="mt-4 grid gap-6 lg:grid-cols-2">
+              <div role="group" aria-label="Thị phần giá trị giao dịch theo đại lý">
+                <Typography.Title level={3} style={{ marginTop: 0, marginBottom: 8 }}>
+                  Thị phần theo đại lý
+                </Typography.Title>
+                <DonutChart
+                  title="Thị phần giá trị giao dịch theo đại lý"
+                  ariaLabel="Tỷ trọng giá trị giao dịch theo đại lý"
+                  data={dealerConcentrationDonut}
+                  centerLabel="GMV"
+                  formatValue={vnd}
+                  totalFormatted={vnd(concentration.totalDealerGmvVnd)}
+                  emptyTitle="Chưa có dữ liệu đại lý"
+                  emptyHint="Top đại lý và phần còn lại được tính từ tổng giá trị giao dịch trong kỳ."
+                />
+              </div>
+              <div role="group" aria-label="Top đại lý theo giá trị giao dịch">
+                <Typography.Title level={3} style={{ marginTop: 0, marginBottom: 8 }}>
+                  Top đại lý theo GMV
+                </Typography.Title>
+                <RankingBar
+                  title="Top đại lý theo giá trị giao dịch"
+                  ariaLabel="Xếp hạng đại lý theo giá trị giao dịch"
+                  items={dealerConcentrationItems}
+                  formatValue={vnd}
+                  emptyTitle="Chưa có dữ liệu đại lý"
+                  emptyHint="Đại lý phát sinh đơn trong kỳ sẽ xuất hiện tại đây."
+                />
+              </div>
+            </div>
+            <div role="group" aria-label="Top mẫu xe theo giá trị giao dịch" className="mt-4">
+              <Typography.Title level={3} style={{ marginTop: 0, marginBottom: 8 }}>
+                Top mẫu xe theo GMV
+              </Typography.Title>
+              <RankingBar
+                title="Top mẫu xe theo giá trị giao dịch"
+                ariaLabel="Xếp hạng mẫu xe theo giá trị giao dịch"
+                items={modelConcentrationItems}
+                formatValue={vnd}
+                emptyTitle="Chưa có dữ liệu mẫu xe"
+                emptyHint="Mẫu xe phát sinh đơn trong kỳ sẽ xuất hiện tại đây."
+              />
+            </div>
             <div className="mt-4 grid gap-4 xl:grid-cols-2">
               <div>
-                <Typography.Title level={2} style={{ marginTop: 0, marginBottom: 8 }}>
+                <Typography.Title level={3} style={{ marginTop: 0, marginBottom: 8 }}>
                   Theo đại lý
                 </Typography.Title>
                 <Table<DealerRow>
@@ -591,7 +1059,7 @@ export default function AdminOwnerFinance() {
                 />
               </div>
               <div>
-                <Typography.Title level={2} style={{ marginTop: 0, marginBottom: 8 }}>
+                <Typography.Title level={3} style={{ marginTop: 0, marginBottom: 8 }}>
                   Theo mẫu xe
                 </Typography.Title>
                 <Table<ModelRow>

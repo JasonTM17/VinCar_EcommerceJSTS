@@ -1,4 +1,4 @@
-import { Controller, Get, Query, UseGuards } from '@nestjs/common';
+import { Controller, Get, Param, Query, UseGuards } from '@nestjs/common';
 import { Type } from 'class-transformer';
 import { IsInt, IsOptional, IsString, Matches, Max, Min } from 'class-validator';
 import { AuthGuard } from '../auth/auth.guard';
@@ -43,6 +43,11 @@ export class SellingController {
   @Get('orders')
   orders(@CurrentUser() user: AuthUser, @Query() query: ListOrdersQueryDto) {
     return this.selling.listOrders(user, query.dealerId, query.status);
+  }
+
+  @Get('orders/:id')
+  orderDetail(@CurrentUser() user: AuthUser, @Param('id') id: string, @Query() query: DealerScopeQueryDto) {
+    return this.selling.orderDetail(user, id, query.dealerId);
   }
 
   @Get('revenue')

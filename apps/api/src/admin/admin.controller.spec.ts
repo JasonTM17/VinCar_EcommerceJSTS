@@ -1,4 +1,4 @@
-import { ForbiddenException } from '@nestjs/common';
+import { ForbiddenException, NotFoundException } from '@nestjs/common';
 
 import { AuditService } from '../audit/audit.service';
 import { NotificationsService } from '../notifications/notifications.service';
@@ -8,8 +8,11 @@ import { AdminController } from './admin.controller';
 
 function makeController() {
   const orderFindMany = jest.fn().mockResolvedValue([]);
+  const orderFindFirst = jest.fn();
   const orderCount = jest.fn().mockResolvedValue(0);
   const orderFindUnique = jest.fn();
+  const ledgerEntryFindMany = jest.fn().mockResolvedValue([]);
+  const auditLogFindMany = jest.fn().mockResolvedValue([]);
   const slotCreate = jest.fn().mockResolvedValue({});
   const refundFindMany = jest.fn().mockResolvedValue([]);
   const refundCount = jest.fn().mockResolvedValue(0);
@@ -37,7 +40,9 @@ function makeController() {
   };
   const transaction = jest.fn((cb: (client: unknown) => unknown) => cb(tx));
   const prisma = {
-    order: { findMany: orderFindMany, count: orderCount },
+    order: { findMany: orderFindMany, findFirst: orderFindFirst, count: orderCount },
+    ledgerEntry: { findMany: ledgerEntryFindMany },
+    auditLog: { findMany: auditLogFindMany },
     testDriveSlot: { create: slotCreate },
     refund: { findMany: refundFindMany, count: refundCount },
     user: { findUnique: userFindUnique, findMany: userFindMany, create: userCreate },
@@ -54,8 +59,11 @@ function makeController() {
     controller,
     mocks: {
       orderFindMany,
+      orderFindFirst,
       orderCount,
       orderFindUnique,
+      ledgerEntryFindMany,
+      auditLogFindMany,
       slotCreate,
       refundFindMany,
       refundCount,
@@ -84,6 +92,7 @@ describe('AdminController roles', () => {
       const user = { sub: 'u1', role };
       // orders/refunds/sellers are async, so the guard rejects the promise.
       await expect(controller.orders(user)).rejects.toBeInstanceOf(ForbiddenException);
+      await expect(controller.orderDetail(user, 'order-1')).rejects.toBeInstanceOf(ForbiddenException);
       await expect(controller.listRefunds(user)).rejects.toBeInstanceOf(ForbiddenException);
       await expect(controller.listSellers(user)).rejects.toBeInstanceOf(ForbiddenException);
       await expect(
@@ -96,6 +105,7 @@ describe('AdminController roles', () => {
       await expect(controller.rejectRefund(user, 'r1', {})).rejects.toBeInstanceOf(ForbiddenException);
     }
     expect(mocks.orderFindMany).not.toHaveBeenCalled();
+    expect(mocks.orderFindFirst).not.toHaveBeenCalled();
     expect(mocks.refundFindMany).not.toHaveBeenCalled();
     expect(mocks.userFindMany).not.toHaveBeenCalled();
     expect(mocks.slotCreate).not.toHaveBeenCalled();
@@ -452,5 +462,476 @@ describe('AdminController seller/slot audits', () => {
     await expect(controller.createSeller(ADMIN, dto)).rejects.toThrow('Email already registered');
     expect(mocks.record).not.toHaveBeenCalled();
     expect(mocks.userCreate).not.toHaveBeenCalled();
+  });
+});
+
+const at = (iso: string) => new Date(iso);
+
+function makeOrderDetail(overrides: Record<string, unknown> = {}) {
+  return {
+    id: 'order-1',
+    userId: 'customer-1',
+    quoteId: 'quote-1',
+    dealerId: 'dealer-hcm',
+    amountVnd: 100_000_000n,
+    discountVnd: 5_000_000n,
+    tradeInCreditVnd: 10_000_000n,
+    tradeInRequestId: 'tradein-1',
+    depositVnd: 9_500_000n,
+    campaignCode: 'TET2026',
+    referralCode: 'LV-ABC123',
+    commissionRateBps: 300,
+    commissionVnd: 2_850_000n,
+    status: 'DEPOSIT_PAID',
+    idempotencyKey: 'secret-idem-key',
+    createdAt: at('2026-01-10T08:00:00.000Z'),
+    user: {
+      id: 'customer-1',
+      email: 'buyer@example.com',
+      name: 'Nguyễn Văn A',
+      role: 'CUSTOMER',
+      createdAt: at('2025-12-01T00:00:00.000Z'),
+      passwordHash: 'do-not-leak-hash',
+      tokenVersion: 7,
+    },
+    dealer: {
+      id: 'dealer-hcm',
+      name: 'AutoNova HCM',
+      province: 'TP.HCM',
+      city: 'HCM',
+      address: '1 Lê Lợi',
+      phone: '0900000000',
+      status: 'ACTIVE',
+    },
+    quote: {
+      id: 'quote-1',
+      config: { trimId: 'trim-1', colorId: 'color-1' },
+      snapshot: { configuration: { modelName: 'VF 8' } },
+      totalVnd: 110_000_000n,
+      expiresAt: at('2026-01-11T08:00:00.000Z'),
+      status: 'ORDERED',
+      createdAt: at('2026-01-10T07:00:00.000Z'),
+    },
+    payments: [
+      {
+        id: 'pay-1',
+        provider: 'mock',
+        amountVnd: 9_500_000n,
+        status: 'SUCCEEDED',
+        providerRef: 'mock_ref',
+        createdAt: at('2026-01-10T08:05:00.000Z'),
+        events: [
+          {
+            id: 'evt-1',
+            type: 'payment.succeeded',
+            providerEventId: 'mock-checkout-pay-1',
+            createdAt: at('2026-01-10T08:06:00.000Z'),
+            raw: { secret: 'raw-provider-secret' },
+          },
+        ],
+      },
+      {
+        id: 'pay-2',
+        provider: 'vnpay',
+        amountVnd: 100_000_000n,
+        status: 'FAILED',
+        providerRef: null,
+        createdAt: at('2026-01-10T08:10:00.000Z'),
+        events: [],
+      },
+    ],
+    refunds: [
+      {
+        id: 'refund-1',
+        amountVnd: 2_000_000n,
+        reason: 'Hủy đơn',
+        status: 'PROCESSED',
+        createdAt: at('2026-01-10T09:00:00.000Z'),
+      },
+    ],
+    reservation: {
+      id: 'res-1',
+      status: 'CONVERTED',
+      expiresAt: at('2026-01-10T08:30:00.000Z'),
+      createdAt: at('2026-01-10T08:01:00.000Z'),
+      vehicleUnitId: 'unit-1',
+      vehicleUnit: {
+        id: 'unit-1',
+        status: 'ALLOCATED',
+        vin: 'VIN123',
+        modelId: 'model-1',
+        trimId: 'trim-1',
+        createdAt: at('2025-12-20T00:00:00.000Z'),
+        model: { id: 'model-1', name: 'VF 8', slug: 'vf-8' },
+        trim: { id: 'trim-1', name: 'Eco', basePriceVnd: 105_000_000n },
+      },
+    },
+    couponRedemption: {
+      id: 'cr-1',
+      discountVnd: 5_000_000n,
+      createdAt: at('2026-01-10T08:00:30.000Z'),
+      coupon: {
+        id: 'coupon-1',
+        code: 'TET',
+        name: 'Tết',
+        description: 'Giảm',
+        discountType: 'FIXED',
+        discountValue: 5_000_000n,
+        maxDiscountVnd: null,
+        minOrderVnd: 50_000_000n,
+        status: 'ACTIVE',
+      },
+    },
+    referral: {
+      id: 'ref-1',
+      code: 'LV-ABC123',
+      status: 'QUALIFIED',
+      rewardType: 'CREDIT',
+      rewardVnd: 500_000n,
+      qualifiedAt: at('2026-01-10T08:06:00.000Z'),
+      rewardedAt: null,
+      cancelledAt: null,
+      createdAt: at('2026-01-10T08:00:00.000Z'),
+      updatedAt: at('2026-01-10T08:06:00.000Z'),
+    },
+    tradeInRequest: {
+      id: 'tradein-1',
+      brand: 'VinFast',
+      model: 'VFe34',
+      year: 2022,
+      mileageKm: 30000,
+      plate: '51A-12345',
+      conditionNotes: 'Tốt',
+      status: 'ACCEPTED',
+      offerVnd: 10_000_000n,
+      offerNote: 'OK',
+      rejectionReason: null,
+      appliedOrderId: 'order-1',
+      appliedAt: at('2026-01-10T08:00:00.000Z'),
+      createdAt: at('2026-01-05T00:00:00.000Z'),
+      updatedAt: at('2026-01-10T08:00:00.000Z'),
+    },
+    appliedTradeInRequest: null,
+    ...overrides,
+  };
+}
+
+const LEDGER_ROWS = [
+  {
+    id: 'led-1',
+    dealerId: 'dealer-hcm',
+    orderId: 'order-1',
+    type: 'COMMISSION_ACCRUAL',
+    direction: 'CREDIT',
+    amountVnd: 2_850_000n,
+    marker: 'ACCRUAL:order-1',
+    note: null,
+    payoutId: null,
+    createdAt: at('2026-01-10T08:07:00.000Z'),
+  },
+  {
+    id: 'led-2',
+    dealerId: 'dealer-hcm',
+    orderId: 'order-1',
+    type: 'REVERSAL',
+    direction: 'DEBIT',
+    amountVnd: 500_000n,
+    marker: 'REVERSAL:order-1',
+    note: 'Hủy đơn',
+    payoutId: null,
+    createdAt: at('2026-01-10T09:01:00.000Z'),
+  },
+];
+
+const AUDIT_ROWS = [
+  {
+    id: 'audit-cancel',
+    actorId: 'admin-1',
+    action: 'ORDER_CANCELLED',
+    resource: 'Order',
+    resourceId: 'order-1',
+    meta: { orderId: 'order-1', reason: 'test' },
+    createdAt: at('2026-01-10T09:30:00.000Z'),
+  },
+  {
+    id: 'audit-pay',
+    actorId: 'customer-1',
+    action: 'PAYMENT_SUCCEEDED',
+    resource: 'Payment',
+    resourceId: 'pay-1',
+    meta: { orderId: 'order-1', amountVnd: '9500000' },
+    createdAt: at('2026-01-10T08:06:00.000Z'),
+  },
+];
+
+describe('AdminController order detail', () => {
+  it('declares the static orders/summary route before orders/:id', () => {
+    const proto = AdminController.prototype as unknown as Record<string, unknown>;
+    const methods = Object.getOwnPropertyNames(proto).filter(
+      (name) => name !== 'constructor' && typeof proto[name] === 'function',
+    );
+    expect(methods.indexOf('ordersSummary')).toBeGreaterThanOrEqual(0);
+    expect(methods.indexOf('orderDetail')).toBeGreaterThanOrEqual(0);
+    expect(methods.indexOf('ordersSummary')).toBeLessThan(methods.indexOf('orderDetail'));
+    expect(Reflect.getMetadata('path', proto.ordersSummary as object)).toBe('orders/summary');
+    expect(Reflect.getMetadata('path', proto.orderDetail as object)).toBe('orders/:id');
+  });
+
+  it('returns comprehensive, safe detail for an ADMIN with BigInt money serialized as strings', async () => {
+    const { controller, mocks } = makeController();
+    mocks.orderFindFirst.mockResolvedValue(makeOrderDetail());
+    mocks.ledgerEntryFindMany.mockResolvedValue(LEDGER_ROWS);
+    mocks.auditLogFindMany.mockResolvedValue(AUDIT_ROWS);
+
+    const result = await controller.orderDetail(ADMIN, 'order-1');
+
+    const findArgs = mocks.orderFindFirst.mock.calls[0][0];
+    expect(findArgs.where).toEqual({ id: 'order-1' });
+    expect(JSON.stringify(findArgs.include)).not.toContain('passwordHash');
+    expect(JSON.stringify(findArgs.include)).not.toContain('tokenVersion');
+    expect(findArgs.include.user).toEqual({
+      select: { id: true, email: true, name: true, role: true, createdAt: true },
+    });
+
+    expect(mocks.ledgerEntryFindMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { orderId: 'order-1' },
+        take: 50,
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      }),
+    );
+    expect(mocks.auditLogFindMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          OR: [
+            { resourceId: 'order-1' },
+            { meta: { path: ['orderId'], equals: 'order-1' } },
+          ],
+        },
+        take: 50,
+      }),
+    );
+
+    expect(result.id).toBe('order-1');
+    expect(result.status).toBe('DEPOSIT_PAID');
+    expect(result.amountVnd).toBe('100000000');
+    expect(result.discountVnd).toBe('5000000');
+    expect(result.tradeInCreditVnd).toBe('10000000');
+    expect(result.depositVnd).toBe('9500000');
+    expect(result.campaignCode).toBe('TET2026');
+    expect(result.referralCode).toBe('LV-ABC123');
+    expect(result.commissionRateBps).toBe(300);
+    expect(result.commissionVnd).toBe('2850000');
+    expect(result.user).toEqual({
+      id: 'customer-1',
+      email: 'buyer@example.com',
+      name: 'Nguyễn Văn A',
+      role: 'CUSTOMER',
+      createdAt: at('2025-12-01T00:00:00.000Z'),
+    });
+    expect(result.dealer).toMatchObject({ id: 'dealer-hcm', name: 'AutoNova HCM' });
+    expect(result.quote).toMatchObject({
+      id: 'quote-1',
+      totalVnd: '110000000',
+      status: 'ORDERED',
+      config: { trimId: 'trim-1', colorId: 'color-1' },
+      snapshot: { configuration: { modelName: 'VF 8' } },
+    });
+    expect(result.payments[0]).toMatchObject({ id: 'pay-1', amountVnd: '9500000', status: 'SUCCEEDED' });
+    expect(result.payments[0].events).toEqual([
+      {
+        id: 'evt-1',
+        type: 'payment.succeeded',
+        providerEventId: 'mock-checkout-pay-1',
+        createdAt: at('2026-01-10T08:06:00.000Z'),
+      },
+    ]);
+    expect(result.refunds[0]).toMatchObject({ id: 'refund-1', amountVnd: '2000000', status: 'PROCESSED' });
+    expect(result.reservation).toMatchObject({
+      id: 'res-1',
+      status: 'CONVERTED',
+      vehicleUnitId: 'unit-1',
+      vehicleUnit: {
+        id: 'unit-1',
+        status: 'ALLOCATED',
+        vin: 'VIN123',
+        model: { id: 'model-1', name: 'VF 8', slug: 'vf-8' },
+        trim: { id: 'trim-1', name: 'Eco', basePriceVnd: '105000000' },
+      },
+    });
+    expect(result.couponRedemption).toMatchObject({
+      id: 'cr-1',
+      discountVnd: '5000000',
+      coupon: {
+        id: 'coupon-1',
+        code: 'TET',
+        name: 'Tết',
+        discountType: 'FIXED',
+        discountValue: '5000000',
+        maxDiscountVnd: null,
+        minOrderVnd: '50000000',
+      },
+    });
+    expect(result.referral).toMatchObject({ id: 'ref-1', code: 'LV-ABC123', rewardVnd: '500000' });
+    expect(result.tradeInRequest).toMatchObject({
+      id: 'tradein-1',
+      brand: 'VinFast',
+      offerVnd: '10000000',
+      appliedOrderId: 'order-1',
+    });
+    expect(result.appliedTradeInRequest).toBeNull();
+
+    expect(result.summary).toEqual({
+      netPayableVnd: '95000000',
+      paidTotalVnd: '9500000',
+      refundedTotalVnd: '2000000',
+      remainingVnd: '85500000',
+    });
+    expect(result.ledgerEntries).toEqual([
+      expect.objectContaining({ id: 'led-1', amountVnd: '2850000', type: 'COMMISSION_ACCRUAL' }),
+      expect.objectContaining({ id: 'led-2', amountVnd: '500000', type: 'REVERSAL' }),
+    ]);
+    expect(result.auditLogs.map((row) => row.id)).toEqual(['audit-cancel', 'audit-pay']);
+
+    const times = result.timeline.map((entry) => entry.at);
+    expect(times).toEqual([...times].sort());
+    expect(result.timeline[0]).toMatchObject({
+      at: '2026-01-10T08:00:00.000Z',
+      kind: 'ORDER',
+      type: 'ORDER_CREATED',
+      label: 'Đơn hàng được tạo',
+    });
+    expect(result.timeline.map((entry) => entry.kind)).toEqual(
+      expect.arrayContaining(['ORDER', 'PAYMENT', 'PAYMENT_EVENT', 'REFUND', 'RESERVATION', 'AUDIT']),
+    );
+    expect(result.timeline.find((entry) => entry.kind === 'PAYMENT_EVENT')).toMatchObject({
+      at: '2026-01-10T08:06:00.000Z',
+      type: 'payment.succeeded',
+      label: 'Thanh toán thành công',
+      data: {
+        paymentId: 'pay-1',
+        eventId: 'evt-1',
+        providerEventId: 'mock-checkout-pay-1',
+        type: 'payment.succeeded',
+      },
+    });
+    expect(result.timeline[result.timeline.length - 1]).toMatchObject({
+      at: '2026-01-10T09:30:00.000Z',
+      kind: 'AUDIT',
+      type: 'ORDER_CANCELLED',
+      label: 'Đơn hàng đã hủy',
+    });
+
+    // No BigInt leaks through JSON, and no sensitive fields reach the response.
+    const serialized = JSON.stringify(result);
+    expect(serialized).not.toContain('passwordHash');
+    expect(serialized).not.toContain('do-not-leak-hash');
+    expect(serialized).not.toContain('tokenVersion');
+    expect(serialized).not.toContain('raw-provider-secret');
+    expect(serialized).not.toContain('idempotencyKey');
+    expect(serialized).not.toContain('secret-idem-key');
+  });
+
+  it('allows a manager to read an order of their own dealer', async () => {
+    const { controller, mocks } = makeController();
+    mocks.userFindUnique.mockResolvedValue({ dealerId: 'dealer-hcm' });
+    mocks.orderFindFirst.mockResolvedValue(makeOrderDetail());
+
+    const result = await controller.orderDetail(MANAGER, 'order-1');
+
+    expect(mocks.orderFindFirst.mock.calls[0][0].where).toEqual({
+      id: 'order-1',
+      dealerId: 'dealer-hcm',
+    });
+    expect(result.id).toBe('order-1');
+  });
+
+  it('rejects a manager reading a foreign-dealer order without fetching related rows', async () => {
+    const { controller, mocks } = makeController();
+    mocks.userFindUnique.mockResolvedValue({ dealerId: 'dealer-hcm' });
+    // Even if the query guard were bypassed, the handler re-checks the dealer.
+    mocks.orderFindFirst.mockResolvedValue(makeOrderDetail({ dealerId: 'dealer-hanoi' }));
+
+    await expect(controller.orderDetail(MANAGER, 'order-1')).rejects.toBeInstanceOf(NotFoundException);
+    expect(mocks.ledgerEntryFindMany).not.toHaveBeenCalled();
+    expect(mocks.auditLogFindMany).not.toHaveBeenCalled();
+
+    mocks.orderFindFirst.mockResolvedValue(null);
+    await expect(controller.orderDetail(MANAGER, 'order-1')).rejects.toMatchObject({ status: 404 });
+  });
+
+  it('fails closed for an unbound manager', async () => {
+    const { controller, mocks } = makeController();
+    mocks.userFindUnique.mockResolvedValue({ dealerId: null });
+    mocks.orderFindFirst.mockResolvedValue(null);
+
+    await expect(controller.orderDetail(MANAGER, 'order-1')).rejects.toBeInstanceOf(NotFoundException);
+    expect(mocks.orderFindFirst.mock.calls[0][0].where).toEqual({
+      id: 'order-1',
+      dealerId: '__unbound_dealer__',
+    });
+
+    mocks.orderFindFirst.mockResolvedValue(makeOrderDetail());
+    await expect(controller.orderDetail(MANAGER, 'order-1')).rejects.toBeInstanceOf(NotFoundException);
+    expect(mocks.auditLogFindMany).not.toHaveBeenCalled();
+  });
+
+  it('returns 404 for a missing order', async () => {
+    const { controller, mocks } = makeController();
+    mocks.orderFindFirst.mockResolvedValue(null);
+
+    await expect(controller.orderDetail(ADMIN, 'order-missing')).rejects.toMatchObject({ status: 404 });
+    expect(mocks.ledgerEntryFindMany).not.toHaveBeenCalled();
+    expect(mocks.auditLogFindMany).not.toHaveBeenCalled();
+  });
+
+  it('rejects malformed ids with 400 before touching the database', async () => {
+    const { controller, mocks } = makeController();
+    for (const id of ['', ' ', '../secret', 'bad id', 'a'.repeat(81), undefined as unknown as string]) {
+      await expect(controller.orderDetail(ADMIN, id)).rejects.toMatchObject({ status: 400 });
+    }
+    expect(mocks.orderFindFirst).not.toHaveBeenCalled();
+  });
+
+  it('handles missing optional relations gracefully and keeps zero totals coherent', async () => {
+    const { controller, mocks } = makeController();
+    const minimal = makeOrderDetail({
+      tradeInCreditVnd: null,
+      tradeInRequestId: null,
+      tradeInRequest: null,
+      appliedTradeInRequest: null,
+      payments: [],
+      refunds: [],
+      reservation: null,
+      couponRedemption: null,
+      referral: null,
+      quote: null,
+      user: null,
+      dealer: null,
+    });
+    mocks.orderFindFirst.mockResolvedValue(minimal);
+
+    const result = await controller.orderDetail(ADMIN, 'order-1');
+
+    expect(result.user).toBeNull();
+    expect(result.dealer).toBeNull();
+    expect(result.quote).toBeNull();
+    expect(result.payments).toEqual([]);
+    expect(result.refunds).toEqual([]);
+    expect(result.reservation).toBeNull();
+    expect(result.couponRedemption).toBeNull();
+    expect(result.referral).toBeNull();
+    expect(result.tradeInRequest).toBeNull();
+    expect(result.appliedTradeInRequest).toBeNull();
+    expect(result.tradeInCreditVnd).toBeNull();
+    expect(result.summary).toEqual({
+      netPayableVnd: '95000000',
+      paidTotalVnd: '0',
+      refundedTotalVnd: '0',
+      remainingVnd: '95000000',
+    });
+    expect(result.timeline).toEqual([
+      expect.objectContaining({ kind: 'ORDER', type: 'ORDER_CREATED', label: 'Đơn hàng được tạo' }),
+    ]);
   });
 });

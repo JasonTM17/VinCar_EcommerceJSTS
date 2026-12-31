@@ -5,6 +5,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { SellingController } from './selling.controller';
 import { SellingModule } from './selling.module';
 import { SellingService } from './selling.service';
+import { ORDER_DETAIL_INCLUDE, buildOrderDetail } from './order-detail';
 
 const SELLER = { sub: 'u-seller', email: 'seller@autonova.vn', role: 'SELLER' };
 const ADMIN = { sub: 'u-admin', email: 'admin@autonova.vn', role: 'ADMIN' };
@@ -98,8 +99,13 @@ function makeService(data: ServiceMockData = {}) {
         const sorted = [...orders].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
         return typeof args?.take === 'number' ? sorted.slice(0, args.take) : sorted;
       }),
+      findUnique: jest.fn().mockResolvedValue(null),
     },
-    ledgerEntry: { groupBy: jest.fn().mockResolvedValue(data.ledgerGroups ?? []) },
+    ledgerEntry: {
+      groupBy: jest.fn().mockResolvedValue(data.ledgerGroups ?? []),
+      findMany: jest.fn().mockResolvedValue([]),
+    },
+    auditLog: { findMany: jest.fn().mockResolvedValue([]) },
     payout: { groupBy: jest.fn().mockResolvedValue(data.payoutGroups ?? []), findMany: jest.fn().mockResolvedValue([]) },
     vehicleUnit: { groupBy: jest.fn().mockResolvedValue(data.unitGroups ?? []), findMany: jest.fn().mockResolvedValue([]) },
     testDrive: {
@@ -478,5 +484,350 @@ describe('Selling module and controller wiring', () => {
     await controller.revenue(MANAGER, { dealerId: 'd-own', months: 6 });
     expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
     expect(rawCalls(prisma)[0][1]).toBe('d-own');
+  });
+});
+
+function detailOrder(overrides: Record<string, unknown> = {}) {
+  const at = new Date('2026-01-02T03:04:05.000Z');
+  return {
+    id: 'ord-1',
+    userId: 'u-buyer',
+    quoteId: 'q1',
+    dealerId: 'd1',
+    amountVnd: 900_000n,
+    discountVnd: 100_000n,
+    tradeInCreditVnd: 200_000n,
+    tradeInRequestId: 'trade-1',
+    depositVnd: 80_000n,
+    campaignCode: 'CAMP1',
+    referralCode: 'LV-ABC123',
+    commissionRateBps: 250,
+    commissionVnd: 20_000n,
+    status: 'DEPOSIT_PAID',
+    idempotencyKey: 'secret-idem-key',
+    createdAt: at,
+    user: {
+      id: 'u-buyer',
+      name: 'Khách A',
+      email: 'khach@example.com',
+      role: 'CUSTOMER',
+      passwordHash: 'hash-secret',
+      tokenVersion: 7,
+    },
+    dealer: {
+      id: 'd1',
+      name: 'AutoNova Saigon',
+      province: 'Hồ Chí Minh',
+      city: 'Hồ Chí Minh',
+      address: '1 Đường A',
+      phone: '0900000001',
+      status: 'ACTIVE',
+    },
+    quote: {
+      id: 'q1',
+      totalVnd: 1_100_000n,
+      config: { trimId: 'trim-1', colorId: 'color-1' },
+      snapshot: { configuration: { modelName: 'LV-5', trimName: 'Plus' }, breakdown: { onRoadTotalVnd: '1100000' } },
+      status: 'ACTIVE',
+      expiresAt: new Date('2026-01-03T00:00:00.000Z'),
+      createdAt: at,
+    },
+    payments: [
+      {
+        id: 'pay-1',
+        provider: 'mock',
+        amountVnd: 80_000n,
+        status: 'SUCCEEDED',
+        providerRef: 'mock_secret_ref',
+        createdAt: new Date('2026-01-02T03:05:00.000Z'),
+        events: [
+          {
+            id: 'ev-1',
+            type: 'payment.succeeded',
+            createdAt: new Date('2026-01-02T03:06:00.000Z'),
+            raw: { secret: 'raw-secret', id: 'evt-1' },
+          },
+        ],
+      },
+    ],
+    refunds: [],
+    reservation: {
+      id: 'res-1',
+      status: 'CONVERTED',
+      expiresAt: new Date('2026-01-04T00:00:00.000Z'),
+      createdAt: new Date('2026-01-02T03:04:30.000Z'),
+      vehicleUnit: {
+        id: 'unit-1',
+        vin: 'VIN1234567890',
+        status: 'ALLOCATED',
+        modelId: 'm1',
+        trimId: 'trim-1',
+        createdAt: at,
+      },
+    },
+    couponRedemption: {
+      id: 'cr-1',
+      discountVnd: 100_000n,
+      createdAt: at,
+      coupon: {
+        id: 'c1',
+        code: 'SALE100',
+        name: 'Giảm 100k',
+        description: null,
+        discountType: 'FIXED',
+        discountValue: 100_000n,
+        maxDiscountVnd: null,
+        minOrderVnd: 0n,
+        startsAt: at,
+        endsAt: new Date('2026-02-01T00:00:00.000Z'),
+        status: 'ACTIVE',
+        createdById: 'admin-1',
+      },
+    },
+    referral: {
+      id: 'ref-1',
+      code: 'LV-ABC123',
+      status: 'QUALIFIED',
+      rewardType: 'CREDIT',
+      rewardVnd: 500_000n,
+      qualifiedAt: at,
+      rewardedAt: null,
+      cancelledAt: null,
+      createdAt: at,
+      referrerUserId: 'u-referrer',
+    },
+    tradeInRequest: {
+      id: 'trade-1',
+      brand: 'VinFast',
+      model: 'VFe34',
+      year: 2022,
+      mileageKm: 12000,
+      plate: '51A-12345',
+      conditionNotes: 'Xe còn tốt',
+      photos: ['https://example.com/photo.jpg', 42],
+      status: 'ACCEPTED',
+      offerVnd: 200_000n,
+      offerNote: null,
+      rejectionReason: null,
+      createdAt: at,
+      updatedAt: at,
+      userId: 'u-buyer',
+    },
+    ...overrides,
+  };
+}
+
+describe('SellingService.orderDetail scoped safe detail', () => {
+  function arrangeDetail(order: unknown = detailOrder(), user: unknown = { dealerId: 'd1' }) {
+    const { service, prisma } = makeService({ user });
+    (prisma.order.findUnique as unknown as jest.Mock).mockResolvedValue(order);
+    (prisma.ledgerEntry.findMany as unknown as jest.Mock).mockResolvedValue([
+      {
+        id: 'led-1',
+        type: 'COMMISSION_ACCRUAL',
+        direction: 'CREDIT',
+        amountVnd: 20_000n,
+        note: 'order accrual',
+        createdAt: new Date('2026-01-02T03:07:00.000Z'),
+      },
+    ]);
+    (prisma.auditLog.findMany as unknown as jest.Mock).mockResolvedValue([
+      {
+        id: 'aud-1',
+        actorId: 'u-buyer',
+        action: 'ORDER_CREATED',
+        resource: 'Order',
+        resourceId: 'ord-1',
+        meta: { payableAmountVnd: '800000' },
+        createdAt: new Date('2026-01-02T03:04:05.000Z'),
+      },
+    ]);
+    return { service, prisma };
+  }
+
+  it('returns the full safe detail for a seller pinned to their dealer', async () => {
+    const { service, prisma } = arrangeDetail();
+    const result = await service.orderDetail(SELLER, 'ord-1', 'd-foreign-ignored');
+
+    expect(prisma.user.findUnique).toHaveBeenCalledWith({ where: { id: 'u-seller' }, select: { dealerId: true } });
+    expect(prisma.order.findUnique).toHaveBeenCalledWith({
+      where: { id: 'ord-1' },
+      include: ORDER_DETAIL_INCLUDE,
+    });
+    expect(prisma.ledgerEntry.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { orderId: 'ord-1' }, take: 100, orderBy: { createdAt: 'asc' } }),
+    );
+    expect(prisma.auditLog.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          OR: [
+            { resource: 'Order', resourceId: 'ord-1' },
+            { resource: 'TradeInRequest', resourceId: 'trade-1' },
+          ],
+        },
+        take: 100,
+        orderBy: { createdAt: 'asc' },
+      }),
+    );
+
+    expect(result.id).toBe('ord-1');
+    expect(result.status).toBe('DEPOSIT_PAID');
+    expect(result.user).toEqual({ id: 'u-buyer', name: 'Khách A', email: 'khach@example.com', role: 'CUSTOMER' });
+    expect(result.dealer?.name).toBe('AutoNova Saigon');
+    expect(result.quote).toEqual(expect.objectContaining({
+      id: 'q1',
+      totalVnd: '1100000',
+      config: { trimId: 'trim-1', colorId: 'color-1' },
+      snapshot: expect.objectContaining({ configuration: { modelName: 'LV-5', trimName: 'Plus' } }),
+    }));
+    expect(result.payments).toEqual([
+      {
+        id: 'pay-1',
+        provider: 'mock',
+        amountVnd: '80000',
+        status: 'SUCCEEDED',
+        createdAt: '2026-01-02T03:05:00.000Z',
+        events: [{ id: 'ev-1', type: 'payment.succeeded', createdAt: '2026-01-02T03:06:00.000Z' }],
+      },
+    ]);
+    expect(result.reservation?.vehicleUnit).toEqual(expect.objectContaining({ vin: 'VIN1234567890', status: 'ALLOCATED' }));
+    expect(result.couponRedemption?.coupon?.code).toBe('SALE100');
+    expect(result.referral?.code).toBe('LV-ABC123');
+    expect(result.tradeInRequest?.photos).toEqual(['https://example.com/photo.jpg']);
+
+    expect(result.totals).toEqual({
+      quoteTotalVnd: '1100000',
+      amountVnd: '900000',
+      discountVnd: '100000',
+      tradeInCreditVnd: '200000',
+      payableVnd: '800000',
+      depositVnd: '80000',
+      paidVnd: '80000',
+      refundPendingVnd: '0',
+      refundedVnd: '0',
+      outstandingDepositVnd: '0',
+      commissionVnd: '20000',
+    });
+    expect(result.ledgerEntries).toHaveLength(1);
+    expect(result.ledgerEntries?.[0]).toEqual(expect.objectContaining({ type: 'COMMISSION_ACCRUAL', amountVnd: '20000' }));
+    expect(result.auditLogs).toHaveLength(1);
+    expect(result.commissionRateBps).toBe(250);
+    expect(result.commissionVnd).toBe('20000');
+    expect(result.timeline.map((entry) => entry.kind)).toEqual([
+      'ORDER_CREATED',
+      'AUDIT',
+      'RESERVATION_CREATED',
+      'PAYMENT_CREATED',
+      'PAYMENT_EVENT',
+    ]);
+    for (const entry of result.timeline) {
+      expect(typeof entry.at).toBe('string');
+    }
+
+    const serialized = JSON.stringify(result);
+    for (const secret of [
+      'passwordHash',
+      'tokenVersion',
+      'hash-secret',
+      'raw-secret',
+      'mock_secret_ref',
+      'secret-idem-key',
+      'referrerUserId',
+      'providerRef',
+    ]) {
+      expect(serialized).not.toContain(secret);
+    }
+    expect(serialized).not.toMatch(/"(raw|passwordHash|tokenVersion|idempotencyKey)":/);
+  });
+
+  it('returns 404 for missing and foreign-dealer orders without reading related rows', async () => {
+    const missing = arrangeDetail(null);
+    await expect(missing.service.orderDetail(SELLER, 'ord-missing')).rejects.toThrow(NotFoundException);
+    await expect(missing.service.orderDetail(SELLER, 'ord-missing')).rejects.toThrow('Order not found');
+    expect(missing.prisma.ledgerEntry.findMany).not.toHaveBeenCalled();
+    expect(missing.prisma.auditLog.findMany).not.toHaveBeenCalled();
+
+    const foreign = arrangeDetail(detailOrder({ dealerId: 'd-other' }));
+    await expect(foreign.service.orderDetail(SELLER, 'ord-1')).rejects.toThrow(NotFoundException);
+    await expect(foreign.service.orderDetail(SELLER, 'ord-1')).rejects.toThrow('Order not found');
+    expect(foreign.prisma.ledgerEntry.findMany).not.toHaveBeenCalled();
+    expect(foreign.prisma.auditLog.findMany).not.toHaveBeenCalled();
+  });
+
+  it('lets ADMIN inspect only when dealerId is named and pins DEALER_MANAGER to their own dealer', async () => {
+    const adminMissingScope = arrangeDetail();
+    await expect(adminMissingScope.service.orderDetail(ADMIN, 'ord-1')).rejects.toThrow(BadRequestException);
+    expect(adminMissingScope.prisma.order.findUnique).not.toHaveBeenCalled();
+
+    const admin = arrangeDetail(detailOrder({ dealerId: 'd-pick' }));
+    await expect(admin.service.orderDetail(ADMIN, 'ord-1', 'd-pick')).resolves.toEqual(expect.objectContaining({ id: 'ord-1' }));
+    expect(admin.prisma.user.findUnique).not.toHaveBeenCalled();
+
+    const manager = arrangeDetail(detailOrder({ dealerId: 'd-own' }), { dealerId: 'd-own' });
+    await expect(manager.service.orderDetail(MANAGER, 'ord-1', 'd-foreign')).rejects.toThrow(ForbiddenException);
+    expect(manager.prisma.order.findUnique).not.toHaveBeenCalled();
+    await expect(manager.service.orderDetail(MANAGER, 'ord-1')).resolves.toEqual(expect.objectContaining({ id: 'ord-1' }));
+  });
+
+  it('rejects customers and forwards the id plus dealer scope through the controller', async () => {
+    const { service, prisma } = arrangeDetail();
+    await expect(service.orderDetail(CUSTOMER, 'ord-1')).rejects.toThrow(ForbiddenException);
+    expect(prisma.order.findUnique).not.toHaveBeenCalled();
+
+    const spy = jest.fn().mockResolvedValue({ id: 'ord-1' });
+    const controller = new SellingController({ orderDetail: spy } as unknown as SellingService);
+    await controller.orderDetail(ADMIN, 'ord/1', { dealerId: 'd-pick' });
+    expect(spy).toHaveBeenCalledWith(ADMIN, 'ord/1', 'd-pick');
+  });
+
+  it('computes refund and timeline totals from real rows only', () => {
+    const result = buildOrderDetail(
+      detailOrder({
+        amountVnd: 1_000_000n,
+        discountVnd: 100_000n,
+        tradeInCreditVnd: null,
+        tradeInRequestId: null,
+        depositVnd: 90_000n,
+        commissionVnd: 0n,
+        payments: [
+          { id: 'pay-1', provider: 'mock', amountVnd: 90_000n, status: 'REFUND_PENDING', createdAt: new Date('2026-01-02T03:05:00.000Z'), events: [] },
+        ],
+        refunds: [
+          { id: 'refund-1', amountVnd: 90_000n, reason: 'Hủy đơn', status: 'REQUESTED', createdAt: new Date('2026-01-02T04:00:00.000Z') },
+        ],
+        auditLogs: [{ id: 'aud-x', action: 'ORDER_CANCELLED', resource: 'Order', resourceId: 'ord-1', createdAt: new Date('2026-01-02T03:07:00.000Z') }],
+      }),
+      { includeInternal: true },
+    );
+
+    expect(result.totals).toEqual(expect.objectContaining({
+      quoteTotalVnd: '1100000',
+      payableVnd: '900000',
+      paidVnd: '90000',
+      refundPendingVnd: '90000',
+      refundedVnd: '0',
+      outstandingDepositVnd: '0',
+    }));
+    expect(result.timeline.map((entry) => entry.kind)).toEqual([
+      'ORDER_CREATED',
+      'RESERVATION_CREATED',
+      'PAYMENT_CREATED',
+      'AUDIT',
+      'REFUND_CREATED',
+    ]);
+  });
+
+  it('omits internal ledger, audit and commission data for the customer mapper', () => {
+    const result = buildOrderDetail(detailOrder({ ledgerEntries: [{ id: 'led-1' }], auditLogs: [{ id: 'aud-1' }] }), {
+      includeInternal: false,
+    });
+    expect(result).not.toHaveProperty('ledgerEntries');
+    expect(result).not.toHaveProperty('auditLogs');
+    expect(result).not.toHaveProperty('commissionVnd');
+    expect(result).not.toHaveProperty('commissionRateBps');
+    expect(result.totals).not.toHaveProperty('commissionVnd');
+    expect(JSON.stringify(result)).not.toContain('led-1');
+    expect(JSON.stringify(result)).not.toContain('aud-1');
+    expect(JSON.stringify(result)).not.toContain('passwordHash');
   });
 });

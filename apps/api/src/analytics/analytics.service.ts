@@ -196,7 +196,28 @@ function dayKey(date: Date): string {
 
 type DayCountRow = { day: string; count: number };
 type DaySumRow = { day: string; totalVnd: bigint };
+type DayOrderRow = { day: string; count: number; revenueVnd?: bigint | null; discountsVnd?: bigint | null };
+type DayRefundRow = { day: string; count: number; totalVnd: bigint };
+type PreviousTotalsRow = { orderCount: number; revenueVnd: bigint; depositsVnd: bigint; newCustomers: number };
 type VehicleGroupRow = { modelName: string; modelSlug: string | null; orders: number; revenueVnd: bigint };
+
+/**
+ * Percentage change of `current` against `previous`, rounded to two decimals.
+ * A zero previous value has no defensible percentage, so the delta is null
+ * instead of a fabricated 0%/100%/Infinity.
+ */
+function percentDelta(current: bigint, previous: bigint): number | null {
+  if (previous === 0n) return null;
+  const diff = current - previous;
+  const absolute = diff < 0n ? -diff : diff;
+  const scaled = (absolute * 10_000n) / previous;
+  const remainder = (absolute * 10_000n) % previous;
+  const rounded = remainder * 2n >= previous ? scaled + 1n : scaled;
+  const value = Number(rounded) / 100;
+  if (!Number.isFinite(value)) return null;
+  const signed = diff < 0n ? -value : value;
+  return signed === 0 ? 0 : signed;
+}
 
 @Injectable()
 export class AnalyticsService implements OnModuleInit, OnModuleDestroy {
@@ -667,9 +688,11 @@ export class AnalyticsService implements OnModuleInit, OnModuleDestroy {
 
   /**
    * Zero-filled per-day series for the last `days` UTC days (1..90, the
-   * controller clamps): orders, succeeded deposits, booked test drives,
-   * newsletter subscribes and marketing events by type — plus the windowed
-   * segmentation: top vehicles, dealer leaderboard and the test-drive funnel.
+   * controller clamps): orders, non-cancelled order revenue/discounts,
+   * succeeded deposits, refunds, new customers, booked test drives, newsletter
+   * subscribes and marketing events by type — plus an equal-length preceding
+   * window with deltas, the windowed segmentation (top vehicles, dealer
+   * leaderboard) and the test-drive funnel.
    * Every figure is aggregated server-side (date_trunc GROUP BY in Postgres,
    * which matches the dayKey() UTC keys exactly), so the series is exact no
    * matter how many rows the window contains. The one exception is the
@@ -685,23 +708,37 @@ export class AnalyticsService implements OnModuleInit, OnModuleDestroy {
     const to = new Date();
     const from = new Date(Date.UTC(to.getUTCFullYear(), to.getUTCMonth(), to.getUTCDate()) - (days - 1) * MS_PER_DAY);
     const window = { createdAt: { gte: from, lte: to } };
+    // Equal-length preceding window. Current buckets start at UTC midnight of
+    // `from` and run through `to`; the comparison window is the previous
+    // `days * 24h` ending exactly at `from` (exclusive), so no order can land
+    // in both windows and the span is the same length in milliseconds.
+    const previousTo = from;
+    const previousFrom = new Date(from.getTime() - days * MS_PER_DAY);
 
     const [
       orderDayRows,
       paymentDayRows,
       testDriveDayRows,
       subscriberDayRows,
+      refundDayRows,
+      newCustomerDayRows,
       vehicleRows,
       testDriveStatusGroups,
       dealerGroups,
       marketingEvents,
       marketingEventCount,
+      previousTotalRows,
     ] = await Promise.all([
       // Per-day buckets cannot be expressed in the Prisma query API. date_trunc
       // buckets in Postgres over the stored UTC timestamps (timestamp(3), no
       // timezone conversion), which matches the old createdAt day keys exactly.
-      this.prisma.$queryRaw<DayCountRow[]>`
-        SELECT to_char(date_trunc('day', "createdAt"), 'YYYY-MM-DD') AS day, COUNT(*)::int AS count
+      // Revenue/discounts exclude CANCELLED orders (the same rule as
+      // topVehicles/dealerLeaderboard); orders still counts every order.
+      this.prisma.$queryRaw<DayOrderRow[]>`
+        SELECT to_char(date_trunc('day', "createdAt"), 'YYYY-MM-DD') AS day,
+               COUNT(*)::int AS count,
+               COALESCE(SUM(CASE WHEN "status" <> 'CANCELLED' THEN "amountVnd" ELSE 0 END), 0)::bigint AS "revenueVnd",
+               COALESCE(SUM(CASE WHEN "status" <> 'CANCELLED' THEN "discountVnd" ELSE 0 END), 0)::bigint AS "discountsVnd"
         FROM "Order"
         WHERE "createdAt" >= ${from} AND "createdAt" <= ${to}
         GROUP BY 1
@@ -723,6 +760,23 @@ export class AnalyticsService implements OnModuleInit, OnModuleDestroy {
         SELECT to_char(date_trunc('day', "createdAt"), 'YYYY-MM-DD') AS day, COUNT(*)::int AS count
         FROM "NewsletterSubscriber"
         WHERE "status" = 'SUBSCRIBED' AND "createdAt" >= ${from} AND "createdAt" <= ${to}
+        GROUP BY 1
+      `,
+      // Refund activity by creation day (all statuses; status transitions are
+      // not timestamped in the schema, so createdAt is the only honest day).
+      this.prisma.$queryRaw<DayRefundRow[]>`
+        SELECT to_char(date_trunc('day', "createdAt"), 'YYYY-MM-DD') AS day,
+               COUNT(*)::int AS count,
+               COALESCE(SUM("amountVnd"), 0)::bigint AS "totalVnd"
+        FROM "Refund"
+        WHERE "createdAt" >= ${from} AND "createdAt" <= ${to}
+        GROUP BY 1
+      `,
+      // New customer accounts only (role = CUSTOMER), not staff/dealer/admin rows.
+      this.prisma.$queryRaw<DayCountRow[]>`
+        SELECT to_char(date_trunc('day', "createdAt"), 'YYYY-MM-DD') AS day, COUNT(*)::int AS count
+        FROM "User"
+        WHERE "role" = 'CUSTOMER' AND "createdAt" >= ${from} AND "createdAt" <= ${to}
         GROUP BY 1
       `,
       // The topVehicles grouping key lives inside the quote snapshot JSON, so
@@ -781,6 +835,23 @@ export class AnalyticsService implements OnModuleInit, OnModuleDestroy {
         take: ROW_LIMIT,
       }),
       this.prisma.marketingEvent.count({ where: window }),
+      // One bounded, indexed aggregate for the equal-length previous window;
+      // the current-window totals are summed from the zero-filled day buckets
+      // below so the comparison uses exactly the same definitions.
+      this.prisma.$queryRaw<PreviousTotalsRow[]>`
+        SELECT
+          (SELECT COUNT(*) FROM "Order"
+            WHERE "createdAt" >= ${previousFrom} AND "createdAt" < ${previousTo})::int AS "orderCount",
+          (SELECT COALESCE(SUM("amountVnd"), 0) FROM "Order"
+            WHERE "createdAt" >= ${previousFrom} AND "createdAt" < ${previousTo}
+              AND "status" <> 'CANCELLED')::bigint AS "revenueVnd",
+          (SELECT COALESCE(SUM("amountVnd"), 0) FROM "Payment"
+            WHERE "status" = 'SUCCEEDED'
+              AND "createdAt" >= ${previousFrom} AND "createdAt" < ${previousTo})::bigint AS "depositsVnd",
+          (SELECT COUNT(*) FROM "User"
+            WHERE "role" = 'CUSTOMER'
+              AND "createdAt" >= ${previousFrom} AND "createdAt" < ${previousTo})::int AS "newCustomers"
+      `,
     ]);
 
     const buckets = new Map<
@@ -788,7 +859,12 @@ export class AnalyticsService implements OnModuleInit, OnModuleDestroy {
       {
         date: string;
         orders: number;
+        revenueVnd: bigint;
+        discountsVnd: bigint;
         depositsVnd: bigint;
+        refundsVnd: bigint;
+        refundsCount: number;
+        newCustomers: number;
         testDrives: number;
         newsletterSubscribes: number;
         marketingEvents: Record<string, number>;
@@ -799,7 +875,12 @@ export class AnalyticsService implements OnModuleInit, OnModuleDestroy {
       buckets.set(key, {
         date: key,
         orders: 0,
+        revenueVnd: 0n,
+        discountsVnd: 0n,
         depositsVnd: 0n,
+        refundsVnd: 0n,
+        refundsCount: 0,
+        newCustomers: 0,
         testDrives: 0,
         newsletterSubscribes: 0,
         marketingEvents: Object.fromEntries(MARKETING_EVENT_TYPES.map((type) => [type, 0])),
@@ -808,7 +889,10 @@ export class AnalyticsService implements OnModuleInit, OnModuleDestroy {
 
     for (const row of orderDayRows) {
       const bucket = buckets.get(row.day);
-      if (bucket) bucket.orders += row.count;
+      if (!bucket) continue;
+      bucket.orders += row.count;
+      bucket.revenueVnd += row.revenueVnd ?? 0n;
+      bucket.discountsVnd += row.discountsVnd ?? 0n;
     }
     for (const row of paymentDayRows) {
       const bucket = buckets.get(row.day);
@@ -822,6 +906,16 @@ export class AnalyticsService implements OnModuleInit, OnModuleDestroy {
       const bucket = buckets.get(row.day);
       if (bucket) bucket.newsletterSubscribes += row.count;
     }
+    for (const row of refundDayRows) {
+      const bucket = buckets.get(row.day);
+      if (!bucket) continue;
+      bucket.refundsCount += row.count;
+      bucket.refundsVnd += row.totalVnd ?? 0n;
+    }
+    for (const row of newCustomerDayRows) {
+      const bucket = buckets.get(row.day);
+      if (bucket) bucket.newCustomers += row.count;
+    }
     for (const event of marketingEvents) {
       const bucket = buckets.get(dayKey(event.createdAt));
       if (!bucket) continue;
@@ -829,6 +923,24 @@ export class AnalyticsService implements OnModuleInit, OnModuleDestroy {
       const count = event.type === 'SPEND' || event.type === 'CONVERTED' ? 1 : eventBatchCount(event.metadata);
       bucket.marketingEvents[event.type] = (bucket.marketingEvents[event.type] ?? 0) + count;
     }
+
+    let currentOrderCount = 0;
+    let currentRevenueVnd = 0n;
+    let currentDepositsVnd = 0n;
+    let currentNewCustomers = 0;
+    for (const bucket of buckets.values()) {
+      currentOrderCount += bucket.orders;
+      currentRevenueVnd += bucket.revenueVnd;
+      currentDepositsVnd += bucket.depositsVnd;
+      currentNewCustomers += bucket.newCustomers;
+    }
+    const previousRow = previousTotalRows[0];
+    const previousPeriodTotals = {
+      orderCount: Number(previousRow?.orderCount ?? 0) || 0,
+      revenueVnd: previousRow?.revenueVnd ?? 0n,
+      depositsVnd: previousRow?.depositsVnd ?? 0n,
+      newCustomers: Number(previousRow?.newCustomers ?? 0) || 0,
+    };
 
     // Segmentation over the same window, aggregated server-side. Cancelled
     // orders never count as revenue (folded into both queries).
@@ -893,7 +1005,40 @@ export class AnalyticsService implements OnModuleInit, OnModuleDestroy {
       days,
       from: from.toISOString(),
       to: to.toISOString(),
-      series: [...buckets.values()].map((bucket) => ({ ...bucket, depositsVnd: bucket.depositsVnd.toString() })),
+      series: [...buckets.values()].map((bucket) => ({
+        ...bucket,
+        revenueVnd: bucket.revenueVnd.toString(),
+        discountsVnd: bucket.discountsVnd.toString(),
+        depositsVnd: bucket.depositsVnd.toString(),
+        refundsVnd: bucket.refundsVnd.toString(),
+      })),
+      previousPeriod: {
+        from: previousFrom.toISOString(),
+        to: previousTo.toISOString(),
+        orderCount: previousPeriodTotals.orderCount,
+        revenueVnd: previousPeriodTotals.revenueVnd.toString(),
+        depositsVnd: previousPeriodTotals.depositsVnd.toString(),
+        newCustomers: previousPeriodTotals.newCustomers,
+      },
+      deltaPct: {
+        orderCount: percentDelta(BigInt(currentOrderCount), BigInt(previousPeriodTotals.orderCount)),
+        revenueVnd: percentDelta(currentRevenueVnd, previousPeriodTotals.revenueVnd),
+        depositsVnd: percentDelta(currentDepositsVnd, previousPeriodTotals.depositsVnd),
+        newCustomers: percentDelta(BigInt(currentNewCustomers), BigInt(previousPeriodTotals.newCustomers)),
+      },
+      definitions: {
+        dayBoundary: 'UTC calendar day (YYYY-MM-DD), date_trunc on stored UTC timestamps',
+        orders: 'all orders created in the day, including cancelled',
+        revenueVnd: 'sum of Order.amountVnd for non-cancelled orders created in the day (booked GMV, not cash); discountsVnd is reported separately and not subtracted here',
+        discountsVnd: 'sum of Order.discountVnd for non-cancelled orders created in the day (coupon discount deducted at checkout)',
+        depositsVnd: 'sum of SUCCEEDED Payment.amountVnd created in the day (cash collected)',
+        refundsVnd: 'sum of Refund.amountVnd for refunds created in the day, any status',
+        refundsCount: 'count of Refund rows created in the day, any status',
+        newCustomers: "count of User rows with role 'CUSTOMER' created in the day",
+        previousPeriod:
+          'equal-length window immediately before the current window: [from - days*24h, from), same metric definitions',
+        deltaPct: 'percent change vs previousPeriod, rounded to 2 decimals; null when the previous value is 0',
+      },
       topVehicles,
       dealerLeaderboard,
       testDriveFunnel,

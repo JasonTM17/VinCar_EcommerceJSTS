@@ -131,6 +131,10 @@ Node 24, pnpm 11, TypeScript 5.9. API: NestJS 11 + Prisma 6 + PostgreSQL 16
   stable first 8 published reviews with body >=60 chars without overwriting any
   existing adminReply; it reads only `DATABASE_URL`/`DATABASE_URL_UNPOOLED` and
   is idempotent.
+  `scripts/seed-production-order-details.mjs` (`pnpm seed:order-details [--dry-run|--verify]`) enriches order detail
+  demo data through the real HTTP API only for synthetic `seed.detail.*` accounts and
+  `seeddetail-*` idempotency keys (15 lifecycle-spread orders with coupon/campaign/referral/trade-in/refund/VIN detail;
+  reruns skip existing keys; non-local writes require `ALLOW_NON_LOCAL_SEED=1` and the script never prints secrets).
   Configuration: merges `SEED_*` keys across existing files in precedence order
   `.env.seed`, `.env`, `apps/api/.env` (or `SEED_ENV_FILE` / `--env-file=`;
   earlier files win over later ones, and a value exported in the shell wins over

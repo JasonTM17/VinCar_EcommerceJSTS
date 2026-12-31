@@ -1,4 +1,4 @@
-import { Body, Headers, Controller, Get, Post, UseGuards } from '@nestjs/common';
+import { Body, Headers, Controller, Get, Param, Post, UseGuards } from '@nestjs/common';
 import { IsOptional, IsString, Matches, MaxLength, ValidateIf } from 'class-validator';
 import { AuthGuard } from '../auth/auth.guard';
 import { CurrentUser } from '../auth/current-user.decorator';
@@ -28,4 +28,5 @@ export class OrdersController {
   constructor(private readonly orders: OrdersService) {}
   @Post() create(@CurrentUser() user: any, @Body() dto: OrderDto, @Headers('x-growth-session') session?: string) { return this.orders.create(user.sub, dto, session); }
   @Get() list(@CurrentUser() user: any) { return this.orders.list(user.sub); }
+  @Get(':id') detail(@CurrentUser() user: any, @Param('id') id: string) { return this.orders.detail(user.sub, id); }
 }

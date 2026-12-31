@@ -12,6 +12,7 @@ import { normalizeReferralCode, ReferralService } from '../referral/referral.ser
 import { resolveDealerId } from '../common/dealer-scope';
 import { consumeTradeInCreditForOrder, releaseTradeInCreditForOrder, validateTradeInCreditForOrder } from '../trade-in/trade-in-credit';
 import { TRADE_IN_CREDIT_APPLICATION_MODE, TRADE_IN_CREDIT_EXCESS_POLICY } from '../trade-in/trade-in.constants';
+import { ORDER_DETAIL_INCLUDE, buildOrderDetail } from '../selling/order-detail';
 
 const ADMIN_ROLES = ['ADMIN', 'DEALER_MANAGER'];
 
@@ -251,6 +252,21 @@ export class OrdersService {
       orderBy: { createdAt: 'desc' },
       take: 100,
     });
+  }
+
+  /**
+   * Owner-scoped customer order detail. The query itself filters by both order
+   * id and the authenticated user id, so a foreign or missing order returns the
+   * same 404 with no ownership oracle. Internal ledger/audit/commission data is
+   * excluded by the shared safe mapper.
+   */
+  async detail(userId: string, id: string) {
+    const order = await this.prisma.order.findFirst({
+      where: { id, userId },
+      include: ORDER_DETAIL_INCLUDE,
+    });
+    if (!order) throw new NotFoundException('Order not found');
+    return buildOrderDetail(order, { includeInternal: false });
   }
 
   /**

@@ -24,10 +24,13 @@ import type { TableProps } from "antd";
 import { BarChart3, Download, Store, TrendingUp, TriangleAlert } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { apiErrorMessageVi } from "@/lib/api-error-vi";
+import { selectedOrderIdFromSearch, withSelectedOrderParam } from "@/lib/admin-orders-ui";
 import { orderDeliveryApiPath } from "@/lib/order-delivery";
 import { STORAGE_KEYS } from "@/lib/storage-keys";
 import { statusLabelVi } from "@/components/admin/antd/StatusTag";
 import { TableEmpty } from "@/components/admin/antd/TableEmpty";
+import { OrderDetailDrawer } from "@/components/admin/OrderDetailDrawer";
+import { AdminAiInsightPanel } from "@/components/admin/AdminAiInsightPanel";
 import { CockpitKpiCard } from "@/components/admin/cockpit/CockpitKpiCard";
 import { CockpitRatioChip } from "@/components/admin/cockpit/CockpitRatioChip";
 import { DarkTrendChart } from "@/components/admin/cockpit/DarkTrendChart";
@@ -263,6 +266,49 @@ export default function Admin() {
   const [allocUnitId, setAllocUnitId] = useState("");
   const [allocBusy, setAllocBusy] = useState(false);
   const [deliveringOrderId, setDeliveringOrderId] = useState<string | null>(null);
+  const [detailOrderId, setDetailOrderId] = useState<string | null>(null);
+  const initialOrderParamSyncedRef = useRef(false);
+
+  const applyDetailUrl = useCallback((nextId: string | null) => {
+    if (typeof window === "undefined") return;
+    const currentSearch = window.location.search;
+    const nextSearch = withSelectedOrderParam(currentSearch, nextId);
+    if (nextSearch === currentSearch) return;
+    window.history.replaceState(
+      null,
+      "",
+      `${window.location.pathname}${nextSearch}${window.location.hash}`,
+    );
+  }, []);
+
+  const openOrderDetail = useCallback(
+    (orderId: string) => {
+      setDetailOrderId(orderId);
+      applyDetailUrl(orderId);
+    },
+    [applyDetailUrl],
+  );
+
+  const closeOrderDetail = useCallback(() => {
+    setDetailOrderId(null);
+    applyDetailUrl(null);
+  }, [applyDetailUrl]);
+
+  // Deep-link `?order=<id>` on first load and on browser back/forward, without
+  // a full navigation and without a state->URL effect that could loop.
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const syncFromLocation = () => {
+      const nextId = selectedOrderIdFromSearch(window.location.search);
+      setDetailOrderId((previous) => (previous === nextId ? previous : nextId));
+    };
+    if (!initialOrderParamSyncedRef.current) {
+      initialOrderParamSyncedRef.current = true;
+      syncFromLocation();
+    }
+    window.addEventListener("popstate", syncFromLocation);
+    return () => window.removeEventListener("popstate", syncFromLocation);
+  }, []);
 
   const load = useCallback(async () => {
     const seq = loadSeqRef.current + 1;
@@ -667,7 +713,19 @@ export default function Admin() {
     {
       title: "Đơn hàng",
       dataIndex: "id",
-      render: (value: string) => <span className="text-xs font-semibold tracking-[0.04em] text-[#a2c9ff]">{value.slice(-8)}</span>,
+      render: (value: string, order) => (
+        <button
+          type="button"
+          onClick={(event) => {
+            event.stopPropagation();
+            openOrderDetail(order.id);
+          }}
+          aria-label={`Xem chi tiết đơn ${order.id}`}
+          className="inline-flex min-h-11 items-center rounded px-1.5 text-xs font-semibold tracking-[0.04em] text-[#a2c9ff] hover:text-[#d4e4fa] hover:underline focus-visible:ring-2 focus-visible:ring-[#3b9dff]"
+        >
+          {value.slice(-8)}
+        </button>
+      ),
     },
     {
       title: "Khách hàng",
@@ -753,16 +811,25 @@ export default function Admin() {
       ? [
           {
             title: "Thao tác",
-            render: (_: unknown, order: Order) => {
-              if (order.status === "DEPOSIT_PAID" && role === "ADMIN") {
-                return (
+            render: (_: unknown, order: Order) => (
+              <div
+                className="inline-flex flex-wrap items-center gap-2"
+                onClick={(event) => event.stopPropagation()}
+              >
+                <Button
+                  size="small"
+                  aria-label={`Xem chi tiết đơn ${order.id}`}
+                  className="min-h-11 focus-visible:ring-2 focus-visible:ring-[#3b9dff]"
+                  onClick={() => openOrderDetail(order.id)}
+                >
+                  Xem chi tiết
+                </Button>
+                {order.status === "DEPOSIT_PAID" && role === "ADMIN" ? (
                   <Button size="small" type="primary" onClick={() => openAllocateModal(order)}>
                     Phân bổ xe
                   </Button>
-                );
-              }
-              if (order.status === "ALLOCATED") {
-                return (
+                ) : null}
+                {order.status === "ALLOCATED" ? (
                   <Popconfirm
                     title="Xác nhận đã bàn giao xe cho khách?"
                     okText="Xác nhận giao xe"
@@ -773,14 +840,9 @@ export default function Admin() {
                       Xác nhận giao xe
                     </Button>
                   </Popconfirm>
-                );
-              }
-              return (
-                <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                  —
-                </Typography.Text>
-              );
-            },
+                ) : null}
+              </div>
+            ),
           },
         ]
       : []),
@@ -985,6 +1047,8 @@ export default function Admin() {
               <CockpitKpiCard title="Lịch hẹn lái thử" value={analytics.testDrives.total} meta="Toàn sàn" sparkline="testDrive" />
             </section>
           ) : null}
+
+          <AdminAiInsightPanel role={role} />
 
           <section className="grid grid-cols-1 gap-5 xl:grid-cols-12">
             <div className="xl:col-span-8">
@@ -1409,6 +1473,20 @@ export default function Admin() {
             loading={!loaded}
             pagination={{ pageSize: 10, hideOnSinglePage: true }}
             scroll={{ x: 960 }}
+            onRow={(order) => ({
+              onClick: (event) => {
+                const target = event.target as HTMLElement | null;
+                if (
+                  target?.closest(
+                    "button, a, input, select, textarea, [role='button'], .ant-popover, .ant-dropdown",
+                  )
+                ) {
+                  return;
+                }
+                openOrderDetail(order.id);
+              },
+              style: { cursor: "pointer" },
+            })}
             locale={{
               emptyText: (
                 <TableEmpty
@@ -1478,6 +1556,12 @@ export default function Admin() {
           </div>
         ) : null}
       </Modal>
+
+      <OrderDetailDrawer
+        open={Boolean(detailOrderId) && (role === "ADMIN" || role === "DEALER_MANAGER")}
+        orderId={detailOrderId}
+        onClose={closeOrderDetail}
+      />
     </div>
   );
 }

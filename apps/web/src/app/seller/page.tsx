@@ -1,10 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import type { ReactNode } from "react";
 import {
   Alert,
-  Avatar,
   Button,
   Card,
   Col,
@@ -13,7 +11,6 @@ import {
   Segmented,
   Skeleton,
   Space,
-  Statistic,
   Table,
   Tag,
   Typography,
@@ -35,7 +32,16 @@ import { RoleConsultGate } from "@/components/consult/RoleConsultGate";
 import { SellerGuard } from "@/app/seller/SellerGuard";
 import { TableEmpty } from "@/components/admin/antd/TableEmpty";
 import { DeltaPctChip } from "@/components/finance/StatDeltaCard";
-import { TrendChart } from "@/components/finance/TrendChart";
+import { CHART_PALETTE, compactVnd } from "@/lib/charts";
+import { resolveModelMix, toVndNumber } from "@/lib/seller-stats";
+import type { SellerStats } from "@/lib/seller-stats";
+import {
+  DonutChart,
+  HorizontalBarList,
+  KpiCard,
+  LineAreaChart,
+} from "@/components/charts";
+import type { HorizontalBarRow, KpiCardProps, LineChartSeries } from "@/components/charts";
 import {
   DealerScopeGate,
   isSellerScopeBlocked,
@@ -56,40 +62,6 @@ import {
   useSellerDealerScope,
   vnd,
 } from "@/app/seller/_shared";
-
-/** GET /selling/stats?months=N — money as strings, pct as numbers-or-null. */
-type SellerStats = {
-  dealerId: string;
-  months: number;
-  totals: {
-    orders: number;
-    gmvVnd: string;
-    netRevenueVnd: string;
-    commissionVnd: string;
-    discountAbsorbedVnd: string;
-    avgOrderValueVnd: string;
-    payoutPaidVnd: string;
-    balanceVnd: string;
-  };
-  growth: { netRevenueMoMPct: number | null };
-  series: Array<{
-    month: string;
-    orders: number;
-    gmvVnd: string;
-    netRevenueVnd: string;
-    commissionVnd: string;
-    discountVnd: string;
-    payoutsVnd: string;
-  }>;
-  topModels: Array<{
-    modelId: string;
-    modelName: string;
-    orders: number;
-    gmvVnd: string;
-  }>;
-};
-
-type KpiCard = { label: string; value: string; sub?: string; icon: ReactNode };
 
 const RECENT_ORDER_COLUMNS: TableColumnsType<SellerOverviewOrder> = [
   {
@@ -234,13 +206,50 @@ function SellerOverviewContent() {
     ? new Intl.NumberFormat("vi-VN", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format((commNum / gmvNum) * 100)
     : "0,00";
 
-  const kpiCards: KpiCard[] = overview
+  const statsSeriesSafe = Array.isArray(stats?.series) ? stats.series : [];
+  const kpiCards: KpiCardProps[] = overview
     ? [
-        { label: "Tổng giá trị giao dịch", value: vnd(overview.money.gmvVnd), sub: `${count(overview.orders.total)} đơn tổng`, icon: <RiseOutlined /> },
-        { label: "Doanh thu thuần", value: vnd(overview.money.netRevenueVnd), sub: "Sau chiết khấu & mã giảm giá", icon: <WalletOutlined /> },
-        { label: "Hoa hồng nền tảng", value: vnd(overview.money.commissionVnd), sub: `Tỷ lệ hoa hồng ~ ${effectiveTakeRate}%`, icon: <PercentageOutlined /> },
-        { label: "Số dư khả dụng", value: vnd(overview.money.balanceVnd), sub: "Số dư đối soát trên sổ cái", icon: <AccountBookOutlined /> },
-        { label: "Chi trả đang chờ", value: vnd(overview.money.pendingPayoutsVnd), sub: `${count(overview.testDrives.upcoming)} lái thử sắp tới`, icon: <HourglassOutlined /> },
+        {
+          label: "Tổng giá trị giao dịch",
+          value: vnd(overview.money.gmvVnd),
+          definition: `${count(overview.orders.total)} đơn tổng`,
+          icon: <RiseOutlined />,
+          sparkline: statsSeriesSafe.map((row) => toVndNumber(row.gmvVnd)),
+          sparklineColor: CHART_PALETTE.blue,
+        },
+        {
+          label: "Doanh thu thuần",
+          value: vnd(overview.money.netRevenueVnd),
+          definition: "Sau chiết khấu & mã giảm giá",
+          icon: <WalletOutlined />,
+          tone: "primary" as const,
+          deltaPct: stats?.growth?.netRevenueMoMPct ?? null,
+          deltaLabel: "so với tháng trước (MTD)",
+          sparkline: statsSeriesSafe.map((row) => toVndNumber(row.netRevenueVnd)),
+          sparklineColor: CHART_PALETTE.cyan,
+        },
+        {
+          label: "Hoa hồng nền tảng",
+          value: vnd(overview.money.commissionVnd),
+          definition: `Tỷ lệ hoa hồng ~ ${effectiveTakeRate}%`,
+          icon: <PercentageOutlined />,
+          tone: "warning" as const,
+          sparkline: statsSeriesSafe.map((row) => toVndNumber(row.commissionVnd)),
+          sparklineColor: CHART_PALETTE.amber,
+        },
+        {
+          label: "Số dư khả dụng",
+          value: vnd(overview.money.balanceVnd),
+          definition: "Số dư đối soát trên sổ cái",
+          icon: <AccountBookOutlined />,
+          tone: "success" as const,
+        },
+        {
+          label: "Chi trả đang chờ",
+          value: vnd(overview.money.pendingPayoutsVnd),
+          definition: `${count(overview.testDrives.upcoming)} lái thử sắp tới`,
+          icon: <HourglassOutlined />,
+        },
       ]
     : [];
 
@@ -265,19 +274,56 @@ function SellerOverviewContent() {
     : [];
   const inventoryTotal = inventoryEntries.reduce((sum, item) => sum + item.countVal, 0);
 
+  const inventorySlices = inventoryEntries
+    .filter((item) => item.countVal > 0)
+    .map((item) => ({ label: item.label, value: item.countVal, color: item.color }));
+
   const statsTotals = stats?.totals;
   const statsSeries = Array.isArray(stats?.series) ? stats.series : [];
-  const trendData = statsSeries.map((row) => ({
-    bucket: row.month,
-    values: [
-      { label: "Giá trị giao dịch", value: Number(row.gmvVnd ?? 0), color: "#003F87" },
-      { label: "Doanh thu thuần", value: Number(row.netRevenueVnd ?? 0), color: "#00B4D8" },
-      { label: "Hoa hồng", value: Number(row.commissionVnd ?? 0), color: "#F59E0B" },
-    ],
-  }));
+  const trendData: LineChartSeries[] = [
+    {
+      label: "Giá trị giao dịch",
+      color: CHART_PALETTE.blue,
+      values: statsSeries.map((row) => toVndNumber(row.gmvVnd)),
+    },
+    {
+      label: "Doanh thu thuần",
+      color: CHART_PALETTE.cyan,
+      values: statsSeries.map((row) => toVndNumber(row.netRevenueVnd)),
+    },
+    {
+      label: "Hoa hồng",
+      color: CHART_PALETTE.amber,
+      values: statsSeries.map((row) => toVndNumber(row.commissionVnd)),
+    },
+  ];
+  const trendLabels = statsSeries.map((row) => monthLabel(row.month));
 
-  const topModels = Array.isArray(stats?.topModels) ? stats.topModels.slice(0, 5) : [];
-  const totalTopGmv = topModels.reduce((sum, m) => sum + Number(m.gmvVnd ?? 0), 0);
+  const modelMix = stats ? resolveModelMix(stats) : null;
+  const topModelRows: HorizontalBarRow[] = modelMix
+    ? [
+        ...modelMix.models.slice(0, 5).map((model) => ({
+          label: model.modelName ?? "—",
+          value: toVndNumber(model.gmvVnd ?? "0"),
+          display: compactVnd(toVndNumber(model.gmvVnd ?? "0")),
+          color: CHART_PALETTE.blue,
+          sharePct: model.sharePct ?? null,
+          hint: `${count(Number(model.orders ?? 0))} đơn · ${vnd(model.gmvVnd ?? "0")} · AOV ${vnd(model.avgOrderValueVnd ?? "0")}`,
+        })),
+        ...(modelMix.models.length > 0 && (modelMix.restOrders > 0 || toVndNumber(modelMix.restGmvVnd) > 0)
+          ? [
+              {
+                label: "Mẫu khác",
+                value: toVndNumber(modelMix.restGmvVnd),
+                display: compactVnd(toVndNumber(modelMix.restGmvVnd)),
+                color: CHART_PALETTE.slate,
+                sharePct: modelMix.restSharePct,
+                hint: `${count(modelMix.restOrders)} đơn ngoài top ${Math.min(5, modelMix.models.length)}`,
+              },
+            ]
+          : []),
+      ]
+    : [];
   const statsTiles: Array<[string, string]> = statsTotals
     ? [
         [`Giá trị giao dịch (${months}T)`, vnd(statsTotals.gmvVnd ?? "0")],
@@ -409,23 +455,23 @@ function SellerOverviewContent() {
 
       {overview && (
         <>
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-5">
+          <section aria-label="Chỉ số chính" className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-5">
             {kpiCards.map((card) => (
-              <Card key={card.label} size="small" styles={{ body: { padding: 16 } }}>
-                <Statistic
-                  title={card.label}
-                  value={card.value}
-                  prefix={card.icon}
-                  styles={{ content: { fontSize: 17, fontWeight: 700 } }}
-                />
-                {card.sub && (
-                  <Typography.Text type="secondary" style={{ fontSize: 11, display: "block", marginTop: 4 }}>
-                    {card.sub}
-                  </Typography.Text>
-                )}
-              </Card>
+              <KpiCard
+                key={card.label}
+                label={card.label}
+                value={card.value}
+                definition={card.definition}
+                icon={card.icon}
+                tone={card.tone}
+                deltaPct={card.deltaPct}
+                deltaLabel={card.deltaLabel}
+                sparkline={card.sparkline}
+                sparklineColor={card.sparklineColor}
+                sparklineFormatter={compactVnd}
+              />
             ))}
-          </div>
+          </section>
 
           {/* Sales Conversion Funnel & Inventory Health */}
           <Row gutter={[16, 16]}>
@@ -482,6 +528,18 @@ function SellerOverviewContent() {
                   Lịch lái thử: <strong>{count(overview.testDrives.upcoming)}</strong> sắp tới /{" "}
                   <strong>{count(overview.testDrives.total)}</strong> tổng
                 </Typography.Paragraph>
+                <div className="mb-4">
+                  <DonutChart
+                    slices={inventorySlices}
+                    size={150}
+                    thickness={24}
+                    centerValue={count(inventoryTotal)}
+                    centerLabel="xe"
+                    valueFormatter={(value) => `${count(value)} xe`}
+                    ariaLabel="Cơ cấu kho xe Showroom theo trạng thái"
+                    emptyTitle="Chưa có xe trong kho."
+                  />
+                </div>
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
                   {inventoryEntries.map((item) => (
                     <div key={item.key} className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2">
@@ -549,54 +607,31 @@ function SellerOverviewContent() {
                 <Row gutter={[20, 20]} style={{ marginTop: 24 }}>
                   <Col xs={24} lg={14}>
                     <Typography.Text strong style={{ display: "block", marginBottom: 8 }}>
-                      Xu hướng giá trị giao dịch · doanh thu thuần · hoa hồng (di chuột xem số liệu)
+                      Xu hướng giá trị giao dịch · doanh thu thuần · hoa hồng (dùng phím mũi tên để xem từng tháng)
                     </Typography.Text>
-                    <TrendChart data={trendData} height={240} />
+                    <LineAreaChart
+                      labels={trendLabels}
+                      series={trendData}
+                      height={240}
+                      valueFormatter={compactVnd}
+                      axisFormatter={compactVnd}
+                      ariaLabel={`Xu hướng giá trị giao dịch, doanh thu thuần và hoa hồng trong ${months} tháng`}
+                      emptyTitle="Chưa có dữ liệu tài chính trong khoảng thời gian này."
+                    />
                   </Col>
                   <Col xs={24} lg={10}>
                     <Typography.Text strong style={{ display: "block", marginBottom: 8 }}>
                       Top mẫu xe đóng góp doanh số
                     </Typography.Text>
-                    {topModels.length === 0 ? (
-                      <TableEmpty
-                        title="Chưa có dữ liệu mẫu xe."
-                        hint="Mẫu xe bán chạy sẽ xuất hiện khi phát sinh đơn hàng trong kỳ."
-                      />
-                    ) : (
-                      <ul className="divide-y divide-slate-100">
-                        {topModels.map((model, index) => {
-                          const modelGmv = Number(model.gmvVnd ?? 0);
-                          const sharePct = totalTopGmv > 0 ? Math.round((modelGmv / totalTopGmv) * 100) : 0;
-                          const aovModel = model.orders > 0 ? Math.round(modelGmv / model.orders) : 0;
-                          return (
-                            <li key={model.modelId ?? model.modelName ?? index} className="py-3 first:pt-0 last:pb-0">
-                              <div className="w-full space-y-1">
-                                <div className="flex flex-wrap items-center justify-between gap-2">
-                                  <Space>
-                                    <Avatar
-                                      size={22}
-                                      style={{ backgroundColor: "#003F87", color: "#fff", fontSize: 11, fontWeight: 800 }}
-                                    >
-                                      {index + 1}
-                                    </Avatar>
-                                    <Typography.Text strong>{model.modelName ?? "—"}</Typography.Text>
-                                  </Space>
-                                  <Typography.Text style={{ fontSize: 12 }}>
-                                    <strong>{count(Number(model.orders ?? 0))}</strong> đơn ·{" "}
-                                    <strong>{vnd(model.gmvVnd ?? "0")}</strong>
-                                  </Typography.Text>
-                                </div>
-                                <Progress percent={sharePct} strokeColor="#0066CC" size="small" showInfo={false} />
-                                <div className="flex justify-between text-[11px] text-slate-500">
-                                  <span>Tỷ trọng doanh số: {sharePct}%</span>
-                                  <span>AOV TB: {vnd(String(aovModel))}</span>
-                                </div>
-                              </div>
-                            </li>
-                          );
-                        })}
-                      </ul>
-                    )}
+                    <HorizontalBarList
+                      rows={topModelRows}
+                      ranked
+                      maxValue={modelMix ? toVndNumber(modelMix.totalGmvVnd) || undefined : undefined}
+                      valueFormatter={compactVnd}
+                      ariaLabel="Mẫu xe đóng góp doanh số theo giá trị giao dịch"
+                      emptyTitle="Chưa có dữ liệu mẫu xe."
+                      emptyHint="Mẫu xe bán chạy sẽ xuất hiện khi phát sinh đơn hàng trong kỳ."
+                    />
                   </Col>
                 </Row>
               </>

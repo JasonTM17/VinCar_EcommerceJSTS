@@ -54,6 +54,16 @@ type ChatbotUsage = {
   citationRate: number | null;
 };
 
+type RiskAlert = {
+  code: string;
+  severity: "HIGH" | "MEDIUM" | "LOW";
+  title: string;
+  detail: string;
+  href: string;
+};
+
+type OrderStatusRow = { status: string; count: number; valueVnd?: string; depositVnd?: string };
+
 type Snapshot = {
   windowDays: number;
   orderCount: number;
@@ -70,6 +80,23 @@ type Snapshot = {
   previousGrossValueVnd?: string | null;
   openQuotes?: { count: number; valueVnd: string };
   couponDiscountVnd?: string;
+  ordersByStatus?: OrderStatusRow[];
+  ordersLast7Days?: {
+    windowDays: number;
+    orderCount: number;
+    grossValueVnd: string;
+    depositValueVnd: string;
+    byStatus?: OrderStatusRow[];
+  };
+  paymentsByStatus?: Array<{ status: string; count: number; amountVnd: string }>;
+  refundsByStatus?: Array<{ status: string; count: number; amountVnd: string }>;
+  refundsRequestedVnd?: string;
+  activePromotions?: number;
+  couponRedemptions?: number;
+  couponUsage?: Array<{ code: string | null; name: string | null; redemptions: number; discountVnd: string }>;
+  dealerPerformance?: Array<{ dealerName: string; orderCount: number; gmvVnd: string }>;
+  modelPerformance?: Array<{ modelName: string; slug: string | null; orders: number; inStock: number }>;
+  riskAlerts?: RiskAlert[];
   revenueOpportunities?: Opportunity[];
   asOfIso?: string;
   testDriveBookings: number;
@@ -160,6 +187,53 @@ const asOfText = (iso: string | undefined) => {
   const parsed = new Date(iso);
   return Number.isNaN(parsed.getTime()) ? null : parsed.toLocaleString("vi-VN");
 };
+
+const STATUS_VI: Record<string, string> = {
+  PENDING_DEPOSIT: "Chờ đặt cọc",
+  DEPOSIT_PAID: "Đã đặt cọc",
+  ALLOCATED: "Đã phân bổ",
+  DELIVERED: "Đã bàn giao",
+  CANCELLED: "Đã hủy",
+  CREATED: "Chờ thanh toán",
+  SUCCEEDED: "Thành công",
+  FAILED: "Thất bại",
+  REFUND_PENDING: "Chờ hoàn tiền",
+  REFUNDED: "Đã hoàn tiền",
+  REQUESTED: "Chờ duyệt",
+  APPROVED: "Đã duyệt",
+  PROCESSED: "Đã xử lý",
+  REJECTED: "Từ chối",
+  IN_STOCK: "Trong kho",
+  RESERVED: "Đang giữ",
+};
+
+const statusVi = (status: string) => STATUS_VI[status] ?? status;
+
+function BreakdownList({
+  title,
+  items,
+}: {
+  title: string;
+  items: Array<{ key: string; label: string; meta: string }>;
+}) {
+  if (items.length === 0) return null;
+  return (
+    <div>
+      <p className="text-xs font-semibold uppercase tracking-wide text-[#8a919e]">{title}</p>
+      <ul className="mt-1.5 space-y-1">
+        {items.map((item, index) => (
+          <li
+            key={`${item.key}-${index}`}
+            className="flex items-baseline justify-between gap-3 text-xs text-[#c0c7d4]"
+          >
+            <span className="min-w-0 truncate">{item.label}</span>
+            <span className="shrink-0 tabular-nums text-[#e2e6ee]">{item.meta}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
 
 /** Ranked money-at-stake list. No LLM involved: the numbers come from the
  * server's deterministic engine, so they are auditable and free to load. */
@@ -376,6 +450,11 @@ export default function AdminAssistantPage() {
                 <Descriptions.Item label="Đơn hàng">{snapshot.orderCount.toLocaleString("vi-VN")}</Descriptions.Item>
                 <Descriptions.Item label="Tổng giá trị đơn">{vnd(snapshot.grossValueVnd)}</Descriptions.Item>
                 <Descriptions.Item label="Tiền cọc">{vnd(snapshot.depositValueVnd)}</Descriptions.Item>
+                {snapshot.ordersLast7Days ? (
+                  <Descriptions.Item label={`${snapshot.ordersLast7Days.windowDays} ngày gần nhất`}>
+                    {snapshot.ordersLast7Days.orderCount.toLocaleString("vi-VN")} đơn · {vnd(snapshot.ordersLast7Days.grossValueVnd)}
+                  </Descriptions.Item>
+                ) : null}
                 <Descriptions.Item label="Lái thử">{snapshot.testDriveBookings.toLocaleString("vi-VN")}</Descriptions.Item>
                 <Descriptions.Item label="Tin nhắn tư vấn">{snapshot.chatMessages.toLocaleString("vi-VN")}</Descriptions.Item>
                 <Descriptions.Item label="Chi tiếp thị">{vnd(snapshot.marketingSpendVnd)}</Descriptions.Item>
@@ -386,7 +465,13 @@ export default function AdminAssistantPage() {
                     : `${snapshot.marketingRoas.toLocaleString("vi-VN", { maximumFractionDigits: 2 })}×`}
                 </Descriptions.Item>
                 <Descriptions.Item label="Mã giảm giá đang chạy">{snapshot.activeCoupons}</Descriptions.Item>
+                <Descriptions.Item label="Khuyến mãi đang chạy">
+                  {snapshot.activePromotions != null ? snapshot.activePromotions.toLocaleString("vi-VN") : "—"}
+                </Descriptions.Item>
                 <Descriptions.Item label="Chiến dịch đang chạy">{snapshot.runningCampaigns}</Descriptions.Item>
+                <Descriptions.Item label="Lượt dùng coupon">
+                  {snapshot.couponRedemptions != null ? snapshot.couponRedemptions.toLocaleString("vi-VN") : "—"}
+                </Descriptions.Item>
               </Descriptions>
               <p className="mt-2 text-xs text-[#8a919e]">
                 Dòng chưa có xe tồn:{" "}
@@ -413,6 +498,118 @@ export default function AdminAssistantPage() {
                   <Descriptions.Item label="Tỷ lệ trích dẫn">{rateText(snapshot.chatbotUsage.citationRate)}</Descriptions.Item>
                 </Descriptions>
               ) : null}
+            </Card>
+          </Col>
+        </Row>
+      ) : null}
+
+      {snapshot ? (
+        <Row gutter={[16, 16]}>
+          <Col xs={24} xl={12}>
+            <Card title="Đơn, thanh toán & hoàn cọc" size="small">
+              <div className="grid gap-4 sm:grid-cols-2">
+                <BreakdownList
+                  title="Đơn theo trạng thái"
+                  items={(snapshot.ordersByStatus ?? []).map((row) => ({
+                    key: row.status,
+                    label: statusVi(row.status),
+                    meta: `${row.count.toLocaleString("vi-VN")} đơn${row.valueVnd ? ` · ${vnd(row.valueVnd)}` : ""}`,
+                  }))}
+                />
+                <BreakdownList
+                  title="Thanh toán theo trạng thái"
+                  items={(snapshot.paymentsByStatus ?? []).map((row) => ({
+                    key: row.status,
+                    label: statusVi(row.status),
+                    meta: `${row.count.toLocaleString("vi-VN")} · ${vnd(row.amountVnd)}`,
+                  }))}
+                />
+                <BreakdownList
+                  title="Hoàn cọc theo trạng thái"
+                  items={(snapshot.refundsByStatus ?? []).map((row) => ({
+                    key: row.status,
+                    label: statusVi(row.status),
+                    meta: `${row.count.toLocaleString("vi-VN")} · ${vnd(row.amountVnd)}`,
+                  }))}
+                />
+              </div>
+              {snapshot.refundsRequestedVnd ? (
+                <p className="mt-3 text-xs text-[#8a919e]">
+                  Giá trị hoàn cọc chờ duyệt:{" "}
+                  <span className="text-[#e2e6ee]">{vnd(snapshot.refundsRequestedVnd)}</span>
+                </p>
+              ) : null}
+            </Card>
+          </Col>
+          <Col xs={24} xl={12}>
+            <Card title="Khuyến mãi, showroom & dòng xe" size="small">
+              <div className="grid gap-4 sm:grid-cols-2">
+                <BreakdownList
+                  title="Coupon dùng nhiều"
+                  items={(snapshot.couponUsage ?? []).map((row) => ({
+                    key: row.code ?? row.name ?? "coupon",
+                    label: row.code ? `${row.code}${row.name ? ` · ${row.name}` : ""}` : row.name ?? "Coupon",
+                    meta: `${row.redemptions.toLocaleString("vi-VN")} lượt · ${vnd(row.discountVnd)}`,
+                  }))}
+                />
+                <BreakdownList
+                  title="Showroom dẫn đầu"
+                  items={(snapshot.dealerPerformance ?? []).map((row) => ({
+                    key: row.dealerName,
+                    label: row.dealerName,
+                    meta: `${row.orderCount.toLocaleString("vi-VN")} đơn · ${vnd(row.gmvVnd)}`,
+                  }))}
+                />
+                <BreakdownList
+                  title="Dòng xe bán chạy"
+                  items={(snapshot.modelPerformance ?? []).map((row) => ({
+                    key: row.slug ?? row.modelName,
+                    label: row.modelName,
+                    meta: `${row.orders.toLocaleString("vi-VN")} đơn · tồn ${row.inStock.toLocaleString("vi-VN")}`,
+                  }))}
+                />
+              </div>
+            </Card>
+          </Col>
+          <Col xs={24}>
+            <Card title="Rủi ro cần theo dõi" size="small">
+              {snapshot.riskAlerts && snapshot.riskAlerts.length > 0 ? (
+                <ul className="divide-y divide-white/10">
+                  {snapshot.riskAlerts.map((alert) => {
+                    const ui = SEVERITY_UI[alert.severity] ?? SEVERITY_UI.LOW;
+                    return (
+                      <li
+                        key={alert.code}
+                        className="flex flex-col gap-2 py-2 first:pt-0 last:pb-0 sm:flex-row sm:items-start sm:justify-between sm:gap-6"
+                      >
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span
+                              className="admin-status-chip"
+                              style={{ color: ui.color, backgroundColor: `${ui.color}1a`, borderColor: `${ui.color}40` }}
+                            >
+                              <span aria-hidden className="admin-status-chip__dot" style={{ backgroundColor: ui.color }} />
+                              <span>{ui.label}</span>
+                            </span>
+                            <strong className="text-sm text-[#e2e6ee]">{alert.title}</strong>
+                          </div>
+                          <p className="mt-1 text-xs text-[#8a919e]">{alert.detail}</p>
+                        </div>
+                        <Button
+                          type="link"
+                          href={isSafeInternalPath(alert.href) && alert.href.startsWith("/admin") ? alert.href : "/admin"}
+                          aria-label={`Mở trang xử lý: ${alert.title}`}
+                          className="shrink-0 px-0 sm:px-2"
+                        >
+                          Xử lý
+                        </Button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              ) : (
+                <p className="text-xs text-[#8a919e]">Chưa có cảnh báo rủi ro nào trong {snapshot.windowDays} ngày.</p>
+              )}
             </Card>
           </Col>
         </Row>

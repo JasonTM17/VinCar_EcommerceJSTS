@@ -11,6 +11,15 @@ import { AuditService } from '../audit/audit.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { buildPageMeta, parsePositiveInt } from '../common/query';
+import {
+  ADMIN_ORDER_ID_PATTERN,
+  buildAdminOrderDetail,
+  ORDER_DETAIL_AUDIT_LIMIT,
+  ORDER_DETAIL_AUDIT_SELECT,
+  ORDER_DETAIL_INCLUDE,
+  ORDER_DETAIL_LEDGER_LIMIT,
+  ORDER_DETAIL_LEDGER_SELECT,
+} from './admin-order-detail';
 
 class CreateSlotDto {
   @IsString()
@@ -155,6 +164,48 @@ export class AdminController {
       skip: safeSkip,
       take: safeTake,
     });
+  }
+
+  /**
+   * Admin order drawer detail. Declared after `orders/summary` so the static
+   * route wins over the `:id` parameter. DEALER_MANAGER is constrained to their
+   * own dealer at the query boundary AND re-checked after the read so a foreign
+   * order is indistinguishable from a missing one (404, no data leak).
+   */
+  @Get('orders/:id')
+  async orderDetail(@CurrentUser() user: any, @Param('id') id: string) {
+    this.requireAdmin(user);
+    if (typeof id !== 'string' || !ADMIN_ORDER_ID_PATTERN.test(id)) {
+      throw new BadRequestException('Mã đơn hàng không hợp lệ');
+    }
+    const scope = await this.dealerScope(user);
+    const order = await this.prisma.order.findFirst({
+      where: scope.scoped ? { id, dealerId: scope.dealerId } : { id },
+      include: ORDER_DETAIL_INCLUDE,
+    });
+    if (!order || (scope.scoped && order.dealerId !== scope.dealerId)) {
+      throw new NotFoundException('Order not found');
+    }
+    const [ledgerEntries, auditLogs] = await Promise.all([
+      this.prisma.ledgerEntry.findMany({
+        where: { orderId: order.id },
+        select: ORDER_DETAIL_LEDGER_SELECT,
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+        take: ORDER_DETAIL_LEDGER_LIMIT,
+      }),
+      this.prisma.auditLog.findMany({
+        where: {
+          OR: [
+            { resourceId: order.id },
+            { meta: { path: ['orderId'], equals: order.id } },
+          ],
+        },
+        select: ORDER_DETAIL_AUDIT_SELECT,
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        take: ORDER_DETAIL_AUDIT_LIMIT,
+      }),
+    ]);
+    return buildAdminOrderDetail(order, ledgerEntries, auditLogs);
   }
 
   @Post('test-drive-slots')

@@ -68,6 +68,53 @@ export interface SellerTopModel {
   gmvVnd: string;
 }
 
+export interface SellerStatsOrderStatusRow {
+  status: string;
+  orders: number;
+  gmvVnd: string;
+}
+
+export interface SellerStatsModelShare extends SellerTopModel {
+  sharePct: number | null;
+  avgOrderValueVnd: string;
+}
+
+export interface SellerStatsComparisons {
+  period: 'MTD';
+  netRevenueMoMPct: number | null;
+  gmvMoMPct: number | null;
+  ordersMoMPct: number | null;
+  commissionMoMPct: number | null;
+  avgOrderValueMoMPct: number | null;
+}
+
+export interface SellerStatsRatios {
+  commissionPct: number | null;
+  discountBurdenPct: number | null;
+  netMarginPct: number | null;
+  payoutCoveragePct: number | null;
+  completionRatePct: number | null;
+  cancelRatePct: number | null;
+}
+
+export interface SellerStatsPayouts {
+  paidInWindowVnd: string;
+  pendingVnd: string;
+  approvedVnd: string;
+  outstandingVnd: string;
+  pendingCount: number;
+  approvedCount: number;
+}
+
+export interface SellerStatsModelMix {
+  totalGmvVnd: string;
+  topGmvVnd: string;
+  restGmvVnd: string;
+  restOrders: number;
+  restSharePct: number | null;
+  models: SellerStatsModelShare[];
+}
+
 export interface SellerStats {
   dealerId: string;
   months: number;
@@ -75,6 +122,21 @@ export interface SellerStats {
   growth: { netRevenueMoMPct: number | null };
   series: SellerStatsSeriesPoint[];
   topModels: SellerTopModel[];
+  /** Additive analytics fields — existing fields above stay byte-compatible. */
+  comparisons: SellerStatsComparisons;
+  ordersByStatus: SellerStatsOrderStatusRow[];
+  orderCounts: {
+    all: number;
+    nonCancelled: number;
+    cancelled: number;
+    delivered: number;
+    depositPaid: number;
+    pendingDeposit: number;
+  };
+  ratios: SellerStatsRatios;
+  payouts: SellerStatsPayouts;
+  modelMix: SellerStatsModelMix;
+  avgOrderValueSeries: Array<{ month: string; avgOrderValueVnd: string }>;
 }
 
 /** Money leaves the API only as a decimal string; a JSON number would lose precision. */
@@ -90,6 +152,12 @@ function toStr(value: bigint): string {
 function toPct(current: bigint, previous: bigint): number | null {
   if (previous === 0n) return null;
   return Number(((current - previous) * 10_000n) / previous) / 100;
+}
+
+/** part / base * 100 at two decimals using exact BigInt math; null on a zero base. */
+function toSharePct(part: bigint, base: bigint): number | null {
+  if (base === 0n) return null;
+  return Number((part * 10_000n) / base) / 100;
 }
 
 /** 'YYYY-MM' bucket key for a timestamp, in UTC like every other date in the API. */
@@ -137,7 +205,17 @@ export class SellingStatsService {
     const daysInPreviousMonth = new Date(Date.UTC(previousMonthStart.getUTCFullYear(), previousMonthStart.getUTCMonth() + 1, 0)).getUTCDate();
     const previousMtdEnd = new Date(previousMonthStart.getTime() + Math.min(elapsedMs, daysInPreviousMonth * 24 * 60 * 60 * 1000));
 
-    const [orderTotals, payoutTotals, monthRows, topModelRows, ledgerGroups, currentMtdTotals, previousMtdTotals] = await Promise.all([
+    const [
+      orderTotals,
+      payoutTotals,
+      monthRows,
+      topModelRows,
+      ledgerGroups,
+      currentMtdTotals,
+      previousMtdTotals,
+      orderStatusGroups,
+      payoutStatusGroups,
+    ] = await Promise.all([
       // Totals are SUM/COUNT-ed in Postgres over every non-cancelled order in
       // the window; a row-capped read would silently truncate them past the cap.
       this.prisma.order.aggregate({
@@ -216,15 +294,32 @@ export class SellingStatsService {
         LIMIT ${TOP_MODELS}
       `,
       this.prisma.ledgerEntry.groupBy({ by: ['direction'], where: { dealerId }, _sum: { amountVnd: true } }),
-      // Month-to-date net revenue of the current month (up to now)...
+      // Month-to-date totals of the current month (up to now)...
       this.prisma.order.aggregate({
         where: { dealerId, status: { not: 'CANCELLED' }, createdAt: { gte: currentMonthStart, lt: now } },
-        _sum: { amountVnd: true, discountVnd: true },
+        _count: { _all: true },
+        _sum: { amountVnd: true, discountVnd: true, commissionVnd: true },
       }),
       // ...and of the same elapsed span of the previous month.
       this.prisma.order.aggregate({
         where: { dealerId, status: { not: 'CANCELLED' }, createdAt: { gte: previousMonthStart, lt: previousMtdEnd } },
-        _sum: { amountVnd: true, discountVnd: true },
+        _count: { _all: true },
+        _sum: { amountVnd: true, discountVnd: true, commissionVnd: true },
+      }),
+      // Small-cardinality status funnel over every order created in the window
+      // (cancelled included, so the breakdown is honest about dead orders).
+      this.prisma.order.groupBy({
+        by: ['status'],
+        where: { dealerId, createdAt: { gte: windowStart } },
+        _count: { _all: true },
+        _sum: { amountVnd: true },
+      }),
+      // All-time payout backlog vs paid, grouped by the four payout statuses.
+      this.prisma.payout.groupBy({
+        by: ['status'],
+        where: { dealerId },
+        _count: { _all: true },
+        _sum: { amountVnd: true },
       }),
     ]);
 
@@ -280,8 +375,61 @@ export class SellingStatsService {
     const ledgerSum = (direction: string) =>
       ledgerGroups.filter((row) => row.direction === direction).reduce((sum, row) => sum + (row._sum.amountVnd ?? 0n), 0n);
 
-    const currentMtdNet = (currentMtdTotals._sum.amountVnd ?? 0n) - (currentMtdTotals._sum.discountVnd ?? 0n);
-    const previousMtdNet = (previousMtdTotals._sum.amountVnd ?? 0n) - (previousMtdTotals._sum.discountVnd ?? 0n);
+    const currentMtdGmv = currentMtdTotals._sum.amountVnd ?? 0n;
+    const currentMtdDiscount = currentMtdTotals._sum.discountVnd ?? 0n;
+    const currentMtdNet = currentMtdGmv - currentMtdDiscount;
+    const currentMtdCommission = currentMtdTotals._sum.commissionVnd ?? 0n;
+    const currentMtdOrders = BigInt(currentMtdTotals._count?._all ?? 0);
+    const currentMtdAov = currentMtdOrders === 0n ? 0n : currentMtdGmv / currentMtdOrders;
+
+    const previousMtdGmv = previousMtdTotals._sum.amountVnd ?? 0n;
+    const previousMtdDiscount = previousMtdTotals._sum.discountVnd ?? 0n;
+    const previousMtdNet = previousMtdGmv - previousMtdDiscount;
+    const previousMtdCommission = previousMtdTotals._sum.commissionVnd ?? 0n;
+    const previousMtdOrders = BigInt(previousMtdTotals._count?._all ?? 0);
+    const previousMtdAov = previousMtdOrders === 0n ? 0n : previousMtdGmv / previousMtdOrders;
+
+    const netRevenueMoMPct = toPct(currentMtdNet, previousMtdNet);
+
+    const ordersByStatus = orderStatusGroups
+      .map((row) => ({
+        status: row.status,
+        orders: row._count._all,
+        gmvVnd: toStr(row._sum.amountVnd ?? 0n),
+      }))
+      .sort((a, b) => b.orders - a.orders || a.status.localeCompare(b.status));
+
+    const statusCount = (status: string) =>
+      ordersByStatus.find((row) => row.status === status)?.orders ?? 0;
+    const allOrders = ordersByStatus.reduce((sum, row) => sum + row.orders, 0);
+    const deliveredOrders = statusCount('DELIVERED');
+    const cancelledOrders = statusCount('CANCELLED');
+
+    const payoutByStatus = (status: string) => {
+      const row = payoutStatusGroups.find((item) => item.status === status);
+      return { amount: row?._sum.amountVnd ?? 0n, count: row?._count._all ?? 0 };
+    };
+    const pendingPayout = payoutByStatus('PENDING');
+    const approvedPayout = payoutByStatus('APPROVED');
+    const outstandingPayout = pendingPayout.amount + approvedPayout.amount;
+
+    const totalNetRevenue = totals.netRevenueVnd;
+    const topGmv = topModels.reduce((sum, model) => sum + BigInt(model.gmvVnd), 0n);
+    const topOrders = topModels.reduce((sum, model) => sum + model.orders, 0);
+    const restGmv = totals.gmvVnd > topGmv ? totals.gmvVnd - topGmv : 0n;
+    const restOrders = Math.max(0, totals.orders - topOrders);
+
+    const series = [...buckets.values()]
+      .filter((bucket) => bucket.month >= windowKey)
+      .map((bucket) => ({
+        month: bucket.month,
+        orders: bucket.orders,
+        gmvVnd: toStr(bucket.gmvVnd),
+        netRevenueVnd: toStr(bucket.netRevenueVnd),
+        commissionVnd: toStr(bucket.commissionVnd),
+        discountVnd: toStr(bucket.discountVnd),
+        payoutsVnd: toStr(bucket.payoutsVnd),
+      }));
 
     return {
       dealerId,
@@ -289,7 +437,7 @@ export class SellingStatsService {
       totals: {
         orders: totals.orders,
         gmvVnd: toStr(totals.gmvVnd),
-        netRevenueVnd: toStr(totals.netRevenueVnd),
+        netRevenueVnd: toStr(totalNetRevenue),
         commissionVnd: toStr(totals.commissionVnd),
         discountAbsorbedVnd: toStr(totals.discountVnd),
         // BigInt division truncates toward zero; the sub-dong remainder is dropped.
@@ -299,19 +447,64 @@ export class SellingStatsService {
       },
       // Month-to-date vs the same span of last month; null when there is no
       // comparable baseline yet (e.g. nothing sold in the previous span).
-      growth: { netRevenueMoMPct: toPct(currentMtdNet, previousMtdNet) },
-      series: [...buckets.values()]
+      growth: { netRevenueMoMPct },
+      series,
+      topModels,
+      comparisons: {
+        period: 'MTD',
+        netRevenueMoMPct,
+        gmvMoMPct: toPct(currentMtdGmv, previousMtdGmv),
+        ordersMoMPct: toPct(currentMtdOrders, previousMtdOrders),
+        commissionMoMPct: toPct(currentMtdCommission, previousMtdCommission),
+        avgOrderValueMoMPct: toPct(currentMtdAov, previousMtdAov),
+      },
+      ordersByStatus,
+      orderCounts: {
+        all: allOrders,
+        nonCancelled: totals.orders,
+        cancelled: cancelledOrders,
+        delivered: deliveredOrders,
+        depositPaid: statusCount('DEPOSIT_PAID'),
+        pendingDeposit: statusCount('PENDING_DEPOSIT'),
+      },
+      ratios: {
+        commissionPct: toSharePct(totals.commissionVnd, totals.gmvVnd),
+        discountBurdenPct: toSharePct(totals.discountVnd, totals.gmvVnd),
+        netMarginPct: toSharePct(totalNetRevenue, totals.gmvVnd),
+        payoutCoveragePct: toSharePct(payoutPaidVnd, totalNetRevenue),
+        completionRatePct:
+          totals.orders === 0 ? null : toSharePct(BigInt(deliveredOrders), BigInt(totals.orders)),
+        cancelRatePct: allOrders === 0 ? null : toSharePct(BigInt(cancelledOrders), BigInt(allOrders)),
+      },
+      payouts: {
+        paidInWindowVnd: toStr(payoutPaidVnd),
+        pendingVnd: toStr(pendingPayout.amount),
+        approvedVnd: toStr(approvedPayout.amount),
+        outstandingVnd: toStr(outstandingPayout),
+        pendingCount: pendingPayout.count,
+        approvedCount: approvedPayout.count,
+      },
+      modelMix: {
+        totalGmvVnd: toStr(totals.gmvVnd),
+        topGmvVnd: toStr(topGmv),
+        restGmvVnd: toStr(restGmv),
+        restOrders,
+        restSharePct: toSharePct(restGmv, totals.gmvVnd),
+        models: topModels.map((model) => {
+          const gmv = BigInt(model.gmvVnd);
+          return {
+            ...model,
+            sharePct: toSharePct(gmv, totals.gmvVnd),
+            avgOrderValueVnd: toStr(model.orders === 0 ? 0n : gmv / BigInt(model.orders)),
+          };
+        }),
+      },
+      avgOrderValueSeries: [...buckets.values()]
         .filter((bucket) => bucket.month >= windowKey)
         .map((bucket) => ({
           month: bucket.month,
-          orders: bucket.orders,
-          gmvVnd: toStr(bucket.gmvVnd),
-          netRevenueVnd: toStr(bucket.netRevenueVnd),
-          commissionVnd: toStr(bucket.commissionVnd),
-          discountVnd: toStr(bucket.discountVnd),
-          payoutsVnd: toStr(bucket.payoutsVnd),
+          avgOrderValueVnd: toStr(bucket.orders === 0 ? 0n : bucket.gmvVnd / BigInt(bucket.orders)),
         })),
-      topModels,
     };
   }
 }

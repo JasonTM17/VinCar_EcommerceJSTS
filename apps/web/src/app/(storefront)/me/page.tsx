@@ -43,6 +43,7 @@ import { SavedVehicles } from "@/components/customer/SavedVehicles";
 import { LoyaltyPanel } from "@/components/customer/LoyaltyPanel";
 import { EmailPreferences } from "@/components/customer/EmailPreferences";
 import { OrderTimeline } from "@/components/customer/OrderTimeline";
+import { OrderDetailDialog } from "@/components/orders/OrderDetailDialog";
 import { apiErrorMessageVi } from "@/lib/api-error-vi";
 import {
   NOTIFICATIONS_PAGE_SIZE,
@@ -559,6 +560,7 @@ export default function CustomerPortalPage() {
   const [reviews, setReviews] = useState<OwnedReviewListItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [selectedOrderForCert, setSelectedOrderForCert] = useState<OrderItem | null>(null);
+  const [detailOrderId, setDetailOrderId] = useState<string | null>(null);
   const [cancelOrderTarget, setCancelOrderTarget] = useState<OrderItem | null>(null);
   const [cancelReason, setCancelReason] = useState("");
   const [cancelBusy, setCancelBusy] = useState(false);
@@ -1116,6 +1118,12 @@ export default function CustomerPortalPage() {
                 </Link>
               )}
               <Link
+                href="/me/stats"
+                className={`bg-white/15 hover:bg-white/25 text-white text-xs font-semibold px-4 py-2 rounded-full border border-white/20 transition-all inline-flex min-h-11 items-center justify-center ${FOCUS_RING}`}
+              >
+                Thống kê của tôi
+              </Link>
+              <Link
                 href="/service"
                 className="bg-white/15 hover:bg-white/25 text-white text-xs font-semibold px-4 py-2 rounded-full border border-white/20 transition-all"
               >
@@ -1494,7 +1502,7 @@ export default function CustomerPortalPage() {
                           <span>{formatVND(order.depositVnd)}</span>
                         </div>
 
-                        <div className="flex gap-2 mt-2">
+                        <div className="flex flex-wrap gap-2 mt-2">
                           <button
                             type="button"
                             onClick={() => setSelectedOrderForCert(order)}
@@ -1502,6 +1510,13 @@ export default function CustomerPortalPage() {
                           >
                             <BadgeCheck className="w-3.5 h-3.5" />
                             <span>Xem chứng nhận</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setDetailOrderId(order.id)}
+                            className="flex-1 min-h-11 border border-slate-200 bg-white hover:bg-slate-50 text-slate-800 text-xs font-semibold py-2 px-3 rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC] flex items-center justify-center gap-1.5 cursor-pointer"
+                          >
+                            Xem chi tiết
                           </button>
                           {canCancel && (
                             <button
@@ -2514,6 +2529,12 @@ export default function CustomerPortalPage() {
           onConfirm={() => void confirmDeleteReview()}
         />
       )}
+
+      <OrderDetailDialog
+        orderId={detailOrderId}
+        token={token}
+        onClose={() => setDetailOrderId(null)}
+      />
     </div>
   );
 }

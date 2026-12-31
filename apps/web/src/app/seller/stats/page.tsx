@@ -1,52 +1,49 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Alert, Button, Card, Col, Row, Segmented, Skeleton, Statistic, Table, Tag, Typography } from "antd";
+import { Alert, Button, Card, Col, Row, Segmented, Skeleton, Table, Typography } from "antd";
 import type { TableColumnsType } from "antd";
 import { DownloadOutlined } from "@ant-design/icons";
 import { apiFetch } from "@/lib/api";
 import { apiErrorMessageVi } from "@/lib/api-error-vi";
 import { downloadCsvFile } from "@/lib/csv";
+import { CHART_PALETTE, compactCount, compactVnd, formatPctVi } from "@/lib/charts";
+import {
+  resolveAovSeries,
+  resolveModelMix,
+  resolveSellerRatios,
+  toVndNumber,
+} from "@/lib/seller-stats";
+import type {
+  SellerStats,
+  SellerStatsModelShare,
+  SellerStatsSeriesPoint,
+} from "@/lib/seller-stats";
 import { SellerGuard } from "@/app/seller/SellerGuard";
+import { RoleStatsAiGate } from "@/components/consult/RoleStatsAiGate";
+import { sellerStatsPrompts } from "@/lib/role-stats-ai";
 import { TableEmpty } from "@/components/admin/antd/TableEmpty";
+import { statusLabelVi } from "@/components/admin/antd/StatusTag";
+import {
+  BarChart,
+  ChartLegend,
+  DonutChart,
+  HorizontalBarList,
+  KpiCard,
+  LineAreaChart,
+} from "@/components/charts";
+import type { HorizontalBarRow } from "@/components/charts";
 import {
   DealerScopeGate,
   isSellerScopeBlocked,
   buildSellingPath,
+  count,
   monthLabel,
   sellerToken,
   statusTag,
   useSellerDealerScope,
   vnd,
 } from "@/app/seller/_shared";
-
-type SellerStatsSeriesPoint = {
-  month: string;
-  orders: number;
-  gmvVnd: string;
-  netRevenueVnd: string;
-  commissionVnd: string;
-  discountVnd: string;
-  payoutsVnd: string;
-};
-
-type SellerStats = {
-  dealerId: string;
-  months: number;
-  totals: {
-    orders: number;
-    gmvVnd: string;
-    netRevenueVnd: string;
-    commissionVnd: string;
-    discountAbsorbedVnd: string;
-    avgOrderValueVnd: string;
-    payoutPaidVnd: string;
-    balanceVnd: string;
-  };
-  growth: { netRevenueMoMPct: number | null };
-  series: SellerStatsSeriesPoint[];
-  topModels: Array<{ modelId: string; modelName: string; orders: number; gmvVnd: string }>;
-};
 
 const WINDOW_OPTIONS = [
   { label: "3 tháng", value: 3 },
@@ -55,6 +52,15 @@ const WINDOW_OPTIONS = [
   { label: "24 tháng", value: 24 },
 ];
 
+const STATUS_CHART_COLORS: Record<string, string> = {
+  DELIVERED: CHART_PALETTE.emerald,
+  DEPOSIT_PAID: CHART_PALETTE.blue,
+  ALLOCATED: CHART_PALETTE.cyan,
+  PENDING_DEPOSIT: CHART_PALETTE.amber,
+  CONFIRMED: CHART_PALETTE.violet,
+  CANCELLED: CHART_PALETTE.rose,
+};
+
 const SERIES_COLUMNS: TableColumnsType<SellerStatsSeriesPoint> = [
   {
     title: "Tháng",
@@ -62,7 +68,7 @@ const SERIES_COLUMNS: TableColumnsType<SellerStatsSeriesPoint> = [
     key: "month",
     render: (month: string) => <Typography.Text strong>{monthLabel(month)}</Typography.Text>,
   },
-  { title: "Đơn", dataIndex: "orders", key: "orders", align: "right" },
+  { title: "Đơn", dataIndex: "orders", key: "orders", align: "right", render: (v: number) => count(v) },
   { title: "Giá trị giao dịch", dataIndex: "gmvVnd", key: "gmvVnd", align: "right", render: (v: string) => vnd(v) },
   {
     title: "Doanh thu thuần",
@@ -76,10 +82,24 @@ const SERIES_COLUMNS: TableColumnsType<SellerStatsSeriesPoint> = [
   { title: "Chi trả đã nhận", dataIndex: "payoutsVnd", key: "payoutsVnd", align: "right", render: (v: string) => vnd(v) },
 ];
 
-const TOP_MODEL_COLUMNS: TableColumnsType<SellerStats["topModels"][number]> = [
+const MODEL_COLUMNS: TableColumnsType<SellerStatsModelShare> = [
   { title: "Mẫu xe", dataIndex: "modelName", key: "modelName", render: (name: string) => <Typography.Text strong>{name}</Typography.Text> },
-  { title: "Số đơn", dataIndex: "orders", key: "orders", align: "right" },
+  { title: "Số đơn", dataIndex: "orders", key: "orders", align: "right", render: (v: number) => count(v) },
   { title: "Giá trị giao dịch", dataIndex: "gmvVnd", key: "gmvVnd", align: "right", render: (v: string) => vnd(v) },
+  {
+    title: "Tỷ trọng GMV",
+    dataIndex: "sharePct",
+    key: "sharePct",
+    align: "right",
+    render: (v: number | null | undefined) => formatPctVi(v),
+  },
+  {
+    title: "Giá trị đơn TB",
+    dataIndex: "avgOrderValueVnd",
+    key: "avgOrderValueVnd",
+    align: "right",
+    render: (v: string | undefined) => (v === undefined ? "—" : vnd(v)),
+  },
 ];
 
 export default function SellerStatsPage() {
@@ -88,28 +108,6 @@ export default function SellerStatsPage() {
       <SellerStatsContent />
     </SellerGuard>
   );
-}
-
-function GrowthTag({ pct }: { pct: number | null }) {
-  if (pct === null) return <Tag>Chưa có kỳ trước</Tag>;
-  const positive = pct >= 0;
-  return (
-    <Tag color={positive ? "green" : "red"}>
-      {positive ? "+" : ""}
-      {pct.toLocaleString("vi-VN", { maximumFractionDigits: 2 })}% so với tháng trước
-    </Tag>
-  );
-}
-
-/** VND strings are far below 2^53, so Number() is exact here; 0 base -> null. */
-function ratio(part: string, base: string): number | null {
-  const baseVnd = Number(base);
-  if (!Number.isFinite(baseVnd) || baseVnd === 0) return null;
-  return (Number(part) / baseVnd) * 100;
-}
-
-function pct(value: number | null): string {
-  return value === null ? "—" : `${value.toLocaleString("vi-VN", { maximumFractionDigits: 2 })}%`;
 }
 
 function SellerStatsContent() {
@@ -168,7 +166,7 @@ function SellerStatsContent() {
             Doanh thu &amp; Hiệu suất bán hàng
           </Typography.Title>
           <Typography.Text type="secondary">
-            Doanh thu thuần đã trừ hoa hồng nền tảng và chiết khấu đại lý tự chịu, theo tháng.
+            Doanh thu thuần đã trừ chiết khấu đại lý tự chịu; hoa hồng nền tảng và chi trả được đối soát riêng theo tháng.
           </Typography.Text>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -188,6 +186,16 @@ function SellerStatsContent() {
 
       <DealerScopeGate scope={scope} />
 
+      {scope.ready && (
+        <RoleStatsAiGate
+          endpoint="/consult/seller"
+          dealerId={scopeDealerId}
+          title="Phân tích AI hiệu suất bán hàng"
+          detail="Chỉ dùng đơn, tồn kho, lịch lái thử và khoản chi trả của phạm vi đại lý đang xem."
+          prompts={sellerStatsPrompts(months)}
+        />
+      )}
+
       {error && (
         <Alert
           type="error"
@@ -206,123 +214,7 @@ function SellerStatsContent() {
           <Skeleton active paragraph={{ rows: 6 }} />
         </Card>
       ) : stats ? (
-        <>
-          <Row gutter={[16, 16]}>
-            <Col xs={24} sm={12} lg={6}>
-              <Card size="small">
-                <Statistic title="Doanh thu thuần" value={vnd(stats.totals.netRevenueVnd)} styles={{ content: { color: "#003F87" } }} />
-                <div style={{ marginTop: 8 }}>
-                  <GrowthTag pct={stats.growth.netRevenueMoMPct} />
-                </div>
-              </Card>
-            </Col>
-            <Col xs={24} sm={12} lg={6}>
-              <Card size="small">
-                <Statistic title="Tổng giá trị giao dịch" value={vnd(stats.totals.gmvVnd)} />
-              </Card>
-            </Col>
-            <Col xs={24} sm={12} lg={6}>
-              <Card size="small">
-                <Statistic title="Hoa hồng nền tảng" value={vnd(stats.totals.commissionVnd)} />
-              </Card>
-            </Col>
-            <Col xs={24} sm={12} lg={6}>
-              <Card size="small">
-                <Statistic title="Số dư khả dụng" value={vnd(stats.totals.balanceVnd)} styles={{ content: { color: "#166534" } }} />
-              </Card>
-            </Col>
-          </Row>
-
-          <Row gutter={[16, 16]}>
-            <Col xs={24} sm={12} lg={6}>
-              <Card size="small">
-                <Statistic title="Đơn hoàn tất" value={stats.totals.orders.toLocaleString("vi-VN")} />
-              </Card>
-            </Col>
-            <Col xs={24} sm={12} lg={6}>
-              <Card size="small">
-                <Statistic title="Giá trị đơn TB" value={vnd(stats.totals.avgOrderValueVnd)} />
-              </Card>
-            </Col>
-            <Col xs={24} sm={12} lg={6}>
-              <Card size="small">
-                <Statistic title="Chiết khấu đã chịu" value={vnd(stats.totals.discountAbsorbedVnd)} />
-              </Card>
-            </Col>
-            <Col xs={24} sm={12} lg={6}>
-              <Card size="small">
-                <Statistic title="Chi trả đã nhận" value={vnd(stats.totals.payoutPaidVnd)} />
-              </Card>
-            </Col>
-          </Row>
-
-          <Row gutter={[16, 16]}>
-            <Col xs={24} sm={12} lg={6}>
-              <Card size="small">
-                <Statistic
-                  title="Tỷ lệ hoa hồng trên giá trị giao dịch"
-                  value={pct(ratio(stats.totals.commissionVnd, stats.totals.gmvVnd))}
-                  styles={{ content: { fontSize: 20 } }}
-                />
-              </Card>
-            </Col>
-            <Col xs={24} sm={12} lg={6}>
-              <Card size="small">
-                <Statistic
-                  title="Gánh chiết khấu trên giá trị giao dịch"
-                  value={pct(ratio(stats.totals.discountAbsorbedVnd, stats.totals.gmvVnd))}
-                  styles={{ content: { fontSize: 20 } }}
-                />
-              </Card>
-            </Col>
-            <Col xs={24} sm={12} lg={6}>
-              <Card size="small">
-                <Statistic
-                  title="Biên doanh thu thuần"
-                  value={pct(ratio(stats.totals.netRevenueVnd, stats.totals.gmvVnd))}
-                  styles={{ content: { fontSize: 20, color: "#003F87" } }}
-                />
-              </Card>
-            </Col>
-            <Col xs={24} sm={12} lg={6}>
-              <Card size="small">
-                <Statistic
-                  title="Độ phủ chi trả (đã nhận/doanh thu thuần)"
-                  value={pct(ratio(stats.totals.payoutPaidVnd, stats.totals.netRevenueVnd))}
-                  styles={{ content: { fontSize: 20, color: "#166534" } }}
-                />
-              </Card>
-            </Col>
-          </Row>
-
-          <Card title={`Chuỗi ${stats.months} tháng`} size="small">
-            <Table<SellerStatsSeriesPoint>
-              rowKey="month"
-              size="small"
-              columns={SERIES_COLUMNS}
-              dataSource={stats.series}
-              pagination={false}
-              scroll={{ x: 760 }}
-              locale={{
-                emptyText: <TableEmpty title="Chưa có doanh thu trong khoảng thời gian này." />,
-              }}
-            />
-          </Card>
-
-          <Card title="Mẫu xe bán chạy" size="small">
-            <Table
-              rowKey="modelId"
-              size="small"
-              columns={TOP_MODEL_COLUMNS}
-              dataSource={stats.topModels}
-              pagination={false}
-              scroll={{ x: 520 }}
-              locale={{
-                emptyText: <TableEmpty title="Chưa có đơn nào trong khoảng thời gian này." />,
-              }}
-            />
-          </Card>
-        </>
+        <SellerStatsDashboard stats={stats} />
       ) : (
         !error && (
           <Card>
@@ -336,6 +228,345 @@ function SellerStatsContent() {
           Trạng thái thanh toán: {statusTag("PAID")} là khoản chi trả đã chi, {statusTag("PENDING")} là khoản chi trả chờ duyệt.
         </Typography.Text>
       )}
+    </div>
+  );
+}
+
+function SellerStatsDashboard({ stats }: { stats: SellerStats }) {
+  const totals = stats.totals;
+  const series = stats.series;
+  const labels = series.map((point) => monthLabel(point.month));
+  const ratios = resolveSellerRatios(stats);
+  const mix = resolveModelMix(stats);
+  const aovSeries = resolveAovSeries(stats);
+  const comparisons = stats.comparisons;
+  const orderCounts = stats.orderCounts;
+  const ordersByStatus = stats.ordersByStatus ?? [];
+  const payouts = stats.payouts;
+
+  const gmvValues = series.map((point) => toVndNumber(point.gmvVnd));
+  const netValues = series.map((point) => toVndNumber(point.netRevenueVnd));
+  const commissionValues = series.map((point) => toVndNumber(point.commissionVnd));
+  const discountValues = series.map((point) => toVndNumber(point.discountVnd));
+  const payoutValues = series.map((point) => toVndNumber(point.payoutsVnd));
+  const orderValues = series.map((point) => point.orders);
+  const aovValues = aovSeries.map((point) => toVndNumber(point.avgOrderValueVnd));
+  const aovLabels = aovSeries.map((point) => monthLabel(point.month));
+
+  const netDelta = comparisons?.netRevenueMoMPct ?? stats.growth?.netRevenueMoMPct ?? null;
+  const totalOrders = orderCounts?.all ?? series.reduce((sum, point) => sum + point.orders, 0);
+
+  const statusSlices = ordersByStatus
+    .filter((row) => row.orders > 0)
+    .map((row) => ({
+      label: statusLabelVi(row.status),
+      value: row.orders,
+      color: STATUS_CHART_COLORS[row.status] ?? CHART_PALETTE.slate,
+    }));
+
+  const modelRows: HorizontalBarRow[] = [
+    ...mix.models.map((model) => ({
+      label: model.modelName,
+      value: toVndNumber(model.gmvVnd),
+      display: vnd(model.gmvVnd),
+      color: CHART_PALETTE.blue,
+      sharePct: model.sharePct ?? null,
+      hint: `${count(model.orders)} đơn · AOV ${vnd(model.avgOrderValueVnd ?? "0")}`,
+    })),
+    ...(mix.restOrders > 0 || toVndNumber(mix.restGmvVnd) > 0
+      ? [
+          {
+            label: "Mẫu khác",
+            value: toVndNumber(mix.restGmvVnd),
+            display: vnd(mix.restGmvVnd),
+            color: CHART_PALETTE.slate,
+            sharePct: mix.restSharePct,
+            hint: `${count(mix.restOrders)} đơn ngoài top ${mix.models.length}`,
+          },
+        ]
+      : []),
+  ];
+
+  const paidInWindow = toVndNumber(payouts?.paidInWindowVnd ?? totals.payoutPaidVnd);
+  const pendingPayout = toVndNumber(payouts?.pendingVnd);
+  const approvedPayout = toVndNumber(payouts?.approvedVnd);
+  const payoutSlices = [
+    { label: "Đã chi trả trong kỳ", value: paidInWindow, color: CHART_PALETTE.emerald },
+    { label: "Chờ duyệt", value: pendingPayout, color: CHART_PALETTE.amber },
+    { label: "Đã duyệt chờ chi", value: approvedPayout, color: CHART_PALETTE.cyan },
+  ].filter((slice) => slice.value > 0);
+
+  const modelTableData: SellerStatsModelShare[] = mix.models.length > 0 ? mix.models : stats.topModels;
+
+  return (
+    <div className="space-y-6">
+      <section aria-label="Chỉ số chính" className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <KpiCard
+          label="Doanh thu thuần"
+          value={vnd(totals.netRevenueVnd)}
+          definition="Giá trị giao dịch sau chiết khấu đại lý."
+          deltaPct={netDelta}
+          deltaLabel="so với tháng trước (MTD)"
+          tone="primary"
+          sparkline={netValues}
+          sparklineFormatter={compactVnd}
+        />
+        <KpiCard
+          label="Tổng giá trị giao dịch"
+          value={vnd(totals.gmvVnd)}
+          definition="Tổng giá trị đơn chưa trừ chiết khấu."
+          deltaPct={comparisons?.gmvMoMPct}
+          deltaLabel="so với tháng trước (MTD)"
+          sparkline={gmvValues}
+          sparklineFormatter={compactVnd}
+        />
+        <KpiCard
+          label="Đơn hợp lệ"
+          value={count(totals.orders)}
+          definition="Số đơn không bị hủy trong kỳ."
+          deltaPct={comparisons?.ordersMoMPct}
+          deltaLabel="so với tháng trước (MTD)"
+          sparkline={orderValues}
+          sparklineColor={CHART_PALETTE.cyan}
+          sparklineFormatter={compactCount}
+        />
+        <KpiCard
+          label="Giá trị đơn TB"
+          value={vnd(totals.avgOrderValueVnd)}
+          definition="Giá trị giao dịch bình quân mỗi đơn."
+          deltaPct={comparisons?.avgOrderValueMoMPct}
+          deltaLabel="so với tháng trước (MTD)"
+          sparkline={aovValues}
+          sparklineColor={CHART_PALETTE.teal}
+          sparklineFormatter={compactVnd}
+        />
+        <KpiCard
+          label="Hoa hồng nền tảng"
+          value={vnd(totals.commissionVnd)}
+          definition="Phí nền tảng tính trên đơn trong kỳ."
+          deltaPct={comparisons?.commissionMoMPct}
+          deltaLabel="so với tháng trước (MTD)"
+          tone="warning"
+          sparkline={commissionValues}
+          sparklineColor={CHART_PALETTE.amber}
+          sparklineFormatter={compactVnd}
+        />
+        <KpiCard
+          label="Chiết khấu đã chịu"
+          value={vnd(totals.discountAbsorbedVnd)}
+          definition="Phần chiết khấu đại lý chi trả."
+          tone="danger"
+          sparkline={discountValues}
+          sparklineColor={CHART_PALETTE.rose}
+          sparklineFormatter={compactVnd}
+        />
+        <KpiCard
+          label="Số dư khả dụng"
+          value={vnd(totals.balanceVnd)}
+          definition="Số dư đối soát trên sổ cái (ghi có − ghi nợ)."
+          tone="success"
+        />
+        <KpiCard
+          label="Chi trả đã nhận"
+          value={vnd(totals.payoutPaidVnd)}
+          definition="Khoản chi trả trạng thái PAID trong kỳ."
+          tone="success"
+          sparkline={payoutValues}
+          sparklineColor={CHART_PALETTE.emerald}
+          sparklineFormatter={compactVnd}
+        />
+      </section>
+
+      <Card title={`Xu hướng doanh thu ${stats.months} tháng`} size="small">
+        <LineAreaChart
+          labels={labels}
+          ariaLabel={`Xu hướng giá trị giao dịch, doanh thu thuần, hoa hồng, chiết khấu và chi trả theo tháng trong ${stats.months} tháng`}
+          height={280}
+          valueFormatter={compactVnd}
+          axisFormatter={compactVnd}
+          series={[
+            { label: "Giá trị giao dịch", color: CHART_PALETTE.blue, values: gmvValues },
+            { label: "Doanh thu thuần", color: CHART_PALETTE.cyan, values: netValues },
+            { label: "Hoa hồng", color: CHART_PALETTE.amber, values: commissionValues },
+            { label: "Chiết khấu", color: CHART_PALETTE.rose, values: discountValues },
+            { label: "Chi trả đã nhận", color: CHART_PALETTE.emerald, values: payoutValues },
+          ]}
+        />
+      </Card>
+
+      <section aria-label="Biên lợi nhuận và gánh nặng chi phí" className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+        <KpiCard
+          label="Biên doanh thu thuần"
+          value={formatPctVi(ratios.netMarginPct)}
+          definition="Doanh thu thuần / giá trị giao dịch."
+          tone="primary"
+        />
+        <KpiCard
+          label="Tỷ lệ hoa hồng"
+          value={formatPctVi(ratios.commissionPct)}
+          definition="Hoa hồng nền tảng / giá trị giao dịch."
+          tone="warning"
+        />
+        <KpiCard
+          label="Gánh chiết khấu"
+          value={formatPctVi(ratios.discountBurdenPct)}
+          definition="Chiết khấu đã chịu / giá trị giao dịch."
+          tone="danger"
+        />
+        <KpiCard
+          label="Độ phủ chi trả"
+          value={formatPctVi(ratios.payoutCoveragePct)}
+          definition="Chi trả đã nhận / doanh thu thuần."
+          tone="success"
+        />
+        <KpiCard
+          label="Tỷ lệ hoàn tất giao xe"
+          value={formatPctVi(ratios.completionRatePct)}
+          definition="Đơn đã giao xe / đơn không hủy."
+        />
+        <KpiCard
+          label="Tỷ lệ hủy đơn"
+          value={formatPctVi(ratios.cancelRatePct)}
+          definition="Đơn đã hủy / tổng đơn phát sinh trong kỳ."
+          tone="danger"
+        />
+      </section>
+
+      <Row gutter={[16, 16]}>
+        <Col xs={24} lg={10}>
+          <Card
+            title="Cơ cấu đơn hàng theo trạng thái"
+            size="small"
+            extra={<Typography.Text type="secondary">{count(totalOrders)} đơn trong kỳ</Typography.Text>}
+          >
+            <DonutChart
+              slices={statusSlices}
+              centerValue={count(totalOrders)}
+              centerLabel="đơn"
+              valueFormatter={(value) => `${count(value)} đơn`}
+              ariaLabel="Cơ cấu đơn hàng theo trạng thái"
+              emptyTitle="Chưa có đơn hàng nào trong khoảng thời gian này."
+            />
+          </Card>
+        </Col>
+        <Col xs={24} lg={14}>
+          <Card
+            title="Hoa hồng & chiết khấu theo tháng"
+            size="small"
+            extra={<Typography.Text type="secondary">Đơn vị: VND</Typography.Text>}
+          >
+            <BarChart
+              categories={labels}
+              ariaLabel="Hoa hồng nền tảng và chiết khấu đại lý chịu theo tháng"
+              valueFormatter={compactVnd}
+              axisFormatter={compactVnd}
+              series={[
+                { label: "Hoa hồng nền tảng", color: CHART_PALETTE.amber, values: commissionValues },
+                { label: "Chiết khấu đã chịu", color: CHART_PALETTE.rose, values: discountValues },
+              ]}
+            />
+          </Card>
+        </Col>
+      </Row>
+
+      <Row gutter={[16, 16]}>
+        <Col xs={24} lg={12}>
+          <Card title="Top mẫu xe đóng góp doanh số" size="small">
+            <HorizontalBarList
+              rows={modelRows}
+              ranked
+              maxValue={toVndNumber(mix.totalGmvVnd) || undefined}
+              valueFormatter={compactVnd}
+              ariaLabel="Mẫu xe đóng góp doanh số theo giá trị giao dịch"
+              emptyTitle="Chưa có đơn nào trong khoảng thời gian này."
+              emptyHint="Mẫu xe bán chạy sẽ xuất hiện khi phát sinh đơn hàng trong kỳ."
+            />
+          </Card>
+        </Col>
+        <Col xs={24} lg={12}>
+          <Card
+            title="Chi trả đã nhận & còn tồn"
+            size="small"
+            extra={<Typography.Text type="secondary">Tồn: {vnd(payouts?.outstandingVnd ?? "0")}</Typography.Text>}
+          >
+            <DonutChart
+              slices={payoutSlices}
+              centerValue={compactVnd(paidInWindow + pendingPayout + approvedPayout)}
+              centerLabel="Tổng chi trả"
+              valueFormatter={compactVnd}
+              ariaLabel="Chi trả đã nhận trong kỳ và các khoản còn tồn"
+              emptyTitle="Chưa có khoản chi trả nào."
+            />
+            {payouts ? (
+              <div className="mt-4 flex flex-wrap items-center gap-2 text-xs">
+                <ChartLegend
+                  items={[
+                    { label: `Chờ duyệt (${count(payouts.pendingCount)})`, color: CHART_PALETTE.amber },
+                    { label: `Đã duyệt (${count(payouts.approvedCount)})`, color: CHART_PALETTE.cyan },
+                  ]}
+                />
+              </div>
+            ) : null}
+          </Card>
+        </Col>
+      </Row>
+
+      <Row gutter={[16, 16]}>
+        <Col xs={24} lg={12}>
+          <Card title="Giá trị đơn trung bình theo tháng" size="small">
+            <LineAreaChart
+              labels={aovLabels}
+              ariaLabel="Xu hướng giá trị đơn trung bình theo tháng"
+              height={220}
+              valueFormatter={compactVnd}
+              axisFormatter={compactVnd}
+              series={[{ label: "Giá trị đơn TB", color: CHART_PALETTE.teal, values: aovValues }]}
+            />
+          </Card>
+        </Col>
+        <Col xs={24} lg={12}>
+          <Card title="Số đơn theo tháng" size="small">
+            <BarChart
+              categories={labels}
+              ariaLabel="Số đơn hợp lệ theo tháng"
+              height={220}
+              valueFormatter={(value) => `${count(value)} đơn`}
+              axisFormatter={compactCount}
+              series={[{ label: "Số đơn", color: CHART_PALETTE.blue, values: orderValues }]}
+            />
+          </Card>
+        </Col>
+      </Row>
+
+      <Card title={`Bảng kê chi tiết ${stats.months} tháng`} size="small">
+        <Table<SellerStatsSeriesPoint>
+          rowKey="month"
+          size="small"
+          columns={SERIES_COLUMNS}
+          dataSource={stats.series}
+          pagination={false}
+          sticky
+          scroll={{ x: 920, y: 420 }}
+          locale={{
+            emptyText: <TableEmpty title="Chưa có doanh thu trong khoảng thời gian này." />,
+          }}
+        />
+      </Card>
+
+      <Card title="Mẫu xe bán chạy" size="small">
+        <Table<SellerStatsModelShare>
+          rowKey="modelId"
+          size="small"
+          columns={MODEL_COLUMNS}
+          dataSource={modelTableData}
+          pagination={false}
+          sticky
+          scroll={{ x: 720 }}
+          locale={{
+            emptyText: <TableEmpty title="Chưa có đơn nào trong khoảng thời gian này." />,
+          }}
+        />
+      </Card>
     </div>
   );
 }

@@ -1,4 +1,4 @@
-import { BadRequestException, ForbiddenException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
 
 import { Prisma } from '@prisma/client';
 
@@ -7,8 +7,9 @@ import { PrismaService } from '../prisma/prisma.service';
 import { validate } from 'class-validator';
 
 import { OrderLifecycleController } from './order-lifecycle.controller';
-import { OrderDto } from './orders.controller';
+import { OrderDto, OrdersController } from './orders.controller';
 import { OrdersService } from './orders.service';
+import { ORDER_DETAIL_INCLUDE } from '../selling/order-detail';
 
 function makeServiceWithDeps(prisma: Record<string, any>) {
   const notifications = { publish: jest.fn().mockResolvedValue(undefined), publishEmail: jest.fn().mockResolvedValue(undefined), notify: jest.fn().mockResolvedValue({}) };
@@ -806,6 +807,206 @@ describe('OrdersService', () => {
       expect(tx.tradeInRequest.updateMany).toHaveBeenCalledWith({ where: { id: 'trade-1', appliedOrderId: 'ord-credit' }, data: { appliedOrderId: null, appliedAt: null } });
       expect(audit.record).toHaveBeenCalledWith(tx, expect.objectContaining({ action: 'TRADE_IN_CREDIT_RELEASED', resourceId: 'trade-1' }));
       expect(audit.record).toHaveBeenCalledWith(tx, expect.objectContaining({ action: 'ORDER_CANCELLED', meta: expect.objectContaining({ tradeInCreditReleased: true, tradeInCreditVnd: '150000000' }) }));
+    });
+  });
+
+  describe('customer order detail', () => {
+    const at = new Date('2026-01-02T03:04:05.000Z');
+    function detailRow(overrides: Record<string, unknown> = {}) {
+      return {
+        id: 'ord-1',
+        userId: 'u1',
+        quoteId: 'q1',
+        dealerId: 'd1',
+        amountVnd: 900_000n,
+        discountVnd: 100_000n,
+        tradeInCreditVnd: 100_000n,
+        tradeInRequestId: 'trade-1',
+        depositVnd: 80_000n,
+        campaignCode: 'CAMP1',
+        referralCode: 'LV-ABC123',
+        commissionRateBps: 250,
+        commissionVnd: 20_000n,
+        status: 'DEPOSIT_PAID',
+        idempotencyKey: 'hidden-idem-key',
+        createdAt: at,
+        user: {
+          id: 'u1',
+          name: 'Khách A',
+          email: 'khach@example.com',
+          role: 'CUSTOMER',
+          passwordHash: 'hash-secret',
+          tokenVersion: 3,
+        },
+        dealer: {
+          id: 'd1',
+          name: 'AutoNova Saigon',
+          province: 'Hồ Chí Minh',
+          city: 'Hồ Chí Minh',
+          address: '1 Đường A',
+          phone: '0900000001',
+          status: 'ACTIVE',
+        },
+        quote: {
+          id: 'q1',
+          totalVnd: 1_000_000n,
+          config: { trimId: 'trim-1' },
+          snapshot: { configuration: { modelName: 'LV-5', trimName: 'Plus' } },
+          status: 'ACTIVE',
+          expiresAt: new Date('2026-01-03T00:00:00.000Z'),
+          createdAt: at,
+        },
+        payments: [
+          {
+            id: 'pay-1',
+            provider: 'mock',
+            amountVnd: 80_000n,
+            status: 'SUCCEEDED',
+            providerRef: 'mock_secret_ref',
+            createdAt: new Date('2026-01-02T03:05:00.000Z'),
+            events: [
+              { id: 'ev-1', type: 'payment.succeeded', createdAt: new Date('2026-01-02T03:06:00.000Z'), raw: { secret: 'raw-secret' } },
+            ],
+          },
+        ],
+        refunds: [],
+        reservation: {
+          id: 'res-1',
+          status: 'CONVERTED',
+          expiresAt: new Date('2026-01-04T00:00:00.000Z'),
+          createdAt: new Date('2026-01-02T03:04:30.000Z'),
+          vehicleUnit: { id: 'unit-1', vin: 'VIN1234567890', status: 'ALLOCATED', modelId: 'm1', trimId: 'trim-1', createdAt: at },
+        },
+        couponRedemption: {
+          id: 'cr-1',
+          discountVnd: 100_000n,
+          createdAt: at,
+          coupon: {
+            id: 'c1',
+            code: 'SALE100',
+            name: 'Giảm 100k',
+            description: null,
+            discountType: 'FIXED',
+            discountValue: 100_000n,
+            maxDiscountVnd: null,
+            minOrderVnd: 0n,
+            startsAt: at,
+            endsAt: new Date('2026-02-01T00:00:00.000Z'),
+            status: 'ACTIVE',
+          },
+        },
+        referral: {
+          id: 'ref-1',
+          code: 'LV-ABC123',
+          status: 'QUALIFIED',
+          rewardType: 'CREDIT',
+          rewardVnd: 500_000n,
+          qualifiedAt: at,
+          rewardedAt: null,
+          cancelledAt: null,
+          createdAt: at,
+        },
+        tradeInRequest: {
+          id: 'trade-1',
+          brand: 'VinFast',
+          model: 'VFe34',
+          year: 2022,
+          mileageKm: 12000,
+          plate: '51A-12345',
+          conditionNotes: 'Xe còn tốt',
+          photos: [],
+          status: 'ACCEPTED',
+          offerVnd: 100_000n,
+          offerNote: null,
+          rejectionReason: null,
+          createdAt: at,
+          updatedAt: at,
+        },
+        ...overrides,
+      };
+    }
+
+    it('queries by both order id and owner id and returns the safe customer detail', async () => {
+      const findFirst = jest.fn().mockResolvedValue(detailRow({ ledgerEntries: [{ id: 'led-1' }], auditLogs: [{ id: 'aud-1' }] }));
+      const service = makeService({ order: { findFirst } });
+
+      const result = await service.detail('u1', 'ord-1');
+
+      expect(findFirst).toHaveBeenCalledWith({
+        where: { id: 'ord-1', userId: 'u1' },
+        include: ORDER_DETAIL_INCLUDE,
+      });
+      expect(result).toEqual(expect.objectContaining({
+        id: 'ord-1',
+        status: 'DEPOSIT_PAID',
+        dealer: expect.objectContaining({ name: 'AutoNova Saigon' }),
+        user: { id: 'u1', name: 'Khách A', email: 'khach@example.com', role: 'CUSTOMER' },
+        campaignCode: 'CAMP1',
+        referralCode: 'LV-ABC123',
+      }));
+      expect(result.quote?.snapshot).toEqual(expect.objectContaining({ configuration: { modelName: 'LV-5', trimName: 'Plus' } }));
+      expect(result.reservation?.vehicleUnit?.vin).toBe('VIN1234567890');
+      expect(result.payments[0].events).toEqual([
+        { id: 'ev-1', type: 'payment.succeeded', createdAt: '2026-01-02T03:06:00.000Z' },
+      ]);
+      expect(result.totals).toEqual({
+        quoteTotalVnd: '1000000',
+        amountVnd: '900000',
+        discountVnd: '100000',
+        tradeInCreditVnd: '100000',
+        payableVnd: '800000',
+        depositVnd: '80000',
+        paidVnd: '80000',
+        refundPendingVnd: '0',
+        refundedVnd: '0',
+        outstandingDepositVnd: '0',
+      });
+      expect(result.timeline.map((entry) => entry.kind)).toEqual([
+        'ORDER_CREATED',
+        'RESERVATION_CREATED',
+        'PAYMENT_CREATED',
+        'PAYMENT_EVENT',
+      ]);
+      expect(result).not.toHaveProperty('ledgerEntries');
+      expect(result).not.toHaveProperty('auditLogs');
+      expect(result).not.toHaveProperty('commissionVnd');
+      expect(result).not.toHaveProperty('commissionRateBps');
+      expect(result).not.toHaveProperty('userId');
+      const serialized = JSON.stringify(result);
+      for (const secret of [
+        'passwordHash',
+        'tokenVersion',
+        'hash-secret',
+        'raw-secret',
+        'mock_secret_ref',
+        'hidden-idem-key',
+        'providerRef',
+        'led-1',
+        'aud-1',
+      ]) {
+        expect(serialized).not.toContain(secret);
+      }
+    });
+
+    it('returns the same 404 for missing and foreign orders without an ownership oracle', async () => {
+      const findFirst = jest.fn().mockResolvedValue(null);
+      const service = makeService({ order: { findFirst } });
+
+      await expect(service.detail('u1', 'missing-id')).rejects.toThrow(NotFoundException);
+      await expect(service.detail('u1', 'missing-id')).rejects.toThrow('Order not found');
+      expect(findFirst).toHaveBeenCalledWith({
+        where: { id: 'missing-id', userId: 'u1' },
+        include: ORDER_DETAIL_INCLUDE,
+      });
+    });
+
+    it('forwards only the authenticated user id from the controller (ADMIN is not special)', async () => {
+      const detail = jest.fn().mockResolvedValue({ id: 'ord-1' });
+      const controller = new OrdersController({ detail, list: jest.fn().mockResolvedValue([]) } as unknown as OrdersService);
+
+      await controller.detail({ sub: 'u-1', role: 'ADMIN' }, 'ord-1');
+
+      expect(detail).toHaveBeenCalledWith('u-1', 'ord-1');
     });
   });
 });

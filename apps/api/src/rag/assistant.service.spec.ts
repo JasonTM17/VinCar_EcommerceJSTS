@@ -23,14 +23,42 @@ function makePrisma() {
   };
   const prisma = {
     order: {
-      groupBy: jest.fn().mockResolvedValue([{ status: 'PENDING_DEPOSIT', _count: { _all: 2 } }]),
+      groupBy: jest.fn().mockImplementation((args: { by?: string[]; where?: { createdAt?: { gte?: Date } } }) => {
+        if (args?.by?.includes('dealerId')) return Promise.resolve([]);
+        const gte = args?.where?.createdAt?.gte;
+        const ageMs = gte ? Date.now() - gte.getTime() : 0;
+        if (ageMs < 10 * 24 * 60 * 60 * 1000) {
+          return Promise.resolve([
+            {
+              status: 'DEPOSIT_PAID',
+              _count: { _all: 1 },
+              _sum: { amountVnd: 500_000_000n, depositVnd: 50_000_000n },
+            },
+          ]);
+        }
+        return Promise.resolve([
+          {
+            status: 'PENDING_DEPOSIT',
+            _count: { _all: 2 },
+            _sum: { amountVnd: 2_000_000_000n, depositVnd: 200_000_000n },
+          },
+        ]);
+      }),
       aggregate: jest.fn().mockResolvedValue({ _sum: { amountVnd: 2_000_000_000n, depositVnd: 200_000_000n } }),
+    },
+    payment: {
+      groupBy: jest.fn().mockResolvedValue([
+        { status: 'SUCCEEDED', _count: { _all: 2 }, _sum: { amountVnd: 200_000_000n } },
+      ]),
     },
     quote: {
       count: jest.fn().mockResolvedValue(0),
       aggregate: jest.fn().mockResolvedValue({ _sum: { totalVnd: 0n } }),
     },
-    couponRedemption: { aggregate: jest.fn().mockResolvedValue({ _sum: { discountVnd: 0n } }) },
+    couponRedemption: {
+      aggregate: jest.fn().mockResolvedValue({ _count: { _all: 0 }, _sum: { discountVnd: 0n } }),
+      groupBy: jest.fn().mockResolvedValue([]),
+    },
     // Per-model demand is a raw SQL aggregate; the default returns no rows.
     $queryRaw: jest.fn().mockResolvedValue([]),
     vehicleUnit: {
@@ -43,8 +71,15 @@ function makePrisma() {
       ),
     },
     vehicleModel: { findMany: jest.fn().mockResolvedValue([]) },
-    refund: { count: jest.fn().mockResolvedValue(1) },
-    coupon: { count: jest.fn().mockResolvedValue(2) },
+    refund: {
+      count: jest.fn().mockResolvedValue(1),
+      groupBy: jest.fn().mockResolvedValue([
+        { status: 'REQUESTED', _count: { _all: 1 }, _sum: { amountVnd: 50_000_000n } },
+      ]),
+    },
+    coupon: { count: jest.fn().mockResolvedValue(2), findMany: jest.fn().mockResolvedValue([]) },
+    promotion: { count: jest.fn().mockResolvedValue(3) },
+    dealer: { findMany: jest.fn().mockResolvedValue([]) },
     marketingCampaign: { count: jest.fn().mockResolvedValue(1) },
     marketingEvent: {
       // No findMany on purpose: the snapshot must aggregate server-side, so a
@@ -445,7 +480,7 @@ describe('AssistantService', () => {
     const { service, prisma } = makeService({ flagEnabled: true, llm: 'ok' });
     const db = prisma as unknown as {
       vehicleModel: { findMany: jest.Mock };
-      vehicleUnit: { groupBy: jest.Mock };
+      vehicleUnit: { groupBy: jest.Mock; findMany?: jest.Mock };
       $queryRaw: jest.Mock;
     };
     db.vehicleModel.findMany.mockResolvedValue([
@@ -500,5 +535,194 @@ describe('AssistantService', () => {
       code: 'DISCOUNT_BURDEN',
       impactVnd: '60000000',
     });
+  });
+
+  it('adds status/payment/refund/coupon/dealer/model slices and risk alerts from bounded aggregates', async () => {
+    const { service, prisma } = makeService({ flagEnabled: true, llm: 'ok' });
+    const db = prisma as unknown as {
+      order: { groupBy: jest.Mock; findMany?: jest.Mock };
+      payment: { groupBy: jest.Mock };
+      refund: { count: jest.Mock; groupBy: jest.Mock };
+      couponRedemption: { aggregate: jest.Mock; groupBy: jest.Mock };
+      coupon: { findMany: jest.Mock };
+      dealer: { findMany: jest.Mock };
+      vehicleModel: { findMany: jest.Mock };
+      vehicleUnit: { groupBy: jest.Mock; findMany?: jest.Mock };
+      $queryRaw: jest.Mock;
+    };
+    expect(db.order.findMany).toBeUndefined();
+    db.order.groupBy.mockImplementation((args: { by?: string[]; where?: { createdAt?: { gte?: Date } } }) => {
+      if (args?.by?.includes('dealerId')) {
+        return Promise.resolve([
+          { dealerId: 'dealer-1', _count: { _all: 3 }, _sum: { amountVnd: 900_000_000n } },
+        ]);
+      }
+      const gte = args?.where?.createdAt?.gte;
+      const ageMs = gte ? Date.now() - gte.getTime() : 0;
+      if (ageMs < 10 * 24 * 60 * 60 * 1000) {
+        return Promise.resolve([
+          {
+            status: 'PENDING_DEPOSIT',
+            _count: { _all: 1 },
+            _sum: { amountVnd: 400_000_000n, depositVnd: 40_000_000n },
+          },
+          {
+            status: 'CANCELLED',
+            _count: { _all: 1 },
+            _sum: { amountVnd: 100_000_000n, depositVnd: 10_000_000n },
+          },
+        ]);
+      }
+      return Promise.resolve([
+        {
+          status: 'PENDING_DEPOSIT',
+          _count: { _all: 2 },
+          _sum: { amountVnd: 800_000_000n, depositVnd: 80_000_000n },
+        },
+        {
+          status: 'DEPOSIT_PAID',
+          _count: { _all: 1 },
+          _sum: { amountVnd: 500_000_000n, depositVnd: 50_000_000n },
+        },
+      ]);
+    });
+    db.payment.groupBy.mockResolvedValue([
+      { status: 'SUCCEEDED', _count: { _all: 2 }, _sum: { amountVnd: 130_000_000n } },
+      { status: 'CREATED', _count: { _all: 1 }, _sum: { amountVnd: 40_000_000n } },
+    ]);
+    db.refund.count.mockResolvedValue(2);
+    db.refund.groupBy.mockResolvedValue([
+      { status: 'REQUESTED', _count: { _all: 2 }, _sum: { amountVnd: 90_000_000n } },
+    ]);
+    db.couponRedemption.aggregate.mockResolvedValue({
+      _count: { _all: 4 },
+      _sum: { discountVnd: 300_000_000n },
+    });
+    db.couponRedemption.groupBy.mockResolvedValue([
+      { couponId: 'coupon-1', _count: { _all: 4 }, _sum: { discountVnd: 300_000_000n } },
+    ]);
+    db.coupon.findMany.mockResolvedValue([{ id: 'coupon-1', code: 'LV10', name: 'Giảm 10%' }]);
+    db.dealer.findMany.mockResolvedValue([{ id: 'dealer-1', name: 'Lạc Việt Quận 1' }]);
+    db.vehicleModel.findMany.mockResolvedValue([
+      { id: 'model-5', name: 'LV-5 SUV', slug: 'lv-5-suv', trims: [{ basePriceVnd: 500_000_000n }] },
+      { id: 'model-7', name: 'LV-7 MPV', slug: 'lv-7-mpv', trims: [{ basePriceVnd: 600_000_000n }] },
+    ]);
+    db.vehicleUnit.groupBy.mockImplementation((args: { by?: string[] }) =>
+      Promise.resolve(
+        args?.by?.includes('modelId')
+          ? [{ modelId: 'model-5', _count: { _all: 2 } }]
+          : [{ status: 'IN_STOCK', _count: { _all: 2 } }],
+      ),
+    );
+    db.$queryRaw.mockResolvedValue([{ modelSlug: 'lv-5-suv', modelName: 'LV-5 SUV', orders: 3 }]);
+
+    const snapshot = await service.buildSnapshot();
+
+    expect(snapshot.ordersByStatus).toEqual([
+      { status: 'PENDING_DEPOSIT', count: 2, valueVnd: '800000000', depositVnd: '80000000' },
+      { status: 'DEPOSIT_PAID', count: 1, valueVnd: '500000000', depositVnd: '50000000' },
+    ]);
+    expect(snapshot.ordersLast7Days).toEqual({
+      windowDays: 7,
+      orderCount: 2,
+      grossValueVnd: '400000000',
+      depositValueVnd: '40000000',
+      byStatus: [
+        { status: 'PENDING_DEPOSIT', count: 1, valueVnd: '400000000', depositVnd: '40000000' },
+        { status: 'CANCELLED', count: 1, valueVnd: '100000000', depositVnd: '10000000' },
+      ],
+    });
+    expect(snapshot.paymentsByStatus).toEqual([
+      { status: 'SUCCEEDED', count: 2, amountVnd: '130000000' },
+      { status: 'CREATED', count: 1, amountVnd: '40000000' },
+    ]);
+    expect(snapshot.refundsByStatus).toEqual([
+      { status: 'REQUESTED', count: 2, amountVnd: '90000000' },
+    ]);
+    expect(snapshot.refundsRequestedVnd).toBe('90000000');
+    expect(snapshot.activePromotions).toBe(3);
+    expect(snapshot.couponRedemptions).toBe(4);
+    expect(snapshot.couponUsage).toEqual([
+      { code: 'LV10', name: 'Giảm 10%', redemptions: 4, discountVnd: '300000000' },
+    ]);
+    expect(snapshot.dealerPerformance).toEqual([
+      { dealerName: 'Lạc Việt Quận 1', orderCount: 3, gmvVnd: '900000000' },
+    ]);
+    expect(snapshot.modelPerformance[0]).toEqual({
+      modelName: 'LV-5 SUV',
+      slug: 'lv-5-suv',
+      orders: 3,
+      inStock: 2,
+    });
+    expect(snapshot.riskAlerts.map((alert) => alert.code)).toEqual(
+      expect.arrayContaining(['REFUND_QUEUE', 'PENDING_DEPOSIT', 'PAYMENT_PENDING']),
+    );
+    expect(snapshot.riskAlerts.find((alert) => alert.code === 'REFUND_QUEUE')?.detail).toContain('2 yêu cầu');
+    // Metadata lookups only read the bounded top-slice ids and never customer fields.
+    expect(db.coupon.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: { in: ['coupon-1'] } },
+        select: { id: true, code: true, name: true },
+        take: 5,
+      }),
+    );
+    expect(db.dealer.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: { in: ['dealer-1'] } },
+        select: { id: true, name: true },
+        take: 5,
+      }),
+    );
+    expect(db.vehicleUnit.findMany).toBeUndefined();
+  });
+
+  it('surfaces detailed aggregates in the deterministic offline answer', async () => {
+    const { service, prisma } = makeService({ flagEnabled: true, llm: 'fail' });
+    const db = prisma as unknown as {
+      order: { groupBy: jest.Mock };
+      couponRedemption: { aggregate: jest.Mock; groupBy: jest.Mock };
+      coupon: { findMany: jest.Mock };
+      dealer: { findMany: jest.Mock };
+    };
+    db.order.groupBy.mockImplementation((args: { by?: string[] }) =>
+      args?.by?.includes('dealerId')
+        ? Promise.resolve([{ dealerId: 'dealer-1', _count: { _all: 3 }, _sum: { amountVnd: 900_000_000n } }])
+        : Promise.resolve([
+            { status: 'PENDING_DEPOSIT', _count: { _all: 2 }, _sum: { amountVnd: 800_000_000n, depositVnd: 80_000_000n } },
+          ]),
+    );
+    db.couponRedemption.groupBy.mockResolvedValue([
+      { couponId: 'coupon-1', _count: { _all: 4 }, _sum: { discountVnd: 300_000_000n } },
+    ]);
+    db.coupon.findMany.mockResolvedValue([{ id: 'coupon-1', code: 'LV10', name: 'Giảm 10%' }]);
+    db.dealer.findMany.mockResolvedValue([{ id: 'dealer-1', name: 'Lạc Việt Quận 1' }]);
+
+    const result = await service.consult('admin-1', 'Tình hình kinh doanh chi tiết?');
+
+    expect(result.mode).toBe('extractive');
+    expect(result.answer).toContain('Đơn theo trạng thái:');
+    expect(result.answer).toContain('chờ đặt cọc 2');
+    expect(result.answer).toContain('Thanh toán trong kỳ:');
+    expect(result.answer).toContain('Hoàn cọc theo trạng thái:');
+    expect(result.answer).toContain('Coupon dùng nhiều: LV10 4 lượt');
+    expect(result.answer).toContain('Showroom dẫn đầu: Lạc Việt Quận 1 3 đơn');
+    expect(result.answer).toContain('Rủi ro ưu tiên:');
+    expect(result.answer).toContain('Hàng chờ hoàn cọc');
+  });
+
+  it('skips the payment risk alert when the payment aggregate branch fails', async () => {
+    const { service, prisma } = makeService({ flagEnabled: true, llm: 'ok' });
+    (prisma as unknown as { payment: { groupBy: jest.Mock } }).payment.groupBy.mockRejectedValue(
+      new Error('payment table down'),
+    );
+    const logger = (service as unknown as { logger: { warn: (...args: unknown[]) => void } }).logger;
+    const warn = jest.spyOn(logger, 'warn').mockImplementation(() => undefined);
+
+    const snapshot = await service.buildSnapshot();
+
+    expect(snapshot.paymentsByStatus).toEqual([]);
+    expect(snapshot.riskAlerts.some((alert) => alert.code === 'PAYMENT_PENDING')).toBe(false);
+    expect(snapshot.orderCount).toBe(2);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('paymentsByStatus'), expect.anything());
   });
 });

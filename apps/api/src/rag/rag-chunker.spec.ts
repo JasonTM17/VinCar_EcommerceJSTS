@@ -137,6 +137,12 @@ describe('builtinSupportFacts', () => {
     expect(facts).toContain('1900 26 02 88');
     expect(facts).toContain('Lạc Việt EV');
   });
+
+  it('states the documented deposit and refund order flow without inventing per-order data', () => {
+    const facts = builtinSupportFacts();
+    expect(facts).toContain('10% tổng báo giá dự kiến');
+    expect(facts).toContain('yêu cầu hoàn cọc ở trạng thái chờ duyệt');
+  });
 });
 
 describe('chunkText', () => {

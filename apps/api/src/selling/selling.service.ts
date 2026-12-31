@@ -1,6 +1,11 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { resolveDealerId } from '../common/dealer-scope';
+import {
+  ORDER_DETAIL_INCLUDE,
+  ORDER_DETAIL_RELATED_LIMIT,
+  buildOrderDetail,
+} from './order-detail';
 
 /** JWT payload attached to the request by AuthGuard; @CurrentUser() returns this. */
 export interface AuthUser {
@@ -142,6 +147,43 @@ export class SellingService {
       orderBy: { createdAt: 'desc' },
       take: 100,
     });
+  }
+
+  /**
+   * Dealer-scoped order detail for the seller portal. The dealer scope is
+   * resolved first (ADMIN must name it, SELLER/DEALER_MANAGER are pinned), then
+   * a missing order or an order belonging to another dealer answers the same
+   * 404 so callers cannot probe foreign order ids. Staff-only ledger/audit/
+   * commission data is added by the shared safe mapper.
+   */
+  async orderDetail(user: AuthUser, id: string, dealerIdQuery?: string) {
+    const dealerId = await this.requireSeller(user, dealerIdQuery);
+    const order = await this.prisma.order.findUnique({ where: { id }, include: ORDER_DETAIL_INCLUDE });
+    if (!order || order.dealerId !== dealerId) throw new NotFoundException('Order not found');
+
+    const [ledgerEntries, auditLogs] = await Promise.all([
+      this.prisma.ledgerEntry.findMany({
+        where: { orderId: id },
+        select: { id: true, type: true, direction: true, amountVnd: true, note: true, createdAt: true },
+        orderBy: { createdAt: 'asc' },
+        take: ORDER_DETAIL_RELATED_LIMIT,
+      }),
+      this.prisma.auditLog.findMany({
+        where: {
+          OR: [
+            { resource: 'Order', resourceId: id },
+            ...(order.tradeInRequestId
+              ? [{ resource: 'TradeInRequest', resourceId: order.tradeInRequestId }]
+              : []),
+          ],
+        },
+        select: { id: true, actorId: true, action: true, resource: true, resourceId: true, meta: true, createdAt: true },
+        orderBy: { createdAt: 'asc' },
+        take: ORDER_DETAIL_RELATED_LIMIT,
+      }),
+    ]);
+
+    return buildOrderDetail({ ...order, ledgerEntries, auditLogs }, { includeInternal: true });
   }
 
   /**

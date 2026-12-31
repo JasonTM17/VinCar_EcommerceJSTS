@@ -18,15 +18,43 @@ function makeService(options?: { enabled?: boolean; llm?: jest.Mock }) {
         }
         return Promise.resolve([
           {
+            id: 'order-abc123',
             status: 'DEPOSIT_PAID',
             amountVnd: 5000n,
+            depositVnd: 1000n,
             createdAt: new Date('2025-01-01'),
             dealer: { name: 'Lạc Việt Quận 1' },
             quote: { config: { trimId: 'trim-1' } },
+            payments: [{ status: 'SUCCEEDED', amountVnd: 1000n }],
+            refunds: [],
+            couponRedemption: { coupon: { code: 'LV10' } },
           },
         ]);
       }),
-      aggregate: jest.fn().mockResolvedValue({ _sum: { depositVnd: 1000n } }),
+      aggregate: jest.fn().mockResolvedValue({
+        _sum: { amountVnd: 900_000_000n, discountVnd: 10_000_000n, depositVnd: 1000n },
+        _count: { _all: 1 },
+      }),
+      groupBy: jest.fn().mockResolvedValue([
+        {
+          status: 'DEPOSIT_PAID',
+          _count: { _all: 1 },
+          _sum: { amountVnd: 5000n, depositVnd: 1000n },
+        },
+      ]),
+    },
+    payment: {
+      groupBy: jest.fn().mockResolvedValue([
+        { status: 'SUCCEEDED', _count: { _all: 1 }, _sum: { amountVnd: 1000n } },
+      ]),
+    },
+    refund: {
+      groupBy: jest.fn().mockResolvedValue([
+        { status: 'REQUESTED', _count: { _all: 1 }, _sum: { amountVnd: 1000n } },
+      ]),
+    },
+    couponRedemption: {
+      aggregate: jest.fn().mockResolvedValue({ _count: { _all: 1 }, _sum: { discountVnd: 500n } }),
     },
     quote: {
       count: jest.fn().mockResolvedValue(1),
@@ -43,15 +71,21 @@ function makeService(options?: { enabled?: boolean; llm?: jest.Mock }) {
           slot: { date: new Date('2025-02-01'), startTime: '09:00' },
         },
       ]),
+      groupBy: jest.fn().mockResolvedValue([
+        { status: 'CONFIRMED', _count: { _all: 2 } },
+      ]),
     },
     savedVehicle: {
       findMany: jest.fn().mockResolvedValue([{ model: { name: 'LV-5 SUV' } }]),
     },
     vehicleTrim: {
-      findMany: jest.fn().mockResolvedValue([{ id: 'trim-1', model: { name: 'LV-5 SUV' } }]),
+      findMany: jest.fn().mockResolvedValue([{ id: 'trim-1', name: 'Eco', model: { name: 'LV-5 SUV' } }]),
     },
     dealer: { findUnique: jest.fn().mockResolvedValue({ name: 'Lạc Việt Quận 1' }) },
-    vehicleUnit: { count: jest.fn().mockResolvedValue(4) },
+    vehicleUnit: {
+      count: jest.fn().mockResolvedValue(4),
+      groupBy: jest.fn().mockResolvedValue([{ status: 'IN_STOCK', _count: { _all: 4 } }]),
+    },
     payout: { aggregate: jest.fn().mockResolvedValue({ _sum: { amountVnd: 2000n } }) },
   };
   const flags = {
@@ -185,7 +219,15 @@ describe('RoleConsultService', () => {
     expect(prisma.order.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: { dealerId: 'd-own' },
-        select: { status: true, amountVnd: true },
+        take: 5,
+        select: expect.objectContaining({
+          status: true,
+          amountVnd: true,
+          discountVnd: true,
+          depositVnd: true,
+          payments: expect.any(Object),
+          refunds: expect.any(Object),
+        }),
       }),
     );
     expect(JSON.stringify(prisma.order.findMany.mock.calls[0][0].select)).not.toMatch(/user|email|phone|name/);
@@ -297,10 +339,179 @@ describe('RoleConsultService', () => {
     expect(result.brief.recentOrders).toHaveLength(1);
     expect(result.brief.recentOrders[0].vehicleName).toBe('LV-5 SUV');
     expect(result.brief.recentOrders[0].dealerName).toBe('Lạc Việt Quận 1');
+    expect(result.brief.recentOrders[0].trimName).toBe('Eco');
+    expect(result.brief.recentOrders[0].orderCode).toBe('ABC123');
     expect(result.brief.activeQuoteDetails).toHaveLength(1);
     expect(result.brief.activeQuoteDetails[0].vehicleName).toBe('LV-5 SUV');
     expect(result.brief.savedVehicles).toContain('LV-5 SUV');
     expect(result.brief.upcomingTestDriveDetails).toHaveLength(1);
     expect(result.brief.upcomingTestDriveDetails[0].modelSlug).toBe('lv-5-suv');
+  });
+
+  it('includes own order payment/refund/coupon/reservation/VIN facts and explains a mentioned order code', async () => {
+    const { service, prisma } = makeService();
+    (prisma.order.findMany as jest.Mock).mockImplementation((args: { select?: Record<string, unknown> }) => {
+      if (args?.select?.status && Object.keys(args.select).length === 1) {
+        return Promise.resolve([{ status: 'PENDING_DEPOSIT' }]);
+      }
+      return Promise.resolve([
+        {
+          id: 'cuidorderAB12CD',
+          status: 'ALLOCATED',
+          amountVnd: 850_000_000n,
+          discountVnd: 20_000_000n,
+          depositVnd: 50_000_000n,
+          createdAt: new Date('2025-03-15T00:00:00Z'),
+          dealer: { name: 'Lạc Việt Quận 1' },
+          quote: { config: { trimId: 'trim-1' } },
+          couponRedemption: { coupon: { code: 'LV10' }, discountVnd: 20_000_000n },
+          payments: [{ status: 'SUCCEEDED', amountVnd: 50_000_000n }],
+          refunds: [{ status: 'REQUESTED', amountVnd: 50_000_000n }],
+          reservation: {
+            status: 'CONVERTED',
+            vehicleUnit: { vin: 'LVSEED27VIN0001', trim: { name: 'Plus' } },
+          },
+        },
+      ]);
+    });
+    (prisma.order.aggregate as jest.Mock).mockResolvedValue({ _sum: { depositVnd: 0n } });
+
+    const result = await service.buyer('user-1', 'Đơn AB12CD đang ở bước nào?');
+
+    expect(result.brief.recentOrders[0]).toMatchObject({
+      orderCode: 'AB12CD',
+      vehicleName: 'LV-5 SUV',
+      trimName: 'Plus',
+      status: 'ALLOCATED',
+      amountVnd: '850000000',
+      discountVnd: '20000000',
+      depositVnd: '50000000',
+      createdAt: '2025-03-15',
+      dealerName: 'Lạc Việt Quận 1',
+      couponCode: 'LV10',
+      paymentStatus: 'SUCCEEDED',
+      paymentAmountVnd: '50000000',
+      refundStatus: 'REQUESTED',
+      refundAmountVnd: '50000000',
+      reservationStatus: 'CONVERTED',
+      vin: 'LVSEED27VIN0001',
+    });
+    expect(result.answer).toContain('Đơn AB12CD:');
+    expect(result.answer).toContain('VIN LVSEED27VIN0001');
+    expect(result.answer).toContain('coupon LV10');
+    expect(result.answer).toContain('hoàn cọc chờ duyệt');
+    expect(result.answer).toContain('Yêu cầu hoàn cọc 50.000.000 ₫ cho đơn AB12CD đang chờ duyệt');
+    const detailCall = (prisma.order.findMany as jest.Mock).mock.calls.find(([args]) => args?.take === 5);
+    expect(detailCall?.[0].where).toEqual({ userId: 'user-1' });
+    const selectJson = JSON.stringify(detailCall?.[0].select);
+    expect(selectJson).not.toMatch(/user|email|phone|password/);
+  });
+
+  it('aggregates seller inventory/order/payment/refund/test-drive stats strictly within the dealer', async () => {
+    const { service, prisma } = makeService();
+    (prisma.order.groupBy as jest.Mock).mockResolvedValue([
+      {
+        status: 'PENDING_DEPOSIT',
+        _count: { _all: 2 },
+        _sum: { amountVnd: 800_000_000n, depositVnd: 80_000_000n },
+      },
+      {
+        status: 'DEPOSIT_PAID',
+        _count: { _all: 1 },
+        _sum: { amountVnd: 500_000_000n, depositVnd: 50_000_000n },
+      },
+    ]);
+    (prisma.order.aggregate as jest.Mock).mockResolvedValue({
+      _sum: { amountVnd: 900_000_000n, discountVnd: 15_000_000n },
+      _count: { _all: 1 },
+    });
+    (prisma.payment.groupBy as jest.Mock).mockResolvedValue([
+      { status: 'SUCCEEDED', _count: { _all: 2 }, _sum: { amountVnd: 130_000_000n } },
+    ]);
+    (prisma.refund.groupBy as jest.Mock).mockResolvedValue([
+      { status: 'REQUESTED', _count: { _all: 1 }, _sum: { amountVnd: 50_000_000n } },
+    ]);
+    (prisma.vehicleUnit.groupBy as jest.Mock).mockResolvedValue([
+      { status: 'IN_STOCK', _count: { _all: 4 } },
+      { status: 'RESERVED', _count: { _all: 1 } },
+    ]);
+    (prisma.testDrive.groupBy as jest.Mock).mockResolvedValue([
+      { status: 'CONFIRMED', _count: { _all: 2 } },
+    ]);
+    (prisma.couponRedemption.aggregate as jest.Mock).mockResolvedValue({
+      _count: { _all: 1 },
+      _sum: { discountVnd: 500n },
+    });
+
+    const result = await service.seller({ sub: 'seller-1', email: 's@e.test', role: 'SELLER' }, 'Tình hình showroom hôm nay?');
+
+    expect(result.brief).toMatchObject({
+      dealerName: 'Lạc Việt Quận 1',
+      orderCount: 3,
+      openOrderCount: 3,
+      gmvVnd: '900000000',
+      inStockUnits: 4,
+      discountTotalVnd: '15000000',
+      refundsRequested: 1,
+      refundsRequestedVnd: '50000000',
+      couponRedemptions: 1,
+      couponDiscountVnd: '500',
+    });
+    expect(result.brief.ordersByStatus).toEqual([
+      { status: 'PENDING_DEPOSIT', count: 2, valueVnd: '800000000', depositVnd: '80000000' },
+      { status: 'DEPOSIT_PAID', count: 1, valueVnd: '500000000', depositVnd: '50000000' },
+    ]);
+    expect(result.brief.paymentsByStatus).toEqual([
+      { status: 'SUCCEEDED', count: 2, amountVnd: '130000000' },
+    ]);
+    expect(result.brief.refundsByStatus).toEqual([
+      { status: 'REQUESTED', count: 1, amountVnd: '50000000' },
+    ]);
+    expect(result.brief.inventoryByStatus).toEqual([
+      { status: 'IN_STOCK', count: 4 },
+      { status: 'RESERVED', count: 1 },
+    ]);
+    expect(result.brief.testDriveByStatus).toEqual([{ status: 'CONFIRMED', count: 2 }]);
+    expect(result.brief.recentOrders?.[0]).toMatchObject({
+      orderCode: 'ABC123',
+      status: 'DEPOSIT_PAID',
+      vehicleName: 'LV-5 SUV',
+      amountVnd: '5000',
+      couponCode: 'LV10',
+      paymentStatus: 'SUCCEEDED',
+    });
+    expect(result.answer).toContain('Đơn theo trạng thái:');
+    expect(result.answer).toContain('Thanh toán theo trạng thái:');
+    expect(result.answer).toContain('Hoàn cọc theo trạng thái:');
+    expect(result.answer).toContain('Tồn kho theo trạng thái:');
+    expect(result.answer).toContain('Lái thử từ hôm nay theo trạng thái:');
+    expect(result.answer).toContain('Đơn gần đây của showroom:');
+    expect(result.answer).toContain('mã ABC123');
+    expect(result.answer).toContain('Không suy ra dữ liệu đại lý khác');
+
+    // Every aggregate is strictly dealer-scoped to the resolved dealer id.
+    expect(prisma.order.groupBy).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { dealerId: 'd-own' } }),
+    );
+    expect(prisma.order.aggregate).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { dealerId: 'd-own', status: { not: 'CANCELLED' } } }),
+    );
+    expect(prisma.payment.groupBy).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { order: { dealerId: 'd-own' } } }),
+    );
+    expect(prisma.refund.groupBy).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { order: { dealerId: 'd-own' } } }),
+    );
+    expect(prisma.vehicleUnit.groupBy).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { dealerId: 'd-own' } }),
+    );
+    expect(prisma.testDrive.groupBy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { dealerId: 'd-own', slot: { date: { gte: expect.any(Date) } } },
+      }),
+    );
+    expect(prisma.couponRedemption.aggregate).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { order: { dealerId: 'd-own' } } }),
+    );
   });
 });

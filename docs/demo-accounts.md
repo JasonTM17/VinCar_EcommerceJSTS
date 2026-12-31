@@ -161,6 +161,14 @@ dữ liệu showroom khác — demo phân quyền dealer-scope).
 15. **Chia sẻ 3D nhanh**: PDP chọn tab 3D — poster hiện ngay, Sketchfab được
     preconnect/warm sớm theo idle/pointer/focus; sau 6s có nút thử lại/mở
     Sketchfab, sau 30s fallback trực tiếp.
+16. **Chi tiết đơn + thống kê + AI theo vai trò**: admin bấm bất kỳ dòng đơn nào
+    ở `/admin` để mở drawer chi tiết đầy đủ (thanh toán, hoàn tiền, VIN, coupon,
+    referral, trade-in, sổ cái, timeline); xem biểu đồ tại `/admin/analytics`,
+    `/admin/finance`, `/admin/finance/owner` và hỏi panel **Phân tích bằng AI**.
+    Seller vào `/seller/stats` xem dashboard biểu đồ + AI; khách vào
+    `/me/stats` xem chi tiêu/đơn/hoàn tiền/coupon/loyalty + AI. Chạy
+    `pnpm seed:order-details` (idempotent, cần `ALLOW_NON_LOCAL_SEED=1` khi trỏ
+    API production) để bổ sung 15 đơn demo chi tiết đủ trạng thái/khuyến mãi.
 
 ## Lưu ý vận hành
 

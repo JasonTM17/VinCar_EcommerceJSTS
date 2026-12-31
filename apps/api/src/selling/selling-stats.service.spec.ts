@@ -14,18 +14,19 @@ const CUSTOMER = { sub: 'u-customer', email: 'customer@autonova.vn', role: 'CUST
 
 const NOW = new Date('2025-06-15T10:30:00.000Z');
 
-function sellerOrder(input: { amountVnd: bigint; discountVnd?: bigint; commissionVnd?: bigint; createdAt: string; trimId?: string }) {
+function sellerOrder(input: { amountVnd: bigint; discountVnd?: bigint; commissionVnd?: bigint; createdAt: string; trimId?: string; status?: string }) {
   return {
     amountVnd: input.amountVnd,
     discountVnd: input.discountVnd ?? 0n,
     commissionVnd: input.commissionVnd ?? 0n,
     createdAt: new Date(input.createdAt),
+    status: input.status ?? 'DELIVERED',
     quote: { config: input.trimId ? { trimId: input.trimId } : {} },
   };
 }
 
 type SellerOrderRow = ReturnType<typeof sellerOrder>;
-type SellerPayoutRow = { amountVnd: bigint; createdAt: Date };
+type SellerPayoutRow = { amountVnd: bigint; createdAt: Date; status?: string };
 type SellerTrimRow = { id: string; model: { id: string; name: string } };
 
 interface MockData {
@@ -38,6 +39,8 @@ interface MockData {
   payoutAggregate?: unknown;
   monthRows?: unknown[];
   topModelRows?: unknown[];
+  orderStatusRows?: unknown[];
+  payoutStatusRows?: unknown[];
 }
 
 function monthKey(date: Date): string {
@@ -46,7 +49,9 @@ function monthKey(date: Date): string {
 
 /** Mirrors the windowed order aggregate Postgres computes over the scenario rows. */
 function aggregateOrders(orders: SellerOrderRow[], gte: Date, lt?: Date) {
-  const rows = orders.filter((row) => row.createdAt >= gte && (lt === undefined || row.createdAt < lt));
+  const rows = orders.filter(
+    (row) => row.status !== 'CANCELLED' && row.createdAt >= gte && (lt === undefined || row.createdAt < lt),
+  );
   return {
     _count: { _all: rows.length },
     _sum: rows.length
@@ -61,8 +66,42 @@ function aggregateOrders(orders: SellerOrderRow[], gte: Date, lt?: Date) {
 
 /** Mirrors the windowed PAID payout aggregate Postgres computes over the scenario rows. */
 function aggregatePayouts(payouts: SellerPayoutRow[], gte: Date, lt: Date) {
-  const rows = payouts.filter((row) => row.createdAt >= gte && row.createdAt < lt);
+  const rows = payouts.filter((row) => (row.status ?? 'PAID') === 'PAID' && row.createdAt >= gte && row.createdAt < lt);
   return { _sum: { amountVnd: rows.length ? rows.reduce((sum, row) => sum + row.amountVnd, 0n) : null } };
+}
+
+/** Mirrors the windowed ORDER BY status GROUP BY (cancelled rows included). */
+function aggregateOrderStatus(orders: SellerOrderRow[], gte: Date) {
+  const byStatus = new Map<string, { status: string; orders: number; gmvVnd: bigint }>();
+  for (const orderRow of orders) {
+    if (orderRow.createdAt < gte) continue;
+    const row = byStatus.get(orderRow.status) ?? { status: orderRow.status, orders: 0, gmvVnd: 0n };
+    row.orders += 1;
+    row.gmvVnd += orderRow.amountVnd;
+    byStatus.set(orderRow.status, row);
+  }
+  return [...byStatus.values()].map((row) => ({
+    status: row.status,
+    _count: { _all: row.orders },
+    _sum: { amountVnd: row.gmvVnd },
+  }));
+}
+
+/** Mirrors the all-time payout status GROUP BY. */
+function aggregatePayoutStatus(payouts: SellerPayoutRow[]) {
+  const byStatus = new Map<string, { status: string; count: number; amount: bigint }>();
+  for (const payout of payouts) {
+    const status = payout.status ?? 'PAID';
+    const row = byStatus.get(status) ?? { status, count: 0, amount: 0n };
+    row.count += 1;
+    row.amount += payout.amountVnd;
+    byStatus.set(status, row);
+  }
+  return [...byStatus.values()].map((row) => ({
+    status: row.status,
+    _count: { _all: row.count },
+    _sum: { amountVnd: row.amount },
+  }));
 }
 
 /** Mirrors the combined order+payout date_trunc series Postgres computes. */
@@ -84,6 +123,7 @@ function aggregateMonthRows(
     return row;
   };
   for (const orderRow of orders) {
+    if (orderRow.status === 'CANCELLED') continue;
     if (orderRow.createdAt < orderGte || orderRow.createdAt >= orderLt) continue;
     const row = bucket(monthKey(orderRow.createdAt));
     row.orders += 1;
@@ -103,6 +143,7 @@ function aggregateMonthRows(
 function aggregateTopModels(orders: SellerOrderRow[], trims: SellerTrimRow[], gte: Date, limit: number) {
   const byModel = new Map<string, { modelId: string; modelName: string; orders: number; gmvVnd: bigint }>();
   for (const orderRow of orders) {
+    if (orderRow.status === 'CANCELLED') continue;
     if (orderRow.createdAt < gte) continue;
     const trimId = (orderRow.quote.config as { trimId?: string }).trimId;
     const model = trims.find((trim) => trim.id === trimId)?.model ?? { id: 'other', name: 'Khác' };
@@ -132,11 +173,15 @@ function makeService(data: MockData = {}) {
       aggregate: jest.fn().mockImplementation(async (args: { where: { createdAt: { gte: Date; lt?: Date } } }) =>
         data.orderAggregate ?? aggregateOrders(orders, args.where.createdAt.gte, args.where.createdAt.lt),
       ),
+      groupBy: jest.fn().mockImplementation(async (args: { where: { createdAt: { gte: Date } } }) =>
+        data.orderStatusRows ?? aggregateOrderStatus(orders, args.where.createdAt.gte),
+      ),
     },
     payout: {
       aggregate: jest.fn().mockImplementation(async (args: { where: { createdAt: { gte: Date; lt: Date } } }) =>
         data.payoutAggregate ?? aggregatePayouts(payouts, args.where.createdAt.gte, args.where.createdAt.lt),
       ),
+      groupBy: jest.fn().mockResolvedValue(data.payoutStatusRows ?? aggregatePayoutStatus(payouts)),
     },
     ledgerEntry: { groupBy: jest.fn().mockResolvedValue(data.ledgerGroups ?? []) },
     $queryRaw: jest.fn().mockImplementation(async (strings: TemplateStringsArray, ...values: unknown[]) => {
@@ -298,8 +343,14 @@ describe('SellingStatsService.stats aggregation', () => {
           _count: { _all: 10_001 },
           _sum: { amountVnd: 50_000_000n, discountVnd: 1_000_000n, commissionVnd: 2_000_000n },
         }),
+        groupBy: jest
+          .fn()
+          .mockResolvedValue([{ status: 'DELIVERED', _count: { _all: 10_001 }, _sum: { amountVnd: 50_000_000n } }]),
       },
-      payout: { aggregate: jest.fn().mockResolvedValue({ _sum: { amountVnd: 3_000_000n } }) },
+      payout: {
+        aggregate: jest.fn().mockResolvedValue({ _sum: { amountVnd: 3_000_000n } }),
+        groupBy: jest.fn().mockResolvedValue([{ status: 'PAID', _count: { _all: 1 }, _sum: { amountVnd: 3_000_000n } }]),
+      },
       ledgerEntry: { groupBy: jest.fn().mockResolvedValue([]) },
       $queryRaw: jest.fn().mockImplementation(async (strings: TemplateStringsArray) => {
         if (strings.join(' ').includes('WITH order_months')) {
@@ -504,6 +555,146 @@ describe('SellingStatsService topModels grouping', () => {
 
     expect(result.topModels).toHaveLength(5);
     expect(result.topModels.map((model) => model.modelId)).toEqual(['m6', 'm5', 'm4', 'm3', 'm2']); // m1 drops out
+  });
+});
+
+describe('SellingStatsService additive analytics', () => {
+  afterEach(() => jest.useRealTimers());
+
+  it('returns status funnel, payout backlog, ratios, model mix and MTD comparisons without changing existing fields', async () => {
+    jest.useFakeTimers();
+    jest.setSystemTime(NOW);
+    const { service, prisma } = makeService({
+      orders: [
+        // June MTD: 2 non-cancelled (one delivered, one deposit paid) + 1 cancelled
+        sellerOrder({ amountVnd: 30_000n, discountVnd: 2_000n, commissionVnd: 1_500n, createdAt: '2025-06-10T08:00:00Z', trimId: 't-alpha', status: 'DELIVERED' }),
+        sellerOrder({ amountVnd: 10_000n, commissionVnd: 500n, createdAt: '2025-06-12T08:00:00Z', trimId: 't-beta', status: 'DEPOSIT_PAID' }),
+        sellerOrder({ amountVnd: 99_000n, commissionVnd: 0n, createdAt: '2025-06-11T08:00:00Z', trimId: 't-alpha', status: 'CANCELLED' }),
+        // May MTD baseline: 1 order
+        sellerOrder({ amountVnd: 20_000n, commissionVnd: 1_000n, createdAt: '2025-05-10T08:00:00Z', trimId: 't-beta', status: 'DELIVERED' }),
+      ],
+      payouts: [
+        { amountVnd: 5_000n, createdAt: new Date('2025-06-03T08:00:00Z'), status: 'PAID' },
+        { amountVnd: 7_000n, createdAt: new Date('2025-05-01T08:00:00Z'), status: 'PENDING' },
+        { amountVnd: 3_000n, createdAt: new Date('2025-05-02T08:00:00Z'), status: 'APPROVED' },
+      ],
+      trims: [
+        { id: 't-alpha', model: { id: 'm1', name: 'Model Alpha' } },
+        { id: 't-beta', model: { id: 'm2', name: 'Model Beta' } },
+      ],
+    });
+
+    const result = await service.stats(SELLER, undefined, 2);
+
+    // Existing contract stays unchanged and cancelled orders never leak into totals.
+    expect(result.totals.orders).toBe(3);
+    expect(result.totals.gmvVnd).toBe('60000');
+    expect(result.totals.discountAbsorbedVnd).toBe('2000');
+    expect(result.growth).toEqual({ netRevenueMoMPct: 90 }); // June MTD net 38k vs May MTD net 20k
+    expect(result.ordersByStatus).toEqual([
+      { status: 'DELIVERED', orders: 2, gmvVnd: '50000' },
+      { status: 'CANCELLED', orders: 1, gmvVnd: '99000' },
+      { status: 'DEPOSIT_PAID', orders: 1, gmvVnd: '10000' },
+    ]);
+    expect(result.orderCounts).toEqual({
+      all: 4,
+      nonCancelled: 3,
+      cancelled: 1,
+      delivered: 2,
+      depositPaid: 1,
+      pendingDeposit: 0,
+    });
+    expect(result.payouts).toEqual({
+      paidInWindowVnd: '5000',
+      pendingVnd: '7000',
+      approvedVnd: '3000',
+      outstandingVnd: '10000',
+      pendingCount: 1,
+      approvedCount: 1,
+    });
+    expect(result.ratios.commissionPct).toBe(5); // 3000 / 60000
+    expect(result.ratios.discountBurdenPct).toBe(3.33); // 2000 / 60000
+    // BigInt division truncates toward zero at the second decimal, like toPct.
+    expect(result.ratios.netMarginPct).toBe(96.66); // 58000 / 60000
+    expect(result.ratios.completionRatePct).toBe(66.66); // 2 delivered / 3 non-cancelled
+    expect(result.ratios.cancelRatePct).toBe(25); // 1 cancelled / 4 all orders
+    expect(result.modelMix.models).toEqual([
+      { modelId: 'm1', modelName: 'Model Alpha', orders: 1, gmvVnd: '30000', sharePct: 50, avgOrderValueVnd: '30000' },
+      { modelId: 'm2', modelName: 'Model Beta', orders: 2, gmvVnd: '30000', sharePct: 50, avgOrderValueVnd: '15000' },
+    ]);
+    expect(result.modelMix.totalGmvVnd).toBe('60000');
+    expect(result.modelMix.topGmvVnd).toBe('60000');
+    expect(result.modelMix.restGmvVnd).toBe('0');
+    expect(result.modelMix.restOrders).toBe(0);
+    expect(result.comparisons.period).toBe('MTD');
+    expect(result.comparisons.netRevenueMoMPct).toBe(result.growth.netRevenueMoMPct);
+    expect(result.comparisons.gmvMoMPct).toBe(100); // 40k vs 20k
+    expect(result.comparisons.ordersMoMPct).toBe(100); // 2 vs 1
+    expect(result.comparisons.commissionMoMPct).toBe(100); // 2k vs 1k
+    expect(result.avgOrderValueSeries).toEqual([
+      { month: '2025-05', avgOrderValueVnd: '20000' },
+      { month: '2025-06', avgOrderValueVnd: '20000' }, // 40k / 2 non-cancelled
+    ]);
+    // Grouped reads only — no row-capped findMany and no N+1.
+    expect((prisma.order as never as Record<string, unknown>).findMany).toBeUndefined();
+    expect(prisma.order.groupBy).toHaveBeenCalledWith({
+      by: ['status'],
+      where: { dealerId: 'd-own', createdAt: { gte: new Date('2025-05-01T00:00:00.000Z') } },
+      _count: { _all: true },
+      _sum: { amountVnd: true },
+    });
+    expect(prisma.payout.groupBy).toHaveBeenCalledWith({
+      by: ['status'],
+      where: { dealerId: 'd-own' },
+      _count: { _all: true },
+      _sum: { amountVnd: true },
+    });
+  });
+
+  it('returns null ratios and empty breakdowns honestly for a dealer with no orders', async () => {
+    jest.useFakeTimers();
+    jest.setSystemTime(NOW);
+    const { service } = makeService();
+
+    const result = await service.stats(SELLER, undefined, 2);
+
+    expect(result.ordersByStatus).toEqual([]);
+    expect(result.orderCounts).toEqual({
+      all: 0,
+      nonCancelled: 0,
+      cancelled: 0,
+      delivered: 0,
+      depositPaid: 0,
+      pendingDeposit: 0,
+    });
+    expect(result.ratios).toEqual({
+      commissionPct: null,
+      discountBurdenPct: null,
+      netMarginPct: null,
+      payoutCoveragePct: null,
+      completionRatePct: null,
+      cancelRatePct: null,
+    });
+    expect(result.payouts).toEqual({
+      paidInWindowVnd: '0',
+      pendingVnd: '0',
+      approvedVnd: '0',
+      outstandingVnd: '0',
+      pendingCount: 0,
+      approvedCount: 0,
+    });
+    expect(result.modelMix).toEqual({
+      totalGmvVnd: '0',
+      topGmvVnd: '0',
+      restGmvVnd: '0',
+      restOrders: 0,
+      restSharePct: null,
+      models: [],
+    });
+    expect(result.avgOrderValueSeries).toEqual([
+      { month: '2025-05', avgOrderValueVnd: '0' },
+      { month: '2025-06', avgOrderValueVnd: '0' },
+    ]);
   });
 });
 

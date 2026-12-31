@@ -108,6 +108,8 @@ export function builtinSupportFacts(): string {
     `${SUPPORT.brandName} bảo hành ${SUPPORT.warrantyYears} năm hoặc ${SUPPORT.warrantyKm.toLocaleString('vi-VN')} km, tùy điều kiện nào đến trước.`,
     `Mạng lưới ${SUPPORT.chargingNetwork} hơn ${SUPPORT.chargingPorts} cổng sạc trên toàn quốc; dịch vụ hậu mãi tại ${SUPPORT.serviceProvinces} tỉnh thành.`,
     `Tổng đài hỗ trợ khách hàng: ${SUPPORT.hotlineDisplay}.`,
+    'Quy trình đặt xe: chọn mẫu xe và phiên bản, tạo báo giá, chọn showroom rồi thanh toán tiền cọc. Tiền cọc hiện bằng 10% tổng báo giá dự kiến; số tiền chính xác luôn hiển thị trước khi xác nhận.',
+    'Đơn chỉ chuyển sang trạng thái đã đặt cọc sau khi thanh toán cọc thành công; khi hủy đơn đã thanh toán cọc, hệ thống tạo yêu cầu hoàn cọc ở trạng thái chờ duyệt.',
   ].join('\n');
 }
 

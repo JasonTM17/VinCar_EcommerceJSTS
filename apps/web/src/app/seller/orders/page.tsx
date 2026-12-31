@@ -10,6 +10,7 @@ import { downloadCsvFile } from "@/lib/csv";
 import { orderDeliveryApiPath } from "@/lib/order-delivery";
 import { SellerGuard } from "@/app/seller/SellerGuard";
 import { TableEmpty } from "@/components/admin/antd/TableEmpty";
+import { SellerOrderDetailDrawer } from "@/components/orders/SellerOrderDetailDrawer";
 import {
   DealerScopeGate,
   isSellerScopeBlocked,
@@ -110,6 +111,7 @@ function SellerOrdersContent() {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [deliveringId, setDeliveringId] = useState<string | null>(null);
+  const [detailOrderId, setDetailOrderId] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     if (!scope.ready) return;
@@ -193,21 +195,32 @@ function SellerOrdersContent() {
     {
       title: "Thao tác",
       key: "actions",
-      render: (_value: unknown, order: SellerOrder) =>
-        order.status === "ALLOCATED" ? (
-          <Popconfirm
-            title="Xác nhận đã bàn giao xe cho khách?"
-            okText="Xác nhận giao xe"
-            cancelText="Hủy"
-            onConfirm={() => void confirmDelivery(order)}
+      render: (_value: unknown, order: SellerOrder) => (
+        <Space size={8} wrap>
+          <Button
+            size="small"
+            className="min-h-11 focus-visible:ring-2 focus-visible:ring-[#0066CC]"
+            onClick={(event) => {
+              event.stopPropagation();
+              setDetailOrderId(order.id);
+            }}
           >
-            <Button type="primary" size="small" loading={deliveringId === order.id}>
-              Xác nhận giao xe
-            </Button>
-          </Popconfirm>
-        ) : (
-          <Typography.Text type="secondary">—</Typography.Text>
-        ),
+            Xem chi tiết
+          </Button>
+          {order.status === "ALLOCATED" ? (
+            <Popconfirm
+              title="Xác nhận đã bàn giao xe cho khách?"
+              okText="Xác nhận giao xe"
+              cancelText="Hủy"
+              onConfirm={() => void confirmDelivery(order)}
+            >
+              <Button type="primary" size="small" loading={deliveringId === order.id}>
+                Xác nhận giao xe
+              </Button>
+            </Popconfirm>
+          ) : null}
+        </Space>
+      ),
     },
   ];
 
@@ -319,6 +332,14 @@ function SellerOrdersContent() {
           columns={orderColumns}
           dataSource={loading ? [] : filteredOrders}
           scroll={{ x: 760 }}
+          onRow={(record) => ({
+            onClick: (event) => {
+              const target = event.target as HTMLElement | null;
+              if (target?.closest('button, a, input, select, textarea, [role="button"]')) return;
+              setDetailOrderId(record.id);
+            },
+            style: { cursor: "pointer" },
+          })}
           locale={{
             emptyText: loading ? (
               <div aria-busy="true" aria-label="Đang tải đơn hàng">
@@ -333,6 +354,13 @@ function SellerOrdersContent() {
           }}
         />
       </Card>
+
+      <SellerOrderDetailDrawer
+        orderId={detailOrderId}
+        dealerId={scopeDealerId}
+        open={Boolean(detailOrderId)}
+        onClose={() => setDetailOrderId(null)}
+      />
     </div>
   );
 }
