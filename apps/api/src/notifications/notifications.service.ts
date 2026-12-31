@@ -1,6 +1,6 @@
 import { BadRequestException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { dispatchOutbox, type EmailSender } from '@autonova/outbox';
+import { dispatchOutbox, emailTrackingConfigFromEnv, type EmailSendResult, type EmailSender } from '@autonova/outbox';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   EMAIL_SENDER,
@@ -92,10 +92,19 @@ export class NotificationsService {
   dispatch() {
     return dispatchOutbox(this.prisma, 100, undefined, {
       emailSender: this.emailSender,
+      tracking: emailTrackingConfigFromEnv(process.env) ?? undefined,
       onError: (eventId, error) => {
         this.logger.warn(`Outbox event ${eventId} failed transiently: ${error instanceof Error ? error.message : String(error)}`);
       },
     });
+  }
+
+  /** Admin email-center test send through the configured provider without queueing outbox/inbox rows. */
+  sendTestEmail(
+    to: string,
+    message: { subject: string; html: string; text: string; idempotencyKey: string; listUnsubscribeUrl?: string },
+  ): Promise<EmailSendResult> {
+    return this.emailSender.send({ to, ...message });
   }
 
   /** Owner-scoped inbox page with exact total and cross-page unread count. */

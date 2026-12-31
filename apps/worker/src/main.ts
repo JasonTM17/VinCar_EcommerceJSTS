@@ -8,6 +8,7 @@ import {
   clampGrowthSweepMs,
   createEmailSenderFromEnv,
   dispatchOutbox,
+  emailTrackingConfigFromEnv,
   growthTick,
   releaseExpiredReservations,
 } from '@autonova/outbox';
@@ -61,6 +62,7 @@ const outboxRunner = createWorkerRunner({
   onTick: async () => {
     const result = await dispatchOutbox(prisma, 100, undefined, {
       emailSender,
+      tracking: emailTrackingConfigFromEnv(process.env) ?? undefined,
       onError: (eventId, error) => {
         logger.warn(`[worker] outbox event ${eventId} failed transiently: ${error instanceof Error ? error.message : String(error)}`);
       },

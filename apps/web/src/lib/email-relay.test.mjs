@@ -29,8 +29,10 @@ test("email relay bearer authorization is strict and constant-time compared", ()
   assert.equal(isRelayAuthorized(`Bearer ${secret}`, "too-short"), false);
 });
 
-test("email relay payload validation bounds recipient, headers and content", () => {
+test("email relay payload validation bounds recipient, headers, unsubscribe URL and content", () => {
   assert.deepEqual(parseEmailRelayPayload(validPayload), { ok: true, value: validPayload });
+  const withUnsubscribe = { ...validPayload, listUnsubscribeUrl: "https://api.example.vn/api/v1/emails/unsubscribe/token" };
+  assert.deepEqual(parseEmailRelayPayload(withUnsubscribe), { ok: true, value: withUnsubscribe });
   for (const bad of [
     null,
     [],
@@ -42,6 +44,9 @@ test("email relay payload validation bounds recipient, headers and content", () 
     { ...validPayload, text: "x".repeat(100_001) },
     { ...validPayload, idempotencyKey: "" },
     { ...validPayload, idempotencyKey: "bad\nkey" },
+    { ...validPayload, listUnsubscribeUrl: "javascript:alert(1)" },
+    { ...validPayload, listUnsubscribeUrl: 123 },
+    { ...validPayload, listUnsubscribeUrl: "https://example.vn/" + "x".repeat(2000) },
   ]) {
     const result = parseEmailRelayPayload(bad);
     assert.equal(result.ok, false);
@@ -64,6 +69,8 @@ test("email relay route is Node-only, secret-authenticated, and never logs paylo
   assert.match(route, /isRelayAuthorized\(request\.headers\.get\("authorization"\)/);
   assert.match(route, /process\.env\.EMAIL_RELAY_SECRET/);
   assert.match(route, /from: config\.from/);
+  assert.match(route, /"List-Unsubscribe": `<\$\{parsed\.value\.listUnsubscribeUrl\}>`/);
+  assert.match(route, /"List-Unsubscribe-Post": "List-Unsubscribe=One-Click"/);
   assert.doesNotMatch(route, /console\.(log|error|warn)\(/);
   assert.equal(EMAIL_RELAY_MAX_BODY_CHARS, 350_000);
 });

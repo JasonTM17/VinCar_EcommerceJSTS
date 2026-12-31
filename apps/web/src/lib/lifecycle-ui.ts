@@ -167,3 +167,9 @@ export function marketingEmailEnabled(raw: unknown): boolean {
   const preference = asRecord(raw);
   return preference?.marketingEmail === true;
 }
+
+export function profileBirthday(raw: unknown): string {
+  const profile = asRecord(raw);
+  const value = profile?.dateOfBirth;
+  return typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : "";
+}

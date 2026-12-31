@@ -34,7 +34,8 @@ type ThemeKey =
   | 'national'
   | 'family'
   | 'blackfriday'
-  | 'christmas';
+  | 'christmas'
+  | 'birthday';
 
 type Theme = {
   header: string;
@@ -77,6 +78,7 @@ const THEMES: Record<ThemeKey, Theme> = {
   family: { header: '#075985', accent: '#0369A1', soft: '#F0F9FF', button: '#0369A1' },
   blackfriday: { header: '#111827', accent: '#B45309', soft: '#FFFBEB', button: '#111827' },
   christmas: { header: '#065F46', accent: '#047857', soft: '#ECFDF5', button: '#047857' },
+  birthday: { header: '#6D28D9', accent: '#B45309', soft: '#FEF3C7', button: '#6D28D9' },
 };
 
 const SERVICE_TYPE_LABELS: Record<string, string> = {
@@ -705,4 +707,8 @@ const TEMPLATES: Record<string, (payload: Payload) => RenderedTransactionalEmail
 
 export function renderTransactionalEmail(type: string, payload: Payload): RenderedTransactionalEmail | null {
   return TEMPLATES[type]?.(payload) ?? null;
+}
+
+export function listTransactionalEmailTypes(): string[] {
+  return Object.keys(TEMPLATES);
 }

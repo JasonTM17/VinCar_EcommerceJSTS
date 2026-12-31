@@ -1,5 +1,5 @@
 import type { Prisma, PrismaClient } from "@prisma/client";
-import { sendOccasionPromotions } from "./promo-occasions";
+import { sendBirthdayPromotions, sendOccasionPromotions } from "./promo-occasions";
 import { remindTestDrives } from "./test-drive-reminders";
 
 type Db = Prisma.TransactionClient;
@@ -271,4 +271,5 @@ export async function growthTick(db: PrismaClient) {
   await deliver(db);
   await remindTestDrives(db);
   await sendOccasionPromotions(db);
+  await sendBirthdayPromotions(db);
 }

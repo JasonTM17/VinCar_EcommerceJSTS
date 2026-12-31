@@ -15,6 +15,7 @@ import {
   Gift,
   History,
   LayoutDashboard,
+  Mail,
   Megaphone,
   Percent,
   ReceiptText,
@@ -76,6 +77,7 @@ export const ADMIN_NAV_ITEMS: AdminNavItem[] = [
   { href: "/admin/dealer-scorecard", label: "Điểm đại lý", icon: Award, group: "Tài chính & vận hành", roles: ["ADMIN"] },
 
   { href: "/admin/marketing", label: "Tiếp thị", icon: Megaphone, group: "Tiếp thị & nội dung", roles: ["ADMIN"] },
+  { href: "/admin/emails", label: "Email", icon: Mail, group: "Tiếp thị & nội dung", roles: ["ADMIN"] },
   { href: "/admin/marketing-pacing", label: "Nhịp ngân sách", icon: Gauge, group: "Tiếp thị & nội dung", roles: ["ADMIN"] },
   { href: "/admin/promotion-analytics", label: "Hiệu quả khuyến mãi", icon: Percent, group: "Tiếp thị & nội dung", roles: ["ADMIN"] },
   { href: "/admin/seo", label: "SEO & nội dung", icon: Search, group: "Tiếp thị & nội dung", roles: ["ADMIN"] },

@@ -1,18 +1,43 @@
 import type { PrismaClient } from '@prisma/client';
 import { EmailProviderError, type EmailSender } from './email';
 import { renderTransactionalEmail } from './email-templates';
+import {
+  injectEmailTracking,
+  rewriteUnsubscribeLinks,
+  TRACKED_EMAIL_TYPES,
+  UNSUBSCRIBE_HEADER_EMAIL_TYPES,
+  type EmailTrackingConfig,
+} from './email-tracking';
 import { slotStartAt } from './test-drive-reminders';
 
 export { DisabledEmailSender, EmailProviderError, HttpRelayEmailSender, NoopEmailSender, ResendEmailSender, SmtpEmailSender, createEmailSenderFromEnv, emailConfigurationProblems, emailConfigurationWarnings, parseEmailEnabled, parseEmailProvider } from './email';
 export type { EmailLogSink, EmailProvider, EmailSendResult, EmailSender, SmtpSendInfo, SmtpTransportFactory, SmtpTransportLike, SmtpTransportMessage, SmtpTransportOptions, TransactionalEmailMessage } from './email';
-export { renderTransactionalEmail } from './email-templates';
+export { renderTransactionalEmail, listTransactionalEmailTypes } from './email-templates';
 export type { RenderedTransactionalEmail } from './email-templates';
 export {
+  TRACKED_EMAIL_TYPES,
+  UNSUBSCRIBE_HEADER_EMAIL_TYPES,
+  buildEmailTrackingUrl,
+  createClickTrackingToken,
+  createEmailUnsubscribeUrl,
+  createOpenTrackingToken,
+  createUnsubscribeToken,
+  emailTrackingConfigFromEnv,
+  injectEmailTracking,
+  rewriteUnsubscribeLinks,
+  verifyTrackingToken,
+  verifyUnsubscribeToken,
+} from './email-tracking';
+export type { EmailTrackingConfig, VerifiedTrackingToken, VerifiedUnsubscribeToken } from './email-tracking';
+export {
+  BIRTHDAY_OCCASION,
   PROMOTION_OCCASION_TYPE,
   couponOfferSnapshot,
   findActivePublicCoupon,
   occasionForVietnamDate,
+  promotionBirthdayEventId,
   promotionOccasionEventId,
+  sendBirthdayPromotions,
   sendOccasionPromotions,
   startOfVietnamDayUtc,
   vietnamDateParts,
@@ -53,6 +78,8 @@ export interface DispatchOutboxOptions {
   maxAttempts?: number;
   /** Optional observer called when a transient failure releases an event for retry or quarantines it. */
   onError?: (eventId: string, error: unknown) => void;
+  /** Enables signed open/click tracking and one-click unsubscribe for promotional emails. */
+  tracking?: EmailTrackingConfig;
 }
 
 const TITLES: Record<string, (payload: Payload) => { title: string; body: string }> = {
@@ -162,7 +189,14 @@ function deliveryChannels(payload: Payload): { channels: Set<DeliveryChannel>; e
   return { channels, explicit: true };
 }
 
-async function sendEventEmail(prisma: PrismaClient, event: OutboxEvent, payload: Payload, emailSender: EmailSender | undefined, required: boolean) {
+async function sendEventEmail(
+  prisma: PrismaClient,
+  event: OutboxEvent,
+  payload: Payload,
+  emailSender: EmailSender | undefined,
+  required: boolean,
+  tracking?: EmailTrackingConfig,
+) {
   const rendered = renderTransactionalEmail(event.type, payload);
   if (!rendered) {
     if (required) throw new PermanentOutboxError(`No transactional email template exists for outbox event type ${event.type}`);
@@ -232,11 +266,27 @@ async function sendEventEmail(prisma: PrismaClient, event: OutboxEvent, payload:
     }
   }
 
+  let html = rendered.html;
+  let text = rendered.text;
+  let listUnsubscribeUrl: string | undefined;
+  if (tracking) {
+    if (TRACKED_EMAIL_TYPES.includes(event.type)) {
+      html = injectEmailTracking(html, { eventId: event.id, eventType: event.type, config: tracking });
+    }
+    if (UNSUBSCRIBE_HEADER_EMAIL_TYPES.includes(event.type)) {
+      const rewritten = rewriteUnsubscribeLinks({ html, text }, { userId, config: tracking });
+      html = rewritten.html;
+      text = rewritten.text;
+      listUnsubscribeUrl = rewritten.unsubscribeUrl;
+    }
+  }
+
   await emailSender.send({
     to: recipient.email,
     subject: rendered.subject,
-    html: rendered.html,
-    text: rendered.text,
+    html,
+    text,
+    ...(listUnsubscribeUrl ? { listUnsubscribeUrl } : {}),
     // Stable for every retry of this logical event. Resend deduplicates the key
     // for 24h, closing the crash window between a provider send and the DB mark.
     idempotencyKey: `lacviet-outbox/${event.id}`,
@@ -296,7 +346,7 @@ export async function dispatchOutbox(
     try {
       const delivery = deliveryChannels(payload);
       if (delivery.channels.has('email')) {
-        await sendEventEmail(prisma, event, payload, options.emailSender, delivery.explicit);
+        await sendEventEmail(prisma, event, payload, options.emailSender, delivery.explicit, options.tracking);
       }
 
       const markProcessed = prisma.outboxEvent.update({ where: { id: event.id }, data: { status: 'PROCESSED', processedAt: new Date() } });

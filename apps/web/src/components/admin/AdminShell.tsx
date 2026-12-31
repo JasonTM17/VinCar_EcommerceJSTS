@@ -117,6 +117,7 @@ const NAV_SEARCH_ALIASES: Record<string, string> = {
   "/admin/assistant": "assistant tro ly ai rag hoi dap",
   "/admin/promotion-analytics": "promotion khuyen mai ma giam gia hieu qua",
   "/admin/marketing-pacing": "pacing ngan sach nhip chi tieu",
+  "/admin/emails": "email mail thu outbox hang doi template mau gui thu phan tich mo click",
   "/admin/opportunities": "crm co hoi chuyen doi co hoi ban hang báo giá lái thử ưu đãi",
   "/admin/waitlist": "waitlist danh sach cho khach dang ky nhan xe",
   "/admin/loyalty": "loyalty khach hang than thiet diem thuong hang",

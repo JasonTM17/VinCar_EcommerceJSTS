@@ -28,7 +28,8 @@ export type OccasionTheme =
   | 'national'
   | 'family'
   | 'blackfriday'
-  | 'christmas';
+  | 'christmas'
+  | 'birthday';
 
 export interface OccasionDefinition {
   code: string;
@@ -174,6 +175,16 @@ const OCCASIONS: Record<string, OccasionDefinition> = {
   },
 };
 
+export const BIRTHDAY_OCCASION: OccasionDefinition = {
+  code: 'BIRTHDAY',
+  name: 'Sinh nhật',
+  theme: 'birthday',
+  eyebrow: 'Chúc mừng sinh nhật',
+  headline: 'Chúc bạn một ngày sinh nhật thật đặc biệt',
+  message:
+    'Lạc Việt EV chúc bạn tuổi mới nhiều niềm vui và những hành trình đáng nhớ. Gửi bạn ưu đãi đặc biệt nhân dịp sinh nhật.',
+};
+
 const FIXED_OCCASIONS: Record<string, OccasionDefinition> = {
   '01-01': OCCASIONS.NEW_YEAR,
   '02-14': OCCASIONS.VALENTINE,
@@ -227,6 +238,10 @@ export function promotionOccasionEventId(userId: string, occasionCode: string, y
 /** Deterministic id prefix for all events of one occasion day. */
 export function promotionOccasionEventPrefix(occasionCode: string, year: number): string {
   return `promo_occasion:${occasionCode}:${year}:`;
+}
+
+export function promotionBirthdayEventId(userId: string, year: number): string {
+  return `promo_birthday:${year}:${userId}`;
 }
 
 export function couponOfferSnapshot(coupon: CouponSnapshotSource): CouponOffer {
@@ -384,4 +399,97 @@ export async function sendOccasionPromotions(
   }
 
   return { occasionCode: occasion.code, queued };
+}
+
+/**
+ * Queues one birthday promotion per opted-in customer whose saved date of
+ * birth (stored as UTC midnight for a YYYY-MM-DD date) falls on today's
+ * Vietnam calendar date. Idempotent per user + year via deterministic ids.
+ */
+export async function sendBirthdayPromotions(
+  db: PrismaClient,
+  now: Date = new Date(),
+): Promise<{ occasionCode: string | null; queued: number }> {
+  const { year, month, day } = vietnamDateParts(now);
+  const offer = await findActivePublicCoupon(db, now);
+  if (!offer) return { occasionCode: 'BIRTHDAY', queued: 0 };
+
+  const prefix = `promo_birthday:${year}:`;
+  const alreadyQueued = await db.outboxEvent.findMany({
+    where: {
+      type: PROMOTION_OCCASION_TYPE,
+      createdAt: { gte: new Date(now.getTime() - OCCASION_LOOKBACK_DAYS * 86400000) },
+    },
+    select: { id: true },
+    take: 100000,
+  });
+  const queuedUserIds = new Set(
+    alreadyQueued.filter((row) => row.id.startsWith(prefix)).map((row) => row.id.slice(prefix.length)),
+  );
+
+  let cursor: string | undefined;
+  let scanned = 0;
+  let queued = 0;
+
+  while (scanned < MAX_USERS_PER_RUN) {
+    const users = await db.user.findMany({
+      where: {
+        role: 'CUSTOMER',
+        marketingEmail: true,
+        dateOfBirth: { not: null },
+        ...(cursor ? { id: { gt: cursor } } : {}),
+      },
+      select: { id: true, name: true, dateOfBirth: true },
+      orderBy: { id: 'asc' },
+      take: BATCH_SIZE,
+    });
+    if (users.length === 0) break;
+    cursor = users[users.length - 1]!.id;
+    scanned += users.length;
+
+    const targets = users.filter((user) => {
+      if (!user.dateOfBirth || queuedUserIds.has(user.id)) return false;
+      return user.dateOfBirth.getUTCMonth() + 1 === month && user.dateOfBirth.getUTCDate() === day;
+    });
+    if (targets.length > 0) {
+      const result = await db.outboxEvent.createMany({
+        data: targets.map((user) => {
+          const payload: Prisma.InputJsonObject = {
+            userId: user.id,
+            displayName: user.name,
+            occasionCode: BIRTHDAY_OCCASION.code,
+            occasionName: BIRTHDAY_OCCASION.name,
+            occasionTheme: BIRTHDAY_OCCASION.theme,
+            occasionEyebrow: BIRTHDAY_OCCASION.eyebrow,
+            occasionHeadline: BIRTHDAY_OCCASION.headline,
+            occasionMessage: BIRTHDAY_OCCASION.message,
+            offer: {
+              couponCode: offer.couponCode,
+              couponName: offer.couponName,
+              description: offer.description,
+              discountType: offer.discountType,
+              discountValue: offer.discountValue,
+              maxDiscountVnd: offer.maxDiscountVnd,
+              minOrderVnd: offer.minOrderVnd,
+              endsAt: offer.endsAt,
+            },
+            href: `/vehicles?utm_source=email&utm_medium=birthday&utm_campaign=birthday`,
+            channels: ['email'],
+          };
+          return {
+            id: promotionBirthdayEventId(user.id, year),
+            type: PROMOTION_OCCASION_TYPE,
+            status: 'PENDING',
+            payload,
+          };
+        }),
+        skipDuplicates: true,
+      });
+      queued += result.count;
+    }
+
+    if (users.length < BATCH_SIZE) break;
+  }
+
+  return { occasionCode: 'BIRTHDAY', queued };
 }

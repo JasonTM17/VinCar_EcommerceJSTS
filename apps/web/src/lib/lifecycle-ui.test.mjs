@@ -9,6 +9,7 @@ const {
   normalizePriceWatches,
   partitionPriceWatches,
   priceAlertEmailEnabled,
+  profileBirthday,
   watchPauseReasonVi,
 } = await import("./lifecycle-ui.ts");
 
@@ -184,6 +185,14 @@ test("marketing email consent defaults to false unless explicitly enabled", () =
   assert.equal(marketingEmailEnabled({ marketingEmail: true }), true);
 });
 
+test("profile birthday parser accepts only strict YYYY-MM-DD or empty", () => {
+  assert.equal(profileBirthday({ dateOfBirth: "1995-06-15" }), "1995-06-15");
+  assert.equal(profileBirthday({ dateOfBirth: null }), "");
+  assert.equal(profileBirthday({ dateOfBirth: "15/06/1995" }), "");
+  assert.equal(profileBirthday({ dateOfBirth: 19950615 }), "");
+  assert.equal(profileBirthday(undefined), "");
+});
+
 test("registration opt-in and /me email preferences expose consent-gated marketing emails", () => {
   assert.match(loginSource, /marketingEmail/);
   assert.match(loginSource, /Nhận email ưu đãi, khuyến mãi dịp đặc biệt từ Lạc Việt EV/);
@@ -198,6 +207,11 @@ test("registration opt-in and /me email preferences expose consent-gated marketi
   assert.match(emailPreferencesSource, /aria-checked=\{prefs\.marketingEmail\}/);
   assert.match(emailPreferencesSource, /Nhận ưu đãi, khuyến mãi dịp đặc biệt/);
   assert.match(emailPreferencesSource, /apiErrorMessageVi\(err\)/);
+  assert.match(emailPreferencesSource, /\/me\/profile/);
+  assert.match(emailPreferencesSource, /profileBirthday/);
+  assert.match(emailPreferencesSource, /Ngày sinh để nhận ưu đãi sinh nhật/);
+  assert.match(emailPreferencesSource, /type="date"/);
+  assert.match(emailPreferencesSource, /Lưu ngày sinh/);
 });
 
 test("/me inbox source paginates with total count, accessible controls, mark-all-read and legacy support", () => {

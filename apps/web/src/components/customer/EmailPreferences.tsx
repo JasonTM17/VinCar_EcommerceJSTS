@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { apiFetch } from "@/lib/api";
 import { apiErrorMessageVi } from "@/lib/api-error-vi";
-import { marketingEmailEnabled, priceAlertEmailEnabled } from "@/lib/lifecycle-ui";
+import { marketingEmailEnabled, priceAlertEmailEnabled, profileBirthday } from "@/lib/lifecycle-ui";
 
 const FOCUS =
   "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-2";
@@ -18,19 +18,27 @@ export function EmailPreferences({ token }: { token: string }) {
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [reloadKey, setReloadKey] = useState(0);
+  const [birthday, setBirthday] = useState("");
+  const [birthdaySaving, setBirthdaySaving] = useState(false);
+  const [birthdayError, setBirthdayError] = useState("");
+  const [birthdayMessage, setBirthdayMessage] = useState("");
 
   useEffect(() => {
     let live = true;
     setLoading(true);
     setFailed(false);
     setError("");
-    apiFetch<unknown>("/me/notification-preferences", { token })
-      .then((res) => {
+    Promise.all([
+      apiFetch<unknown>("/me/notification-preferences", { token }),
+      apiFetch<unknown>("/me/profile", { token }),
+    ])
+      .then(([res, profile]) => {
         if (!live) return;
         setPrefs({
           priceAlertEmail: priceAlertEmailEnabled(res),
           marketingEmail: marketingEmailEnabled(res),
         });
+        setBirthday(profileBirthday(profile));
       })
       .catch((err) => {
         if (!live) return;
@@ -73,6 +81,27 @@ export function EmailPreferences({ token }: { token: string }) {
       setError(apiErrorMessageVi(err));
     } finally {
       setSaving(null);
+    }
+  }
+
+  async function saveBirthday() {
+    if (birthdaySaving) return;
+    setBirthdaySaving(true);
+    setBirthdayError("");
+    setBirthdayMessage("");
+    try {
+      const saved = await apiFetch<unknown>("/me/profile", {
+        method: "PUT",
+        token,
+        body: JSON.stringify({ dateOfBirth: birthday.trim() ? birthday.trim() : null }),
+      });
+      const savedBirthday = profileBirthday(saved);
+      setBirthday(savedBirthday);
+      setBirthdayMessage(savedBirthday ? "Đã lưu ngày sinh để nhận ưu đãi sinh nhật." : "Đã xóa ngày sinh.");
+    } catch (err) {
+      setBirthdayError(apiErrorMessageVi(err));
+    } finally {
+      setBirthdaySaving(false);
     }
   }
 
@@ -143,6 +172,38 @@ export function EmailPreferences({ token }: { token: string }) {
           <p role="status" className="text-xs text-slate-700">
             {message}
           </p>
+          <div className="border-t border-slate-100 pt-3">
+            <label htmlFor="pref-birthday" className="block text-xs font-semibold text-slate-800">
+              Ngày sinh để nhận ưu đãi sinh nhật
+            </label>
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              <input
+                id="pref-birthday"
+                type="date"
+                value={birthday}
+                onChange={(event) => setBirthday(event.target.value)}
+                disabled={birthdaySaving}
+                className={`min-h-11 rounded-xl border border-slate-300 bg-slate-50 px-3 text-xs text-slate-900 disabled:opacity-60 ${FOCUS}`}
+              />
+              <button
+                type="button"
+                disabled={birthdaySaving}
+                onClick={() => void saveBirthday()}
+                className={`inline-flex min-h-11 items-center rounded-full bg-slate-950 px-4 text-xs font-semibold text-white disabled:cursor-wait disabled:opacity-60 ${FOCUS}`}
+              >
+                {birthdaySaving ? "Đang lưu..." : "Lưu ngày sinh"}
+              </button>
+            </div>
+            <p className="mt-1 text-xs text-slate-600">Cần bật nhận ưu đãi để nhận email sinh nhật.</p>
+            {birthdayError && (
+              <p role="alert" className="mt-1 text-xs font-semibold text-red-700">
+                {birthdayError}
+              </p>
+            )}
+            <p role="status" className="mt-1 text-xs text-slate-700">
+              {birthdayMessage}
+            </p>
+          </div>
         </div>
       )}
     </section>

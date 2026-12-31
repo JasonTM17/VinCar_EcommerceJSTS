@@ -1141,6 +1141,41 @@ test('email configuration supports the HTTPS relay provider without exposing sec
   );
 });
 
+test('dispatch wraps promotional email links, adds an open pixel and List-Unsubscribe header only when tracking is configured', async () => {
+  const tracking = { secret: 'tracking-secret-at-least-16-chars', baseUrl: 'https://api.example.vn/api/v1' };
+  const promoPrisma = activeCouponPrisma(
+    createFakePrisma([PROMO_EVENT], [{ id: 'u1', email: 'khach@example.vn', marketingEmail: true }]),
+  );
+  const sender = createEmailSender();
+  assert.deepEqual(await dispatchOutbox(promoPrisma, 100, undefined, { emailSender: sender, tracking }), {
+    pending: 1,
+    processed: 1,
+  });
+  assert.equal(sender.messages.length, 1);
+  assert.match(sender.messages[0].html, /https:\/\/api\.example\.vn\/api\/v1\/emails\/click\//);
+  assert.match(sender.messages[0].html, /https:\/\/api\.example\.vn\/api\/v1\/emails\/open\//);
+  assert.match(sender.messages[0].html, /emails\/unsubscribe\//);
+  assert.match(sender.messages[0].text, /emails\/unsubscribe\//);
+  assert.match(sender.messages[0].listUnsubscribeUrl, /^https:\/\/api\.example\.vn\/api\/v1\/emails\/unsubscribe\//);
+
+  const orderPrisma = createFakePrisma([
+    {
+      id: 'e-order',
+      type: 'ORDER_CREATED',
+      payload: { userId: 'u1', orderId: 'ord-1', payableVnd: '1000' },
+      status: 'PENDING',
+    },
+  ]);
+  const orderSender = createEmailSender();
+  assert.deepEqual(await dispatchOutbox(orderPrisma, 100, undefined, { emailSender: orderSender, tracking }), {
+    pending: 1,
+    processed: 1,
+  });
+  assert.equal(orderSender.messages.length, 1);
+  assert.equal(orderSender.messages[0].html.includes('/emails/'), false);
+  assert.equal(orderSender.messages[0].listUnsubscribeUrl, undefined);
+});
+
 test('a queued occasion promotion is skipped after opt-out or when its coupon is no longer active', async () => {
   const optedOut = activeCouponPrisma(
     createFakePrisma([PROMO_EVENT], [{ id: 'u1', email: 'khach@example.vn', marketingEmail: false }]),

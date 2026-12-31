@@ -18,6 +18,7 @@ export type RelayEmailMessage = {
   html: string;
   text: string;
   idempotencyKey: string;
+  listUnsubscribeUrl?: string;
 };
 
 export type RelayPayloadResult =
@@ -53,6 +54,24 @@ export function parseEmailRelayPayload(input: unknown): RelayPayloadResult {
   const html = typeof body.html === "string" ? body.html : "";
   const text = typeof body.text === "string" ? body.text : "";
   const idempotencyKey = typeof body.idempotencyKey === "string" ? body.idempotencyKey.trim() : "";
+  const rawUnsubscribe = body.listUnsubscribeUrl;
+  let listUnsubscribeUrl: string | undefined;
+  if (rawUnsubscribe !== undefined && rawUnsubscribe !== null && rawUnsubscribe !== "") {
+    if (typeof rawUnsubscribe !== "string") return { ok: false, status: 400, error: "EMAIL_RELAY_INVALID" };
+    const trimmed = rawUnsubscribe.trim();
+    if (trimmed.length > 2000 || !/^https?:\/\//i.test(trimmed)) {
+      return { ok: false, status: 400, error: "EMAIL_RELAY_INVALID" };
+    }
+    try {
+      const parsedUrl = new URL(trimmed);
+      if (parsedUrl.protocol !== "https:" && parsedUrl.protocol !== "http:") {
+        return { ok: false, status: 400, error: "EMAIL_RELAY_INVALID" };
+      }
+    } catch {
+      return { ok: false, status: 400, error: "EMAIL_RELAY_INVALID" };
+    }
+    listUnsubscribeUrl = trimmed;
+  }
 
   if (!to || to.length > 320 || !EMAIL_PATTERN.test(to)) {
     return { ok: false, status: 400, error: "EMAIL_RELAY_INVALID" };
@@ -66,7 +85,10 @@ export function parseEmailRelayPayload(input: unknown): RelayPayloadResult {
   if (!idempotencyKey || idempotencyKey.length > 200 || /[\r\n]/.test(idempotencyKey)) {
     return { ok: false, status: 400, error: "EMAIL_RELAY_INVALID" };
   }
-  return { ok: true, value: { to, subject, html, text, idempotencyKey } };
+  return {
+    ok: true,
+    value: { to, subject, html, text, idempotencyKey, ...(listUnsubscribeUrl ? { listUnsubscribeUrl } : {}) },
+  };
 }
 
 export function relayMessageId(idempotencyKey: string, from: string): string {

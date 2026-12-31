@@ -3,9 +3,12 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 
 const {
+  BIRTHDAY_OCCASION,
   findActivePublicCoupon,
   occasionForVietnamDate,
+  promotionBirthdayEventId,
   promotionOccasionEventId,
+  sendBirthdayPromotions,
   sendOccasionPromotions,
   startOfVietnamDayUtc,
 } = require('../dist/index.js');
@@ -77,7 +80,8 @@ function fakeDb(now, { users = [], coupons = [], redemptions = {} } = {}) {
             (user) =>
               user.role === where.role &&
               user.marketingEmail === where.marketingEmail &&
-              user.createdAt < where.createdAt.lt &&
+              (!where.createdAt?.lt || user.createdAt < where.createdAt.lt) &&
+              (!where.dateOfBirth || (where.dateOfBirth.not === null && user.dateOfBirth != null) || user.dateOfBirth != null) &&
               (!where.id?.gt || user.id > where.id.gt),
           )
           .sort((a, b) => a.id.localeCompare(b.id))
@@ -158,6 +162,87 @@ test('occasion sweep does nothing without an active public coupon or on an ordin
     queued: 0,
   });
   assert.equal(ordinaryDay.events.length, 0);
+});
+
+test('birthday sweep queues one deterministic email for opted-in customers on their birthday only', async () => {
+  const now = new Date('2027-06-15T03:00:00.000Z');
+  const db = fakeDb(now, {
+    users: [
+      {
+        id: 'u1',
+        name: 'Khách Sinh Nhật',
+        role: 'CUSTOMER',
+        marketingEmail: true,
+        dateOfBirth: new Date('1995-06-15T00:00:00.000Z'),
+        createdAt: new Date('2026-01-01T00:00:00.000Z'),
+      },
+      {
+        id: 'u2',
+        name: 'Khách Khác Ngày',
+        role: 'CUSTOMER',
+        marketingEmail: true,
+        dateOfBirth: new Date('1995-06-16T00:00:00.000Z'),
+        createdAt: new Date('2026-01-01T00:00:00.000Z'),
+      },
+      {
+        id: 'u3',
+        name: 'Chưa Đồng Ý',
+        role: 'CUSTOMER',
+        marketingEmail: false,
+        dateOfBirth: new Date('1995-06-15T00:00:00.000Z'),
+        createdAt: new Date('2026-01-01T00:00:00.000Z'),
+      },
+      {
+        id: 'u4',
+        name: 'Không Có Ngày Sinh',
+        role: 'CUSTOMER',
+        marketingEmail: true,
+        dateOfBirth: null,
+        createdAt: new Date('2026-01-01T00:00:00.000Z'),
+      },
+    ],
+    coupons: [
+      coupon({
+        startsAt: new Date(now.getTime() - DAY_MS),
+        endsAt: new Date(now.getTime() + 10 * DAY_MS),
+      }),
+    ],
+  });
+
+  assert.deepEqual(await sendBirthdayPromotions(db, now), { occasionCode: 'BIRTHDAY', queued: 1 });
+  assert.equal(db.events.length, 1);
+  const [event] = db.events;
+  assert.equal(event.id, promotionBirthdayEventId('u1', 2027));
+  assert.equal(event.id, 'promo_birthday:2027:u1');
+  assert.equal(event.type, 'PROMOTION_OCCASION');
+  assert.equal(event.payload.occasionCode, BIRTHDAY_OCCASION.code);
+  assert.equal(event.payload.occasionTheme, 'birthday');
+  assert.equal(event.payload.occasionName, 'Sinh nhật');
+  assert.equal(event.payload.offer.couponCode, 'WELCOME500');
+  assert.match(event.payload.href, /utm_medium=birthday/);
+  assert.deepEqual(event.payload.channels, ['email']);
+
+  assert.deepEqual(await sendBirthdayPromotions(db, now), { occasionCode: 'BIRTHDAY', queued: 0 });
+  assert.equal(db.events.length, 1);
+});
+
+test('birthday sweep skips when no active public coupon is available', async () => {
+  const now = new Date('2027-06-15T03:00:00.000Z');
+  const db = fakeDb(now, {
+    users: [
+      {
+        id: 'u1',
+        name: 'Khách Sinh Nhật',
+        role: 'CUSTOMER',
+        marketingEmail: true,
+        dateOfBirth: new Date('1995-06-15T00:00:00.000Z'),
+        createdAt: new Date('2026-01-01T00:00:00.000Z'),
+      },
+    ],
+    coupons: [],
+  });
+  assert.deepEqual(await sendBirthdayPromotions(db, now), { occasionCode: 'BIRTHDAY', queued: 0 });
+  assert.equal(db.events.length, 0);
 });
 
 test('active public coupon picker skips personal and exhausted coupons and snapshots JSON-safe fields', async () => {

@@ -93,6 +93,12 @@ export async function POST(request: Request): Promise<Response> {
       headers: {
         "X-Entity-Ref-ID": parsed.value.idempotencyKey,
         "Message-ID": relayMessageId(parsed.value.idempotencyKey, config.from),
+        ...(parsed.value.listUnsubscribeUrl
+          ? {
+              "List-Unsubscribe": `<${parsed.value.listUnsubscribeUrl}>`,
+              "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+            }
+          : {}),
       },
     });
     const providerId = info && typeof info.messageId === "string" && info.messageId.length > 0 ? info.messageId : undefined;

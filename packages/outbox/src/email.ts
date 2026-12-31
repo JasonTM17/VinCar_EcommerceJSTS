@@ -16,6 +16,8 @@ export interface TransactionalEmailMessage {
   text: string;
   /** Stable across every retry of the same logical outbox event. */
   idempotencyKey: string;
+  /** Signed one-click unsubscribe URL for promotional messages (RFC 8058). */
+  listUnsubscribeUrl?: string;
 }
 
 export interface EmailSendResult {
@@ -91,6 +93,14 @@ export class ResendEmailSender implements EmailSender {
           subject: message.subject,
           html: message.html,
           text: message.text,
+          ...(message.listUnsubscribeUrl
+            ? {
+                headers: {
+                  'List-Unsubscribe': `<${message.listUnsubscribeUrl}>`,
+                  'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
+                },
+              }
+            : {}),
         }),
         signal: controller.signal,
       });
@@ -214,6 +224,12 @@ export class SmtpEmailSender implements EmailSender {
         headers: {
           'X-Entity-Ref-ID': message.idempotencyKey,
           'Message-ID': smtpMessageId(message.idempotencyKey, this.config.from),
+          ...(message.listUnsubscribeUrl
+            ? {
+                'List-Unsubscribe': `<${message.listUnsubscribeUrl}>`,
+                'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
+              }
+            : {}),
         },
       });
       const providerId =
@@ -272,6 +288,7 @@ export class HttpRelayEmailSender implements EmailSender {
           html: message.html,
           text: message.text,
           idempotencyKey: message.idempotencyKey,
+          ...(message.listUnsubscribeUrl ? { listUnsubscribeUrl: message.listUnsubscribeUrl } : {}),
         }),
         signal: controller.signal,
       });
