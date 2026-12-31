@@ -57,8 +57,14 @@ services:
       # inventory holds; disable the in-process maintenance loop to avoid duplicate work.
       MAINTENANCE_ENABLED: "false"
       EMAIL_ENABLED: ${EMAIL_ENABLED:-false}
+      EMAIL_PROVIDER: ${EMAIL_PROVIDER:-}
       RESEND_API_KEY: ${RESEND_API_KEY:-}
       EMAIL_FROM: ${EMAIL_FROM:-}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-465}
+      SMTP_SECURE: ${SMTP_SECURE:-true}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
       # RAG generation: DeepSeek first, legacy LongCat key as fallback, and
       # deterministic extractive answers when neither key is set.
       DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
@@ -89,8 +95,14 @@ services:
       OUTBOX_POLL_MS: ${OUTBOX_POLL_MS:-15000}
       INVENTORY_SWEEP_MS: ${INVENTORY_SWEEP_MS:-60000}
       EMAIL_ENABLED: ${EMAIL_ENABLED:-false}
+      EMAIL_PROVIDER: ${EMAIL_PROVIDER:-}
       RESEND_API_KEY: ${RESEND_API_KEY:-}
       EMAIL_FROM: ${EMAIL_FROM:-}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-465}
+      SMTP_SECURE: ${SMTP_SECURE:-true}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
     depends_on:
       db:
         condition: service_healthy

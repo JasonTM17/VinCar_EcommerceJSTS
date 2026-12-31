@@ -185,6 +185,30 @@ describe('assertRequiredEnv', () => {
     ).not.toThrow();
   });
 
+  it('accepts a complete SMTP configuration and fails fast when SMTP settings are incomplete', () => {
+    const smtpEnv = {
+      DATABASE_URL: 'postgres://user:pass@db:5432/autonova',
+      JWT_SECRET: 'a-real-random-secret',
+      PAYMENT_WEBHOOK_SECRET: 'another-real-random-secret',
+      EMAIL_ENABLED: 'true',
+      EMAIL_PROVIDER: 'smtp',
+      EMAIL_FROM: 'Lạc Việt EV <bot@example.vn>',
+      SMTP_HOST: 'smtp.gmail.com',
+      SMTP_PORT: '465',
+      SMTP_SECURE: 'true',
+      SMTP_USER: 'bot@example.vn',
+      SMTP_PASS: 'app-password-secret',
+    };
+    expect(() => assertRequiredEnv(smtpEnv, 'production')).not.toThrow();
+    expect(() => assertRequiredEnv({ ...smtpEnv, SMTP_PASS: '' }, 'production')).toThrow(
+      /SMTP_PASS is required when EMAIL_PROVIDER=smtp/,
+    );
+    expect(() => assertRequiredEnv({ ...smtpEnv, EMAIL_PROVIDER: '' }, 'production')).not.toThrow();
+    expect(() => assertRequiredEnv({ ...smtpEnv, SMTP_PORT: 'abc' }, 'production')).toThrow(
+      /SMTP_PORT must be an integer between 1 and 65535/,
+    );
+  });
+
   it('warns honestly when a production-ish environment leaves transactional email disabled', () => {
     const warnings: string[] = [];
     assertRequiredEnv(

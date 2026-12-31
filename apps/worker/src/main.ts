@@ -18,28 +18,22 @@ import {
   withWorkerConnectionLimit,
 } from './worker-config';
 
-// The plain worker shares the API's local env files during `pnpm dev`
-// (.env plus an optional .env.local overlay). Node does not load them
-// automatically outside Nest, and existing process env always wins.
+// The plain worker shares the API's local env files during `pnpm dev`.
+// Precedence matches the API's ConfigModule: optional .env.smtp provider
+// overlay > .env.local > .env. Node does not load them automatically outside
+// Nest, and keys already present in process.env always win.
 if (!process.env.NODE_ENV) {
-  const envCandidates = [
-    resolve(process.cwd(), '../api/.env'),
-    resolve(process.cwd(), 'apps/api/.env'),
+  const candidates = [
+    [resolve(process.cwd(), '../api/.env.smtp'), resolve(process.cwd(), 'apps/api/.env.smtp')],
+    [resolve(process.cwd(), '../api/.env.local'), resolve(process.cwd(), 'apps/api/.env.local')],
+    [resolve(process.cwd(), '../api/.env'), resolve(process.cwd(), 'apps/api/.env')],
   ];
-  const localCandidates = [
-    resolve(process.cwd(), '../api/.env.local'),
-    resolve(process.cwd(), 'apps/api/.env.local'),
-  ];
-  for (const candidate of envCandidates) {
-    if (existsSync(candidate)) {
-      process.loadEnvFile(candidate);
-      break;
-    }
-  }
-  for (const candidate of localCandidates) {
-    if (existsSync(candidate)) {
-      process.loadEnvFile(candidate);
-      break;
+  for (const group of candidates) {
+    for (const candidate of group) {
+      if (existsSync(candidate)) {
+        process.loadEnvFile(candidate);
+        break;
+      }
     }
   }
 }

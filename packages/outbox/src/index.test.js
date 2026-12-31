@@ -11,8 +11,10 @@ const {
   EmailProviderError,
   NoopEmailSender,
   ResendEmailSender,
+  SmtpEmailSender,
   createEmailSenderFromEnv,
   dispatchOutbox,
+  emailConfigurationProblems,
   emailConfigurationWarnings,
   renderTransactionalEmail,
 } = require('../dist/index.js');
@@ -914,6 +916,154 @@ test('occasion promotion outbox events send only to currently opted-in customers
   assert.equal(sender.messages[0].to, 'khach@example.vn');
   assert.equal(sender.messages[0].subject, 'Tết Nguyên Đán · Giảm 5%');
   assert.equal(prisma.__events.get(PROMO_EVENT.id).status, 'PROCESSED');
+});
+
+test('SmtpEmailSender sends via the injected transport with deterministic Message-ID and TLS defaults', async () => {
+  const sent = [];
+  const optionsSeen = [];
+  const sender = new SmtpEmailSender({
+    host: 'smtp.gmail.com',
+    port: 465,
+    user: 'bot@example.vn',
+    pass: 'app-password-secret',
+    from: 'Lạc Việt EV <bot@example.vn>',
+    transportFactory: (options) => {
+      optionsSeen.push(options);
+      return {
+        sendMail: async (mail) => {
+          sent.push(mail);
+          return { messageId: '<provider-id@example.vn>' };
+        },
+      };
+    },
+  });
+
+  assert.equal(optionsSeen.length, 1);
+  assert.equal(optionsSeen[0].host, 'smtp.gmail.com');
+  assert.equal(optionsSeen[0].port, 465);
+  assert.equal(optionsSeen[0].secure, true);
+  assert.equal(optionsSeen[0].requireTLS, false);
+  assert.equal(optionsSeen[0].tls.minVersion, 'TLSv1.2');
+  assert.equal(optionsSeen[0].auth.user, 'bot@example.vn');
+  assert.equal(optionsSeen[0].auth.pass, 'app-password-secret');
+
+  const result = await sender.send({
+    to: 'khach@example.vn',
+    subject: 'Đặt cọc thành công',
+    html: '<p>Đã xác nhận</p>',
+    text: 'Đã xác nhận',
+    idempotencyKey: 'lacviet-outbox/e1',
+  });
+
+  assert.deepEqual(result, { provider: 'smtp', providerId: '<provider-id@example.vn>' });
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].from, 'Lạc Việt EV <bot@example.vn>');
+  assert.equal(sent[0].to, 'khach@example.vn');
+  assert.equal(sent[0].subject, 'Đặt cọc thành công');
+  assert.equal(sent[0].headers['Message-ID'], '<lacviet-outbox-e1@example.vn>');
+  assert.equal(sent[0].headers['X-Entity-Ref-ID'], 'lacviet-outbox/e1');
+
+  let startTlsOptions;
+  new SmtpEmailSender({
+    host: 'smtp.gmail.com',
+    port: 587,
+    user: 'bot@example.vn',
+    pass: 'app-password-secret',
+    from: 'bot@example.vn',
+    transportFactory: (options) => {
+      startTlsOptions = options;
+      return { sendMail: async () => ({}) };
+    },
+  });
+  assert.equal(startTlsOptions.secure, false);
+  assert.equal(startTlsOptions.requireTLS, true);
+});
+
+test('SmtpEmailSender treats 5xx SMTP errors as permanent and 4xx as retryable without leaking credentials', async () => {
+  const permanent = new SmtpEmailSender({
+    host: 'smtp.gmail.com',
+    port: 465,
+    user: 'bot@example.vn',
+    pass: 'app-password-secret',
+    from: 'Lạc Việt EV <bot@example.vn>',
+    transport: {
+      sendMail: async () => {
+        throw Object.assign(new Error('535 auth failed app-password-secret'), { responseCode: 535 });
+      },
+    },
+  });
+  await assert.rejects(
+    () => permanent.send({ to: 'khach@example.vn', subject: 'x', html: '<p>x</p>', text: 'x', idempotencyKey: 'k' }),
+    (error) => {
+      assert.equal(error instanceof EmailProviderError, true);
+      assert.equal(error.status, 535);
+      assert.match(error.message, /SMTP 535/);
+      assert.equal(error.message.includes('app-password-secret'), false);
+      assert.equal(error.message.includes('khach@example.vn'), false);
+      return true;
+    },
+  );
+
+  const transient = new SmtpEmailSender({
+    host: 'smtp.gmail.com',
+    port: 465,
+    user: 'bot@example.vn',
+    pass: 'app-password-secret',
+    from: 'Lạc Việt EV <bot@example.vn>',
+    transport: {
+      sendMail: async () => {
+        throw Object.assign(new Error('421 try again'), { responseCode: 421, code: 'ETIMEDOUT' });
+      },
+    },
+  });
+  await assert.rejects(
+    () => transient.send({ to: 'khach@example.vn', subject: 'x', html: '<p>x</p>', text: 'x', idempotencyKey: 'k' }),
+    (error) => {
+      assert.equal(error instanceof EmailProviderError, true);
+      assert.equal(error.status, undefined);
+      assert.match(error.message, /SMTP 421/);
+      return true;
+    },
+  );
+});
+
+test('email configuration supports explicit SMTP provider and retains legacy Resend auto-detection', () => {
+  const smtpEnv = {
+    NODE_ENV: 'production',
+    EMAIL_ENABLED: 'true',
+    EMAIL_PROVIDER: 'smtp',
+    EMAIL_FROM: 'Lạc Việt EV <bot@gmail.com>',
+    SMTP_HOST: 'smtp.gmail.com',
+    SMTP_PORT: '465',
+    SMTP_SECURE: 'true',
+    SMTP_USER: 'bot@gmail.com',
+    SMTP_PASS: 'app-password-secret',
+  };
+  assert.deepEqual(emailConfigurationProblems(smtpEnv), []);
+  assert.equal(createEmailSenderFromEnv(smtpEnv) instanceof SmtpEmailSender, true);
+
+  assert.throws(
+    () => createEmailSenderFromEnv({ ...smtpEnv, SMTP_PASS: '' }),
+    /SMTP_PASS is required when EMAIL_PROVIDER=smtp/,
+  );
+  assert.throws(() => createEmailSenderFromEnv({ ...smtpEnv, SMTP_HOST: '' }), /SMTP_HOST is required/);
+  assert.throws(() => createEmailSenderFromEnv({ ...smtpEnv, SMTP_USER: '' }), /SMTP_USER is required/);
+  assert.throws(() => createEmailSenderFromEnv({ ...smtpEnv, SMTP_PORT: '99999' }), /SMTP_PORT must be an integer/);
+  assert.throws(() => createEmailSenderFromEnv({ ...smtpEnv, SMTP_SECURE: 'maybe' }), /SMTP_SECURE must be a boolean/);
+  assert.throws(() => createEmailSenderFromEnv({ ...smtpEnv, EMAIL_PROVIDER: 'mailgun' }), /EMAIL_PROVIDER must be resend or smtp/);
+  assert.throws(
+    () => createEmailSenderFromEnv({ ...smtpEnv, EMAIL_PROVIDER: undefined, RESEND_API_KEY: 're_test' }),
+    /EMAIL_PROVIDER is required when both SMTP and Resend settings are present/,
+  );
+  assert.equal(
+    createEmailSenderFromEnv({
+      NODE_ENV: 'production',
+      EMAIL_ENABLED: 'true',
+      RESEND_API_KEY: 're_test',
+      EMAIL_FROM: 'Lạc Việt EV <no-reply@example.vn>',
+    }) instanceof ResendEmailSender,
+    true,
+  );
 });
 
 test('a queued occasion promotion is skipped after opt-out or when its coupon is no longer active', async () => {

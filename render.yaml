@@ -42,9 +42,21 @@ services:
         value: "false"
       - key: EMAIL_ENABLED
         sync: false
+      - key: EMAIL_PROVIDER
+        sync: false
       - key: RESEND_API_KEY
         sync: false
       - key: EMAIL_FROM
+        sync: false
+      - key: SMTP_HOST
+        sync: false
+      - key: SMTP_PORT
+        sync: false
+      - key: SMTP_SECURE
+        sync: false
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASS
         sync: false
       - key: DEEPSEEK_API_KEY
         sync: false
@@ -90,9 +102,21 @@ services:
         value: "60000"
       - key: EMAIL_ENABLED
         sync: false
+      - key: EMAIL_PROVIDER
+        sync: false
       - key: RESEND_API_KEY
         sync: false
       - key: EMAIL_FROM
+        sync: false
+      - key: SMTP_HOST
+        sync: false
+      - key: SMTP_PORT
+        sync: false
+      - key: SMTP_SECURE
+        sync: false
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASS
         sync: false
 
 databases:
