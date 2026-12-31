@@ -90,8 +90,10 @@ Node 24, pnpm 11, TypeScript 5.9. API: NestJS 11 + Prisma 6 + PostgreSQL 16
   dialog/poster (and only checks render/runtime errors on `/admin/trade-in` and
   `/recommend`); `/vr/<id>` headers and speech helpers are covered by
   `apps/web/src/lib/speech.test.mjs` + `security-headers.test.mjs`.
-- Seeding a **deployed** demo: three idempotent scripts, all configured from an
-  env file and none resetting existing rows. `scripts/seed-production-api.mjs`
+- Seeding a **deployed** demo: three idempotent admin HTTP-API scripts, all
+  configured from a `SEED_*` env file and none resetting existing rows, plus
+  two direct-Prisma demo seeds (`seed:growth`, `seed:community`) documented
+  below. `scripts/seed-production-api.mjs`
   (`pnpm seed:api`) adds promotions/coupons/banners/CMS/campaigns/units/slots
   **through the admin HTTP API** (no database credentials); it is keyed by code,
   title, slug, deterministic `LVSEED27…` VIN and

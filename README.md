@@ -8,7 +8,7 @@
 |---|---|
 | **Storefront** | https://lacviet-ev.vercel.app |
 | **API** | https://lacviet-ev-api.onrender.com/api/v1 |
-| **Tài khoản demo** | [`docs/demo-accounts.md`](docs/demo-accounts.md) — admin / dealer manager / seller / 180 khách hàng, copy là đăng nhập được |
+| **Tài khoản demo** | [`docs/demo-accounts.md`](docs/demo-accounts.md) — admin / dealer manager / seller / khách hàng demo (production hiện có 222 tài khoản CUSTOMER), copy là đăng nhập được |
 | **Container images** | `ghcr.io/jasontm17/vincar-web` · `vincar-api` · `vincar-worker` (tag `v1.0.0`, `latest`) |
 | **Release** | [v1.0.0](https://github.com/JasonTM17/VinCar_EcommerceJSTS/releases/tag/v1.0.0) |
 
@@ -26,7 +26,10 @@ Mọi bước đều chạy được trên production với dữ liệu demo đ�
 - Configurator đầy đủ: trim, màu ngoại thất, gói thuê pin (Tiêu chuẩn 1,9 tr/tháng · Mở rộng 2,9 tr/tháng · Cao cấp 3,9 tr/tháng), phụ kiện chính hãng — sao chép liên kết cấu hình chia sẻ được
 - Thanh toán cọc: coupon, mã giới thiệu, trừ tiền trade-in; mock-payment demo một chạm trên production
 - Chatbot tư vấn AI có trích nguồn, đề xuất xe theo nhu cầu tự nhiên (`/recommend`) — nhập tay hoặc **tìm bằng giọng nói tiếng Việt** (Web Speech API vi-VN, mic chỉ bật ở `/recommend`; trình duyệt không hỗ trợ thì nút tự ẩn), CMS tin tức/chính sách
-- Trang cá nhân `/me`: đơn cọc, lái thử, lịch bảo dưỡng, trade-in, referral, đánh giá, thông báo, tài chính
+- Form **Để lại thông tin tư vấn** trong chatbot (yêu cầu đồng ý chia sẻ thông tin) — lưu lead gọi lại, không trả PII trên response công khai
+- Danh sách chờ nhận xe (waitlist) ngay trên trang chi tiết mẫu xe (`/vehicles/[slug]#waitlist`), hỗ trợ khách đăng nhập (liên kết tài khoản) và khách vãng lai
+- Trang cá nhân `/me`: đơn cọc, lái thử, lịch bảo dưỡng, trade-in, referral, đánh giá, thông báo, tài chính; **điểm & voucher thân thiết** (xem điểm khả dụng/lifetime/đã đổi, đổi Voucher 1 triệu / 3 triệu / 6 triệu với 300 / 800 / 1500 điểm, nhận mã voucher cá nhân `LOYAL-…` dùng một lần)
+- Đánh giá đã mua trên storefront hiển thị **phản hồi chính thức từ Lạc Việt EV** khi admin trả lời; sau giao xe thành công, khách nhận lời mời đánh giá tự động trong hộp thư (không gửi trùng khi replay/đồng thời)
 
 **Người bán / quản lý đại lý (`/seller`)**
 - Đơn hàng dealer-scoped, tồn kho, payout/hoa hồng, lịch lái thử, thống kê; trợ lý AI phân tích trong phạm vi đại lý mình
@@ -35,7 +38,7 @@ Mọi bước đều chạy được trên production với dữ liệu demo đ�
 - Finance insights đa chiều + cockpit chủ doanh nghiệp (`/admin/finance`, `/admin/finance/owner`), công cụ trả góp/thuế (`/finance`, `/on-road`), quản trị quy tắc phí lăn bánh (`/admin/fees`)
 - Marketing: chiến dịch/banner/coupon, hiệu quả khuyến mãi & phễu báo giá (`/admin/promotion-analytics`), nhịp ngân sách & đề xuất tái phân bổ (`/admin/marketing-pacing`)
 - Vận hành: sức khỏe kho xe (`/admin/inventory`), hậu mãi đa đại lý (`/admin/service`), vận hành lái thử & chuyển đổi (`/admin/test-drives`, có thao tác hoàn tất/vắng mặt), điểm đại lý (`/admin/dealer-scorecard`), vận hành chung (`/admin/operations`)
-- Khách hàng & tăng trưởng: RFM/cohort retention (`/admin/customers`), giới thiệu (`/admin/referrals`), đánh giá, newsletter/banner, SEO & CMS + knowledge base RAG (`/admin/seo`, `/admin/cms`)
+- Khách hàng & tăng trưởng: RFM/cohort retention (`/admin/customers`), giới thiệu (`/admin/referrals`), **cơ hội chuyển đổi CRM** (`/admin/opportunities`: badge RFM, gợi ý coupon theo phân khúc, gửi offer vào hộp thư khách), **hàng đợi lead tư vấn từ chatbot** (`/admin/chat-leads`: tìm/lọc, phân công showroom, ghi chú, trạng thái), **loyalty** (`/admin/loyalty`: hạng, điểm, voucher, top referrer), **waitlist** (`/admin/waitlist`: lọc, thông báo, trạng thái), **growth analytics** (`/admin/analytics`: dashboard, series, journey, thí nghiệm A/B `home_resume` / `pdp_cta` / `voucher_offer`), **7 growth flags** bật/tắt tại `/admin/feature-flags` (production đang bật cả 7), đánh giá + trả lời chính thức + báo cáo tâm lý khách hàng (`/admin/reviews`), newsletter/banner, SEO & CMS + knowledge base RAG (`/admin/seo`, `/admin/cms`)
 - Quản trị hệ thống: catalog, feature flags, dealers/sellers, định giá xe cũ (`/admin/trade-in`), audit explorer có lọc/tải CSV (`/admin/audit`), trợ lý AI admin phân tích số liệu kinh doanh 30 ngày thật kèm trích dẫn
 
 ## AI/RAG — cấu hình chuyên sâu ba vai trò
@@ -76,7 +79,7 @@ pnpm db:seed                           # seed idempotent, corpus demo đầy đ�
 pnpm dev                               # API :4000 + web :3000 (+ worker)
 ```
 
-Gates (giống hệt CI): `pnpm lint` · `pnpm typecheck` · `pnpm test` · `pnpm build`
+Gates (giống hệt CI): `pnpm lint` · `pnpm typecheck` · `pnpm test` · `pnpm build` · `pnpm perf:budget` (chạy sau `pnpm build`; cần có `apps/web/.next`)
 
 Production-like stack đầy đủ một lệnh (db, redis, migrate, api, worker, web, db-backup).
 Compose **trượt ngay** nếu thiếu secret, nên phải có env file trước:
@@ -88,16 +91,24 @@ docker compose -p autonova-prod -f docker-compose.prod.yml --env-file .env.prod 
 
 ## Chất lượng & vận hành
 
-- **CI:** gitleaks quét secret theo commit range, typecheck strict (kể cả seed.ts), 1.600+ unit tests, build + 15 live e2e journeys (bao gồm browser E2E bằng Chrome/playwright-core: 54 kiểm tra cho admin login, test-drive lifecycle UI, audit filter, toàn bộ route admin/seller, storefront công khai, `/finance` + `/on-road` và mobile home) — concurrency cancel-in-progress, timeout 20 phút (quality) / 40 phút (e2e)
+- **CI:** gitleaks quét secret theo commit range, typecheck strict (kể cả seed.ts), **2.300+ unit tests** (trong đó **435 test web** + test cho scripts/lib seed), build + **`pnpm perf:budget`** + 15 live e2e journeys (bao gồm browser E2E bằng Chrome/playwright-core: 54 kiểm tra cho admin login, test-drive lifecycle UI, audit filter, toàn bộ route admin/seller, storefront công khai, `/finance` + `/on-road` và mobile home) — concurrency cancel-in-progress, timeout 20 phút (quality) / 40 phút (e2e)
 - **Docker:** multi-stage pruned images (api 685 MB / web 479 MB / worker 631 MB), layer caching (rebuild sau đổi source ~95 s), context 82 MB nhờ exclude `**/node_modules`, non-root runtime, healthcheck cho api/web (worker cố ý không probe — xem `apps/worker/Dockerfile`)
 - **Deploy:** push `main` → Render (API, Docker) + Vercel (storefront) tự động; release → workflow publish images lên ghcr.io
-- **Dữ liệu demo production:** 420 đơn · 709 thanh toán · 1.387 payment events · 55 hoàn tiền · 194 users · 209 reviews · 244 lái thử · 21 trang knowledge
+- **Dữ liệu demo production (đã kiểm chứng 2026-12-31, commit `8f62770`):** 235 users (222 CUSTOMER) · 13 mẫu xe · 26 trim · 544 xe tồn kho · 541 đơn (218 DELIVERED) · 830 thanh toán · 55 hoàn tiền · 364 đánh giá (8 phản hồi chính thức) · 244 lái thử · 209 lịch bảo dưỡng · 95 yêu cầu trade-in · 14 promotion · 24 coupon · 190 lượt dùng coupon · 11 chiến dịch · 242 subscriber newsletter · 494 tin nhắn chat · 19 waitlist · 1 chat lead · 1 lượt đổi voucher loyalty · 600 growth session · 3.674 growth event · 12 garage draft · 15 price watch · 29 migration · 21 trang knowledge
+
+## Tối ưu production
+
+- **API:** bật gzip/deflate (`compression`, ngưỡng 1 KB); public `Cache-Control` cho các GET không phụ thuộc người dùng (`/vehicles`, `/dealers`, `/promotions`, `/marketing/banners`, `/vehicles/reviews/summary`, `/feature-flags` — 30s, riêng feature flags 10s; `stale-while-revalidate=60`). Đọc CMS công khai và `/accessories` dùng `PublicCacheInterceptor` 60s, chỉ gắn header khi handler thành công (404/500 không bao giờ nhận cache công khai).
+- **Storefront:** `/vehicles` là trang static/ISR (`revalidate=60`) — HTML tĩnh chứa đủ card, form lọc và JSON-LD; lọc theo `q`/`category` chạy client-side trong `VehiclesCatalog` (`useSearchParams` đồng bộ qua Suspense child, hỗ trợ back/forward), có chủ đích để HTML tĩnh không lọc cho no-JS/crawler. `/vehicles/[slug]` export `generateStaticParams` để prerender các mẫu đã publish (ISR 60s; lỗi API lúc build trả `[]` và route vẫn dynamic an toàn). Cả hai dùng fetch `next: { revalidate: 60 }`; `GET /vehicles?includeReviewSummary=1` gộp catalog + badge đánh giá trong một request (có fallback cho API cũ).
+- **Admin:** micro-cache bounded trong process cho analytics dashboard/series (15s) và journey/experiments (10s), báo cáo tâm lý đánh giá (30s), có generation guard chống ghi đè ngược khi mutate. Response admin gắn `Cache-Control: private, no-cache` + weak ETag/`If-None-Match` → 304 sau khi đã qua auth/role/flag/handler thành công (CSV export giữ nguyên, không cache). Khi có `REDIS_URL`, analytics dùng chung TTL key theo namespace (invalidate bằng epoch) và psychology invalidate qua pub/sub; khi Redis chưa cấu hình, production fallback về cache in-process.
+- **Hạ tầng & triển khai:** Vercel Functions chạy region `sin1` (gần Render Singapore và người dùng Việt Nam); GitHub Actions `keep-api-warm` ping health production mỗi 10 phút trong khung 06:00–22:59 ICT (qua đêm Render free-tier có thể cold start). Migration `20261231090000_public_catalog_indexes` và `20261231100000_admin_perf_indexes` thêm index cho các truy vấn nóng (catalog/dealer/promotion, review/audit/marketing event). Ngân sách hiệu năng `pnpm perf:budget`: first-load JS gzip storefront ≤350 KB, admin/seller ≤600 KB, shared base ≤220 KB, single chunk ≤220 KB.
+- **Tùy chọn vận hành:** đặt `REDIS_URL` để bật shared cache/invalidation/rate-limit giữa nhiều replica; email thật cần `EMAIL_ENABLED=true` + `RESEND_API_KEY` + `EMAIL_FROM` (hiện production để tắt — chỉ ghi inbox); thanh toán thật chưa tích hợp SDK nhà cung cấp (chỉ mock payment sandbox demo).
 
 ## Tài liệu
 
 | File | Nội dung |
 |---|---|
 | [`docs/prd.md`](docs/prd.md) | Product requirements — actors, scope, business rules |
-| [`docs/architecture.md`](docs/architecture.md) | Kiến trúc chi tiết — modules, luồng dữ liệu, contracts |
+| [`docs/architecture.md`](docs/architecture.md) | Kiến trúc chi tiết — modules, luồng dữ liệu, contracts, caching production |
 | [`docs/engineering.md`](docs/engineering.md) | Hướng dẫn dev — commands, invariants, do-nots |
-| [`docs/demo-accounts.md`](docs/demo-accounts.md) | Tài khoản/mật khẩu demo mọi vai trò + kịch bản demo |
+| [`docs/demo-accounts.md`](docs/demo-accounts.md) | Tài khoản/mật khẩu demo mọi vai trò + kịch bản demo + giới hạn bàn giao |

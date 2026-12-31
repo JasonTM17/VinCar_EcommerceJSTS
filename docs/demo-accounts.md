@@ -13,9 +13,11 @@ tầng (database password, token Render/Vercel, API key) vào tài liệu này.
 | API backend | https://lacviet-ev-api.onrender.com/api/v1 |
 | Health check | https://lacviet-ev-api.onrender.com/api/v1/health |
 
-Lưu ý: Render free tier ngủ sau ~15 phút không truy cập — lần tải đầu tiên
-có thể mất 30–60 giây để cold start. Nên mở health check trước khi demo
-vài phút.
+Lưu ý vận hành Render: workflow GitHub Actions `keep-api-warm` gọi health check
+mỗi 10 phút trong khung **06:00–22:59 ICT** để giữ API ấm; qua đêm instance
+Render free tier vẫn có thể ngủ và lần gọi đầu tiên mất 30–60 giây để cold
+start. Nên mở health check trước khi demo vài phút. Vercel Functions chạy region
+`sin1` (Singapore, gần Render và người dùng Việt Nam).
 
 ## Tài khoản theo vai trò
 
@@ -37,9 +39,14 @@ vài phút.
 - `/admin/service` — vận hành hậu mãi toàn hệ thống: lịch quá hạn/sắp tới, công suất slot, hiệu suất theo đại lý/dòng xe, xác nhận/bắt đầu/hoàn tất lịch bảo dưỡng
 - `/admin/dealer-scorecard` — bảng điểm xếp hạng đại lý (bán hàng, sức khỏe đơn, lái thử, hậu mãi, tồn kho), công thức điểm minh bạch, cảnh báo và CSV
 - `/admin/customers` — phân tích khách hàng: RFM & phân khúc, cohort retention, top khách hàng (email che), danh sách khách hàng lọc/sắp xếp/phân trang, cảnh báo và CSV tổng hợp
+- `/admin/opportunities` — cơ hội chuyển đổi CRM: badge phân khúc RFM, gợi ý coupon theo phân khúc (kèm lý do), gửi offer vào hộp thư khách
+- `/admin/chat-leads` — hàng đợi lead tư vấn từ chatbot: tìm kiếm/lọc, phân công showroom, ghi chú, cập nhật trạng thái (NEW/CONTACTED…), hiển thị liên hệ gọi lại
+- `/admin/waitlist` — danh sách chờ nhận xe: lọc theo trạng thái, thông báo khách có tài khoản, cập nhật trạng thái; entry khách vãng lai báo trung thực không có hộp thư
+- `/admin/loyalty` — khách hàng thân thiết: phân bố hạng, điểm, voucher, lọc theo hạng/từ khóa, top referrer (email che)
 - `/admin/test-drives` — vận hành lái thử: phễu booking → hoàn tất/vắng mặt → đơn hàng, tỷ lệ chuyển đổi theo đại lý/dòng xe, công suất slot, lịch sắp tới, danh sách booking có thao tác xác nhận hoàn tất/vắng mặt (audit + thông báo khách) và CSV
 - `/admin/marketing-pacing` — nhịp ngân sách chiến dịch: tiến độ chi vs thời gian, dự báo chi cuối kỳ/vượt ngân sách, ROAS, cảnh báo, đề xuất tái phân bổ ngân sách, chuỗi 14 ngày và CSV
-- `/admin/analytics` — doanh thu/đơn theo thời gian; `/admin/reviews` — kiểm duyệt đánh giá đã mua
+- `/admin/analytics` — dashboard doanh thu/đơn, series theo thời gian, journey phễu growth (nguồn/chiến dịch/thiết bị/mẫu xe, unlinked), thí nghiệm A/B (`home_resume`, `pdp_cta`, `voucher_offer`) với cổng sample-size và trạng thái trung thực
+- `/admin/reviews` — kiểm duyệt đánh giá đã mua, trả lời chính thức của showroom (hiển thị "Phản hồi từ Lạc Việt EV" trên PDP) và báo cáo tâm lý khách hàng
 - `/admin/trade-in` — hàng đợi định giá xe cũ: nhận việc, chuyển bước thẩm định, gửi offer credit, từ chối
 - `/admin/dealers` — danh sách showroom + sửa `vrUrl` (`/vr/<id>` của chính showroom hoặc URL https 360° bên ngoài)
 - `/admin/seo` — audit SEO nội dung CMS & danh mục xe: điểm tổng, cảnh báo metadata/trùng lặp/ảnh chia sẻ/nội dung mỏng, link sửa nhanh
@@ -53,11 +60,16 @@ vài phút.
 | --- | --- | --- |
 | `customer@autonova.local` | `Customer123!` | Tài khoản khách cơ bản |
 | `demo.customer001@autonova.local` … `demo.customer180@autonova.local` | `Customer123!` | 180 khách có lịch sử đơn/cọc/hoàn tiền/đánh giá/lái thử phong phú (đổi số 001–180) |
-| `seed.customer.01@demo.lacviet.local` … `seed.customer.20@demo.lacviet.local` | `SeedDemo123!` | 20 khách thêm ngày 2026-12-27 bằng chính luồng checkout thật (báo giá → đơn → mock-pay): mỗi người 3 đơn đặt cọc 10% đã thanh toán, đủ để demo cohort/RFM và danh sách đơn dày hơn. Đổi số 01–20. |
+| `seed.customer.01@demo.lacviet.local` … `seed.customer.20@demo.lacviet.local` | `SeedDemo123!` | 20 khách thêm bằng chính luồng checkout thật (báo giá → đơn → mock-pay): mỗi người 3 đơn đặt cọc 10% đã thanh toán, đủ để demo cohort/RFM và danh sách đơn dày hơn. Đổi số 01–20. |
+
+Production hiện có **222 tài khoản CUSTOMER** (dữ liệu kiểm chứng 2026-12-31).
 
 Đường dẫn demo gợi ý:
-- `/me` — tổng quan tài chính cá nhân, đơn hàng, thanh toán (thành công/thất bại/hết hạn), tư vấn AI cho người mua
+- `/me` — tổng quan tài chính cá nhân, đơn hàng, thanh toán (thành công/thất bại/hết hạn), tư vấn AI cho người mua; khối **Hạng thành viên Lạc Việt Club**: xem điểm khả dụng, điểm trọn đời, điểm đã đổi, hạng thành viên và đổi quà (Voucher 1 triệu = 300 điểm, 3 triệu = 800 điểm, 6 triệu = 1500 điểm) → nhận mã voucher cá nhân `LOYAL-…` dùng một lần
 - `/vehicles` → chọn xe → `/configurator` → checkout đặt cọc bằng mock payment
+- `/vehicles` lọc theo từ khóa/danh mục ngay trên catalog tĩnh (lọc client-side sau hydration; URL `?q=` chia sẻ được)
+- PDP `/vehicles/[slug]` → mục **Nhận thông báo khi có cập nhật** (`#waitlist`): nhập email (bắt buộc), chọn phiên bản (tuỳ chọn) và họ tên (tuỳ chọn) để đăng ký nhận thông báo; đánh giá đã mua hiển thị phản hồi chính thức của hãng
+- Chatbot góc phải → bấm **"Để lại thông tin tư vấn"** → điền họ tên, số điện thoại (bắt buộc), email/nội dung (không bắt buộc) và tích đồng ý chia sẻ thông tin để tạo lead gọi lại
 - `/recommend` — mô tả nhu cầu bằng chữ, hoặc bấm micro để **nói** (Chrome/Edge; trình duyệt không hỗ trợ thì nút tự ẩn) → AI điền và tìm xe ngay, kết quả kèm lý do khớp
 - `/finance` — công cụ trả góp: trả thêm gốc, trả trước hạn một lần + phí, so sánh phương thức trả nợ, kiểm tra DTI/khả năng chi trả, xuất CSV lịch trả nợ
 - `/on-road` — dự toán lăn bánh theo bảng phí hiện hành của từng tỉnh (trước bạ, biển số, phí bắt buộc)
@@ -88,41 +100,115 @@ dữ liệu showroom khác — demo phân quyền dealer-scope).
 1. **Người mua**: đăng nhập `demo.customer001@autonova.local` → `/me` xem
    tài chính cá nhân + hỏi tư vấn AI ("Tôi còn phải cọc bao nhiêu?") →
    đặt cọc một chiếc xe mới bằng mock checkout (thanh toán thành công ngay).
-2. **Chatbot RAG**: không cần đăng nhập, hỏi "Thuê pin cao cấp giá bao nhiêu
+2. **Loyalty & voucher**: đăng nhập một khách có đơn đã thanh toán (ví dụ
+   `demo.customer001@autonova.local` hoặc `seed.customer.01@demo.lacviet.local`)
+   → `/me` xem điểm khả dụng/trọn đời/đã đổi và hạng → đổi Voucher 1 triệu/3
+   triệu/6 triệu (300/800/1500 điểm) nếu đủ điểm → nhận mã cá nhân `LOYAL-…`
+   dùng một lần cho đơn tiếp theo (coupon cá nhân bị từ chối với tài khoản khác).
+3. **Chatbot RAG**: không cần đăng nhập, hỏi "Thuê pin cao cấp giá bao nhiêu
    một tháng?" hoặc "Chính sách hoàn cọc thế nào?" — trả lời có trích nguồn
    kiến thức nội bộ.
-3. **Người bán**: đăng nhập `demo.seller01@autonova.local` → `/seller` xem
+4. **Chat lead → admin xử lý**: trong chatbot bấm "Để lại thông tin tư vấn",
+   điền form và tích đồng ý → admin vào `/admin/chat-leads` tìm/lọc lead, phân
+   công showroom, thêm ghi chú và chuyển trạng thái sang CONTACTED (có mốc liên
+   hệ đầu tiên).
+5. **RFM & offer**: admin vào `/admin/opportunities` xem cơ hội (báo giá sắp hết
+   hạn / lái thử chưa chốt đơn / khách có nguy cơ rời bỏ), đọc badge phân khúc
+   RFM + coupon gợi ý, gửi offer vào hộp thư khách; khách thấy thông báo trong
+   `/me`.
+6. **Người bán**: đăng nhập `demo.seller01@autonova.local` → `/seller` xem
    chỉ số showroom + hỏi AI ("Đơn nào đang chờ xử lý?") — câu trả lời chỉ
    chứa dữ liệu showroom đó.
-4. **Admin**: đăng nhập `admin@autonova.local` → `/admin/finance` xem ma
-   trận thanh toán (mock/VNPAY/VietQR × thành công/thất bại/hết hạn/hoàn),
-   hàng đợi hoàn tiền, duyệt một refund, xem ROAS marketing → hỏi trợ lý AI
-   admin tại `/admin/assistant`.
-5. **Feature flags**: `/admin/feature-flags` — ba cờ RAG đang bật; trạng
-   thái index tri thức và nút reindex.
+7. **Admin tài chính & vận hành**: đăng nhập `admin@autonova.local` →
+   `/admin/finance` xem ma trận thanh toán (mock/VNPAY/VietQR × thành
+   công/thất bại/hết hạn/hoàn), hàng đợi hoàn tiền, duyệt một refund, xem ROAS
+   marketing → hỏi trợ lý AI admin tại `/admin/assistant`.
+8. **Trả lời đánh giá trên PDP**: admin vào `/admin/reviews` trả lời một đánh
+   giá đã mua → mở `/vehicles/[slug]#reviews` thấy khối "Phản hồi từ Lạc Việt
+   EV" (text được escape, an toàn XSS); xem báo cáo tâm lý khách hàng cùng trang.
+9. **Lời mời đánh giá sau giao xe**: xác nhận giao một đơn `ALLOCATED` (seller
+   hoặc admin) → khách nhận thông báo `REVIEW_INVITE` trong hộp thư `/me`
+   (email production đang tắt, chỉ inbox); replay/đồng thời không tạo trùng.
+10. **Growth, journey & A/B**: vào `/admin/analytics` xem dashboard, series,
+    journey (lọc nguồn/chiến dịch/thiết bị/mẫu xe, unlinked) và thí nghiệm A/B
+    `home_resume` / `pdp_cta` / `voucher_offer` (cổng sample-size, trạng thái
+    trung thực); kiểm tra 7 growth flag đang bật tại `/admin/feature-flags`.
+11. **Waitlist & các route admin mới**: đăng ký waitlist trên PDP (khách đăng
+    nhập hoặc vãng lai) → admin xử lý tại `/admin/waitlist`; xem thêm
+    `/admin/loyalty`, `/admin/chat-leads`, `/admin/opportunities`,
+    `/admin/reviews`, `/admin/analytics`.
+12. **Catalogue tĩnh & bộ lọc client**: mở `/vehicles`, thử ô tìm kiếm/lọc danh
+    mục (URL `?q=` chia sẻ được, back/forward hoạt động); HTML tĩnh vẫn chứa
+    toàn bộ card cho crawler/no-JS.
+13. **Feature flags & RAG**: `/admin/feature-flags` — các cờ RAG đang bật (cùng
+    7 growth flag), trạng thái index tri thức và nút reindex toàn bộ kho tri thức.
 
 ## Lưu ý vận hành
 
 - **Production database là Neon** (`project gentle-darkness-53130394`, branch
   `production`, region Singapore). Service Render `lacviet-ev-api` dùng
   `DATABASE_URL` = Neon direct endpoint và `DATABASE_URL_UNPOOLED` cùng giá trị;
-  `startCommand` vẫn chạy `prisma migrate deploy` mỗi lần deploy. Dữ liệu Render
-  Postgres cũ (`lacviet-ev-db`, free tier hết hạn 2026-12-30) được giữ làm bản
-  backup/rollback cho tới ngày đó — production không còn ghi vào đó.
-- Dữ liệu demo được seed **bổ sung** nhiều lần bằng ba script idempotent
-  (`pnpm seed:api`, `pnpm seed:orders`, `pnpm seed:reviews`): chúng chỉ thêm
-  bản ghi còn thiếu, không xoá dữ liệu cũ. Mọi hàng đợi email (outbox) của dữ
-  liệu seed đã đánh dấu xử lý nên không phát sinh email thật.
-- Thanh toán demo dùng mock gateway (`MOCK_PAYMENTS_ENABLED=true`) — không
-  tiền thật, không có SDK/khoá riêng của VNPAY hay VietQR: nhãn provider
-  vnpay/vietqr trong dữ liệu seed chỉ là lịch sử mô phỏng, mọi webhook đều
-  đi qua `POST /api/v1/webhooks/payments/mock` (HMAC-SHA256, header `x-signature`).
-- Nếu cần reset lại dữ liệu demo: chạy lại `pnpm seed:api` + `pnpm seed:orders`
-  + `pnpm seed:reviews` là đủ (cả ba hội tụ theo khoá tự nhiên, không nhân bản),
-  hoặc khôi phục bản backup trước seed.
+  `startCommand` vẫn chạy `prisma migrate deploy` mỗi lần deploy (production
+  hiện có 29 migration). Dữ liệu Render Postgres cũ (`lacviet-ev-db`, free tier
+  hết hạn 2026-12-30) được giữ làm bản backup/rollback — production không còn
+  ghi vào đó.
+- **Seed production (5 script idempotent, chỉ bổ sung, không reset):**
+  `pnpm seed:api` (promotion/coupon/banner/CMS/campaign/unit/slot qua admin HTTP
+  API), `pnpm seed:orders` (khách + đơn đã thanh toán qua luồng checkout thật),
+  `pnpm seed:reviews` (đánh giá verified từ đơn đủ điều kiện), `pnpm seed:growth`
+  (600 growth session / 3.674 event / 12 garage draft / 15 price watch, ghi trực
+  tiếp Prisma chỉ trong namespace `seed-growth-*`), `pnpm seed:community` (18
+  waitlist + phản hồi chính thức cho 8 đánh giá đầu, namespace
+  `seed-community-waitlist-*`, không ghi đè phản hồi đã có). `seed:growth` và
+  `seed:community` chỉ đọc `DATABASE_URL`/`DATABASE_URL_UNPOOLED` từ shell hoặc
+  file env (không đọc token deploy); cả năm script đều hỗ trợ `--dry-run`/
+  `--verify` (riêng growth/community có `--scale=N`). Mọi hàng đợi email
+  (outbox) của dữ liệu seed đã đánh dấu xử lý.
+- **KHÔNG chạy hướng dẫn reset seed trên production:** không chạy `pnpm db:seed`
+  / `prisma/seed.ts` (script này xoá/tạo lại dữ liệu seed và chỉ chạy khi có
+  `ALLOW_PRODUCTION_SEED=true`) và không chạy `pnpm db:push`. Chỉ dùng 5 script
+  seed production ở trên để bổ sung dữ liệu còn thiếu.
+- **Dữ liệu demo production đã kiểm chứng (2026-12-31, commit `8f62770`):**
+  235 users (222 CUSTOMER) · 13 mẫu xe · 26 trim · 544 unit · 541 đơn (218
+  DELIVERED) · 830 thanh toán · 55 hoàn tiền · 364 đánh giá (8 phản hồi chính
+  thức) · 244 lái thử · 209 lịch bảo dưỡng · 95 yêu cầu trade-in · 14
+  promotion · 24 coupon · 190 lượt dùng coupon · 11 chiến dịch · 242
+  newsletter · 494 tin nhắn chat · 19 waitlist · 1 chat lead · 1 lượt đổi
+  voucher loyalty · 600 growth session · 3.674 growth event · 12 garage draft
+  · 15 price watch · 29 migration.
 - **Phân tích tâm lý khách hàng**: `GET /admin/reviews/psychology` tổng hợp
   đánh giá đã mua theo từng mẫu xe (điểm trung bình, phân bố sao, tỷ lệ
   tích cực/tiêu cực theo từng mối quan tâm, trích dẫn ẩn danh). Cùng nội dung
   được index vào RAG dưới dạng tài liệu "Khách hàng nói gì về …?" nên trợ lý AI
   trả lời được câu hỏi về tâm lý khách hàng kèm trích dẫn tới mục đánh giá của
   xe. Nút reindex ở `/admin/feature-flags` nạp lại toàn bộ kho tri thức.
+
+## Lưu ý bàn giao / giới hạn demo
+
+- **Email thật chưa bật:** production đặt `EMAIL_ENABLED=false` — thông báo chỉ
+  ghi vào hộp thư `/me` (inbox), không gửi email thật; các outbox email vẫn
+  fail-closed chứ không âm thầm gửi. Muốn gửi thật cần `EMAIL_ENABLED=true` +
+  `RESEND_API_KEY` + `EMAIL_FROM` với domain đã xác minh.
+- **Thanh toán chỉ ở sandbox demo:** `MOCK_PAYMENTS_ENABLED=true`, không có
+  SDK/khoá riêng của VNPAY hay VietQR; nhãn provider vnpay/vietqr trong dữ liệu
+  seed chỉ là lịch sử mô phỏng, mọi webhook đi qua
+  `POST /api/v1/webhooks/payments/mock` (HMAC-SHA256, header `x-signature`).
+  Chưa có cổng thanh toán thật.
+- **Redis chưa cấu hình trên Render:** `REDIS_URL` không được đặt → API đơn
+  instance dùng fallback in-process cho cache analytics/psychology, rate-limit
+  và invalidation. Đặt `REDIS_URL` khi muốn bật shared cache/invalidation/rate
+  limit giữa nhiều replica (health báo `redis: disabled|up|down`).
+- **Thông tin đăng nhập demo là công khai trong repo:** cần đổi mật khẩu/tài
+  khoản demo (hoặc tắt tài khoản demo) trước khi dùng cho mục đích công khai
+  hoặc bên ngoài.
+- **Cache trình duyệt admin an toàn:** response admin dùng `private, no-cache`
+  + weak ETag/`If-None-Match` 304; mọi lần tái sử dụng đều chạy lại auth, role,
+  feature-flag gate và handler nên không lộ dữ liệu sau logout/đổi quyền/tắt cờ.
+- **Lọc `/vehicles` chạy sau hydration:** `/vehicles?q=` lọc client-side trên
+  catalog tĩnh; crawler/no-JS nhận HTML tĩnh chưa lọc (đúng chủ đích, vẫn đủ
+  card + JSON-LD) — không dùng URL lọc làm nội dung SEO riêng.
+- **Hướng phát triển tùy chọn (chưa làm):** tích hợp SDK thanh toán thật,
+  email gửi qua domain đã xác minh, Redis replica/shared cho nhiều API instance.
+- **Render free tier:** workflow `keep-api-warm` chỉ giữ ấm 06:00–22:59 ICT
+  mỗi 10 phút; ngoài khung giờ có thể cold start 30–60 giây (mở health check
+  trước khi demo). Vercel Functions chạy `sin1`.
