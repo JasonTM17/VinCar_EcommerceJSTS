@@ -11,9 +11,23 @@ import { STORAGE_KEYS } from "@/lib/storage-keys";
 import { AdminLegacyDarkSurface } from "@/components/admin/AdminLegacyDarkSurface";
 import { TableEmpty } from "@/components/admin/antd/TableEmpty";
 import { ModalFormError } from "@/components/admin/antd/ModalFormError";
-import { CockpitKpiCard as KpiCard } from "@/components/admin/cockpit/CockpitKpiCard";
+import { AdminAiInsightPanel } from "@/components/admin/AdminAiInsightPanel";
+import {
+  DonutChart,
+  GroupedBarChart,
+  KpiCard,
+  RankingBar,
+} from "@/components/admin/AdminStatCharts";
+import {
+  CHART_COLORS,
+  chartColor,
+  formatPercentVi,
+  safePercent,
+  toChartNumber,
+} from "@/components/admin/AdminStatChartCore";
 import { StatusDotChip } from "@/components/admin/cockpit/StatusDotChip";
 import { PromotionsSection } from "@/components/admin/marketing/PromotionsSection";
+import { formatVnd as formatVndSafe } from "@/lib/admin-finance-insights";
 
 type MarketingOverview = {
   coupons?: { active?: number; totalRedemptions?: number; totalDiscountVnd?: string | number };
@@ -168,6 +182,27 @@ const COUPON_TYPE_LABELS: Record<string, string> = {
   PERCENTAGE: "Theo phần trăm",
   FIXED: "Số tiền cố định",
 };
+const CAMPAIGN_STATUS_LABELS: Record<string, string> = {
+  RUNNING: "Đang chạy",
+  PAUSED: "Tạm dừng",
+  COMPLETED: "Hoàn thành",
+  DRAFT: "Nháp",
+  SCHEDULED: "Sắp diễn ra",
+};
+const COUPON_STATE_COLORS: Record<string, string> = {
+  RUNNING: CHART_COLORS.green,
+  PENDING: CHART_COLORS.amber,
+  EXPIRED: CHART_COLORS.rose,
+  DISABLED: CHART_COLORS.slate,
+};
+const SUBSCRIBER_STATUS_LABELS: Record<string, string> = {
+  SUBSCRIBED: "Đang đăng ký",
+  UNSUBSCRIBED: "Đã hủy",
+};
+const BANNER_STATUS_LABELS: Record<string, string> = {
+  ACTIVE: "Đang hiển thị",
+  HIDDEN: "Đang ẩn",
+};
 const enumLabel = (labels: Record<string, string>, value: string | undefined) => labels[value ?? ""] ?? value ?? "—";
 
 /** Giá trị DatePicker (dayjs) — lấy từ tham số `date` của disabledDate, luôn là Dayjs đơn. */
@@ -176,6 +211,7 @@ type PickerValue = NonNullable<Parameters<NonNullable<DatePickerProps["disabledD
 const vnd = (value: string | number | null | undefined) => `${Number(value ?? 0).toLocaleString("vi-VN")} ₫`;
 
 const num = (value: number | string | null | undefined) => Number(value ?? 0);
+const countVi = (value: number | string | null | undefined) => num(value).toLocaleString("vi-VN");
 const metric = (value: number | null | undefined, suffix: string) =>
   `${Number(value ?? 0).toLocaleString("vi-VN", { maximumFractionDigits: 2 })}${suffix}`;
 const token = () => localStorage.getItem(STORAGE_KEYS.token);
@@ -976,6 +1012,187 @@ export default function AdminMarketing() {
     },
   ];
 
+  const campaignStatsTotals = campaigns.reduce(
+    (acc, campaign) => {
+      const stats = campaign.stats;
+      acc.sent += num(stats?.sent);
+      acc.opened += num(stats?.opened);
+      acc.clicked += num(stats?.clicked);
+      acc.subscribed += num(stats?.subscribed);
+      acc.converted += num(stats?.converted);
+      acc.spendVnd += toChartNumber(stats?.spendVnd);
+      acc.convertedValueVnd += toChartNumber(stats?.convertedValueVnd);
+      return acc;
+    },
+    { sent: 0, opened: 0, clicked: 0, subscribed: 0, converted: 0, spendVnd: 0, convertedValueVnd: 0 },
+  );
+  const campaignCtr = safePercent(campaignStatsTotals.clicked, campaignStatsTotals.sent, 1);
+  const campaignCvr = safePercent(campaignStatsTotals.converted, campaignStatsTotals.sent, 1);
+  const overviewSpend = toChartNumber(overview?.campaigns?.totalSpendVnd);
+  const overviewValue = toChartNumber(overview?.campaigns?.attributedValueVnd);
+  const overviewRoas = overviewSpend > 0 ? overviewValue / overviewSpend : null;
+
+  const campaignStatusCounts = new Map<string, number>();
+  for (const campaign of campaigns) {
+    const key = campaign.status || "UNKNOWN";
+    campaignStatusCounts.set(key, (campaignStatusCounts.get(key) ?? 0) + 1);
+  }
+  const campaignStatusDonut = [...campaignStatusCounts.entries()]
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .map(([status, count], index) => ({
+      label: CAMPAIGN_STATUS_LABELS[status] ?? status,
+      value: count,
+      formatted: `${countVi(count)} chiến dịch`,
+      color: index < 5 ? chartColor(index) : CHART_COLORS.slate,
+    }));
+  const campaignFunnelBuckets = ["Đã gửi", "Đã mở", "Đã bấm", "Đăng ký", "Quy đổi"];
+  const campaignFunnelSeries = [
+    {
+      label: "Số lượt",
+      color: CHART_COLORS.blue,
+      values: [
+        campaignStatsTotals.sent,
+        campaignStatsTotals.opened,
+        campaignStatsTotals.clicked,
+        campaignStatsTotals.subscribed,
+        campaignStatsTotals.converted,
+      ],
+    },
+  ];
+  const campaignSpendRows = [...campaigns]
+    .sort((a, b) => toChartNumber(b.stats?.spendVnd) - toChartNumber(a.stats?.spendVnd) || a.code.localeCompare(b.code))
+    .slice(0, 8);
+  const campaignSpendBuckets = campaignSpendRows.map((campaign) => campaign.code);
+  const campaignSpendSeries = [
+    {
+      label: "Chi tiêu",
+      color: CHART_COLORS.amber,
+      values: campaignSpendRows.map((campaign) => toChartNumber(campaign.stats?.spendVnd)),
+    },
+    {
+      label: "Giá trị quy về",
+      color: CHART_COLORS.blue,
+      values: campaignSpendRows.map((campaign) => toChartNumber(campaign.stats?.convertedValueVnd)),
+    },
+  ];
+  const campaignRanking = [...campaigns]
+    .sort(
+      (a, b) =>
+        toChartNumber(b.stats?.convertedValueVnd) - toChartNumber(a.stats?.convertedValueVnd) ||
+        a.code.localeCompare(b.code),
+    )
+    .slice(0, 8)
+    .map((campaign, index) => ({
+      label: campaign.name || campaign.code,
+      value: toChartNumber(campaign.stats?.convertedValueVnd),
+      formatted: formatVndSafe(campaign.stats?.convertedValueVnd ?? "0"),
+      secondary: `${campaign.code} · Chi tiêu ${formatVndSafe(campaign.stats?.spendVnd ?? "0")} · ROAS ${
+        campaign.stats?.roas == null ? "—" : metric(campaign.stats.roas, "x")
+      }`,
+      color: chartColor(index),
+    }));
+
+  const couponStateCounts = new Map<string, { label: string; count: number }>();
+  for (const coupon of coupons) {
+    const state = couponEffectiveState(coupon);
+    const current = couponStateCounts.get(state.status);
+    couponStateCounts.set(state.status, { label: state.label, count: (current?.count ?? 0) + 1 });
+  }
+  const couponStateDonut = [...couponStateCounts.entries()]
+    .sort((a, b) => b[1].count - a[1].count || a[1].label.localeCompare(b[1].label))
+    .map(([status, entry]) => ({
+      label: entry.label,
+      value: entry.count,
+      formatted: `${countVi(entry.count)} mã`,
+      color: COUPON_STATE_COLORS[status] ?? CHART_COLORS.slate,
+    }));
+  const couponRanking = [...coupons]
+    .sort(
+      (a, b) =>
+        num(b._count?.redemptions) - num(a._count?.redemptions) || a.code.localeCompare(b.code),
+    )
+    .slice(0, 8)
+    .map((coupon, index) => ({
+      label: coupon.code || coupon.name,
+      value: num(coupon._count?.redemptions),
+      formatted: `${countVi(num(coupon._count?.redemptions))} lượt`,
+      secondary: `${coupon.name} · ${couponEffectiveState(coupon).label}${
+        coupon.usageLimit == null ? " · Không giới hạn" : ` / ${countVi(coupon.usageLimit)} lượt`
+      }`,
+      color: chartColor(index),
+    }));
+
+  const subscriberStatusCounts = new Map<string, number>();
+  for (const subscriber of subscribers) {
+    const key = subscriber.status || "UNKNOWN";
+    subscriberStatusCounts.set(key, (subscriberStatusCounts.get(key) ?? 0) + 1);
+  }
+  const subscriberStatusDonut = [...subscriberStatusCounts.entries()]
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .map(([status, count], index) => ({
+      label: SUBSCRIBER_STATUS_LABELS[status] ?? status,
+      value: count,
+      formatted: `${countVi(count)} người`,
+      color: status === "SUBSCRIBED" ? CHART_COLORS.green : status === "UNSUBSCRIBED" ? CHART_COLORS.rose : chartColor(index),
+    }));
+  const subscriberSourceCounts = new Map<string, number>();
+  for (const subscriber of subscribers) {
+    const key = subscriber.source || "Không rõ nguồn";
+    subscriberSourceCounts.set(key, (subscriberSourceCounts.get(key) ?? 0) + 1);
+  }
+  const subscriberSourceRanking = [...subscriberSourceCounts.entries()]
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .map(([source, count], index) => ({
+      label: source,
+      value: count,
+      formatted: `${countVi(count)} người`,
+      color: chartColor(index),
+    }));
+
+  const bannerStatusCounts = new Map<string, number>();
+  for (const banner of banners) {
+    const key = banner.status || "UNKNOWN";
+    bannerStatusCounts.set(key, (bannerStatusCounts.get(key) ?? 0) + 1);
+  }
+  const bannerStatusDonut = [...bannerStatusCounts.entries()]
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .map(([status, count], index) => ({
+      label: BANNER_STATUS_LABELS[status] ?? status,
+      value: count,
+      formatted: `${countVi(count)} biểu ngữ`,
+      color: status === "ACTIVE" ? CHART_COLORS.green : status === "HIDDEN" ? CHART_COLORS.slate : chartColor(index),
+    }));
+  const bannerPlacementCounts = new Map<string, number>();
+  for (const banner of banners) {
+    const key = BANNER_PLACEMENTS.find((item) => item.value === banner.placement)?.label ?? banner.placement ?? "Khác";
+    bannerPlacementCounts.set(key, (bannerPlacementCounts.get(key) ?? 0) + 1);
+  }
+  const bannerPlacementRanking = [...bannerPlacementCounts.entries()]
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .map(([placement, count], index) => ({
+      label: placement,
+      value: count,
+      formatted: `${countVi(count)} biểu ngữ`,
+      color: chartColor(index),
+    }));
+
+  const activeBannerCount = banners.filter((banner) => banner.status === "ACTIVE").length;
+  const subscribedListCount = subscribers.filter((subscriber) => subscriber.status === "SUBSCRIBED").length;
+  const unsubscribedListCount = subscribers.filter((subscriber) => subscriber.status === "UNSUBSCRIBED").length;
+  const aiContext = loaded
+    ? `Chiến dịch: ${campaigns.length} · Mã giảm giá: ${coupons.length} · Bản tin: ${subscribers.length} · Biểu ngữ: ${banners.length}`
+    : "Đang tải dữ liệu tiếp thị";
+  const aiContextNote =
+    "Tín hiệu AI tổng hợp theo cửa sổ 30 ngày gần nhất; bộ lọc/trang hiện tại chỉ là ngữ cảnh cho câu hỏi.";
+  const aiPrompts = [
+    "Chiến dịch nào có ROAS cao nhất nên tăng ngân sách?",
+    "Kênh tiếp thị nào đang chuyển đổi kém cần tối ưu?",
+    "Ngân sách chiến dịch nào chi vượt hoặc chi chậm?",
+    "Mã giảm giá nào được dùng nhiều nhưng giảm giá quá sâu?",
+    "Tỷ lệ chuyển đổi từ bản tin sang đơn hàng ra sao?",
+    "Biểu ngữ và bản tin đang hỗ trợ doanh số thế nào?",
+  ];
+
   return (
     <div className="space-y-6">
       {error && (
@@ -994,6 +1211,15 @@ export default function AdminMarketing() {
       )}
       <Typography.Title level={2} style={{ marginTop: 0, marginBottom: 0 }}>Vận hành tiếp thị</Typography.Title>
 
+      <AdminAiInsightPanel
+        role="ADMIN"
+        title="Phân tích bằng AI · Vận hành tiếp thị"
+        context={aiContext}
+        contextNote={aiContextNote}
+        prompts={aiPrompts}
+        placeholder="Hỏi về chiến dịch, ROAS, mã giảm giá, bản tin hoặc biểu ngữ…"
+      />
+
       {!loaded ? (
         <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-6" aria-hidden="true">
           {Array.from({ length: 6 }, (_, i) => (
@@ -1009,6 +1235,225 @@ export default function AdminMarketing() {
           ))}
         </section>
       )}
+
+      <Card title="Tổng quan hiệu suất tiếp thị" size="small">
+        <section
+          className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4"
+          aria-label="Chỉ số hiệu suất tiếp thị mở rộng"
+        >
+          <KpiCard
+            title="ROAS tổng hợp"
+            value={overviewRoas === null ? "—" : metric(overviewRoas, "x")}
+            meta={
+              sectionFailed("tổng quan")
+                ? "Không tải được số liệu tổng quan"
+                : `Giá trị ${vnd(overview?.campaigns?.attributedValueVnd ?? "0")} / chi ${vnd(
+                    overview?.campaigns?.totalSpendVnd ?? "0",
+                  )}`
+            }
+            loading={!loaded}
+          />
+          <KpiCard
+            title="Tỷ lệ bấm (CTR) chiến dịch"
+            value={campaignCtr === null ? "—" : formatPercentVi(campaignCtr, 1)}
+            meta={`${countVi(campaignStatsTotals.clicked)} / ${countVi(campaignStatsTotals.sent)} lượt gửi`}
+            loading={!loaded}
+          />
+          <KpiCard
+            title="Tỷ lệ chuyển đổi chiến dịch"
+            value={campaignCvr === null ? "—" : formatPercentVi(campaignCvr, 1)}
+            meta={`${countVi(campaignStatsTotals.converted)} / ${countVi(campaignStatsTotals.sent)} lượt gửi`}
+            loading={!loaded}
+          />
+          <KpiCard
+            title="Giảm giá mã ưu đãi"
+            value={overview ? formatVndSafe(overview.coupons?.totalDiscountVnd ?? "0") : "—"}
+            meta={
+              sectionFailed("tổng quan")
+                ? "Không tải được số liệu tổng quan"
+                : `${countVi(overview?.coupons?.totalRedemptions ?? 0)} lượt dùng mã`
+            }
+            loading={!loaded}
+          />
+          <KpiCard
+            title="Mã giảm giá đang hiệu lực"
+            value={loaded ? countVi(coupons.filter((coupon) => couponEffectiveState(coupon).status === "RUNNING").length) : "—"}
+            meta={`${coupons.length} mã đã tải`}
+            loading={!loaded}
+          />
+          <KpiCard
+            title="Người đăng ký bản tin"
+            value={overview ? countVi(overview.newsletter?.subscribers ?? 0) : "—"}
+            meta={`${countVi(subscribedListCount)} đang đăng ký / ${countVi(subscribers.length)} bản ghi đã tải`}
+            loading={!loaded}
+          />
+          <KpiCard
+            title="Biểu ngữ đang hiển thị"
+            value={loaded ? countVi(activeBannerCount) : "—"}
+            meta={`${countVi(banners.length)} biểu ngữ đã tải`}
+            loading={!loaded}
+          />
+          <KpiCard
+            title="Người hủy bản tin (đã tải)"
+            value={loaded ? countVi(unsubscribedListCount) : "—"}
+            meta={`${countVi(subscribers.length)} bản ghi mới nhất`}
+            loading={!loaded}
+          />
+        </section>
+
+        <div className="mt-5 grid gap-5 lg:grid-cols-2">
+          <div>
+            <h3 className="mb-2 text-xs font-semibold text-[#c0c7d4]">Cơ cấu trạng thái chiến dịch</h3>
+            <DonutChart
+              title="Cơ cấu trạng thái chiến dịch"
+              data={campaignStatusDonut}
+              centerLabel="Chiến dịch"
+              totalFormatted={countVi(campaigns.length)}
+              formatValue={(value) => `${countVi(value)} chiến dịch`}
+              loading={!loaded}
+              error={sectionFailed("chiến dịch") ? "Không tải được dữ liệu chiến dịch." : undefined}
+              onRetry={() => void load()}
+              emptyTitle="Chưa có chiến dịch"
+              emptyHint="Tạo chiến dịch ở bảng bên dưới để xem cơ cấu trạng thái."
+            />
+          </div>
+          <div>
+            <h3 className="mb-2 text-xs font-semibold text-[#c0c7d4]">Phễu chiến dịch tổng hợp</h3>
+            <GroupedBarChart
+              title="Phễu chiến dịch tổng hợp"
+              buckets={campaignFunnelBuckets}
+              series={campaignFunnelSeries}
+              formatValue={(value) => countVi(value)}
+              loading={!loaded}
+              error={sectionFailed("chiến dịch") ? "Không tải được dữ liệu chiến dịch." : undefined}
+              onRetry={() => void load()}
+              emptyTitle="Chưa có dữ liệu phễu chiến dịch"
+              emptyHint="Ghi nhận sự kiện phễu cho chiến dịch để biểu đồ có dữ liệu."
+            />
+          </div>
+          <div>
+            <h3 className="mb-2 text-xs font-semibold text-[#c0c7d4]">Chi tiêu và giá trị quy về theo chiến dịch</h3>
+            <GroupedBarChart
+              title="Chi tiêu và giá trị quy về theo chiến dịch"
+              buckets={campaignSpendBuckets}
+              series={campaignSpendSeries}
+              formatValue={(value) => formatVndSafe(Math.round(value))}
+              formatAxis={(value) => (value >= 1_000_000 ? `${(value / 1_000_000).toLocaleString("vi-VN", { maximumFractionDigits: 1 })} triệu` : countVi(Math.round(value)))}
+              formatBucket={(bucket) => bucket}
+              loading={!loaded}
+              error={sectionFailed("chiến dịch") ? "Không tải được dữ liệu chiến dịch." : undefined}
+              onRetry={() => void load()}
+              emptyTitle="Chưa có chi tiêu hoặc giá trị chiến dịch"
+              emptyHint="Ghi nhận chi phí và sự kiện quy đổi để so sánh hiệu quả chi tiêu."
+            />
+          </div>
+          <div>
+            <h3 className="mb-2 text-xs font-semibold text-[#c0c7d4]">Xếp hạng chiến dịch theo giá trị quy về</h3>
+            <RankingBar
+              title="Xếp hạng chiến dịch theo giá trị quy về"
+              items={campaignRanking}
+              formatValue={(value) => formatVndSafe(Math.round(value))}
+              loading={!loaded}
+              error={sectionFailed("chiến dịch") ? "Không tải được dữ liệu chiến dịch." : undefined}
+              onRetry={() => void load()}
+              emptyTitle="Chưa có giá trị quy về theo chiến dịch"
+              emptyHint="Giá trị quy về sẽ xuất hiện khi chiến dịch ghi nhận quy đổi."
+            />
+          </div>
+          <div>
+            <h3 className="mb-2 text-xs font-semibold text-[#c0c7d4]">Hiệu lực mã giảm giá</h3>
+            <DonutChart
+              title="Hiệu lực mã giảm giá"
+              data={couponStateDonut}
+              centerLabel="Mã giảm giá"
+              totalFormatted={countVi(coupons.length)}
+              formatValue={(value) => `${countVi(value)} mã`}
+              loading={!loaded}
+              error={sectionFailed("mã giảm giá") ? "Không tải được dữ liệu mã giảm giá." : undefined}
+              onRetry={() => void load()}
+              emptyTitle="Chưa có mã giảm giá"
+              emptyHint="Tạo mã giảm giá để xem cơ cấu hiệu lực."
+            />
+          </div>
+          <div>
+            <h3 className="mb-2 text-xs font-semibold text-[#c0c7d4]">Mã giảm giá theo lượt dùng</h3>
+            <RankingBar
+              title="Mã giảm giá theo lượt dùng"
+              items={couponRanking}
+              formatValue={(value) => `${countVi(value)} lượt`}
+              loading={!loaded}
+              error={sectionFailed("mã giảm giá") ? "Không tải được dữ liệu mã giảm giá." : undefined}
+              onRetry={() => void load()}
+              emptyTitle="Chưa có lượt dùng mã giảm giá"
+              emptyHint="Lượt dùng mã sẽ xuất hiện khi đơn hàng áp dụng mã giảm giá."
+            />
+          </div>
+          <div>
+            <h3 className="mb-2 text-xs font-semibold text-[#c0c7d4]">Trạng thái người đăng ký bản tin</h3>
+            <DonutChart
+              title="Trạng thái người đăng ký bản tin"
+              data={subscriberStatusDonut}
+              centerLabel="Bản tin"
+              totalFormatted={countVi(subscribers.length)}
+              formatValue={(value) => `${countVi(value)} người`}
+              loading={!loaded}
+              error={sectionFailed("bản tin") ? "Không tải được dữ liệu bản tin." : undefined}
+              onRetry={() => void load()}
+              emptyTitle="Chưa có người đăng ký bản tin"
+              emptyHint="Tối đa 200 bản ghi mới nhất do API danh sách trả về."
+            />
+          </div>
+          <div>
+            <h3 className="mb-2 text-xs font-semibold text-[#c0c7d4]">Nguồn đăng ký bản tin</h3>
+            <RankingBar
+              title="Nguồn đăng ký bản tin"
+              items={subscriberSourceRanking}
+              formatValue={(value) => `${countVi(value)} người`}
+              showShare
+              shareTotal={subscribers.length}
+              loading={!loaded}
+              error={sectionFailed("bản tin") ? "Không tải được dữ liệu bản tin." : undefined}
+              onRetry={() => void load()}
+              emptyTitle="Chưa có nguồn đăng ký bản tin"
+              emptyHint="Nguồn đăng ký sẽ xuất hiện theo từng bản ghi người đăng ký."
+            />
+          </div>
+          <div>
+            <h3 className="mb-2 text-xs font-semibold text-[#c0c7d4]">Trạng thái biểu ngữ</h3>
+            <DonutChart
+              title="Trạng thái biểu ngữ"
+              data={bannerStatusDonut}
+              centerLabel="Biểu ngữ"
+              totalFormatted={countVi(banners.length)}
+              formatValue={(value) => `${countVi(value)} biểu ngữ`}
+              loading={!loaded}
+              error={sectionFailed("biểu ngữ") ? "Không tải được dữ liệu biểu ngữ." : undefined}
+              onRetry={() => void load()}
+              emptyTitle="Chưa có biểu ngữ"
+              emptyHint="Tạo biểu ngữ để xem cơ cấu trạng thái hiển thị."
+            />
+          </div>
+          <div>
+            <h3 className="mb-2 text-xs font-semibold text-[#c0c7d4]">Biểu ngữ theo vị trí</h3>
+            <RankingBar
+              title="Biểu ngữ theo vị trí"
+              items={bannerPlacementRanking}
+              formatValue={(value) => `${countVi(value)} biểu ngữ`}
+              showShare
+              shareTotal={banners.length}
+              loading={!loaded}
+              error={sectionFailed("biểu ngữ") ? "Không tải được dữ liệu biểu ngữ." : undefined}
+              onRetry={() => void load()}
+              emptyTitle="Chưa có biểu ngữ theo vị trí"
+              emptyHint="Biểu ngữ sẽ được nhóm theo vị trí hiển thị trên cửa hàng."
+            />
+          </div>
+        </div>
+        <Typography.Paragraph type="secondary" style={{ marginTop: 12, marginBottom: 0, fontSize: 12 }}>
+          Biểu đồ chiến dịch, mã giảm giá, bản tin và biểu ngữ dùng danh sách đã tải (tối đa 200 bản ghi mỗi nguồn); các
+          chỉ số tổng quan lấy từ API tổng quan tiếp thị.
+        </Typography.Paragraph>
+      </Card>
 
       <Card
         title="Chiến dịch"

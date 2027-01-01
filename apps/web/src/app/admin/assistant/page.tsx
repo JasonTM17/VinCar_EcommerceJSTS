@@ -1,9 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
-import { Alert, App, Button, Card, Col, Descriptions, Input, Row, Space, Table, Typography } from "antd";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Alert, App, Button, Card, Col, Descriptions, Input, Row, Select, Space, Table, Typography } from "antd";
 import type { TableProps } from "antd";
-import { SendOutlined } from "@ant-design/icons";
+import { CopyOutlined, DownloadOutlined, ReloadOutlined, SearchOutlined, SendOutlined } from "@ant-design/icons";
 import Link from "next/link";
 import { apiFetch } from "@/lib/api";
 import { apiErrorMessageVi } from "@/lib/api-error-vi";
@@ -13,6 +13,22 @@ import { TableEmpty } from "@/components/admin/antd/TableEmpty";
 import { StatusDotChip } from "@/components/admin/cockpit/StatusDotChip";
 import { FormattedAnswer } from "@/components/common/FormattedAnswer";
 import { useFeatureFlag } from "@/lib/feature-flags";
+import {
+  buildAdminFollowUps,
+  buildConsultHistoryExportPath,
+  buildConsultHistoryPath,
+  CONSULT_HISTORY_PAGE_SIZE,
+  CONSULT_HISTORY_SEARCH_MAX,
+  copyTextWithFallback,
+  downloadConsultHistoryCsv,
+  normalizeConsultHistoryMode,
+  normalizeConsultHistoryPage,
+  normalizeConsultHistoryResponse,
+  normalizeConsultHistorySearch,
+  type ConsultHistoryMode,
+  type ConsultHistoryResponse,
+  type ConsultHistoryRow,
+} from "@/components/consult/ai-consult-history";
 
 const token = () => localStorage.getItem(STORAGE_KEYS.token);
 
@@ -104,15 +120,7 @@ type Snapshot = {
   chatbotUsage?: ChatbotUsage;
 };
 
-type ConsultRow = {
-  id: string;
-  question: string;
-  answer: string;
-  mode: string;
-  citations: Citation[] | null;
-  createdAt: string;
-  user: { name: string } | null;
-};
+type ConsultRow = ConsultHistoryRow;
 
 const EXAMPLES = [
   "Cơ hội tăng doanh thu nào đáng làm trước?",
@@ -153,9 +161,9 @@ function CitationList({ citations }: { citations: Citation[] | null | undefined 
   return (
     <div role="list" aria-label="Nguồn tham chiếu" className="flex flex-wrap gap-1.5">
       {citations.map((citation, index) =>
-        citation.href && citation.href.startsWith("/") ? (
+        isSafeInternalPath(citation.href) ? (
           <Link
-            key={`${citation.sourceType}-${citation.sourceKey}`}
+            key={`${citation.sourceType}-${citation.sourceKey}-${index}`}
             role="listitem"
             href={citation.href}
             className="rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-1 text-xs font-semibold text-[#c0c7d4] transition-colors hover:border-[#3b9dff]/50 hover:bg-[#3b9dff]/10 hover:text-[#a2c9ff]"
@@ -164,7 +172,7 @@ function CitationList({ citations }: { citations: Citation[] | null | undefined 
           </Link>
         ) : (
           <span
-            key={`${citation.sourceType}-${citation.sourceKey}`}
+            key={`${citation.sourceType}-${citation.sourceKey}-${index}`}
             role="listitem"
             className="rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-1 text-xs font-semibold text-[#8a919e]"
           >
@@ -173,6 +181,47 @@ function CitationList({ citations }: { citations: Citation[] | null | undefined 
         ),
       )}
     </div>
+  );
+}
+
+/** Copy-to-clipboard control with visible fallback messaging in a live region. */
+function CopyAnswerButton({ text, label = "Sao chép câu trả lời" }: { text: string; label?: string }) {
+  const [status, setStatus] = useState<"" | "copied" | "failed">("");
+
+  useEffect(() => {
+    setStatus("");
+  }, [text]);
+
+  async function copy() {
+    if (!text) return;
+    const ok = await copyTextWithFallback(text);
+    setStatus(ok ? "copied" : "failed");
+  }
+
+  return (
+    <span className="inline-flex flex-wrap items-center gap-2">
+      <Button
+        size="small"
+        icon={<CopyOutlined />}
+        disabled={!text}
+        onClick={() => void copy()}
+        aria-label={label}
+        className="min-h-11 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3b9dff] focus-visible:ring-offset-2"
+      >
+        {status === "copied" ? "Đã sao chép" : label}
+      </Button>
+      <span
+        role="status"
+        aria-live="polite"
+        className={status ? "text-xs font-semibold text-[#8a919e]" : "sr-only"}
+      >
+        {status === "copied"
+          ? "Đã sao chép câu trả lời."
+          : status === "failed"
+            ? "Không thể sao chép tự động. Vui lòng chọn văn bản và sao chép thủ công."
+            : ""}
+      </span>
+    </span>
   );
 }
 
@@ -283,16 +332,27 @@ function OpportunityList({ items, windowDays }: { items: Opportunity[]; windowDa
 export default function AdminAssistantPage() {
   const { message } = App.useApp();
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
-  const [consults, setConsults] = useState<ConsultRow[]>([]);
+  const [history, setHistory] = useState<ConsultHistoryResponse>(() => normalizeConsultHistoryResponse(null));
   const [question, setQuestion] = useState("");
   const [result, setResult] = useState<ConsultResult | null>(null);
   const [busy, setBusy] = useState(false);
   const [loaded, setLoaded] = useState(false);
+  const [historyLoaded, setHistoryLoaded] = useState(false);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyError, setHistoryError] = useState("");
   const [error, setError] = useState("");
+  const [searchDraft, setSearchDraft] = useState("");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [modeDraft, setModeDraft] = useState<ConsultHistoryMode | "">("");
+  const [modeFilter, setModeFilter] = useState<ConsultHistoryMode | "">("");
+  const [historyPage, setHistoryPage] = useState(1);
+  const [expandedRowKeys, setExpandedRowKeys] = useState<string[]>([]);
+  const [exporting, setExporting] = useState(false);
+  const historyRequestRef = useRef(0);
   // null = unknown (render; the API enforces the flag fail-closed), false = hide the consult form.
   const assistantEnabled = useFeatureFlag("RAG_ADMIN_ASSISTANT_ENABLED");
 
-  const load = useCallback(async () => {
+  const loadSnapshot = useCallback(async () => {
     // Only an explicit OFF skips the load. "Unknown" (null) still fetches: the
     // API enforces the flag fail-closed, and returning early there left the
     // page spinning forever whenever /feature-flags failed.
@@ -303,12 +363,8 @@ export default function AdminAssistantPage() {
     }
     setError("");
     try {
-      const [snap, rows] = await Promise.all([
-        apiFetch<Snapshot>("/admin/assistant/snapshot", { token: token() }),
-        apiFetch<ConsultRow[]>("/admin/assistant/consults", { token: token() }),
-      ]);
+      const snap = await apiFetch<Snapshot>("/admin/assistant/snapshot", { token: token() });
       setSnapshot(snap);
-      setConsults(Array.isArray(rows) ? rows : []);
     } catch (e) {
       setError(apiErrorMessageVi(e));
     } finally {
@@ -316,13 +372,88 @@ export default function AdminAssistantPage() {
     }
   }, [assistantEnabled]);
 
+  const loadHistory = useCallback(
+    async (params: { q: string; mode: ConsultHistoryMode | ""; page: number }) => {
+      const requestId = ++historyRequestRef.current;
+      if (assistantEnabled === false) {
+        setHistory(normalizeConsultHistoryResponse(null));
+        setHistoryError("");
+        setHistoryLoading(false);
+        setHistoryLoaded(true);
+        return;
+      }
+      setHistoryLoading(true);
+      setHistoryError("");
+      try {
+        const path = buildConsultHistoryPath({
+          q: params.q,
+          mode: params.mode,
+          page: params.page,
+          limit: CONSULT_HISTORY_PAGE_SIZE,
+        });
+        const raw = await apiFetch<unknown>(path, { token: token() });
+        if (requestId !== historyRequestRef.current) return;
+        setHistory(normalizeConsultHistoryResponse(raw));
+      } catch (e) {
+        if (requestId !== historyRequestRef.current) return;
+        setHistoryError(apiErrorMessageVi(e));
+      } finally {
+        if (requestId === historyRequestRef.current) {
+          setHistoryLoading(false);
+          setHistoryLoaded(true);
+        }
+      }
+    },
+    [assistantEnabled],
+  );
+
   useEffect(() => {
-    void load();
-  }, [load]);
+    void loadSnapshot();
+  }, [loadSnapshot]);
+
+  useEffect(() => {
+    void loadHistory({ q: searchQuery, mode: modeFilter, page: historyPage });
+  }, [loadHistory, searchQuery, modeFilter, historyPage]);
 
   useEffect(() => {
     if (error) void message.error(error);
   }, [error, message]);
+
+  function applyHistoryFilters() {
+    const nextQ = normalizeConsultHistorySearch(searchDraft);
+    const nextMode = normalizeConsultHistoryMode(modeDraft);
+    setSearchQuery(nextQ);
+    setModeFilter(nextMode);
+    setHistoryPage(1);
+    if (nextQ === searchQuery && nextMode === modeFilter && historyPage === 1) {
+      void loadHistory({ q: nextQ, mode: nextMode, page: 1 });
+    }
+  }
+
+  function resetHistoryFilters() {
+    setSearchDraft("");
+    setModeDraft("");
+    setSearchQuery("");
+    setModeFilter("");
+    setHistoryPage(1);
+    if (searchQuery === "" && modeFilter === "" && historyPage === 1) {
+      void loadHistory({ q: "", mode: "", page: 1 });
+    }
+  }
+
+  async function exportHistory() {
+    if (exporting || assistantEnabled === false) return;
+    setExporting(true);
+    setError("");
+    try {
+      const path = buildConsultHistoryExportPath({ q: searchQuery, mode: modeFilter });
+      await downloadConsultHistoryCsv(path, token());
+    } catch (e) {
+      setError(apiErrorMessageVi(e));
+    } finally {
+      setExporting(false);
+    }
+  }
 
   async function ask(text: string) {
     const trimmed = text.trim();
@@ -339,14 +470,25 @@ export default function AdminAssistantPage() {
       setResult(response);
       setQuestion("");
       setSnapshot(response.snapshot);
-      const rows = await apiFetch<ConsultRow[]>("/admin/assistant/consults", { token: token() });
-      setConsults(Array.isArray(rows) ? rows : []);
+      setExpandedRowKeys([]);
+      setHistoryPage(1);
+      if (historyPage === 1) {
+        void loadHistory({ q: searchQuery, mode: modeFilter, page: 1 });
+      }
     } catch (e) {
       setError(apiErrorMessageVi(e));
     } finally {
       setBusy(false);
     }
   }
+
+  const followUps = useMemo(
+    () =>
+      result
+        ? buildAdminFollowUps({ lastQuestion: result.question, answer: result.answer, snapshot })
+        : [],
+    [result, snapshot],
+  );
 
   const columns: TableProps<ConsultRow>["columns"] = [
     {
@@ -402,11 +544,18 @@ export default function AdminAssistantPage() {
               loading={busy}
               disabled={question.trim().length === 0}
               onClick={() => void ask(question)}
+              className="min-h-11 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3b9dff] focus-visible:ring-offset-2"
             >
               Tư vấn
             </Button>
             {EXAMPLES.map((example) => (
-              <Button key={example} size="small" onClick={() => setQuestion(example)} disabled={busy}>
+              <Button
+                key={example}
+                size="small"
+                onClick={() => setQuestion(example)}
+                disabled={busy}
+                className="min-h-11 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3b9dff] focus-visible:ring-offset-2"
+              >
                 {example}
               </Button>
             ))}
@@ -618,40 +767,183 @@ export default function AdminAssistantPage() {
       {result ? (
         <Card
           title="Kết quả tư vấn"
-          extra={<ModeDotChip mode={result.mode} />}
+          extra={
+            <Space size={8} wrap>
+              <CopyAnswerButton text={result.answer} />
+              <ModeDotChip mode={result.mode} />
+            </Space>
+          }
         >
           <Typography.Paragraph
             style={{ whiteSpace: "pre-line", marginBottom: result.citations && result.citations.length > 0 ? 12 : 0 }}
           >
             <FormattedAnswer text={result.answer} />
           </Typography.Paragraph>
-          <CitationList citations={result.citations} />
+          {result.citations && result.citations.length > 0 ? (
+            <details className="mt-2">
+              <summary className="cursor-pointer text-xs font-semibold text-[#8a919e]">
+                Nguồn tham chiếu ({result.citations.length})
+              </summary>
+              <div className="mt-1.5">
+                <CitationList citations={result.citations} />
+              </div>
+            </details>
+          ) : null}
+          {result.snapshot ? (
+            <details className="mt-2">
+              <summary className="cursor-pointer text-xs font-semibold text-[#8a919e]">
+                Số liệu đã dùng ({result.snapshot.windowDays} ngày
+                {asOfText(result.snapshot.asOfIso) ? ` · ${asOfText(result.snapshot.asOfIso)}` : ""})
+              </summary>
+              <p className="mt-1.5 text-xs text-[#c0c7d4]">
+                {result.snapshot.orderCount.toLocaleString("vi-VN")} đơn · tổng giá trị{" "}
+                {vnd(result.snapshot.grossValueVnd)} · tiền cọc {vnd(result.snapshot.depositValueVnd)}
+              </p>
+            </details>
+          ) : null}
+          {followUps.length > 0 ? (
+            <div className="mt-3">
+              <p className="text-xs font-semibold uppercase tracking-wide text-[#8a919e]">Câu hỏi tiếp theo</p>
+              <Space wrap className="mt-1.5">
+                {followUps.map((prompt) => (
+                  <Button
+                    key={prompt}
+                    size="small"
+                    disabled={busy}
+                    onClick={() => setQuestion(prompt)}
+                    className="min-h-11 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3b9dff] focus-visible:ring-offset-2"
+                  >
+                    {prompt}
+                  </Button>
+                ))}
+              </Space>
+            </div>
+          ) : null}
         </Card>
       ) : null}
 
-      <Card title="Lịch sử tư vấn" size="small">
+      {assistantEnabled !== false ? (
+      <Card
+        title="Lịch sử tư vấn"
+        size="small"
+        extra={
+          <Space size={8} wrap>
+            <span className="text-xs text-[#8a919e]">{history.total.toLocaleString("vi-VN")} lượt</span>
+            <Button
+              icon={<DownloadOutlined />}
+              loading={exporting}
+              onClick={() => void exportHistory()}
+              aria-label="Xuất lịch sử tư vấn ra CSV"
+              className="min-h-11 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3b9dff] focus-visible:ring-offset-2"
+            >
+              Xuất CSV
+            </Button>
+          </Space>
+        }
+      >
+        <Space wrap size="small" style={{ marginBottom: 12 }}>
+          <Input
+            aria-label="Tìm trong lịch sử tư vấn"
+            placeholder="Tìm theo câu hỏi hoặc câu trả lời…"
+            allowClear
+            prefix={<SearchOutlined />}
+            maxLength={CONSULT_HISTORY_SEARCH_MAX}
+            value={searchDraft}
+            onChange={(event) => setSearchDraft(event.target.value)}
+            onPressEnter={applyHistoryFilters}
+            style={{ width: 280 }}
+          />
+          <Select
+            aria-label="Lọc theo chế độ trả lời"
+            allowClear
+            placeholder="Chế độ"
+            value={modeDraft || undefined}
+            onChange={(value) => setModeDraft(normalizeConsultHistoryMode(value))}
+            options={[
+              { value: "llm", label: "Mô hình ngôn ngữ" },
+              { value: "extractive", label: "Trích xuất" },
+            ]}
+            style={{ width: 190 }}
+          />
+          <Button
+            type="primary"
+            icon={<SearchOutlined />}
+            loading={historyLoading}
+            onClick={applyHistoryFilters}
+            className="min-h-11 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3b9dff] focus-visible:ring-offset-2"
+          >
+            Tìm
+          </Button>
+          <Button
+            icon={<ReloadOutlined />}
+            onClick={resetHistoryFilters}
+            className="min-h-11 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3b9dff] focus-visible:ring-offset-2"
+          >
+            Xóa bộ lọc
+          </Button>
+          {expandedRowKeys.length > 0 ? (
+            <Button
+              onClick={() => setExpandedRowKeys([])}
+              className="min-h-11 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3b9dff] focus-visible:ring-offset-2"
+            >
+              Bỏ chọn dòng
+            </Button>
+          ) : null}
+        </Space>
+        {historyError ? (
+          <Alert
+            type="error"
+            showIcon
+            title="Không tải được lịch sử tư vấn"
+            description={historyError}
+            style={{ marginBottom: 12 }}
+          />
+        ) : null}
         <Table<ConsultRow>
           rowKey="id"
           size="small"
-          loading={!loaded}
+          loading={!historyLoaded || historyLoading}
           columns={columns}
-          dataSource={consults}
-          pagination={{ pageSize: 10, hideOnSinglePage: true }}
+          dataSource={history.items}
+          pagination={{
+            current: history.page,
+            pageSize: history.limit,
+            total: history.total,
+            showSizeChanger: false,
+            hideOnSinglePage: history.total <= history.limit,
+            onChange: (page) => setHistoryPage(normalizeConsultHistoryPage(page)),
+          }}
           expandable={{
+            expandedRowKeys,
+            onExpandedRowsChange: (keys) => setExpandedRowKeys(keys.map(String)),
             expandedRowRender: (row) => (
               <div className="max-w-2xl">
+                <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-[#8a919e]">Câu trả lời</span>
+                  <CopyAnswerButton text={row.answer} label="Sao chép" />
+                </div>
                 <Typography.Paragraph style={{ whiteSpace: "pre-line", marginBottom: row.citations?.length ? 8 : 0 }}>
                   <FormattedAnswer text={row.answer} />
                 </Typography.Paragraph>
-                <CitationList citations={row.citations} />
+                {row.citations && row.citations.length > 0 ? (
+                  <details>
+                    <summary className="cursor-pointer text-xs font-semibold text-[#8a919e]">
+                      Nguồn tham chiếu ({row.citations.length})
+                    </summary>
+                    <div className="mt-1.5">
+                      <CitationList citations={row.citations} />
+                    </div>
+                  </details>
+                ) : null}
               </div>
             ),
           }}
           locale={{
-            emptyText: loaded ? <TableEmpty title="Chưa có lượt tư vấn nào" hint="Đặt câu hỏi phía trên để bắt đầu." /> : undefined,
+            emptyText: historyLoaded ? <TableEmpty title="Chưa có lượt tư vấn nào" hint="Đặt câu hỏi phía trên để bắt đầu." /> : undefined,
           }}
         />
       </Card>
+      ) : null}
     </Space>
   );
 }

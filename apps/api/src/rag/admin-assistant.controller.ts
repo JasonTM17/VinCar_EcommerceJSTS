@@ -1,12 +1,30 @@
-import { Body, Controller, ForbiddenException, Get, NotFoundException, Post, ServiceUnavailableException, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  ForbiddenException,
+  Get,
+  Header,
+  NotFoundException,
+  Post,
+  Query,
+  ServiceUnavailableException,
+  UseGuards,
+} from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { AuthGuard } from '../auth/auth.guard';
 import { Roles } from '../auth/roles.decorator';
 import { RolesGuard } from '../auth/roles.guard';
 import { CurrentUser } from '../auth/current-user.decorator';
+import { UTF8_BOM } from '../common/csv';
 import { ASSISTANT_CONSULT_RATE_LIMIT, RAG_ASSISTANT_FLAG } from './rag.constants';
 import { ConsultQuestionDto } from './rag.dto';
-import { ASSISTANT_DISABLED_MESSAGE, AssistantService } from './assistant.service';
+import {
+  ASSISTANT_DISABLED_MESSAGE,
+  AssistantService,
+  hasAssistantHistoryQuery,
+  parseAssistantHistoryFilter,
+  parseAssistantHistoryQuery,
+} from './assistant.service';
 import { FeatureFlagService } from './feature-flag.service';
 
 /**
@@ -38,19 +56,40 @@ export class AdminAssistantController {
   }
 
   @Get('consults')
-  history(@CurrentUser() user: { role?: string }) {
+  history(@CurrentUser() user: { role?: string }, @Query() query?: Record<string, unknown>) {
     this.requireAdmin(user);
-    return this.historyWhenEnabled();
+    return this.historyWhenEnabled(query);
+  }
+
+  @Get('consults/export.csv')
+  @Header('Content-Type', 'text/csv; charset=utf-8')
+  @Header('Content-Disposition', 'attachment; filename="assistant-consults.csv"')
+  exportHistoryCsv(@CurrentUser() user: { role?: string }, @Query() query?: Record<string, unknown>) {
+    this.requireAdmin(user);
+    return this.exportHistoryWhenEnabled(query);
   }
 
   /** 404 rather than 503: while the assistant is disabled its history simply
    * does not exist. Stays behind the guard so role rejection remains synchronous. */
-  private async historyWhenEnabled() {
+  private async historyWhenEnabled(query?: Record<string, unknown>) {
     const enabled = await this.flags
       .isEnabled(RAG_ASSISTANT_FLAG, process.env.RAG_ADMIN_ASSISTANT_ENABLED === 'true')
       .catch(() => false);
     if (!enabled) throw new NotFoundException();
-    return this.assistant.history();
+    // No recognized params keeps the legacy bounded array contract for
+    // existing clients; any q/mode/page/limit opts into the paged envelope.
+    if (!hasAssistantHistoryQuery(query)) return this.assistant.history();
+    return this.assistant.historyPage(parseAssistantHistoryQuery(query));
+  }
+
+  private async exportHistoryWhenEnabled(query?: Record<string, unknown>) {
+    const enabled = await this.flags
+      .isEnabled(RAG_ASSISTANT_FLAG, process.env.RAG_ADMIN_ASSISTANT_ENABLED === 'true')
+      .catch(() => false);
+    if (!enabled) throw new NotFoundException();
+    const filter = parseAssistantHistoryFilter(query);
+    const csv = await this.assistant.exportHistoryCsv(filter);
+    return `${UTF8_BOM}${csv}`;
   }
 
   @Get('snapshot')

@@ -7,7 +7,14 @@ import { apiFetch } from "@/lib/api";
 import { apiErrorMessageVi } from "@/lib/api-error-vi";
 import { STORAGE_KEYS } from "@/lib/storage-keys";
 import { TableEmpty } from "@/components/admin/antd/TableEmpty";
-import { CockpitKpiCard as KpiCard } from "@/components/admin/cockpit/CockpitKpiCard";
+import { AdminAiInsightPanel } from "@/components/admin/AdminAiInsightPanel";
+import { DonutChart, GroupedBarChart, KpiCard, RankingBar } from "@/components/admin/AdminStatCharts";
+import {
+  CHART_COLORS,
+  formatPercentVi,
+  safePercent,
+  toChartNumber,
+} from "@/components/admin/AdminStatChartCore";
 import { StatusDotChip } from "@/components/admin/cockpit/StatusDotChip";
 import { formatCount, formatVnd, shortDateTimeVi } from "@/lib/admin-finance-insights";
 
@@ -209,12 +216,120 @@ export default function AdminReferralsPage() {
   const summary = data?.summary;
   const qualified = summary?.statuses.QUALIFIED ?? { count: 0, rewardVnd: "0" };
   const rewarded = summary?.statuses.REWARDED ?? { count: 0, rewardVnd: "0" };
+  const pending = summary?.statuses.PENDING ?? { count: 0, rewardVnd: "0" };
+  const cancelled = summary?.statuses.CANCELLED ?? { count: 0, rewardVnd: "0" };
+  const totalReferrals = Number(summary?.total ?? 0);
+  const pendingCount = Number(pending.count ?? 0);
+  const qualifiedCount = Number(qualified.count ?? 0);
+  const rewardedCount = Number(rewarded.count ?? 0);
+  const cancelledCount = Number(cancelled.count ?? 0);
+  const eligibleCount = qualifiedCount + rewardedCount;
+  const qualifiedRate = safePercent(eligibleCount, totalReferrals, 1);
+  const rewardRate = safePercent(rewardedCount, eligibleCount, 1);
+  const cancelRate = safePercent(cancelledCount, totalReferrals, 1);
+  const pendingRewardTotalVnd = totalRewardTwice(qualified.rewardVnd);
+  const rewardedTotalVnd = totalRewardTwice(rewarded.rewardVnd);
+  const pendingSideRewardVnd = totalRewardTwice(pending.rewardVnd);
+  const cancelledSideRewardVnd = totalRewardTwice(cancelled.rewardVnd);
+  const statusDonut = [
+    {
+      label: STATUS_LABEL.PENDING,
+      value: pendingCount,
+      formatted: `${formatCount(pendingCount)} lượt`,
+      color: CHART_COLORS.amber,
+    },
+    {
+      label: STATUS_LABEL.QUALIFIED,
+      value: qualifiedCount,
+      formatted: `${formatCount(qualifiedCount)} lượt`,
+      color: CHART_COLORS.blue,
+    },
+    {
+      label: STATUS_LABEL.REWARDED,
+      value: rewardedCount,
+      formatted: `${formatCount(rewardedCount)} lượt`,
+      color: CHART_COLORS.green,
+    },
+    {
+      label: STATUS_LABEL.CANCELLED,
+      value: cancelledCount,
+      formatted: `${formatCount(cancelledCount)} lượt`,
+      color: CHART_COLORS.rose,
+    },
+  ];
+  const funnelBuckets = [STATUS_LABEL.PENDING, STATUS_LABEL.QUALIFIED, STATUS_LABEL.REWARDED, STATUS_LABEL.CANCELLED];
+  const funnelSeries = [
+    {
+      label: "Lượt giới thiệu",
+      color: CHART_COLORS.blue,
+      values: [pendingCount, qualifiedCount, rewardedCount, cancelledCount],
+    },
+  ];
+  const rateRanking = [
+    { key: "qualified", label: "Đủ điều kiện / tổng", value: qualifiedRate, color: CHART_COLORS.blue },
+    { key: "reward", label: "Đã thưởng / đủ điều kiện", value: rewardRate, color: CHART_COLORS.green },
+    { key: "cancel", label: "Đã hủy / tổng", value: cancelRate, color: CHART_COLORS.rose },
+  ]
+    .filter((item) => item.value !== null)
+    .map((item) => ({
+      label: item.label,
+      value: Number(item.value ?? 0),
+      formatted: formatPercentVi(item.value),
+      color: item.color,
+    }));
+  const rewardRanking = [
+    {
+      label: `${STATUS_LABEL.REWARDED} (2 phía)`,
+      value: toChartNumber(rewardedTotalVnd),
+      formatted: formatVnd(rewardedTotalVnd),
+      color: CHART_COLORS.green,
+    },
+    {
+      label: `${STATUS_LABEL.QUALIFIED} (2 phía)`,
+      value: toChartNumber(pendingRewardTotalVnd),
+      formatted: formatVnd(pendingRewardTotalVnd),
+      color: CHART_COLORS.blue,
+    },
+    {
+      label: `${STATUS_LABEL.PENDING} (2 phía)`,
+      value: toChartNumber(pendingSideRewardVnd),
+      formatted: formatVnd(pendingSideRewardVnd),
+      color: CHART_COLORS.amber,
+    },
+    {
+      label: `${STATUS_LABEL.CANCELLED} (2 phía)`,
+      value: toChartNumber(cancelledSideRewardVnd),
+      formatted: formatVnd(cancelledSideRewardVnd),
+      color: CHART_COLORS.rose,
+    },
+  ];
+  const statusFilterLabel = statusFilter === "ALL" ? "Tất cả trạng thái" : STATUS_LABEL[statusFilter];
+  const aiContext = `Bộ lọc: ${statusFilterLabel}${summary ? ` · ${formatCount(summary.total)} lượt giới thiệu` : ""}`;
+  const aiContextNote =
+    "Tín hiệu AI tổng hợp theo cửa sổ 30 ngày gần nhất; bộ lọc/trang hiện tại chỉ là ngữ cảnh cho câu hỏi.";
+  const aiPrompts = [
+    "Tỷ lệ giới thiệu đủ điều kiện đang ở mức nào?",
+    "Vì sao lượt giới thiệu bị hủy hoặc chờ cọc?",
+    "Quy trình chi thưởng còn tồn đọng bao nhiêu?",
+    "Người giới thiệu nào nên được khích lệ để tăng lượt giới thiệu?",
+    "Chi phí thưởng giới thiệu so với giá trị đơn hàng ra sao?",
+    "Làm sao tăng tỷ lệ chuyển đổi từ giới thiệu?",
+  ];
 
   return (
     <div className="space-y-6">
       <Typography.Title level={2} style={{ marginTop: 0, marginBottom: 0 }}>
         Giới thiệu &amp; thưởng
       </Typography.Title>
+
+      <AdminAiInsightPanel
+        role="ADMIN"
+        title="Phân tích bằng AI · Giới thiệu & thưởng"
+        context={aiContext}
+        contextNote={aiContextNote}
+        prompts={aiPrompts}
+        placeholder="Hỏi về phễu giới thiệu, tỷ lệ thưởng hoặc tăng trưởng giới thiệu…"
+      />
 
       {error && (
         <Alert
@@ -243,32 +358,99 @@ export default function AdminReferralsPage() {
       ) : data && summary ? (
         <>
           <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
-            <KpiCard title="Tổng lượt giới thiệu" value={formatCount(summary.total)} sparkline="none" />
+            <KpiCard title="Tổng lượt giới thiệu" value={formatCount(summary.total)} />
             <KpiCard
               title="Chờ đặt cọc"
               value={formatCount(summary.statuses.PENDING.count)}
               meta="Chưa đủ điều kiện"
-              sparkline="none"
             />
             <KpiCard
               title="Đủ điều kiện chờ thưởng"
               value={formatCount(qualified.count)}
               meta={`Tổng 2 phía ${formatVnd(totalRewardTwice(qualified.rewardVnd))}`}
-              sparkline="none"
             />
             <KpiCard
               title="Đã thưởng"
               value={formatCount(rewarded.count)}
               meta={`Đã ghi nhận ${formatVnd(totalRewardTwice(rewarded.rewardVnd))}`}
-              sparkline="none"
             />
             <KpiCard
               title="Đã hủy"
               value={formatCount(summary.statuses.CANCELLED.count)}
               meta="Theo đơn hủy"
-              sparkline="none"
             />
           </section>
+
+          <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4" aria-label="Tỷ lệ chuyển đổi và giá trị thưởng giới thiệu">
+            <KpiCard
+              title="Tỷ lệ đủ điều kiện"
+              value={qualifiedRate === null ? "—" : formatPercentVi(qualifiedRate, 1)}
+              meta={`${formatCount(eligibleCount)} / ${formatCount(totalReferrals)} lượt`}
+            />
+            <KpiCard
+              title="Tỷ lệ đã thưởng"
+              value={rewardRate === null ? "—" : formatPercentVi(rewardRate, 1)}
+              meta={`${formatCount(rewardedCount)} / ${formatCount(eligibleCount)} lượt đủ ĐK`}
+            />
+            <KpiCard
+              title="Thưởng chờ chi trả (2 phía)"
+              value={formatVnd(pendingRewardTotalVnd)}
+              meta={`${formatCount(qualifiedCount)} lượt đủ điều kiện`}
+            />
+            <KpiCard
+              title="Đã chi thưởng (2 phía)"
+              value={formatVnd(rewardedTotalVnd)}
+              meta={`${formatCount(rewardedCount)} lượt đã thưởng`}
+            />
+          </section>
+
+          <Card title="Phân tích phễu & thưởng giới thiệu" size="small">
+            <div className="grid gap-5 lg:grid-cols-2">
+              <div>
+                <h3 className="mb-2 text-xs font-semibold text-[#c0c7d4]">Cơ cấu trạng thái giới thiệu</h3>
+                <DonutChart
+                  title="Cơ cấu trạng thái giới thiệu"
+                  data={statusDonut}
+                  centerLabel="Lượt giới thiệu"
+                  totalFormatted={formatCount(totalReferrals)}
+                  formatValue={(value) => `${formatCount(value)} lượt`}
+                  emptyTitle="Chưa có lượt giới thiệu"
+                  emptyHint="Lượt giới thiệu phát sinh khi khách nhập mã ở bước thanh toán sẽ xuất hiện tại đây."
+                />
+              </div>
+              <div>
+                <h3 className="mb-2 text-xs font-semibold text-[#c0c7d4]">Tỷ lệ chuyển đổi &amp; chi thưởng</h3>
+                <RankingBar
+                  title="Tỷ lệ chuyển đổi & chi thưởng giới thiệu"
+                  items={rateRanking}
+                  formatValue={(value) => formatPercentVi(value, 1)}
+                  emptyTitle="Chưa đủ dữ liệu tỷ lệ"
+                  emptyHint="Cần ít nhất một lượt giới thiệu để tính tỷ lệ chuyển đổi."
+                />
+                <div className="mt-4">
+                  <h3 className="mb-2 text-xs font-semibold text-[#c0c7d4]">Giá trị thưởng theo trạng thái (2 phía)</h3>
+                  <RankingBar
+                    title="Giá trị thưởng theo trạng thái"
+                    items={rewardRanking}
+                    formatValue={(value) => formatVnd(Math.round(value))}
+                    emptyTitle="Chưa có giá trị thưởng"
+                    emptyHint="Giá trị thưởng sẽ xuất hiện khi có lượt giới thiệu đủ điều kiện."
+                  />
+                </div>
+              </div>
+            </div>
+            <div className="mt-5">
+              <h3 className="mb-2 text-xs font-semibold text-[#c0c7d4]">Phễu trạng thái giới thiệu</h3>
+              <GroupedBarChart
+                title="Phễu trạng thái giới thiệu"
+                buckets={funnelBuckets}
+                series={funnelSeries}
+                formatValue={(value) => formatCount(value)}
+                emptyTitle="Chưa có dữ liệu phễu giới thiệu"
+                emptyHint="Phễu sẽ hiển thị khi có lượt giới thiệu theo từng trạng thái."
+              />
+            </div>
+          </Card>
 
           <Card
             title="Danh sách lượt giới thiệu"

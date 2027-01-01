@@ -152,6 +152,7 @@ export class MyFinanceService {
       paidOrderTotals,
       referralTotals,
       redemptionTotals,
+      availableRedemptions,
       recentRedemptions,
       recentRefunds,
       recentOrders,
@@ -278,6 +279,21 @@ export class MyFinanceService {
         where: { userId },
         _sum: { pointsCost: true },
         _count: { _all: true },
+      }),
+      // Full count of still-usable vouchers, independent of the bounded
+      // recent-redemptions list, using the same availability rule as below.
+      this.prisma.loyaltyRedemption.count({
+        where: {
+          userId,
+          coupon: {
+            is: {
+              status: 'ACTIVE',
+              endsAt: { gte: now },
+              redemptions: { none: {} },
+            },
+          },
+          OR: [{ expiresAt: null }, { expiresAt: { gte: now } }],
+        },
       }),
       this.prisma.loyaltyRedemption.findMany({
         where: { userId },
@@ -501,6 +517,7 @@ export class MyFinanceService {
         spendVnd: loyaltySpendVnd.toString(),
         referralRewardsVnd: referralRewardsVnd.toString(),
         vouchersRedeemed: redemptionTotals._count?._all ?? 0,
+        vouchersAvailable: availableRedemptions,
         recentRedemptions: (recentRedemptions as LoyaltyRedemptionRow[]).map((row) => ({
           id: row.id,
           rewardKey: row.rewardKey,

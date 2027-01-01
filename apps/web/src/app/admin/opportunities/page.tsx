@@ -8,9 +8,11 @@ import { apiFetch } from "@/lib/api";
 import { apiErrorMessageVi } from "@/lib/api-error-vi";
 import { STORAGE_KEYS } from "@/lib/storage-keys";
 import { TableEmpty } from "@/components/admin/antd/TableEmpty";
-import { CockpitKpiCard as KpiCard } from "@/components/admin/cockpit/CockpitKpiCard";
+import { AdminAiInsightPanel } from "@/components/admin/AdminAiInsightPanel";
+import { DonutChart, KpiCard, RankingBar } from "@/components/admin/AdminStatCharts";
+import { CHART_COLORS, chartColor, formatPercentVi, safePercent, toChartNumber } from "@/components/admin/AdminStatChartCore";
 import { StatusDotChip } from "@/components/admin/cockpit/StatusDotChip";
-import { formatCount, formatVnd, shortDateTimeVi } from "@/lib/admin-finance-insights";
+import { formatCount, formatVnd, shortDateTimeVi, sumVndStrings } from "@/lib/admin-finance-insights";
 
 type OpportunityType = "QUOTE_EXPIRING" | "TEST_DRIVE_FOLLOW_UP" | "AT_RISK_CUSTOMER";
 type FilterType = "ALL" | OpportunityType;
@@ -104,6 +106,22 @@ const RFM_TONE: Record<RfmSegment, string> = {
   AT_RISK: "PENDING_DEPOSIT",
   HIBERNATING: "PAUSED",
   NO_ORDERS: "INACTIVE",
+};
+
+const TYPE_COLORS: Record<OpportunityType, string> = {
+  QUOTE_EXPIRING: CHART_COLORS.amber,
+  TEST_DRIVE_FOLLOW_UP: CHART_COLORS.blue,
+  AT_RISK_CUSTOMER: CHART_COLORS.rose,
+};
+
+const RFM_COLORS: Record<RfmSegment, string> = {
+  CHAMPIONS: CHART_COLORS.green,
+  LOYAL: CHART_COLORS.cyan,
+  NEW: CHART_COLORS.blue,
+  PROMISING: CHART_COLORS.purple,
+  AT_RISK: CHART_COLORS.amber,
+  HIBERNATING: CHART_COLORS.rose,
+  NO_ORDERS: CHART_COLORS.slate,
 };
 
 function rfmLabelVi(row: Opportunity): string | null {
@@ -388,11 +406,115 @@ export default function AdminOpportunitiesPage() {
   const summary = data?.summary;
   const byType = summary?.byType ?? { QUOTE_EXPIRING: 0, TEST_DRIVE_FOLLOW_UP: 0, AT_RISK_CUSTOMER: 0 };
 
+  const opportunities = data?.data ?? [];
+  const totalOpportunityValue = sumVndStrings(opportunities.map((row) => row.valueVnd));
+  const valueByType: Record<OpportunityType, string> = {
+    QUOTE_EXPIRING: sumVndStrings(
+      opportunities.filter((row) => row.type === "QUOTE_EXPIRING").map((row) => row.valueVnd),
+    ),
+    TEST_DRIVE_FOLLOW_UP: sumVndStrings(
+      opportunities.filter((row) => row.type === "TEST_DRIVE_FOLLOW_UP").map((row) => row.valueVnd),
+    ),
+    AT_RISK_CUSTOMER: sumVndStrings(
+      opportunities.filter((row) => row.type === "AT_RISK_CUSTOMER").map((row) => row.valueVnd),
+    ),
+  };
+  const suggestedCount = opportunities.filter((row) => Boolean(row.suggestedCoupon?.code)).length;
+
+  const typeDonut = (Object.keys(TYPE_LABEL) as OpportunityType[])
+    .map((type, index) => ({
+      label: TYPE_LABEL[type],
+      value: Math.max(0, byType[type] ?? 0),
+      color: TYPE_COLORS[type] ?? chartColor(index),
+      formatted: `${formatCount(byType[type] ?? 0)} cơ hội`,
+    }))
+    .filter((entry) => entry.value > 0);
+  const typeValueRanking = (Object.keys(TYPE_LABEL) as OpportunityType[])
+    .filter((type) => (byType[type] ?? 0) > 0)
+    .map((type) => {
+      const count = Math.max(0, byType[type] ?? 0);
+      const valueVnd = valueByType[type];
+      const numeric = Math.max(0, toChartNumber(valueVnd));
+      return {
+        label: TYPE_LABEL[type],
+        value: numeric,
+        formatted: numeric > 0 ? formatVnd(valueVnd) : "Chưa có giá trị",
+        secondary: `${formatCount(count)} cơ hội · ${formatPercentVi(safePercent(count, summary?.total ?? 0, 1))} tổng`,
+        color: TYPE_COLORS[type],
+      };
+    })
+    .sort((left, right) => right.value - left.value);
+
+  const rfmGroups = new Map<string, { label: string; count: number }>();
+  for (const row of opportunities) {
+    const key = row.rfmSegment ?? "UNKNOWN";
+    const current = rfmGroups.get(key);
+    if (current) current.count += 1;
+    else rfmGroups.set(key, { label: rfmLabelVi(row) ?? "Chưa phân khúc", count: 1 });
+  }
+  const rfmDonut = [...rfmGroups.entries()]
+    .map(([key, group], index) => ({
+      label: group.label,
+      value: group.count,
+      color: RFM_COLORS[key as RfmSegment] ?? chartColor(index),
+      formatted: `${formatCount(group.count)} khách`,
+    }))
+    .filter((entry) => entry.value > 0);
+
+  const couponMap = new Map<string, { code: string; name: string; count: number; reason: string }>();
+  for (const row of opportunities) {
+    const coupon = row.suggestedCoupon;
+    if (!coupon?.code) continue;
+    const current = couponMap.get(coupon.code);
+    if (current) {
+      current.count += 1;
+    } else {
+      couponMap.set(coupon.code, {
+        code: coupon.code,
+        name: coupon.name ?? "",
+        count: 1,
+        reason: coupon.reason ?? "",
+      });
+    }
+  }
+  const couponRanking = [...couponMap.values()]
+    .sort((left, right) => right.count - left.count || left.code.localeCompare(right.code))
+    .map((item) => ({
+      label: item.name ? `${item.code} — ${item.name}` : item.code,
+      value: item.count,
+      formatted: `${formatCount(item.count)} gợi ý`,
+      secondary: item.reason || "Chưa có lý do gợi ý",
+    }));
+
+  const typeFilterLabel = typeFilter === "ALL" ? "Tất cả loại cơ hội" : (TYPE_LABEL[typeFilter] ?? typeFilter);
+  const aiContext = `Cửa sổ ${days} ngày · ${typeFilterLabel} · ${
+    summary ? formatCount(summary.total) : "đang tải"
+  } cơ hội`;
+  const aiContextNote =
+    "Tín hiệu AI tổng hợp theo cửa sổ 30 ngày gần nhất; bộ lọc cơ hội hiện tại chỉ là ngữ cảnh cho câu hỏi.";
+  const aiPrompts = [
+    "Cơ hội chuyển đổi nào nên ưu tiên xử lý trước?",
+    "Khách hàng phân khúc RFM nào nên nhận ưu đãi giữ chân?",
+    "Mã giảm giá gợi ý nào phù hợp cho từng nhóm khách?",
+    "Báo giá sắp hết hạn nên được chốt bằng cách nào?",
+    "Khách lái thử chưa chốt đang bị bỏ lỡ ở đâu?",
+    "Chiến dịch win-back khách quay lại nên triển khai ra sao?",
+  ];
+
   return (
     <div className="space-y-6">
       <Typography.Title level={2} style={{ marginTop: 0, marginBottom: 0 }}>
         Cơ hội chuyển đổi
       </Typography.Title>
+
+      <AdminAiInsightPanel
+        role="ADMIN"
+        title="Phân tích bằng AI · Cơ hội chuyển đổi"
+        context={aiContext}
+        contextNote={aiContextNote}
+        prompts={aiPrompts}
+        placeholder="Hỏi về cơ hội báo giá, lái thử, phân khúc RFM hoặc mã giảm giá nên gửi…"
+      />
 
       {success ? (
         <Alert type="success" showIcon title={success} closable onClose={() => setSuccess("")} />
@@ -413,8 +535,8 @@ export default function AdminOpportunitiesPage() {
 
       {!loaded ? (
         <div className="space-y-4" aria-hidden="true">
-          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-            {Array.from({ length: 4 }, (_, index) => (
+          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-6">
+            {Array.from({ length: 6 }, (_, index) => (
               <Card key={index} size="small" styles={{ body: { padding: 16 } }}>
                 <Skeleton active title={false} paragraph={{ rows: 2 }} />
               </Card>
@@ -424,26 +546,95 @@ export default function AdminOpportunitiesPage() {
         </div>
       ) : data && summary ? (
         <>
-          <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4" aria-label="Tóm tắt cơ hội chuyển đổi">
-            <KpiCard title="Tổng cơ hội" value={formatCount(summary.total)} sparkline="none" />
+          <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-6" aria-label="Tóm tắt cơ hội chuyển đổi">
+            <KpiCard
+              title="Tổng cơ hội"
+              value={formatCount(summary.total)}
+              meta="Tối đa 100 cơ hội ưu tiên nhất"
+            />
             <KpiCard
               title="Báo giá sắp hết hạn"
               value={formatCount(byType.QUOTE_EXPIRING)}
               meta="Trong 7 ngày tới"
-              sparkline="none"
             />
             <KpiCard
               title="Lái thử chưa chốt"
               value={formatCount(byType.TEST_DRIVE_FOLLOW_UP)}
               meta={`${days} ngày gần nhất`}
-              sparkline="none"
             />
             <KpiCard
               title="Khách quay lại"
               value={formatCount(byType.AT_RISK_CUSTOMER)}
               meta="Chưa mua lại 120 ngày"
-              sparkline="none"
             />
+            <KpiCard
+              title="Giá trị cơ hội"
+              value={formatVnd(totalOpportunityValue)}
+              meta="Tổng giá trị các cơ hội trong danh sách"
+            />
+            <KpiCard
+              title="Có mã gợi ý"
+              value={formatCount(suggestedCount)}
+              meta={
+                summary.total > 0
+                  ? `${formatPercentVi(safePercent(suggestedCount, summary.total, 1))} cơ hội có gợi ý`
+                  : "Chưa có cơ hội"
+              }
+            />
+          </section>
+
+          <section className="grid gap-4 lg:grid-cols-2" aria-label="Phân tích cơ hội chuyển đổi">
+            <Card title="Cơ cấu cơ hội theo loại" size="small">
+              <DonutChart
+                title="Cơ cấu cơ hội theo loại"
+                ariaLabel="Phân bố cơ hội chuyển đổi theo loại cơ hội"
+                data={typeDonut}
+                centerLabel="Cơ hội"
+                totalFormatted={`${formatCount(summary.total)} cơ hội`}
+                formatValue={(value) => `${formatCount(value)} cơ hội`}
+                emptyTitle="Chưa có cơ hội chuyển đổi"
+                emptyHint="Báo giá sắp hết hạn, lái thử chưa chốt và khách quay lại sẽ được phân bổ theo loại."
+              />
+            </Card>
+            <Card title="Giá trị cơ hội theo loại" size="small">
+              <RankingBar
+                title="Giá trị cơ hội theo loại"
+                ariaLabel="Tổng giá trị cơ hội chuyển đổi theo loại cơ hội"
+                items={typeValueRanking}
+                formatValue={(value) => formatVnd(value)}
+                showShare={false}
+                emptyTitle="Chưa có giá trị cơ hội"
+                emptyHint="Báo giá sắp hết hạn và khách quay lại có giá trị VND; lái thử chưa chốt chưa gắn giá trị."
+              />
+            </Card>
+            <Card title="Phân khúc RFM của khách có cơ hội" size="small">
+              <DonutChart
+                title="Phân khúc RFM của khách có cơ hội"
+                ariaLabel="Phân bố khách hàng có cơ hội chuyển đổi theo phân khúc RFM"
+                data={rfmDonut}
+                centerLabel="Khách"
+                totalFormatted={`${formatCount(summary.total)} khách`}
+                formatValue={(value) => `${formatCount(value)} khách`}
+                emptyTitle="Chưa có phân khúc RFM"
+                emptyHint="Phân khúc RFM được API tính cho các khách hàng có cơ hội trong danh sách."
+              />
+            </Card>
+            <Card title="Mã giảm giá được gợi ý nhiều nhất" size="small">
+              <RankingBar
+                title="Mã giảm giá được gợi ý nhiều nhất"
+                ariaLabel="Xếp hạng mã giảm giá được gợi ý cho khách hàng có cơ hội"
+                items={couponRanking}
+                formatValue={(value) => `${formatCount(value)} gợi ý`}
+                maxItems={8}
+                emptyTitle="Chưa có mã giảm giá gợi ý"
+                emptyHint="Mã gợi ý xuất hiện khi API tìm được mã đang hoạt động phù hợp với phân khúc RFM."
+              />
+              {couponsError ? (
+                <p className="mt-2 text-[11px] text-[#8a919e]">
+                  Không tải được danh sách mã đang hoạt động; gợi ý trong bảng vẫn lấy từ API cơ hội.
+                </p>
+              ) : null}
+            </Card>
           </section>
 
           <Card

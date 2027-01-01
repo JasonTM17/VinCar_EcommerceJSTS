@@ -8,7 +8,14 @@ import { apiFetch } from "@/lib/api";
 import { apiErrorMessageVi } from "@/lib/api-error-vi";
 import { STORAGE_KEYS } from "@/lib/storage-keys";
 import { TableEmpty } from "@/components/admin/antd/TableEmpty";
-import { CockpitKpiCard as KpiCard } from "@/components/admin/cockpit/CockpitKpiCard";
+import { AdminAiInsightPanel } from "@/components/admin/AdminAiInsightPanel";
+import { DonutChart, GroupedBarChart, KpiCard, RankingBar } from "@/components/admin/AdminStatCharts";
+import {
+  CHART_COLORS,
+  formatPercentVi,
+  safePercent,
+  toChartNumber,
+} from "@/components/admin/AdminStatChartCore";
 import { formatCount, formatVnd } from "@/lib/admin-finance-insights";
 
 type LoyaltyTier = "BRONZE" | "SILVER" | "GOLD" | "PLATINUM";
@@ -69,6 +76,12 @@ const TIER_BADGE_STYLE: Record<LoyaltyTier, { color: string; backgroundColor: st
   PLATINUM: { color: "#a2c9ff", backgroundColor: "#a2c9ff1a", borderColor: "#a2c9ff40" },
 };
 const DEFAULT_TIER_BADGE_STYLE = { color: "#c0c7d4", backgroundColor: "#c0c7d41a", borderColor: "#c0c7d440" };
+const TIER_CHART_COLORS: Record<LoyaltyTier, string> = {
+  BRONZE: "#e8a87c",
+  SILVER: "#c0c7d4",
+  GOLD: CHART_COLORS.amber,
+  PLATINUM: "#a2c9ff",
+};
 
 const FOCUS_RING =
   "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-2";
@@ -243,12 +256,78 @@ export default function AdminLoyaltyPage() {
   });
   const topReferrers = summary?.topReferrers ?? [];
   const hasFilters = Boolean(appliedQ || appliedTier);
+  const customerCount = Number(summary?.customers ?? 0);
+  const totalPoints = Number(summary?.totalPoints ?? 0);
+  const avgPoints = customerCount > 0 ? Math.round(totalPoints / customerCount) : null;
+  const topTier = tierCounts.reduce<typeof tierCounts[number] | null>(
+    (best, item) => (best === null || item.count > best.count ? item : best),
+    null,
+  );
+  const topTierShare = safePercent(topTier?.count ?? 0, customerCount, 1);
+  const topReferrerRewardTotal = topReferrers.reduce((sum, item) => sum + toChartNumber(item.rewardVndTotal), 0);
+  const topReferrerQualified = topReferrers.reduce((sum, item) => sum + Number(item.qualified ?? 0), 0);
+  const topReferrerRewarded = topReferrers.reduce((sum, item) => sum + Number(item.rewarded ?? 0), 0);
+  const tierDonut = tierCounts.map((item) => ({
+    label: item.label,
+    value: item.count,
+    formatted: `${formatCount(item.count)} khách`,
+    color: TIER_CHART_COLORS[item.tier],
+  }));
+  const tierRanking = tierCounts.map((item) => ({
+    label: item.label,
+    value: item.count,
+    formatted: `${formatCount(item.count)} khách`,
+    color: TIER_CHART_COLORS[item.tier],
+  }));
+  const referrerBuckets = topReferrers.map((item, index) => item.name || item.maskedEmail || `#${index + 1}`);
+  const referrerSeries = [
+    {
+      label: "Đủ điều kiện",
+      color: CHART_COLORS.blue,
+      values: topReferrers.map((item) => Number(item.qualified ?? 0)),
+    },
+    {
+      label: "Đã thưởng",
+      color: CHART_COLORS.green,
+      values: topReferrers.map((item) => Number(item.rewarded ?? 0)),
+    },
+  ];
+  const referrerRanking = topReferrers.map((item, index) => ({
+    label: item.name || item.maskedEmail || `#${index + 1}`,
+    value: Number(item.qualified ?? 0),
+    formatted: `${formatCount(item.qualified ?? 0)} đủ ĐK`,
+    secondary: `Đã thưởng ${formatCount(item.rewarded ?? 0)} · Tổng thưởng ${formatVnd(item.rewardVndTotal)}`,
+    color: CHART_COLORS.blue,
+  }));
+  const tierFilterLabel = appliedTier ? tierLabelOf(appliedTier) : "Tất cả hạng";
+  const aiContext = `Bộ lọc: ${tierFilterLabel}${appliedQ ? ` · Từ khóa: ${appliedQ}` : ""}${
+    summary ? ` · ${formatCount(summary.customers)} khách` : ""
+  }`;
+  const aiContextNote =
+    "Tín hiệu AI tổng hợp theo cửa sổ 30 ngày gần nhất; bộ lọc/trang hiện tại chỉ là ngữ cảnh cho câu hỏi.";
+  const aiPrompts = [
+    "Hạng thành viên nào đang chiếm tỷ trọng lớn nhất và vì sao?",
+    "Điểm thưởng nên được dùng để thúc đẩy hành vi mua nào?",
+    "Khách hàng sắp lên hạng nào nên được chăm sóc trước?",
+    "Chương trình thưởng giới thiệu đang tạo giá trị ra sao?",
+    "Tỷ lệ giữ chân khách hàng thân thiết thay đổi thế nào?",
+    "Nhóm khách hàng nào có nguy cơ rời bỏ cần giữ chân?",
+  ];
 
   return (
     <div className="space-y-4">
       <Typography.Title level={2} style={{ marginTop: 0, marginBottom: 0 }}>
         Khách hàng thân thiết
       </Typography.Title>
+
+      <AdminAiInsightPanel
+        role="ADMIN"
+        title="Phân tích bằng AI · Khách hàng thân thiết"
+        context={aiContext}
+        contextNote={aiContextNote}
+        prompts={aiPrompts}
+        placeholder="Hỏi về hạng thành viên, điểm thưởng, giữ chân hoặc giới thiệu…"
+      />
 
       {error && (
         <Alert
@@ -283,10 +362,84 @@ export default function AdminLoyaltyPage() {
         </div>
       ) : data && summary ? (
         <>
-          <section className="grid gap-4 sm:grid-cols-2" aria-label="Tổng quan khách hàng thân thiết">
-            <KpiCard title="Khách hàng thân thiết" value={formatCount(summary.customers)} sparkline="none" />
-            <KpiCard title="Tổng điểm thưởng" value={formatCount(summary.totalPoints)} sparkline="none" />
+          <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3" aria-label="Tổng quan khách hàng thân thiết">
+            <KpiCard title="Khách hàng thân thiết" value={formatCount(summary.customers)} />
+            <KpiCard title="Tổng điểm thưởng" value={formatCount(summary.totalPoints)} />
+            <KpiCard
+              title="Điểm trung bình mỗi khách"
+              value={avgPoints === null ? "—" : formatCount(avgPoints)}
+              meta={customerCount > 0 ? `${formatCount(totalPoints)} điểm / ${formatCount(customerCount)} khách` : "Chưa có khách hàng"}
+            />
+            <KpiCard
+              title="Hạng chiếm ưu thế"
+              value={topTier && topTier.count > 0 ? topTier.label : "—"}
+              meta={topTierShare === null ? "Chưa có dữ liệu hạng" : `${formatCount(topTier?.count ?? 0)} khách · ${formatPercentVi(topTierShare, 1)}`}
+            />
+            <KpiCard
+              title="Thưởng giới thiệu (top)"
+              value={topReferrers.length > 0 ? formatVnd(topReferrerRewardTotal) : "—"}
+              meta={
+                topReferrers.length > 0
+                  ? `${formatCount(topReferrerQualified)} đủ ĐK · ${formatCount(topReferrerRewarded)} đã thưởng`
+                  : "Chưa có người giới thiệu"
+              }
+            />
+            <KpiCard title="Voucher đổi điểm" value="—" meta="Chưa có API thống kê đổi voucher" />
           </section>
+
+          <Card title="Phân tích hạng thành viên & giới thiệu" size="small">
+            <div className="grid gap-5 lg:grid-cols-2">
+              <div>
+                <h3 className="mb-2 text-xs font-semibold text-[#c0c7d4]">Cơ cấu hạng thành viên</h3>
+                <DonutChart
+                  title="Cơ cấu hạng thành viên"
+                  data={tierDonut}
+                  centerLabel="Khách hàng"
+                  totalFormatted={formatCount(customerCount)}
+                  formatValue={(value) => `${formatCount(value)} khách`}
+                  emptyTitle="Chưa có dữ liệu hạng thành viên"
+                  emptyHint="Hạng sẽ xuất hiện khi khách hàng phát sinh điểm hoặc đơn hàng."
+                />
+              </div>
+              <div>
+                <h3 className="mb-2 text-xs font-semibold text-[#c0c7d4]">Xếp hạng hạng thành viên theo số khách</h3>
+                <RankingBar
+                  title="Xếp hạng hạng thành viên theo số khách"
+                  items={tierRanking}
+                  formatValue={(value) => `${formatCount(value)} khách`}
+                  showShare
+                  shareTotal={customerCount}
+                  emptyTitle="Chưa có dữ liệu hạng thành viên"
+                  emptyHint="Số khách theo từng hạng sẽ xuất hiện tại đây."
+                />
+              </div>
+            </div>
+            <div className="mt-5">
+              <h3 className="mb-2 text-xs font-semibold text-[#c0c7d4]">
+                So sánh đủ điều kiện và đã thưởng theo người giới thiệu hàng đầu
+              </h3>
+              <GroupedBarChart
+                title="So sánh đủ điều kiện và đã thưởng theo người giới thiệu"
+                buckets={referrerBuckets}
+                series={referrerSeries}
+                formatValue={(value) => formatCount(value)}
+                emptyTitle="Chưa có dữ liệu người giới thiệu"
+                emptyHint="Người giới thiệu có lượt đủ điều kiện sẽ xuất hiện trên biểu đồ."
+              />
+            </div>
+            <div className="mt-5">
+              <h3 className="mb-2 text-xs font-semibold text-[#c0c7d4]">Top người giới thiệu theo lượt đủ điều kiện</h3>
+              <RankingBar
+                title="Top người giới thiệu theo lượt đủ điều kiện"
+                items={referrerRanking}
+                formatValue={(value) => `${formatCount(value)} đủ ĐK`}
+                showShare
+                shareTotal={topReferrerQualified}
+                emptyTitle="Chưa có người giới thiệu"
+                emptyHint="Người giới thiệu đủ điều kiện sẽ xuất hiện tại đây."
+              />
+            </div>
+          </Card>
 
           <section aria-label="Phân bố hạng thành viên" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
             {tierCounts.map((item) => (

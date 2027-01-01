@@ -8,7 +8,18 @@ import { apiFetch } from "@/lib/api";
 import { apiErrorMessageVi } from "@/lib/api-error-vi";
 import { STORAGE_KEYS } from "@/lib/storage-keys";
 import { TableEmpty } from "@/components/admin/antd/TableEmpty";
-import { CockpitKpiCard as KpiCard } from "@/components/admin/cockpit/CockpitKpiCard";
+import { AdminAiInsightPanel } from "@/components/admin/AdminAiInsightPanel";
+import {
+  DonutChart,
+  KpiCard,
+  RankingBar,
+  TrendLineChart,
+} from "@/components/admin/AdminStatCharts";
+import {
+  CHART_COLORS,
+  formatPercentVi,
+  safePercent,
+} from "@/components/admin/AdminStatChartCore";
 
 type WaitlistRow = {
   id: string;
@@ -302,6 +313,82 @@ export default function AdminWaitlistPage() {
 
   const kpi = summary ?? EMPTY_SUMMARY;
   const summaryLoading = loading && !summary;
+  const kpiTotal = kpi.waiting + kpi.notified + kpi.fulfilled + kpi.cancelled;
+  const notifiedRate = safePercent(kpi.notified, kpiTotal, 1);
+  const handledRate = safePercent(kpi.fulfilled, kpiTotal, 1);
+  const cancelledRate = safePercent(kpi.cancelled, kpiTotal, 1);
+  const statusDonut = [
+    {
+      label: "Đang chờ",
+      value: kpi.waiting,
+      formatted: `${kpi.waiting.toLocaleString("vi-VN")} đăng ký`,
+      color: CHART_COLORS.amber,
+    },
+    {
+      label: "Đã thông báo",
+      value: kpi.notified,
+      formatted: `${kpi.notified.toLocaleString("vi-VN")} đăng ký`,
+      color: CHART_COLORS.blue,
+    },
+    {
+      label: "Đã xử lý",
+      value: kpi.fulfilled,
+      formatted: `${kpi.fulfilled.toLocaleString("vi-VN")} đăng ký`,
+      color: CHART_COLORS.green,
+    },
+    {
+      label: "Đã hủy",
+      value: kpi.cancelled,
+      formatted: `${kpi.cancelled.toLocaleString("vi-VN")} đăng ký`,
+      color: CHART_COLORS.rose,
+    },
+  ];
+  const modelCounts = new Map<string, number>();
+  for (const row of rows) {
+    const label = row.modelName || row.modelSlug || row.modelId || "—";
+    modelCounts.set(label, (modelCounts.get(label) ?? 0) + 1);
+  }
+  const modelRanking = [...modelCounts.entries()]
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .map(([label, value], index) => ({
+      label,
+      value,
+      formatted: `${value.toLocaleString("vi-VN")} đăng ký`,
+      color: index === 0 ? CHART_COLORS.blue : CHART_COLORS.cyan,
+    }));
+  const signupTrendMap = new Map<string, number>();
+  for (const row of rows) {
+    const dateKey = typeof row.createdAt === "string" ? row.createdAt.slice(0, 10) : "";
+    if (/^\d{4}-\d{2}-\d{2}$/.test(dateKey)) {
+      signupTrendMap.set(dateKey, (signupTrendMap.get(dateKey) ?? 0) + 1);
+    }
+  }
+  const signupTrendBuckets = [...signupTrendMap.keys()].sort();
+  const signupTrendSeries = [
+    {
+      label: "Đăng ký",
+      color: CHART_COLORS.blue,
+      values: signupTrendBuckets.map((key) => signupTrendMap.get(key) ?? 0),
+    },
+  ];
+  const nowMs = Date.now();
+  const recent7dCount = rows.filter((row) => {
+    const time = new Date(row.createdAt).getTime();
+    return Number.isFinite(time) && time <= nowMs && nowMs - time <= 7 * 24 * 60 * 60 * 1000;
+  }).length;
+  const statusFilterLabel =
+    STATUS_FILTER_OPTIONS.find((option) => option.value === statusFilter)?.label ?? "Tất cả";
+  const aiContext = `Bộ lọc: ${statusFilterLabel}${summary ? ` · ${kpiTotal.toLocaleString("vi-VN")} đăng ký` : ""}`;
+  const aiContextNote =
+    "Tín hiệu AI tổng hợp theo cửa sổ 30 ngày gần nhất; bộ lọc/trang hiện tại chỉ là ngữ cảnh cho câu hỏi.";
+  const aiPrompts = [
+    "Mẫu xe nào đang có nhiều người đăng ký chờ nhất?",
+    "Tỷ lệ chuyển đổi từ đăng ký chờ sang xử lý ra sao?",
+    "Vì sao nhiều đăng ký bị hủy?",
+    "Khách vãng lai không có hộp thư nên xử lý thế nào?",
+    "Nên ưu tiên thông báo cho mẫu xe nào trước?",
+    "Nhu cầu theo mẫu xe thay đổi thế nào gần đây?",
+  ];
 
   return (
     <div className="space-y-5">
@@ -324,12 +411,107 @@ export default function AdminWaitlistPage() {
         </Button>
       </div>
 
+      <AdminAiInsightPanel
+        role="ADMIN"
+        title="Phân tích bằng AI · Đăng ký nhận thông báo"
+        context={aiContext}
+        contextNote={aiContextNote}
+        prompts={aiPrompts}
+        placeholder="Hỏi về nhu cầu mẫu xe, tỷ lệ chuyển đổi hoặc thông báo đăng ký chờ…"
+      />
+
       <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4" aria-label="Tổng hợp đăng ký nhận thông báo">
-        <KpiCard title="Đang chờ" value={summary ? kpi.waiting.toLocaleString("vi-VN") : "—"} sparkline="none" loading={summaryLoading} />
-        <KpiCard title="Đã thông báo" value={summary ? kpi.notified.toLocaleString("vi-VN") : "—"} sparkline="none" loading={summaryLoading} />
-        <KpiCard title="Đã xử lý" value={summary ? kpi.fulfilled.toLocaleString("vi-VN") : "—"} sparkline="none" loading={summaryLoading} />
-        <KpiCard title="Đã hủy" value={summary ? kpi.cancelled.toLocaleString("vi-VN") : "—"} sparkline="none" loading={summaryLoading} />
+        <KpiCard title="Đang chờ" value={summary ? kpi.waiting.toLocaleString("vi-VN") : "—"} loading={summaryLoading} />
+        <KpiCard title="Đã thông báo" value={summary ? kpi.notified.toLocaleString("vi-VN") : "—"} loading={summaryLoading} />
+        <KpiCard title="Đã xử lý" value={summary ? kpi.fulfilled.toLocaleString("vi-VN") : "—"} loading={summaryLoading} />
+        <KpiCard title="Đã hủy" value={summary ? kpi.cancelled.toLocaleString("vi-VN") : "—"} loading={summaryLoading} />
       </section>
+
+      <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4" aria-label="Tỷ lệ xử lý và đăng ký gần đây">
+        <KpiCard
+          title="Tỷ lệ đã thông báo"
+          value={notifiedRate === null ? "—" : formatPercentVi(notifiedRate, 1)}
+          meta={`${kpi.notified.toLocaleString("vi-VN")} / ${kpiTotal.toLocaleString("vi-VN")} đăng ký`}
+          loading={summaryLoading}
+        />
+        <KpiCard
+          title="Tỷ lệ đã xử lý"
+          value={handledRate === null ? "—" : formatPercentVi(handledRate, 1)}
+          meta={`${kpi.fulfilled.toLocaleString("vi-VN")} / ${kpiTotal.toLocaleString("vi-VN")} đăng ký`}
+          loading={summaryLoading}
+        />
+        <KpiCard
+          title="Tỷ lệ đã hủy"
+          value={cancelledRate === null ? "—" : formatPercentVi(cancelledRate, 1)}
+          meta={`${kpi.cancelled.toLocaleString("vi-VN")} / ${kpiTotal.toLocaleString("vi-VN")} đăng ký`}
+          loading={summaryLoading}
+        />
+        <KpiCard
+          title="Đăng ký 7 ngày gần nhất (trang hiện tại)"
+          value={loaded ? recent7dCount.toLocaleString("vi-VN") : "—"}
+          meta={loaded ? `${rows.length.toLocaleString("vi-VN")} đăng ký trên trang` : "Đang tải dữ liệu…"}
+          loading={!loaded && loading}
+        />
+      </section>
+
+      <Card title="Phân tích đăng ký nhận thông báo" size="small">
+        <div className="grid gap-5 lg:grid-cols-2">
+          <div>
+            <h3 className="mb-2 text-xs font-semibold text-[#c0c7d4]">Cơ cấu trạng thái đăng ký</h3>
+            <DonutChart
+              title="Cơ cấu trạng thái đăng ký"
+              data={statusDonut}
+              centerLabel="Đăng ký"
+              totalFormatted={summary ? kpiTotal.toLocaleString("vi-VN") : undefined}
+              formatValue={(value) => `${value.toLocaleString("vi-VN")} đăng ký`}
+              loading={summaryLoading}
+              emptyTitle="Chưa có đăng ký nhận thông báo"
+              emptyHint="Đăng ký từ trang chi tiết xe sẽ xuất hiện trong biểu đồ trạng thái."
+            />
+          </div>
+          <div>
+            <h3 className="mb-2 text-xs font-semibold text-[#c0c7d4]">Nhu cầu theo mẫu xe (trang hiện tại)</h3>
+            <RankingBar
+              title="Nhu cầu theo mẫu xe trên trang hiện tại"
+              items={modelRanking}
+              formatValue={(value) => `${value.toLocaleString("vi-VN")} đăng ký`}
+              showShare
+              shareTotal={rows.length}
+              loading={loading && !loaded}
+              emptyTitle="Chưa có đăng ký trên trang hiện tại"
+              emptyHint="Biểu đồ chỉ tính các đăng ký đang hiển thị ở trang hiện tại."
+            />
+          </div>
+          <div>
+            <h3 className="mb-2 text-xs font-semibold text-[#c0c7d4]">Phân bố theo đại lý</h3>
+            <RankingBar
+              title="Phân bố đăng ký chờ theo đại lý"
+              items={[]}
+              formatValue={(value) => value.toLocaleString("vi-VN")}
+              emptyTitle="Chưa có dữ liệu đại lý"
+              emptyHint="API đăng ký chờ hiện chưa trả về thông tin đại lý; biểu đồ sẽ hiển thị khi API bổ sung."
+            />
+          </div>
+          <div>
+            <h3 className="mb-2 text-xs font-semibold text-[#c0c7d4]">Xu hướng đăng ký theo ngày (trang hiện tại)</h3>
+            <TrendLineChart
+              title="Xu hướng đăng ký theo ngày trên trang hiện tại"
+              buckets={signupTrendBuckets}
+              series={signupTrendSeries}
+              height={190}
+              formatValue={(value) => value.toLocaleString("vi-VN")}
+              formatAxis={(value) => value.toLocaleString("vi-VN")}
+              loading={loading && !loaded}
+              emptyTitle="Chưa có dữ liệu xu hướng"
+              emptyHint="Cần đăng ký có ngày tạo hợp lệ trên trang hiện tại để vẽ xu hướng."
+            />
+          </div>
+        </div>
+        <Typography.Paragraph type="secondary" style={{ marginTop: 12, marginBottom: 0, fontSize: 12 }}>
+          Khách vãng lai chưa có tài khoản Lạc Việt ID không có hộp thư: nút “Thông báo” sẽ báo lỗi 409 và bạn vẫn có thể
+          đánh dấu “Đã xử lý”. Biểu đồ mẫu xe, đại lý và xu hướng chỉ phản ánh dữ liệu trang hiện tại hoặc trường API hiện có.
+        </Typography.Paragraph>
+      </Card>
 
       {error ? (
         <Alert

@@ -7,8 +7,17 @@ import { EyeOutlined, ReloadOutlined, SendOutlined } from "@ant-design/icons";
 import { apiFetch } from "@/lib/api";
 import { apiErrorMessageVi } from "@/lib/api-error-vi";
 import { STORAGE_KEYS } from "@/lib/storage-keys";
+import { formatCount } from "@/lib/admin-finance-insights";
 import { TableEmpty } from "@/components/admin/antd/TableEmpty";
-import { CockpitKpiCard as KpiCard } from "@/components/admin/cockpit/CockpitKpiCard";
+import { AdminAiInsightPanel } from "@/components/admin/AdminAiInsightPanel";
+import { ChartError, DonutChart, GroupedBarChart, KpiCard, RankingBar } from "@/components/admin/AdminStatCharts";
+import {
+  CHART_COLORS,
+  chartColor,
+  formatPercentVi,
+  safePercent,
+  truncateLabel,
+} from "@/components/admin/AdminStatChartCore";
 import { StatusDotChip } from "@/components/admin/cockpit/StatusDotChip";
 
 type TemplateList = { types: string[]; trackedTypes: string[] };
@@ -75,10 +84,35 @@ const TEMPLATE_LABELS: Record<string, string> = {
   PROMOTION_OCCASION: "Khuyến mãi dịp đặc biệt / sinh nhật",
 };
 
+const OUTBOX_STATUSES = ["PENDING", "PROCESSING", "PROCESSED", "FAILED"] as const;
+type OutboxStatus = (typeof OUTBOX_STATUSES)[number];
+
+const OUTBOX_STATUS_LABELS: Record<OutboxStatus, string> = {
+  PENDING: "Chờ gửi",
+  PROCESSING: "Đang gửi",
+  PROCESSED: "Đã gửi",
+  FAILED: "Lỗi",
+};
+
+const OUTBOX_STATUS_COLORS: Record<OutboxStatus, string> = {
+  PENDING: CHART_COLORS.amber,
+  PROCESSING: CHART_COLORS.cyan,
+  PROCESSED: CHART_COLORS.green,
+  FAILED: CHART_COLORS.rose,
+};
+
+const SECTION_LABELS: Record<"overview" | "outbox" | "templates", string> = {
+  overview: "Tổng quan",
+  outbox: "Hàng đợi",
+  templates: "Mẫu & gửi thử",
+};
+
 const eventLabel = (type: string) => EVENT_LABELS[type] ?? type;
 const templateLabel = (type: string) => TEMPLATE_LABELS[type] ?? type;
 const formatDate = (value: string | null) => (value ? new Date(value).toLocaleString("vi-VN") : "—");
 const formatRate = (bps: number) => `${(bps / 100).toLocaleString("vi-VN", { maximumFractionDigits: 2 })}%`;
+const formatOptionalRate = (bps: number | null | undefined) =>
+  typeof bps === "number" && Number.isFinite(bps) ? formatRate(bps) : "—";
 
 export default function AdminEmailsPage() {
   const { message } = App.useApp();
@@ -285,6 +319,8 @@ export default function AdminEmailsPage() {
           <Button
             size="small"
             loading={retryBusyId === row.id}
+            disabled={bulkRetryBusy}
+            aria-label={`Gửi lại sự kiện ${eventLabel(row.type)}`}
             onClick={() => void retryEvent(row.id)}
             className={`min-h-11 ${FOCUS_RING}`}
           >
@@ -310,16 +346,94 @@ export default function AdminEmailsPage() {
     { title: "Lượt click", dataIndex: "clicks", key: "clicks", width: 120 },
   ];
 
+  const outboxTotal = OUTBOX_STATUSES.reduce((sum, status) => sum + (outboxSummary[status] ?? 0), 0);
+  const outboxStatusDonut = OUTBOX_STATUSES.map((status) => ({
+    label: OUTBOX_STATUS_LABELS[status],
+    value: Math.max(0, outboxSummary[status] ?? 0),
+    color: OUTBOX_STATUS_COLORS[status],
+    formatted: `${formatCount(outboxSummary[status] ?? 0)} sự kiện`,
+  })).filter((entry) => entry.value > 0);
+
+  const analyticsByType = analytics?.byType ?? [];
+  const sentByTypeDonut = analyticsByType
+    .map((row, index) => ({
+      label: templateLabel(row.type),
+      value: Math.max(0, row.sent),
+      color: chartColor(index),
+      formatted: `${formatCount(row.sent)} email`,
+    }))
+    .filter((entry) => entry.value > 0);
+  const typePerformanceBuckets = analyticsByType.map((row) => row.type);
+  const typePerformanceSeries = [
+    {
+      label: "Đã gửi",
+      color: CHART_COLORS.blue,
+      values: analyticsByType.map((row) => Math.max(0, row.sent)),
+    },
+    {
+      label: "Đã mở (duy nhất)",
+      color: CHART_COLORS.green,
+      values: analyticsByType.map((row) => Math.max(0, row.openedUnique)),
+    },
+    {
+      label: "Đã click (duy nhất)",
+      color: CHART_COLORS.amber,
+      values: analyticsByType.map((row) => Math.max(0, row.clickedUnique)),
+    },
+  ];
+  const openRateRanking = [...analyticsByType]
+    .sort((left, right) => right.openRateBps - left.openRateBps || left.sent - right.sent)
+    .map((row) => ({
+      label: templateLabel(row.type),
+      value: Math.max(0, row.openRateBps / 100),
+      formatted: formatOptionalRate(row.openRateBps),
+      secondary: `${formatCount(row.openedUnique)}/${formatCount(row.sent)} email mở duy nhất`,
+    }));
+  const clickRateRanking = [...analyticsByType]
+    .sort((left, right) => right.clickRateBps - left.clickRateBps || left.sent - right.sent)
+    .map((row) => ({
+      label: templateLabel(row.type),
+      value: Math.max(0, row.clickRateBps / 100),
+      formatted: formatOptionalRate(row.clickRateBps),
+      secondary: `${formatCount(row.clickedUnique)}/${formatCount(row.sent)} email click duy nhất`,
+    }));
+
+  const analyticsFailed = analyticsError && !analytics;
+  const aiContext = `Mục: ${SECTION_LABELS[section]} · Cửa sổ phân tích: ${analyticsDays} ngày${
+    outboxTotal > 0 ? ` · Hàng đợi: ${formatCount(outboxTotal)} sự kiện, ${formatCount(outboxSummary.FAILED ?? 0)} lỗi` : ""
+  }`;
+  const aiContextNote =
+    "Tín hiệu AI tổng hợp theo cửa sổ 30 ngày gần nhất; mục và cửa sổ đang xem chỉ là ngữ cảnh cho câu hỏi.";
+  const aiPrompts = [
+    "Tỷ lệ mở và click email khuyến mãi đang ở mức nào?",
+    "Loại email nào có tỷ lệ mở thấp cần cải thiện nội dung?",
+    "Liên kết nào trong email được click nhiều nhất và vì sao?",
+    "Hàng đợi email còn bao nhiêu sự kiện lỗi hoặc tồn đọng?",
+    "Có nên gửi lại các sự kiện email lỗi ngay không?",
+    "Chất lượng danh sách gửi email khuyến mãi cần lưu ý gì?",
+  ];
+
   return (
     <div className="space-y-5">
-      <Space orientation="vertical" size={2}>
-        <Typography.Title level={3} style={{ margin: 0 }}>
-          Email & khuyến mãi
-        </Typography.Title>
-        <Typography.Text type="secondary">
-          Hàng đợi gửi, mẫu email và hiệu quả mở/click của email khuyến mãi.
-        </Typography.Text>
-      </Space>
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <Space orientation="vertical" size={2}>
+          <Typography.Title level={2} style={{ margin: 0 }}>
+            Email &amp; khuyến mãi
+          </Typography.Title>
+          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+            Hàng đợi gửi, mẫu email và hiệu quả mở/click của email khuyến mãi.
+          </Typography.Text>
+        </Space>
+      </div>
+
+      <AdminAiInsightPanel
+        role="ADMIN"
+        title="Phân tích bằng AI · Email &amp; khuyến mãi"
+        context={aiContext}
+        contextNote={aiContextNote}
+        prompts={aiPrompts}
+        placeholder="Hỏi về tỷ lệ mở/click, nội dung email hoặc hàng đợi gửi…"
+      />
 
       <Segmented
         value={section}
@@ -377,33 +491,108 @@ export default function AdminEmailsPage() {
             />
           )}
 
-          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5" aria-hidden={analyticsLoading}>
-            <KpiCard title="Email đã gửi" value={analytics?.sent ?? 0} loading={analyticsLoading} sparkline="none" />
+          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5" aria-hidden={analyticsLoading}>
+            <KpiCard
+              title="Email đã gửi"
+              value={analytics ? formatCount(analytics.sent) : analyticsError ? "—" : 0}
+              loading={analyticsLoading}
+              meta={analytics ? `${formatCount(analytics.byType.length)} loại email được theo dõi` : undefined}
+            />
             <KpiCard
               title="Người mở (duy nhất)"
-              value={analytics?.openedUnique ?? 0}
+              value={analytics ? formatCount(analytics.openedUnique) : analyticsError ? "—" : 0}
               loading={analyticsLoading}
-              sparkline="none"
+              meta={analytics ? `${formatCount(analytics.openedUnique)}/${formatCount(analytics.sent)} email gửi` : undefined}
             />
             <KpiCard
               title="Tỷ lệ mở"
-              value={formatRate(analytics?.openRateBps ?? 0)}
+              value={analytics ? formatOptionalRate(analytics.openRateBps) : analyticsError ? "—" : formatRate(0)}
               loading={analyticsLoading}
-              sparkline="none"
+              meta={analytics ? `Cửa sổ ${analytics.windowDays} ngày` : undefined}
             />
             <KpiCard
               title="Người click (duy nhất)"
-              value={analytics?.clickedUnique ?? 0}
+              value={analytics ? formatCount(analytics.clickedUnique) : analyticsError ? "—" : 0}
               loading={analyticsLoading}
-              sparkline="none"
+              meta={analytics ? `${formatCount(analytics.clickedUnique)}/${formatCount(analytics.sent)} email gửi` : undefined}
             />
             <KpiCard
               title="Tỷ lệ click"
-              value={formatRate(analytics?.clickRateBps ?? 0)}
+              value={analytics ? formatOptionalRate(analytics.clickRateBps) : analyticsError ? "—" : formatRate(0)}
               loading={analyticsLoading}
-              sparkline="none"
+              meta={analytics ? `${formatCount(analytics.topLinks.length)} liên kết hàng đầu` : undefined}
             />
           </div>
+
+          {analytics?.from && analytics?.to ? (
+            <Typography.Paragraph type="secondary" style={{ marginTop: 0, marginBottom: 0, fontSize: 12 }}>
+              Cửa sổ {analytics.windowDays} ngày: {formatDate(analytics.from)} → {formatDate(analytics.to)}. Số liệu mở/click
+              tính trên các sự kiện tương tác đã ghi nhận.
+            </Typography.Paragraph>
+          ) : null}
+
+          {analyticsFailed ? (
+            <ChartError
+              title="Không tải được biểu đồ hiệu quả email"
+              message={analyticsError}
+              onRetry={() => void loadAnalytics()}
+            />
+          ) : (
+            <section className="grid gap-4 lg:grid-cols-2" aria-label="Biểu đồ hiệu quả email khuyến mãi">
+              <Card title="Cơ cấu email đã gửi theo loại" size="small">
+                <DonutChart
+                  title="Cơ cấu email đã gửi theo loại"
+                  ariaLabel="Phân bố email đã gửi theo loại email khuyến mãi"
+                  data={sentByTypeDonut}
+                  loading={analyticsLoading}
+                  centerLabel="Đã gửi"
+                  totalFormatted={analytics ? `${formatCount(analytics.sent)} email` : undefined}
+                  formatValue={(value) => `${formatCount(value)} email`}
+                  emptyTitle="Chưa có email nào được gửi trong kỳ"
+                  emptyHint="Email đã xử lý thành công trong cửa sổ đã chọn sẽ được phân bổ theo loại."
+                />
+              </Card>
+              <Card title="Đã gửi / mở / click theo loại email" size="small">
+                <GroupedBarChart
+                  title="Đã gửi / mở / click theo loại email"
+                  ariaLabel="Số email đã gửi, số người mở và số người click theo từng loại email"
+                  buckets={typePerformanceBuckets}
+                  series={typePerformanceSeries}
+                  loading={analyticsLoading}
+                  formatValue={(value) => `${formatCount(value)} email`}
+                  formatAxis={(value) => formatCount(value)}
+                  formatBucket={(bucket) => truncateLabel(templateLabel(bucket), 16)}
+                  height={240}
+                  emptyTitle="Chưa có hoạt động email trong kỳ"
+                  emptyHint="Số liệu sẽ xuất hiện khi email được gửi và có tương tác mở/click."
+                />
+              </Card>
+              <Card title="Tỷ lệ mở theo loại email" size="small">
+                <RankingBar
+                  title="Tỷ lệ mở theo loại email"
+                  ariaLabel="Xếp hạng tỷ lệ mở email theo loại email"
+                  items={openRateRanking}
+                  loading={analyticsLoading}
+                  formatValue={(value) => `${value.toLocaleString("vi-VN", { maximumFractionDigits: 2 })}%`}
+                  showShare={false}
+                  emptyTitle="Chưa có tỷ lệ mở"
+                  emptyHint="Cần có email đã gửi và lượt mở duy nhất để tính tỷ lệ."
+                />
+              </Card>
+              <Card title="Tỷ lệ click theo loại email" size="small">
+                <RankingBar
+                  title="Tỷ lệ click theo loại email"
+                  ariaLabel="Xếp hạng tỷ lệ click email theo loại email"
+                  items={clickRateRanking}
+                  loading={analyticsLoading}
+                  formatValue={(value) => `${value.toLocaleString("vi-VN", { maximumFractionDigits: 2 })}%`}
+                  showShare={false}
+                  emptyTitle="Chưa có tỷ lệ click"
+                  emptyHint="Cần có email đã gửi và lượt click duy nhất để tính tỷ lệ."
+                />
+              </Card>
+            </section>
+          )}
 
           <Card title="Theo loại email">
             <Table<AnalyticsTypeRow>
@@ -434,6 +623,81 @@ export default function AdminEmailsPage() {
 
       {section === "outbox" && (
         <div className="space-y-4">
+          <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4" aria-label="Tổng hợp hàng đợi email">
+            {OUTBOX_STATUSES.map((status) => {
+              const count = outboxSummary[status] ?? 0;
+              return (
+                <KpiCard
+                  key={status}
+                  title={OUTBOX_STATUS_LABELS[status]}
+                  value={formatCount(count)}
+                  loading={outboxLoading && outboxTotal === 0}
+                  meta={outboxTotal > 0 ? `${formatPercentVi(safePercent(count, outboxTotal, 1))} tổng hàng đợi` : "Chưa có sự kiện"}
+                />
+              );
+            })}
+          </section>
+
+          <Card
+            title="Tổng quan hàng đợi"
+            size="small"
+            extra={
+              <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                Theo loại email đang lọc · không phụ thuộc bộ lọc trạng thái
+              </Typography.Text>
+            }
+          >
+            <div className="grid gap-6 lg:grid-cols-[minmax(0,380px)_minmax(0,1fr)] lg:items-center">
+              <DonutChart
+                title="Cơ cấu trạng thái hàng đợi email"
+                ariaLabel="Phân bố sự kiện email trong hàng đợi theo trạng thái"
+                data={outboxStatusDonut}
+                loading={outboxLoading && outboxTotal === 0}
+                centerLabel="Hàng đợi"
+                totalFormatted={outboxTotal > 0 ? `${formatCount(outboxTotal)} sự kiện` : undefined}
+                formatValue={(value) => `${formatCount(value)} sự kiện`}
+                emptyTitle="Chưa có sự kiện email trong hàng đợi"
+                emptyHint="Sự kiện email của loại đang lọc sẽ được phân bổ theo trạng thái xử lý."
+              />
+              <div className="space-y-3">
+                <Typography.Paragraph type="secondary" style={{ margin: 0, fontSize: 12 }}>
+                  Tổng hợp toàn bộ sự kiện của loại email đang chọn (tối đa theo bộ lọc loại), giúp phát hiện tồn đọng
+                  hoặc lỗi trước khi xử lý gửi lại. Bảng bên dưới áp dụng thêm bộ lọc trạng thái.
+                </Typography.Paragraph>
+                <dl className="grid gap-2 sm:grid-cols-2">
+                  {OUTBOX_STATUSES.map((status) => {
+                    const count = outboxSummary[status] ?? 0;
+                    return (
+                      <div
+                        key={status}
+                        className="flex flex-col gap-1 rounded-lg border border-white/10 bg-white/[0.03] px-3 py-2"
+                      >
+                        <dt className="flex items-center gap-2 text-xs text-[#8a919e]">
+                          <span
+                            aria-hidden
+                            className="h-2 w-2 rounded-full"
+                            style={{ backgroundColor: OUTBOX_STATUS_COLORS[status] }}
+                          />
+                          {OUTBOX_STATUS_LABELS[status]}
+                        </dt>
+                        <dd className="text-base font-semibold tabular-nums text-[#d4e4fa]">
+                          {formatCount(count)}
+                        </dd>
+                      </div>
+                    );
+                  })}
+                </dl>
+                {(outboxSummary.FAILED ?? 0) > 0 ? (
+                  <Alert
+                    type="warning"
+                    showIcon
+                    title={`${formatCount(outboxSummary.FAILED ?? 0)} sự kiện email đang lỗi cần xem xét gửi lại.`}
+                  />
+                ) : null}
+              </div>
+            </div>
+          </Card>
+
           <Card
             title="Hàng đợi email"
             extra={
@@ -467,6 +731,18 @@ export default function AdminEmailsPage() {
                     ...templates.types.map((type) => ({ value: type, label: templateLabel(type) })),
                   ]}
                 />
+                {outboxStatus || outboxType ? (
+                  <Button
+                    onClick={() => {
+                      setOutboxStatus("");
+                      setOutboxType("");
+                      setOutboxPage(1);
+                    }}
+                    className={`min-h-11 ${FOCUS_RING}`}
+                  >
+                    Xóa bộ lọc
+                  </Button>
+                ) : null}
                 <Button
                   icon={<ReloadOutlined />}
                   loading={outboxLoading}
@@ -495,8 +771,9 @@ export default function AdminEmailsPage() {
             }
           >
             <Space wrap style={{ marginBottom: 12 }}>
-              <Typography.Text type="secondary">
-                Chờ gửi: {(outboxSummary.PENDING ?? 0).toLocaleString("vi-VN")} · Đã gửi:{" "}
+              <Typography.Text type="secondary" aria-live="polite">
+                Chờ gửi: {(outboxSummary.PENDING ?? 0).toLocaleString("vi-VN")} · Đang gửi:{" "}
+                {(outboxSummary.PROCESSING ?? 0).toLocaleString("vi-VN")} · Đã gửi:{" "}
                 {(outboxSummary.PROCESSED ?? 0).toLocaleString("vi-VN")} · Lỗi:{" "}
                 {(outboxSummary.FAILED ?? 0).toLocaleString("vi-VN")}
               </Typography.Text>

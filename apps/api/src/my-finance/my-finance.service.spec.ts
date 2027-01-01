@@ -29,6 +29,7 @@ interface MockData {
   savedVehicles?: number;
   referralTotals?: { _sum: { rewardVnd: bigint | null }; _count?: { _all: number } };
   redemptionTotals?: { _sum: { pointsCost: number | null }; _count?: { _all: number } };
+  vouchersAvailable?: number;
   recentRedemptions?: unknown[];
   recentRefunds?: unknown[];
   recentOrders?: unknown[];
@@ -50,7 +51,7 @@ interface PrismaMock {
   vehicleReview: { groupBy: jest.Mock };
   savedVehicle: { count: jest.Mock };
   referral: { aggregate: jest.Mock };
-  loyaltyRedemption: { aggregate: jest.Mock; findMany: jest.Mock };
+  loyaltyRedemption: { aggregate: jest.Mock; count: jest.Mock; findMany: jest.Mock };
   couponRedemption: { count: jest.Mock };
   $queryRaw: jest.Mock;
 }
@@ -101,6 +102,7 @@ function makeService(data: MockData = {}) {
       aggregate: jest.fn().mockResolvedValue(
         data.redemptionTotals ?? { _sum: { pointsCost: null }, _count: { _all: 0 } },
       ),
+      count: jest.fn().mockResolvedValue(data.vouchersAvailable ?? 0),
       findMany: jest.fn().mockResolvedValue(data.recentRedemptions ?? []),
     },
     couponRedemption: { count: jest.fn().mockResolvedValue(data.couponRedemptions ?? 0) },
@@ -221,6 +223,7 @@ describe('MyFinanceService.summary aggregation', () => {
       requiredPoints: 300,
       remainingPoints: 300,
     });
+    expect(result.loyalty.vouchersAvailable).toBe(0);
     expect(result.loyalty.recentRedemptions).toEqual([]);
     expect(result.recentRefunds).toEqual([]);
     expect(result.recentOrders).toEqual([]);
@@ -456,6 +459,18 @@ describe('MyFinanceService scoping', () => {
     expect(prisma.loyaltyRedemption.findMany).toHaveBeenCalledWith(
       expect.objectContaining({ where: { userId: 'u-buyer' }, take: 10 }),
     );
+    expect(prisma.loyaltyRedemption.count).toHaveBeenCalledWith({
+      where: expect.objectContaining({
+        userId: 'u-buyer',
+        coupon: {
+          is: expect.objectContaining({
+            status: 'ACTIVE',
+            redemptions: { none: {} },
+          }),
+        },
+        OR: [{ expiresAt: null }, { expiresAt: { gte: expect.any(Date) } }],
+      }),
+    });
     expect(prisma.refund.findMany).toHaveBeenCalledWith(
       expect.objectContaining({ where: { order: { userId: 'u-buyer' } }, take: 10 }),
     );
@@ -547,6 +562,7 @@ describe('MyFinanceService rich customer statistics', () => {
       },
       referralTotals: { _sum: { rewardVnd: 500_000n }, _count: { _all: 1 } },
       redemptionTotals: { _sum: { pointsCost: 300 }, _count: { _all: 1 } },
+      vouchersAvailable: 12,
     });
 
     const result = await service.summary('u-buyer');
@@ -593,6 +609,7 @@ describe('MyFinanceService rich customer statistics', () => {
       spendVnd: '145000000',
       referralRewardsVnd: '500000',
       vouchersRedeemed: 1,
+      vouchersAvailable: 12,
     });
     expect(result.loyalty.nextTier).toEqual({
       tier: 'PLATINUM',

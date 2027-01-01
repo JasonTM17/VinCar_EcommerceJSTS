@@ -5,6 +5,8 @@ import Link from "next/link";
 import { STORAGE_KEYS } from "@/lib/storage-keys";
 import { apiFetch, ApiError } from "@/lib/api";
 import { apiErrorMessageVi } from "@/lib/api-error-vi";
+import { isSafeInternalPath } from "@/lib/formatters";
+import { buildRoleConsultFollowUps, copyTextWithFallback } from "./ai-consult-history";
 
 type Citation = { title: string; href?: string | null };
 
@@ -277,12 +279,15 @@ export function RoleConsultPanel({
   dealerId?: string | null;
 }) {
   const [question, setQuestion] = useState("");
+  const [lastQuestion, setLastQuestion] = useState("");
   const [answer, setAnswer] = useState("");
+  const [mode, setMode] = useState<"llm" | "extractive" | null>(null);
   const [brief, setBrief] = useState<BuyerBrief | SellerBrief | null>(null);
   const [citations, setCitations] = useState<Citation[]>([]);
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
   const [cooldownSeconds, setCooldownSeconds] = useState(0);
+  const [copyStatus, setCopyStatus] = useState<"" | "copied" | "failed">("");
 
   // Rate-limited answers: a 429 starts a short client-side cooldown so a burst
   // of clicks cannot keep hammering the same throttled endpoint.
@@ -297,6 +302,8 @@ export function RoleConsultPanel({
     if (!trimmed || pending || cooldownSeconds > 0) return;
     setPending(true);
     setError("");
+    setCopyStatus("");
+    setLastQuestion(trimmed);
     try {
       const token = window.localStorage.getItem(STORAGE_KEYS.token);
       const path = dealerId ? `${endpoint}?dealerId=${encodeURIComponent(dealerId)}` : endpoint;
@@ -307,11 +314,13 @@ export function RoleConsultPanel({
         body: JSON.stringify({ question: trimmed }),
       });
       setAnswer(result.answer);
+      setMode(result.mode === "llm" || result.mode === "extractive" ? result.mode : null);
       setBrief(result.brief ?? null);
       setCitations(result.citations ?? []);
       setQuestion("");
     } catch (err) {
       setAnswer("");
+      setMode(null);
       setBrief(null);
       setCitations([]);
       if (err instanceof ApiError && err.status === 429) setCooldownSeconds(30);
@@ -320,6 +329,16 @@ export function RoleConsultPanel({
       setPending(false);
     }
   }
+
+  async function copyAnswer() {
+    if (!answer) return;
+    const ok = await copyTextWithFallback(answer);
+    setCopyStatus(ok ? "copied" : "failed");
+  }
+
+  const followUps = answer
+    ? buildRoleConsultFollowUps({ endpoint, lastQuestion, answer, brief })
+    : [];
 
   return (
     <section className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5">
@@ -369,12 +388,52 @@ export function RoleConsultPanel({
           {error}
         </p>
       )}
-      {answer && <p className="mt-3 whitespace-pre-line text-sm leading-6 text-slate-800">{answer}</p>}
+      {answer && (
+        <div className="mt-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Câu trả lời</span>
+              {mode && (
+                <span
+                  aria-label={`Chế độ trả lời: ${mode === "llm" ? "LLM" : "Trích xuất"}`}
+                  className={`inline-flex items-center rounded-full border px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide ${
+                    mode === "llm"
+                      ? "border-blue-200 bg-blue-50 text-[#003F87]"
+                      : "border-slate-200 bg-slate-100 text-slate-600"
+                  }`}
+                >
+                  {mode === "llm" ? "LLM" : "Trích xuất"}
+                </span>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={() => void copyAnswer()}
+              disabled={!answer}
+              className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 text-xs font-semibold text-[#003F87] hover:border-[#003F87] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-1 disabled:opacity-50"
+            >
+              {copyStatus === "copied" ? "Đã sao chép" : "Sao chép câu trả lời"}
+            </button>
+          </div>
+          <p className="mt-2 whitespace-pre-line text-sm leading-6 text-slate-800">{answer}</p>
+          <p
+            role="status"
+            aria-live="polite"
+            className={copyStatus ? "mt-1 text-[11px] font-semibold text-slate-600" : "sr-only"}
+          >
+            {copyStatus === "copied"
+              ? "Đã sao chép câu trả lời."
+              : copyStatus === "failed"
+                ? "Không thể sao chép tự động. Vui lòng chọn văn bản và sao chép thủ công."
+                : ""}
+          </p>
+        </div>
+      )}
       {brief && <BriefDetails brief={brief} />}
       {citations.length > 0 && (
         <div role="list" aria-label="Nguồn tham chiếu" className="mt-3 flex flex-wrap gap-1.5">
           {citations.map((citation, index) =>
-            citation.href && citation.href.startsWith("/") ? (
+            isSafeInternalPath(citation.href) ? (
               <Link
                 key={`${citation.href}-${index}`}
                 href={citation.href}
@@ -395,6 +454,24 @@ export function RoleConsultPanel({
               </span>
             ),
           )}
+        </div>
+      )}
+      {answer && followUps.length > 0 && (
+        <div className="mt-3">
+          <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Câu hỏi tiếp theo</p>
+          <div role="group" aria-label="Câu hỏi tiếp theo" className="mt-1.5 flex flex-wrap gap-2">
+            {followUps.map((prompt) => (
+              <button
+                key={prompt}
+                type="button"
+                disabled={pending || cooldownSeconds > 0}
+                onClick={() => setQuestion(prompt)}
+                className="inline-flex min-h-11 items-center rounded-full border border-slate-200 bg-slate-50/80 px-3 py-2 text-left text-xs font-semibold text-[#003F87] hover:border-[#003F87] hover:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-1 disabled:opacity-50"
+              >
+                {prompt}
+              </button>
+            ))}
+          </div>
         </div>
       )}
     </section>

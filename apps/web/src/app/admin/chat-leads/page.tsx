@@ -8,7 +8,9 @@ import { apiFetch } from "@/lib/api";
 import { apiErrorMessageVi } from "@/lib/api-error-vi";
 import { STORAGE_KEYS } from "@/lib/storage-keys";
 import { TableEmpty } from "@/components/admin/antd/TableEmpty";
-import { CockpitKpiCard as KpiCard } from "@/components/admin/cockpit/CockpitKpiCard";
+import { AdminAiInsightPanel } from "@/components/admin/AdminAiInsightPanel";
+import { DonutChart, GroupedBarChart, KpiCard, RankingBar } from "@/components/admin/AdminStatCharts";
+import { CHART_COLORS, chartColor, formatPercentVi, safePercent } from "@/components/admin/AdminStatChartCore";
 import { formatCount } from "@/lib/admin-finance-insights";
 
 type ChatLeadStatus = "NEW" | "CONTACTED" | "QUALIFIED" | "CLOSED";
@@ -70,6 +72,13 @@ const STATUS_TAG_COLORS: Record<ChatLeadStatus, string> = {
   CONTACTED: "blue",
   QUALIFIED: "green",
   CLOSED: "default",
+};
+
+const STATUS_COLORS: Record<ChatLeadStatus, string> = {
+  NEW: CHART_COLORS.amber,
+  CONTACTED: CHART_COLORS.blue,
+  QUALIFIED: CHART_COLORS.green,
+  CLOSED: CHART_COLORS.slate,
 };
 
 const STATUS_OPTIONS: Array<{ value: ChatLeadStatus; label: string }> = [
@@ -479,6 +488,72 @@ export default function AdminChatLeadsPage() {
     },
   ];
 
+  const summaryData = summary ?? EMPTY_SUMMARY;
+  const statusBreakdown = [
+    { status: "NEW" as ChatLeadStatus, label: "Mới", count: summaryData.new },
+    { status: "CONTACTED" as ChatLeadStatus, label: "Đã liên hệ", count: summaryData.contacted },
+    { status: "QUALIFIED" as ChatLeadStatus, label: "Đủ điều kiện", count: summaryData.qualified },
+    { status: "CLOSED" as ChatLeadStatus, label: "Đã đóng", count: summaryData.closed },
+  ];
+  const statusDonut = statusBreakdown
+    .map((entry) => ({
+      label: entry.label,
+      value: entry.count,
+      color: STATUS_COLORS[entry.status],
+      formatted: `${formatCount(entry.count)} yêu cầu`,
+    }))
+    .filter((entry) => entry.value > 0);
+  const funnelBuckets = statusBreakdown.map((entry) => entry.label);
+  const funnelSeries = [
+    {
+      label: "Số yêu cầu",
+      color: CHART_COLORS.blue,
+      values: statusBreakdown.map((entry) => entry.count),
+    },
+  ];
+
+  const modelCounts = new Map<string, number>();
+  const dealerCounts = new Map<string, number>();
+  for (const row of rows) {
+    const modelLabel = row.modelName || row.modelSlug || "Chưa chọn mẫu";
+    modelCounts.set(modelLabel, (modelCounts.get(modelLabel) ?? 0) + 1);
+    const dealerLabel = row.dealerName || "Chưa phân công";
+    dealerCounts.set(dealerLabel, (dealerCounts.get(dealerLabel) ?? 0) + 1);
+  }
+  const modelRanking = [...modelCounts.entries()]
+    .sort((left, right) => right[1] - left[1] || left[0].localeCompare(right[0]))
+    .slice(0, 8)
+    .map(([label, count], index) => ({
+      label,
+      value: count,
+      formatted: `${formatCount(count)} yêu cầu`,
+      color: chartColor(index),
+    }));
+  const dealerRanking = [...dealerCounts.entries()]
+    .sort((left, right) => right[1] - left[1] || left[0].localeCompare(right[0]))
+    .slice(0, 8)
+    .map(([label, count], index) => ({
+      label,
+      value: count,
+      formatted: `${formatCount(count)} yêu cầu`,
+      color: chartColor(index),
+    }));
+
+  const statusFilterLabel = STATUS_FILTER_OPTIONS.find((option) => option.value === appliedStatus)?.label ?? "Tất cả";
+  const aiContext = `Bộ lọc: ${statusFilterLabel}${appliedQ ? ` · Từ khóa: "${appliedQ}"` : ""}${
+    loaded ? ` · ${formatCount(total)} yêu cầu` : ""
+  }`;
+  const aiContextNote =
+    "Tín hiệu AI tổng hợp theo cửa sổ 30 ngày gần nhất; bộ lọc/trang hiện tại chỉ là ngữ cảnh cho câu hỏi.";
+  const aiPrompts = [
+    "Lead tư vấn mới nào nên gọi lại trước?",
+    "Tỷ lệ chuyển đổi từng trạng thái lead đang thế nào?",
+    "Showroom nào đang xử lý lead chậm nhất?",
+    "Mẫu xe nào được khách để lại thông tin nhiều nhất?",
+    "Nên ưu tiên liên hệ nhóm lead nào trong hôm nay?",
+    "Quy trình theo dõi lead tư vấn còn điểm nghẽn nào?",
+  ];
+
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
@@ -494,6 +569,15 @@ export default function AdminChatLeadsPage() {
           Làm mới
         </Button>
       </div>
+
+      <AdminAiInsightPanel
+        role="ADMIN"
+        title="Phân tích bằng AI · Lead tư vấn"
+        context={aiContext}
+        contextNote={aiContextNote}
+        prompts={aiPrompts}
+        placeholder="Hỏi về ưu tiên gọi lại, chuyển đổi trạng thái hoặc phân bổ showroom…"
+      />
 
       {success ? <Alert type="success" showIcon title={success} closable onClose={() => setSuccess("")} /> : null}
 
@@ -511,11 +595,55 @@ export default function AdminChatLeadsPage() {
       ) : (
         <>
           <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5" aria-label="Tổng hợp yêu cầu tư vấn">
-            <KpiCard title="Tổng yêu cầu" value={summary ? formatCount(summary.total) : "—"} sparkline="none" />
-            <KpiCard title="Mới" value={summary ? formatCount(summary.new) : "—"} sparkline="none" />
-            <KpiCard title="Đã liên hệ" value={summary ? formatCount(summary.contacted) : "—"} sparkline="none" />
-            <KpiCard title="Đủ điều kiện" value={summary ? formatCount(summary.qualified) : "—"} sparkline="none" />
-            <KpiCard title="Đã đóng" value={summary ? formatCount(summary.closed) : "—"} sparkline="none" />
+            <KpiCard
+              title="Tổng yêu cầu"
+              value={summary ? formatCount(summary.total) : "—"}
+              meta={summary ? "Toàn bộ hàng đợi" : undefined}
+            />
+            <KpiCard
+              title="Mới"
+              value={summary ? formatCount(summary.new) : "—"}
+              meta={
+                summary
+                  ? summary.total > 0
+                    ? `${formatPercentVi(safePercent(summary.new, summary.total, 1))} tổng`
+                    : "Chưa có yêu cầu"
+                  : undefined
+              }
+            />
+            <KpiCard
+              title="Đã liên hệ"
+              value={summary ? formatCount(summary.contacted) : "—"}
+              meta={
+                summary
+                  ? summary.total > 0
+                    ? `${formatPercentVi(safePercent(summary.contacted, summary.total, 1))} tổng`
+                    : "Chưa có yêu cầu"
+                  : undefined
+              }
+            />
+            <KpiCard
+              title="Đủ điều kiện"
+              value={summary ? formatCount(summary.qualified) : "—"}
+              meta={
+                summary
+                  ? summary.total > 0
+                    ? `${formatPercentVi(safePercent(summary.qualified, summary.total, 1))} tổng`
+                    : "Chưa có yêu cầu"
+                  : undefined
+              }
+            />
+            <KpiCard
+              title="Đã đóng"
+              value={summary ? formatCount(summary.closed) : "—"}
+              meta={
+                summary
+                  ? summary.total > 0
+                    ? `${formatPercentVi(safePercent(summary.closed, summary.total, 1))} tổng`
+                    : "Chưa có yêu cầu"
+                  : undefined
+              }
+            />
           </section>
 
           {error ? (
@@ -530,6 +658,68 @@ export default function AdminChatLeadsPage() {
               }
             />
           ) : null}
+
+          <section className="grid gap-4 lg:grid-cols-2" aria-label="Phân tích yêu cầu tư vấn">
+            <Card title="Phễu trạng thái lead tư vấn" size="small">
+              <GroupedBarChart
+                title="Phễu trạng thái lead tư vấn"
+                ariaLabel="Số yêu cầu tư vấn theo từng trạng thái xử lý"
+                buckets={funnelBuckets}
+                series={funnelSeries}
+                formatValue={(value) => `${formatCount(value)} yêu cầu`}
+                formatAxis={(value) => formatCount(value)}
+                height={230}
+                emptyTitle="Chưa có yêu cầu tư vấn"
+                emptyHint="Yêu cầu khách để lại trong cửa sổ chat sẽ được phân bổ theo trạng thái xử lý."
+              />
+            </Card>
+            <Card title="Cơ cấu trạng thái lead tư vấn" size="small">
+              <DonutChart
+                title="Cơ cấu trạng thái lead tư vấn"
+                ariaLabel="Phân bố yêu cầu tư vấn theo trạng thái xử lý"
+                data={statusDonut}
+                centerLabel="Tổng"
+                totalFormatted={`${formatCount(summaryData.total)} yêu cầu`}
+                formatValue={(value) => `${formatCount(value)} yêu cầu`}
+                emptyTitle="Chưa có yêu cầu tư vấn"
+                emptyHint="Yêu cầu khách để lại trong cửa sổ chat sẽ được phân bổ theo trạng thái xử lý."
+              />
+            </Card>
+            <Card title="Mẫu xe khách quan tâm (trang hiện tại)" size="small">
+              <RankingBar
+                title="Mẫu xe khách quan tâm trên trang hiện tại"
+                ariaLabel="Xếp hạng mẫu xe khách để lại thông tin tư vấn trên trang hiện tại"
+                items={modelRanking}
+                formatValue={(value) => `${formatCount(value)} yêu cầu`}
+                maxItems={8}
+                showShare
+                shareTotal={rows.length}
+                emptyTitle="Chưa có dữ liệu mẫu xe"
+                emptyHint="Mẫu xe của các yêu cầu đang hiển thị ở trang này sẽ được xếp hạng tại đây."
+              />
+              <p className="mt-2 text-[11px] text-[#8a919e]">
+                Chỉ tính trên {formatCount(rows.length)} yêu cầu đang hiển thị ở trang này; API chưa trả về thống kê mẫu
+                xe theo toàn bộ hàng đợi.
+              </p>
+            </Card>
+            <Card title="Showroom phụ trách (trang hiện tại)" size="small">
+              <RankingBar
+                title="Showroom phụ trách trên trang hiện tại"
+                ariaLabel="Xếp hạng showroom phụ trách yêu cầu tư vấn trên trang hiện tại"
+                items={dealerRanking}
+                formatValue={(value) => `${formatCount(value)} yêu cầu`}
+                maxItems={8}
+                showShare
+                shareTotal={rows.length}
+                emptyTitle="Chưa có dữ liệu showroom"
+                emptyHint="Showroom của các yêu cầu đang hiển thị ở trang này sẽ được xếp hạng tại đây."
+              />
+              <p className="mt-2 text-[11px] text-[#8a919e]">
+                Chỉ tính trên {formatCount(rows.length)} yêu cầu đang hiển thị ở trang này; yêu cầu chưa phân công được
+                gom vào “Chưa phân công”.
+              </p>
+            </Card>
+          </section>
 
           <Card title="Danh sách yêu cầu tư vấn" styles={{ body: { paddingTop: 14 } }}>
             <form

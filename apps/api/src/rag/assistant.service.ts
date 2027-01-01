@@ -2,6 +2,7 @@ import { BadRequestException, Injectable, Logger, NotFoundException, ServiceUnav
 import { Prisma } from '@prisma/client';
 import { AuditService } from '../audit/audit.service';
 import { stripControlCharacters } from '../chat/chat-nlu';
+import { csvLine } from '../common/csv';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   ASSISTANT_HISTORY_TAKE,
@@ -48,6 +49,107 @@ const ASSISTANT_SYSTEM_PROMPT = [
 
 const ASSISTANT_ORDER_INSTRUCTION =
   'Khi có ĐƠN HÀNG ĐƯỢC CHỌN (JSON), hãy giải thích rõ đơn đó: mã đơn, trạng thái, số tiền/giảm giá/cọc, thanh toán và sự kiện, hoàn cọc kèm lý do, giữ xe/VIN, coupon/referral/trade-in, showroom, kiểm toán/dòng thời gian và bước xử lý tiếp theo; chỉ dùng đúng dữ liệu đơn đó, không bịa thêm và không nêu thông tin cá nhân không có trong JSON.';
+
+/** Query bounds for the admin consult history and CSV export. */
+export const ASSISTANT_HISTORY_DEFAULT_LIMIT = 10;
+export const ASSISTANT_HISTORY_MAX_LIMIT = 50;
+export const ASSISTANT_HISTORY_MAX_PAGE = 1_000;
+export const ASSISTANT_HISTORY_QUERY_MAX_LENGTH = 100;
+export const ASSISTANT_HISTORY_EXPORT_LIMIT = 1_000;
+export const ASSISTANT_HISTORY_MODES = ['llm', 'extractive'] as const;
+export type AssistantHistoryMode = (typeof ASSISTANT_HISTORY_MODES)[number];
+export type AssistantHistoryFilter = { q?: string; mode?: AssistantHistoryMode };
+export type AssistantHistoryQuery = AssistantHistoryFilter & { page: number; limit: number };
+
+function queryStringValue(raw: Record<string, unknown> | undefined, key: string, message: string): string | undefined {
+  const value = raw?.[key];
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== 'string') throw new BadRequestException(message);
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : undefined;
+}
+
+function queryBoundedInt(
+  raw: Record<string, unknown> | undefined,
+  key: string,
+  label: string,
+  fallback: number,
+  max: number,
+): number {
+  const value = raw?.[key];
+  if (value === undefined || value === null || value === '') return fallback;
+  if (typeof value !== 'string') throw new BadRequestException(`${label} không hợp lệ.`);
+  const trimmed = value.trim();
+  if (!/^\d+$/.test(trimmed)) throw new BadRequestException(`${label} phải là số nguyên.`);
+  const parsed = Number(trimmed);
+  if (!Number.isSafeInteger(parsed) || parsed < 1 || parsed > max) {
+    throw new BadRequestException(`${label} phải từ 1 đến ${max}.`);
+  }
+  return parsed;
+}
+
+/** Validates and normalizes the optional q/mode filters shared by history and export. */
+export function parseAssistantHistoryFilter(raw: Record<string, unknown> | undefined): AssistantHistoryFilter {
+  const rawQuery = queryStringValue(raw, 'q', 'Từ khóa tìm kiếm không hợp lệ.');
+  let q: string | undefined;
+  if (rawQuery) {
+    const cleaned = stripControlCharacters(rawQuery).replace(/\s+/g, ' ').trim();
+    if (cleaned.length > ASSISTANT_HISTORY_QUERY_MAX_LENGTH) {
+      throw new BadRequestException(`Từ khóa tìm kiếm tối đa ${ASSISTANT_HISTORY_QUERY_MAX_LENGTH} ký tự.`);
+    }
+    if (cleaned.length > 0) q = cleaned;
+  }
+  const rawMode = queryStringValue(raw, 'mode', 'Chế độ lọc không hợp lệ.');
+  let mode: AssistantHistoryMode | undefined;
+  if (rawMode) {
+    if (!(ASSISTANT_HISTORY_MODES as readonly string[]).includes(rawMode)) {
+      throw new BadRequestException('Chế độ lọc chỉ nhận llm hoặc extractive.');
+    }
+    mode = rawMode as AssistantHistoryMode;
+  }
+  return {
+    ...(q ? { q } : {}),
+    ...(mode ? { mode } : {}),
+  };
+}
+
+/** True when a request carries any recognized history query parameter, so the
+ * legacy no-param endpoint keeps returning its array contract. */
+export function hasAssistantHistoryQuery(raw: Record<string, unknown> | undefined): boolean {
+  if (!raw) return false;
+  return ['q', 'mode', 'page', 'limit'].some((key) => raw[key] !== undefined);
+}
+
+export function parseAssistantHistoryQuery(raw: Record<string, unknown> | undefined): AssistantHistoryQuery {
+  const filter = parseAssistantHistoryFilter(raw);
+  return {
+    ...filter,
+    page: queryBoundedInt(raw, 'page', 'Trang', 1, ASSISTANT_HISTORY_MAX_PAGE),
+    limit: queryBoundedInt(raw, 'limit', 'Giới hạn', ASSISTANT_HISTORY_DEFAULT_LIMIT, ASSISTANT_HISTORY_MAX_LIMIT),
+  };
+}
+
+function buildAssistantConsultWhere(filter: AssistantHistoryFilter): Prisma.AssistantConsultWhereInput {
+  const where: Prisma.AssistantConsultWhereInput = {};
+  if (filter.mode) where.mode = filter.mode;
+  if (filter.q) {
+    where.OR = [
+      { question: { contains: filter.q, mode: 'insensitive' } },
+      { answer: { contains: filter.q, mode: 'insensitive' } },
+    ];
+  }
+  return where;
+}
+
+const ASSISTANT_CONSULT_HISTORY_SELECT = {
+  id: true,
+  question: true,
+  answer: true,
+  mode: true,
+  citations: true,
+  createdAt: true,
+  user: { select: { name: true } },
+} as const;
 
 /**
  * Deep consulting for admins: retrieval over the knowledge base plus a live,
@@ -129,16 +231,59 @@ export class AssistantService {
       // timestamp no longer depend on the physical scan order.
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: ASSISTANT_HISTORY_TAKE,
-      select: {
-        id: true,
-        question: true,
-        answer: true,
-        mode: true,
-        citations: true,
-        createdAt: true,
-        user: { select: { name: true } },
-      },
+      select: ASSISTANT_CONSULT_HISTORY_SELECT,
     });
+  }
+
+  /** Server-side filtered, bounded page for the admin history UI. */
+  async historyPage(query: AssistantHistoryQuery) {
+    const where = buildAssistantConsultWhere({ q: query.q, mode: query.mode });
+    const skip = (query.page - 1) * query.limit;
+    const [total, items] = await Promise.all([
+      this.prisma.assistantConsult.count({ where }),
+      this.prisma.assistantConsult.findMany({
+        where,
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        skip,
+        take: query.limit,
+        select: ASSISTANT_CONSULT_HISTORY_SELECT,
+      }),
+    ]);
+    const totalPages = total === 0 ? 1 : Math.ceil(total / query.limit);
+    return {
+      items,
+      total,
+      page: query.page,
+      limit: query.limit,
+      totalPages,
+      hasMore: query.page < totalPages,
+    };
+  }
+
+  /** Formula-safe RFC 4180 CSV over the bounded history window; no account PII. */
+  async exportHistoryCsv(filter: AssistantHistoryFilter = {}) {
+    const where = buildAssistantConsultWhere(filter);
+    const rows = await this.prisma.assistantConsult.findMany({
+      where,
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: ASSISTANT_HISTORY_EXPORT_LIMIT,
+      select: ASSISTANT_CONSULT_HISTORY_SELECT,
+    });
+    const lines = ['created_at,id,mode,user_name,question,answer,citations'];
+    for (const row of rows) {
+      lines.push(
+        csvLine([
+          row.createdAt.toISOString(),
+          row.id,
+          row.mode,
+          row.user?.name ?? '',
+          row.question,
+          row.answer,
+          row.citations === null || row.citations === undefined ? '' : JSON.stringify(row.citations),
+        ]),
+      );
+    }
+    return lines.join('\n');
   }
 
   /** Only confident chunks enter the prompt; weak matches stay out. A failed

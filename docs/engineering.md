@@ -91,6 +91,12 @@ Node 24, pnpm 11, TypeScript 5.9. API: NestJS 11 + Prisma 6 + PostgreSQL 16
   `pnpm e2e:cart:browser`) because they mutate the demo cart and a fixture
   promotion; both refuse non-loopback API/web URLs unless
   `ALLOW_NON_LOCAL_E2E=1` is explicitly set for a dedicated test environment.
+  Deep-insights acceptance is separate manual runs too: `pnpm e2e:insights`
+  (read-mostly API; `--skip-consults` avoids the admin assistant consult rows;
+  non-loopback `API_URL` requires `ALLOW_NON_LOCAL_E2E=1`) and
+  `pnpm e2e:insights:browser` (read-only Playwright system browser across
+  admin/seller/customer deep pages), with pure helpers in
+  `scripts/lib/insights-e2e.mjs` and self-tests in `insights-e2e.test.mjs`.
   The chain does not exercise the Web-Speech mic on `/recommend` or the intro-film
   dialog/poster (and only checks render/runtime errors on `/admin/trade-in` and
   `/recommend`); `/vr/<id>` headers and speech helpers are covered by

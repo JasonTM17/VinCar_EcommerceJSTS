@@ -4,7 +4,16 @@ import type { PrismaService } from '../prisma/prisma.service';
 import type { FeatureFlagService } from './feature-flag.service';
 import type { RagIndexService } from './rag-index.service';
 import type { RagLlmClient } from './rag-llm.client';
-import { AssistantService } from './assistant.service';
+import {
+  AssistantService,
+  ASSISTANT_HISTORY_EXPORT_LIMIT,
+  ASSISTANT_HISTORY_MAX_LIMIT,
+  ASSISTANT_HISTORY_MAX_PAGE,
+  ASSISTANT_HISTORY_QUERY_MAX_LENGTH,
+  hasAssistantHistoryQuery,
+  parseAssistantHistoryFilter,
+  parseAssistantHistoryQuery,
+} from './assistant.service';
 import { ASSISTANT_HISTORY_TAKE, ASSISTANT_SNAPSHOT_DAYS } from './rag.constants';
 
 function snapshotResult() {
@@ -96,6 +105,7 @@ function makePrisma() {
       // findMany serves history() only; the snapshot must use groupBy.
       groupBy: jest.fn().mockResolvedValue([]),
       findMany: jest.fn().mockResolvedValue([]),
+      count: jest.fn().mockResolvedValue(0),
     },
     auditLog: {
       findMany: jest.fn().mockResolvedValue([]),
@@ -295,9 +305,154 @@ describe('AssistantService', () => {
 
     await service.history();
 
-    expect((prisma as unknown as { assistantConsult: { findMany: jest.Mock } }).assistantConsult.findMany).toHaveBeenCalledWith(
+    expect(prisma.assistantConsult.findMany).toHaveBeenCalledWith(
       expect.objectContaining({ take: ASSISTANT_HISTORY_TAKE, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }] }),
     );
+  });
+
+  it('pages and filters admin consult history server-side with total meta and no account PII', async () => {
+    const { service, prisma } = makeService({ flagEnabled: true, llm: 'ok' });
+    const db = prisma as unknown as {
+      assistantConsult: { count: jest.Mock; findMany: jest.Mock };
+    };
+    db.assistantConsult.count.mockResolvedValue(23);
+    db.assistantConsult.findMany.mockResolvedValue([{ id: 'consult-1' }]);
+
+    const page = await service.historyPage({ q: 'tồn kho', mode: 'llm', page: 3, limit: 10 });
+
+    expect(db.assistantConsult.count).toHaveBeenCalledWith({
+      where: {
+        mode: 'llm',
+        OR: [
+          { question: { contains: 'tồn kho', mode: 'insensitive' } },
+          { answer: { contains: 'tồn kho', mode: 'insensitive' } },
+        ],
+      },
+    });
+    const findArgs = db.assistantConsult.findMany.mock.calls[0][0] as {
+      skip: number;
+      take: number;
+      orderBy: unknown;
+      select: unknown;
+      where: unknown;
+    };
+    expect(findArgs).toMatchObject({
+      skip: 20,
+      take: 10,
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      where: {
+        mode: 'llm',
+        OR: [
+          { question: { contains: 'tồn kho', mode: 'insensitive' } },
+          { answer: { contains: 'tồn kho', mode: 'insensitive' } },
+        ],
+      },
+    });
+    expect(JSON.stringify(findArgs.select)).not.toMatch(/email|password|tokenVersion|phone/);
+    expect(page).toEqual({
+      items: [{ id: 'consult-1' }],
+      total: 23,
+      page: 3,
+      limit: 10,
+      totalPages: 3,
+      hasMore: false,
+    });
+  });
+
+  it('computes hasMore and keeps an empty page honest when total is zero', async () => {
+    const { service, prisma } = makeService({ flagEnabled: true, llm: 'ok' });
+    const db = prisma as unknown as {
+      assistantConsult: { count: jest.Mock; findMany: jest.Mock };
+    };
+    db.assistantConsult.count.mockResolvedValueOnce(0).mockResolvedValueOnce(11);
+
+    const empty = await service.historyPage({ page: 1, limit: 10 });
+    expect(empty).toEqual({ items: [], total: 0, page: 1, limit: 10, totalPages: 1, hasMore: false });
+    expect(db.assistantConsult.findMany).toHaveBeenLastCalledWith(
+      expect.objectContaining({ where: {}, skip: 0, take: 10 }),
+    );
+
+    const first = await service.historyPage({ page: 1, limit: 10 });
+    expect(first).toMatchObject({ total: 11, page: 1, limit: 10, totalPages: 2, hasMore: true });
+  });
+
+  it('exports a bounded formula-safe CSV without email or secret columns', async () => {
+    const { service, prisma } = makeService({ flagEnabled: true, llm: 'ok' });
+    const db = prisma as unknown as {
+      assistantConsult: { findMany: jest.Mock };
+    };
+    db.assistantConsult.findMany.mockResolvedValue([
+      {
+        id: 'consult-1',
+        mode: 'llm',
+        question: '=SUM(A1) câu hỏi, "trích"',
+        answer: '+CMD|line\nnext',
+        citations: [{ title: 'Nguồn', href: '/cms/a' }],
+        createdAt: new Date('2026-01-02T03:04:05.000Z'),
+        user: { name: '@quản trị' },
+      },
+    ]);
+
+    const csv = await service.exportHistoryCsv({ q: 'hoàn cọc', mode: 'extractive' });
+
+    const findArgs = db.assistantConsult.findMany.mock.calls[0][0] as {
+      where: unknown;
+      take: number;
+      select: unknown;
+    };
+    expect(findArgs).toMatchObject({
+      where: {
+        mode: 'extractive',
+        OR: [
+          { question: { contains: 'hoàn cọc', mode: 'insensitive' } },
+          { answer: { contains: 'hoàn cọc', mode: 'insensitive' } },
+        ],
+      },
+      take: ASSISTANT_HISTORY_EXPORT_LIMIT,
+    });
+    expect(JSON.stringify(findArgs.select)).not.toMatch(/email|password|tokenVersion|phone/);
+    expect(csv).toContain('created_at,id,mode,user_name,question,answer,citations');
+    expect(csv).toContain("\"'=SUM(A1) câu hỏi, \"\"trích\"\"\"");
+    expect(csv).toContain("\"'+CMD|line\nnext\"");
+    expect(csv).toContain(",llm,'@quản trị,");
+    expect(csv).toContain('2026-01-02T03:04:05.000Z');
+    expect(csv).not.toContain('email');
+  });
+
+  describe('history query validation', () => {
+    it('normalizes q/mode and bounds page/limit', () => {
+      expect(
+        parseAssistantHistoryQuery({ q: '  Tồn   kho  ', mode: 'extractive', page: '2', limit: '5' }),
+      ).toEqual({ q: 'Tồn kho', mode: 'extractive', page: 2, limit: 5 });
+      expect(parseAssistantHistoryQuery({})).toEqual({ page: 1, limit: 10 });
+      expect(parseAssistantHistoryQuery({ q: '   ', mode: '' })).toEqual({ page: 1, limit: 10 });
+      expect(hasAssistantHistoryQuery({ page: '1' })).toBe(true);
+      expect(hasAssistantHistoryQuery({ q: 'x' })).toBe(true);
+      expect(hasAssistantHistoryQuery({ unrelated: 'x' })).toBe(false);
+      expect(hasAssistantHistoryQuery(undefined)).toBe(false);
+    });
+
+    it('keeps export filters q/mode only and ignores page params', () => {
+      expect(parseAssistantHistoryFilter({ q: 'hoàn cọc', page: 'not-a-number' })).toEqual({ q: 'hoàn cọc' });
+    });
+
+    it.each([
+      [{ q: 'a'.repeat(ASSISTANT_HISTORY_QUERY_MAX_LENGTH + 1) }],
+      [{ q: ['a', 'b'] }],
+      [{ mode: 'model' }],
+      [{ mode: 'LLM' }],
+      [{ mode: ['llm'] }],
+      [{ page: '0' }],
+      [{ page: '-1' }],
+      [{ page: '1.5' }],
+      [{ page: 'abc' }],
+      [{ page: String(ASSISTANT_HISTORY_MAX_PAGE + 1) }],
+      [{ limit: '0' }],
+      [{ limit: String(ASSISTANT_HISTORY_MAX_LIMIT + 1) }],
+      [{ limit: ['10'] }],
+    ])('rejects invalid query %j with BadRequestException', (raw) => {
+      expect(() => parseAssistantHistoryQuery(raw)).toThrow(BadRequestException);
+    });
   });
 
   it('bounds the chat message read to the newest rows in descending order', async () => {

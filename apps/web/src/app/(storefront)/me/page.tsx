@@ -41,6 +41,7 @@ import { getCarImage, getDisplayColorName, getDisplayVehicleName } from "@/lib/c
 import { RoleConsultGate } from "@/components/consult/RoleConsultGate";
 import { SavedVehicles } from "@/components/customer/SavedVehicles";
 import { LoyaltyPanel } from "@/components/customer/LoyaltyPanel";
+import { CustomerOverviewSummary } from "@/components/customer/CustomerOverviewSummary";
 import { EmailPreferences } from "@/components/customer/EmailPreferences";
 import { OrderTimeline } from "@/components/customer/OrderTimeline";
 import { OrderDetailDialog } from "@/components/orders/OrderDetailDialog";
@@ -602,6 +603,12 @@ export default function CustomerPortalPage() {
 
   const tabButtonRefs = useRef<Partial<Record<CustomerTab, HTMLButtonElement | null>>>({});
 
+  /** Quick action from the overview strip: switch tab and jump to the tablist. */
+  function openOverviewTab(tab: CustomerTab) {
+    setActiveTab(tab);
+    document.getElementById("me-account-tabs")?.scrollIntoView({ block: "start" });
+  }
+
   /**
    * Roving tabindex for the account section tablist: ArrowLeft/ArrowRight, Home
    * and End move the selection and the focus together, as a tablist should —
@@ -1152,7 +1159,7 @@ export default function CustomerPortalPage() {
             </div>
           </div>
 
-          <div role="tablist" aria-label="Mục tài khoản" className="flex flex-wrap items-center gap-2 mt-8 border-t border-white/10 pt-4">
+          <div id="me-account-tabs" role="tablist" aria-label="Mục tài khoản" className="flex flex-wrap items-center gap-2 mt-8 border-t border-white/10 pt-4">
             <button
               type="button"
               role="tab"
@@ -1165,7 +1172,7 @@ export default function CustomerPortalPage() {
               }}
               onKeyDown={(event) => onTabKeyDown(event, "orders")}
               onClick={() => setActiveTab("orders")}
-              className={`px-4 py-2 rounded-full text-xs font-semibold transition-all cursor-pointer ${
+              className={`inline-flex min-h-11 items-center justify-center px-4 py-2 rounded-full text-xs font-semibold transition-all cursor-pointer ${FOCUS_RING} ${
                 activeTab === "orders" ? "bg-white text-slate-950 shadow" : "text-slate-300 hover:bg-white/10"
               }`}
             >
@@ -1183,7 +1190,7 @@ export default function CustomerPortalPage() {
               }}
               onKeyDown={(event) => onTabKeyDown(event, "testdrives")}
               onClick={() => setActiveTab("testdrives")}
-              className={`px-4 py-2 rounded-full text-xs font-semibold transition-all cursor-pointer ${
+              className={`inline-flex min-h-11 items-center justify-center px-4 py-2 rounded-full text-xs font-semibold transition-all cursor-pointer ${FOCUS_RING} ${
                 activeTab === "testdrives" ? "bg-white text-slate-950 shadow" : "text-slate-300 hover:bg-white/10"
               }`}
             >
@@ -1201,7 +1208,7 @@ export default function CustomerPortalPage() {
               }}
               onKeyDown={(event) => onTabKeyDown(event, "service")}
               onClick={() => setActiveTab("service")}
-              className={`px-4 py-2 rounded-full text-xs font-semibold transition-all cursor-pointer ${
+              className={`inline-flex min-h-11 items-center justify-center px-4 py-2 rounded-full text-xs font-semibold transition-all cursor-pointer ${FOCUS_RING} ${
                 activeTab === "service" ? "bg-white text-slate-950 shadow" : "text-slate-300 hover:bg-white/10"
               }`}
             >
@@ -1219,7 +1226,7 @@ export default function CustomerPortalPage() {
               }}
               onKeyDown={(event) => onTabKeyDown(event, "tradein")}
               onClick={() => setActiveTab("tradein")}
-              className={`px-4 py-2 rounded-full text-xs font-semibold transition-all cursor-pointer ${
+              className={`inline-flex min-h-11 items-center justify-center px-4 py-2 rounded-full text-xs font-semibold transition-all cursor-pointer ${FOCUS_RING} ${
                 activeTab === "tradein" ? "bg-white text-slate-950 shadow" : "text-slate-300 hover:bg-white/10"
               }`}
             >
@@ -1237,7 +1244,7 @@ export default function CustomerPortalPage() {
               }}
               onKeyDown={(event) => onTabKeyDown(event, "referral")}
               onClick={() => setActiveTab("referral")}
-              className={`px-4 py-2 rounded-full text-xs font-semibold transition-all cursor-pointer ${
+              className={`inline-flex min-h-11 items-center justify-center px-4 py-2 rounded-full text-xs font-semibold transition-all cursor-pointer ${FOCUS_RING} ${
                 activeTab === "referral" ? "bg-white text-slate-950 shadow" : "text-slate-300 hover:bg-white/10"
               }`}
             >
@@ -1255,7 +1262,7 @@ export default function CustomerPortalPage() {
               }}
               onKeyDown={(event) => onTabKeyDown(event, "reviews")}
               onClick={() => setActiveTab("reviews")}
-              className={`px-4 py-2 rounded-full text-xs font-semibold transition-all cursor-pointer ${
+              className={`inline-flex min-h-11 items-center justify-center px-4 py-2 rounded-full text-xs font-semibold transition-all cursor-pointer ${FOCUS_RING} ${
                 activeTab === "reviews" ? "bg-white text-slate-950 shadow" : "text-slate-300 hover:bg-white/10"
               }`}
             >
@@ -1273,7 +1280,7 @@ export default function CustomerPortalPage() {
               }}
               onKeyDown={(event) => onTabKeyDown(event, "notifications")}
               onClick={() => setActiveTab("notifications")}
-              className={`px-4 py-2 rounded-full text-xs font-semibold transition-all inline-flex items-center gap-1.5 cursor-pointer ${
+              className={`inline-flex min-h-11 items-center justify-center gap-1.5 px-4 py-2 rounded-full text-xs font-semibold transition-all cursor-pointer ${FOCUS_RING} ${
                 activeTab === "notifications" ? "bg-white text-slate-950 shadow" : "text-slate-300 hover:bg-white/10"
               }`}
             >
@@ -1296,7 +1303,7 @@ export default function CustomerPortalPage() {
               }}
               onKeyDown={(event) => onTabKeyDown(event, "club")}
               onClick={() => setActiveTab("club")}
-              className={`px-4 py-2 rounded-full text-xs font-semibold transition-all cursor-pointer ${
+              className={`inline-flex min-h-11 items-center justify-center px-4 py-2 rounded-full text-xs font-semibold transition-all cursor-pointer ${FOCUS_RING} ${
                 activeTab === "club" ? "bg-white text-slate-950 shadow" : "text-slate-300 hover:bg-white/10"
               }`}
             >
@@ -1327,6 +1334,22 @@ export default function CustomerPortalPage() {
             </button>
           </div>
         )}
+
+        <CustomerOverviewSummary
+          orders={orders}
+          testDrives={testDrives}
+          serviceBookings={serviceBookings}
+          finance={finance}
+          errors={{
+            orders: ordersError,
+            testDrives: testDrivesError,
+            serviceBookings: serviceBookingsError,
+            finance: Boolean(financeError),
+          }}
+          loading={loading}
+          onRetry={loadAll}
+          onOpenTab={openOverviewTab}
+        />
 
         <SavedVehicles token={token} />
 
