@@ -249,7 +249,10 @@ async function checkMobileOverflow(page, errors, path, label) {
     }))
     .catch(() => ({ scrollWidth: NaN, bodyScrollWidth: NaN, innerWidth: NaN }));
   const routeErrors = errors.slice(before);
-  const widest = Math.max(metrics.scrollWidth, metrics.bodyScrollWidth);
+  // documentElement.scrollWidth is the browser's horizontal-scroll extent.
+  // Body scrollWidth can include clipped descendants (sr-only tables,
+  // scrollable table wrappers) that never create a page scrollbar.
+  const widest = metrics.scrollWidth;
   const ok =
     res?.status() === 200 &&
     headingOk &&
@@ -373,8 +376,8 @@ async function main() {
     const summaryRegion = adminPage.locator('[aria-label="Thống kê đơn hàng theo bộ lọc"]').first();
     const summaryLoaded = ordersUiReady
       ? await waitUntil(async () => {
-          const text = await summaryRegion.innerText().catch(() => "");
-          return text.includes("Đơn khớp bộ lọc") && !text.includes("—");
+          const text = (await summaryRegion.innerText().catch(() => "")).toLowerCase();
+          return text.includes("đơn khớp bộ lọc") && /\d/.test(text);
         }, 60_000)
       : false;
     check(
@@ -389,7 +392,7 @@ async function main() {
       `uiReady=${ordersUiReady} summaryLoaded=${summaryLoaded}`,
     );
 
-    const tableRows = adminPage.locator(".ant-table-tbody tr.ant-table-row");
+    const tableRows = adminPage.locator("#admin-orders .ant-table-tbody tr.ant-table-row");
     const rowsReady = await waitVisible(tableRows.first(), 60_000);
     if (targetOrderId && rowsReady) {
       const targetShort = targetOrderId.slice(-8);
@@ -420,8 +423,8 @@ async function main() {
           statusFilterOk = await waitUntil(async () => {
             const count = await tableRows.count();
             const expectedRows = Math.min(Math.max(expectedTotal, 1), 10);
-            const summaryText = await summaryRegion.innerText().catch(() => "");
-            return count === expectedRows && count > 0 && summaryText.includes("Đơn khớp bộ lọc") && !summaryText.includes("—");
+            const summaryText = (await summaryRegion.innerText().catch(() => "")).toLowerCase();
+            return count === expectedRows && count > 0 && summaryText.includes("đơn khớp bộ lọc") && /\d/.test(summaryText);
           }, 30_000);
         } catch (err) {
           console.log(`INFO  status filter interaction failed: ${err?.message ?? err}`);
@@ -474,11 +477,11 @@ async function main() {
         await tableRows.first().locator("td").nth(2).click();
         const closeBtn = adminPage.locator('[aria-label="Đóng chi tiết đơn"]').first();
         rowOpenedDrawer = await waitVisible(closeBtn, 45_000);
-        const drawer = adminPage.locator(".admin-order-detail-root .ant-drawer-content").first();
+        const drawer = adminPage.locator(".admin-order-detail-root .ant-drawer-section").first();
         const detailLoaded = rowOpenedDrawer
           ? await waitUntil(async () => {
-              const text = await drawer.innerText().catch(() => "");
-              return text.includes("Tổng quan đơn") && text.includes(targetShort);
+              const text = (await drawer.innerText().catch(() => "")).toLowerCase();
+              return text.includes("tổng quan đơn") && text.includes(targetShort.toLowerCase());
             }, 30_000)
           : false;
         const urlOrder = new URL(adminPage.url()).searchParams.get("order");
@@ -507,9 +510,12 @@ async function main() {
         });
         const deepClose = adminPage.locator('[aria-label="Đóng chi tiết đơn"]').first();
         const deepOpen = await waitVisible(deepClose, 60_000);
-        const drawer = adminPage.locator(".admin-order-detail-root .ant-drawer-content").first();
+        const drawer = adminPage.locator(".admin-order-detail-root .ant-drawer-section").first();
         const deepLoaded = deepOpen
-          ? await waitUntil(async () => (await drawer.innerText().catch(() => "")).includes(targetShort), 30_000)
+          ? await waitUntil(
+              async () => (await drawer.innerText().catch(() => "")).toLowerCase().includes(targetShort.toLowerCase()),
+              30_000,
+            )
           : false;
         const deepUrlOk = new URL(adminPage.url()).searchParams.get("order") === targetOrderId;
         const deepToolbarOk =
@@ -535,9 +541,9 @@ async function main() {
           await adminPage.goto(`${WEB}/admin?order=${encodeURIComponent(requestedOrderId)}`, { waitUntil: "domcontentloaded" });
           const closeBtn = adminPage.locator('[aria-label="Đóng chi tiết đơn"]').first();
           const opened = await waitVisible(closeBtn, 60_000);
-          const drawer = adminPage.locator(".admin-order-detail-root .ant-drawer-content").first();
+          const drawer = adminPage.locator(".admin-order-detail-root .ant-drawer-section").first();
           const loaded = opened
-            ? await waitUntil(async () => (await drawer.innerText().catch(() => "")).includes("Tổng quan đơn"), 30_000)
+            ? await waitUntil(async () => (await drawer.innerText().catch(() => "")).toLowerCase().includes("tổng quan đơn"), 30_000)
             : false;
           const approveVisible = loaded
             ? await waitVisible(drawer.getByRole("button", { name: "Duyệt hoàn tiền" }).first(), 20_000)
@@ -560,9 +566,9 @@ async function main() {
             });
             const close2 = adminPage.locator('[aria-label="Đóng chi tiết đơn"]').first();
             const opened2 = await waitVisible(close2, 60_000);
-            const drawer2 = adminPage.locator(".admin-order-detail-root .ant-drawer-content").first();
+            const drawer2 = adminPage.locator(".admin-order-detail-root .ant-drawer-section").first();
             const loaded2 = opened2
-              ? await waitUntil(async () => (await drawer2.innerText().catch(() => "")).includes("Tổng quan đơn"), 30_000)
+              ? await waitUntil(async () => (await drawer2.innerText().catch(() => "")).toLowerCase().includes("tổng quan đơn"), 30_000)
               : false;
             await sleep(500);
             const approveHidden =
@@ -625,6 +631,30 @@ async function main() {
         heading: /Chiến lược doanh số/,
         ai: /Phân tích bằng AI · Chiến lược doanh số/,
       },
+      { path: "/admin/emails", heading: /Email & khuyến mãi/, ai: /Phân tích bằng AI · Email & khuyến mãi/ },
+      { path: "/admin/audit", heading: /Nhật ký quản trị/, ai: /Phân tích bằng AI · Nhật ký quản trị/ },
+      {
+        path: "/admin/opportunities",
+        heading: /Cơ hội chuyển đổi/,
+        ai: /Phân tích bằng AI · Cơ hội chuyển đổi/,
+      },
+      { path: "/admin/chat-leads", heading: /Lead tư vấn/, ai: /Phân tích bằng AI · Lead tư vấn/ },
+      {
+        path: "/admin/loyalty",
+        heading: /Khách hàng thân thiết/,
+        ai: /Phân tích bằng AI · Khách hàng thân thiết/,
+      },
+      {
+        path: "/admin/referrals",
+        heading: /Giới thiệu & thưởng/,
+        ai: /Phân tích bằng AI · Giới thiệu & thưởng/,
+      },
+      {
+        path: "/admin/waitlist",
+        heading: /Đăng ký nhận thông báo/,
+        ai: /Phân tích bằng AI · Đăng ký nhận thông báo/,
+      },
+      { path: "/admin/marketing", heading: /Vận hành tiếp thị/, ai: /Phân tích bằng AI · Vận hành tiếp thị/ },
     ];
     for (const item of adminInsightPages) {
       await checkInsightPage(
@@ -632,6 +662,26 @@ async function main() {
         adminErrors,
         item,
         `admin page ${item.path} renders heading, AI panel and charts without runtime error`,
+      );
+    }
+    {
+      const before = adminErrors.length;
+      const assistantRes = await adminPage.goto(`${WEB}/admin/assistant`, { waitUntil: "domcontentloaded" });
+      const assistantHeading = await waitVisible(adminPage.getByText("Trợ lý AI quản trị").first());
+      const historyHeading = await waitVisible(adminPage.getByText("Lịch sử tư vấn").first());
+      const exportBtn = await waitVisible(
+        adminPage.getByRole("button", { name: "Xuất lịch sử tư vấn ra CSV" }).first(),
+      );
+      const body = await adminPage.locator("body").innerText().catch(() => "");
+      check(
+        "admin /admin/assistant renders history search/export controls without runtime error",
+        assistantRes?.status() === 200 &&
+          assistantHeading &&
+          historyHeading &&
+          exportBtn &&
+          adminErrors.slice(before).length === 0 &&
+          !ERROR_BOUNDARY.test(body.slice(0, 3000)),
+        `status=${assistantRes?.status()} heading=${assistantHeading} history=${historyHeading} export=${exportBtn} errors=${adminErrors.slice(before).join(" | ").slice(0, 160)}`,
       );
     }
     check("admin browser session produced no uncaught page errors", adminErrors.length === 0, adminErrors.join(" | ").slice(0, 300));
@@ -682,13 +732,15 @@ async function main() {
       if (sellerOrderId && rowsReady) {
         const beforeOpenErrors = sellerErrors.length;
         await rows.first().getByRole("button", { name: "Xem chi tiết", exact: true }).first().click();
-        const openDrawer = sellerPage.locator(".ant-drawer-content").first();
+        const openDrawer = sellerPage.locator(".ant-drawer-section").first();
         const drawerVisible = await waitVisible(openDrawer, 45_000);
-        const detailLoaded = await waitUntil(
-          async () => (await openDrawer.innerText().catch(() => "")).includes("Tổng quan đơn"),
-          30_000,
-        );
-        const printOk = await waitVisible(openDrawer.getByRole("button", { name: /In đơn/ }).first(), 15_000);
+        const printOk = await waitVisible(openDrawer.getByRole("button", { name: /In đơn/ }).first(), 30_000);
+        const detailLoaded = printOk
+          ? await waitUntil(
+              async () => (await openDrawer.innerText().catch(() => "")).toLowerCase().includes("mã đơn hàng"),
+              30_000,
+            )
+          : false;
         const copyOk = await waitVisible(openDrawer.getByRole("button", { name: /Sao chép mã đơn/ }).first(), 15_000);
         const aiOk = await waitVisible(openDrawer.getByRole("heading", { name: /Phân tích AI đơn hàng/ }).first(), 20_000);
         drawerOk =
@@ -773,11 +825,14 @@ async function main() {
           await detailButton.click();
           const dialog = customerPage.getByRole("dialog").first();
           const dialogVisible = await waitVisible(dialog, 30_000);
-          const loaded = dialogVisible
-            ? await waitUntil(async () => (await dialog.innerText().catch(() => "")).includes("Tổng quan đơn"), 30_000)
+          const printOk = dialogVisible
+            ? await waitVisible(dialog.getByRole("button", { name: /In đơn/ }).first(), 30_000)
             : false;
-          const printOk = loaded
-            ? await waitVisible(dialog.getByRole("button", { name: /In đơn/ }).first(), 15_000)
+          const loaded = printOk
+            ? await waitUntil(
+                async () => (await dialog.innerText().catch(() => "")).toLowerCase().includes("mã đơn hàng"),
+                30_000,
+              )
             : false;
           const copyOk = loaded
             ? await waitVisible(dialog.getByRole("button", { name: /Sao chép mã đơn/ }).first(), 15_000)

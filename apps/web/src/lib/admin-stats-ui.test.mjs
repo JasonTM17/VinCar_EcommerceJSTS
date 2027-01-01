@@ -163,7 +163,7 @@ test("AdminStatCharts exports the reusable accessible SVG chart set with no char
   }
   assert.match(chartsSource, /role="img"/);
   assert.match(chartsSource, /aria-label=/);
-  assert.match(chartsSource, /<table className="sr-only">/);
+  assert.match(chartsSource, /<div className="sr-only">\s*<table>/);
   assert.match(chartsSource, /<caption>/);
   assert.match(chartsSource, /scope="col"/);
   assert.match(chartsSource, /scope="row"/);

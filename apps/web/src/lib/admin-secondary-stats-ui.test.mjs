@@ -59,7 +59,7 @@ test("all secondary admin pages reuse AdminStatCharts, one ADMIN AI panel and ho
   assert.match(charts, /export function RankingBar\b/);
   assert.match(charts, /export function Heatmap\b/);
   assert.match(charts, /role="img"/);
-  assert.match(charts, /<table className="sr-only">/);
+  assert.match(charts, /<div className="sr-only">\s*<table>/);
   assert.match(charts, /min-h-11/);
 
   for (const [name, source] of pages) {

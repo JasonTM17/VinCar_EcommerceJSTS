@@ -651,8 +651,9 @@ test("mobile dialogs contain horizontal overflow and keep their header accessibl
 
 test("the narrow header keeps brand and controls inside small mobile viewports", () => {
   const header = readFileSync(new URL("../components/common/Header.tsx", import.meta.url), "utf8");
-  assert.match(header, /items-center gap-2 px-4 min-\[360px\]:gap-3/);
-  assert.match(header, /hidden text-sm font-bold tracking-\[0\.16em\] min-\[360px\]:inline/);
+  assert.match(header, /items-center gap-1 px-3 min-\[360px\]:gap-2 sm:gap-3 sm:px-4/);
+  assert.match(header, /hidden text-sm font-bold tracking-\[0\.16em\] min-\[480px\]:inline/);
   assert.match(header, /flex min-h-11 min-w-11 shrink-0 items-center justify-center/);
   assert.match(header, /inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-1/);
+  assert.match(header, /<span className="hidden sm:inline">Menu<\/span>/);
 });

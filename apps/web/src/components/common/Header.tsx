@@ -69,10 +69,10 @@ export function Header() {
 
   return (
     <header className="sticky top-0 z-50 border-b border-slate-200 bg-white/95 text-slate-800 backdrop-blur-xl">
-      <div className="mx-auto flex h-14 max-w-[1440px] items-center gap-2 px-4 min-[360px]:gap-3 lg:px-10">
+      <div className="mx-auto flex h-14 max-w-[1440px] items-center gap-1 px-3 min-[360px]:gap-2 sm:gap-3 sm:px-4 lg:px-10">
         <Link href="/" className="flex shrink-0 items-center gap-2" aria-label="Lạc Việt EV">
           <img src={BRAND_MARK_IMAGE} alt="" width={32} height={32} loading="eager" fetchPriority="high" decoding="async" className="h-8 w-8 rounded-full object-cover" />
-          <span className="hidden text-sm font-bold tracking-[0.16em] min-[360px]:inline">LẠC VIỆT</span>
+          <span className="hidden text-sm font-bold tracking-[0.16em] min-[480px]:inline">LẠC VIỆT</span>
         </Link>
         <div className="ml-auto hidden items-center gap-0.5 lg:flex">
           {UTILITY_TOOLS.map((tool) => {
@@ -161,7 +161,7 @@ export function Header() {
         )}
         <button type="button" className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-1 min-h-11 min-w-11 text-xs font-semibold lg:hidden ${muted}`} aria-expanded={overlay.narrowOpen} aria-label="Mở menu" onClick={toggleNarrow}>
           {overlay.narrowOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
-          Menu
+          <span className="hidden sm:inline">Menu</span>
         </button>
       </div>
 
