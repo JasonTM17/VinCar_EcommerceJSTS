@@ -12,7 +12,7 @@ import {
   formatVehicleModelProgress,
   getPaintStageVisibility,
   getVehicleModelProgressPercent,
-  hasGlbModel,
+  hasLocal3DModel,
   preferredCameraPreset,
   resolvePaintHex,
   type VehicleModelProgress,
@@ -91,7 +91,7 @@ function LocalPaintStage3D({
   // visitors on the detail page can choose their preferred view.
   const [viewMode, setViewMode] = useState<"3d" | "photo">("3d");
 
-  const modelAvailable = hasGlbModel(slug);
+  const modelAvailable = hasLocal3DModel(slug);
   const paintHex = resolvePaintHex(accentHex?.trim() || null, slug);
   const displayColorName = colorName?.trim() || null;
   const derivedPoster = isDerivedColorImage(posterImage);
@@ -449,7 +449,7 @@ function LocalPaintStage3D({
 
 export function PaintStage3D(props: PaintStage3DProps) {
   const embed = getSketchfabEmbed(props.slug);
-  const canUseLocal3D = hasGlbModel(props.slug);
+  const canUseLocal3D = hasLocal3DModel(props.slug);
   const [engine, setEngine] = useState<"sketchfab" | "local">("sketchfab");
 
   useEffect(() => {

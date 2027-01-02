@@ -10,12 +10,26 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
 import { CAMERA_PRESETS, type CameraPresetId } from "./camera-presets";
 import { buildMiniCar, buildMpvCar } from "./parametric-car";
+import {
+  buildCityH3,
+  buildPickupP6,
+  buildPrestigeSuv,
+  buildSedanS3,
+  buildSedanS8Suv,
+  buildTrailX7,
+} from "./parametric-fleet";
 import { fitDistance, fitProjectedDistance, scaleForLength } from "@/lib/camera-fit";
-import { DEFAULT_PAINT, GLB_MODEL_CONFIG, type VehicleModelProgress } from "@/lib/vehicle-3d";
+import { DEFAULT_PAINT, GLB_MODEL_CONFIG, getLocal3DModelConfig, type VehicleModelProgress } from "@/lib/vehicle-3d";
 
 const PARAMETRIC_BUILDERS: Partial<Record<string, () => THREE.Group>> = {
   "lv-mini-m4": buildMiniCar,
   "lv-7-mpv": buildMpvCar,
+  "lv-7-prestige": buildPrestigeSuv,
+  "lv-sedan-s8": buildSedanS8Suv,
+  "lv-sedan-s3": buildSedanS3,
+  "lv-city-h3": buildCityH3,
+  "lv-pickup-p6": buildPickupP6,
+  "lv-trail-x7": buildTrailX7,
 };
 
 type CarProfile = {
@@ -136,6 +150,102 @@ const CAR_PROFILES: Record<string, CarProfile> = {
     noseY: 0.70,
     caliperHex: 0x3b82f6,
     isCargo: true,
+  },
+  "lv-7-prestige": {
+    halfLen: 2.52,
+    halfWidth: 0.98,
+    wheelBase: 3.06,
+    wheelRadius: 0.37,
+    wheelWidth: 0.25,
+    clearance: 0.19,
+    hoodX: 1.15,
+    windshieldTopX: 0.42,
+    roofEndX: -1.86,
+    tailX: -2.36,
+    beltY: 1.04,
+    roofY: 1.72,
+    noseY: 0.78,
+    caliperHex: 0x334155,
+  },
+  "lv-sedan-s8": {
+    halfLen: 2.36,
+    halfWidth: 0.95,
+    wheelBase: 2.94,
+    wheelRadius: 0.36,
+    wheelWidth: 0.24,
+    clearance: 0.18,
+    hoodX: 1.08,
+    windshieldTopX: 0.34,
+    roofEndX: -1.48,
+    tailX: -2.18,
+    beltY: 0.98,
+    roofY: 1.6,
+    noseY: 0.7,
+    caliperHex: 0x1e293b,
+  },
+  "lv-sedan-s3": {
+    halfLen: 2.38,
+    halfWidth: 0.92,
+    wheelBase: 2.86,
+    wheelRadius: 0.33,
+    wheelWidth: 0.22,
+    clearance: 0.145,
+    hoodX: 1.05,
+    windshieldTopX: 0.26,
+    roofEndX: -1.16,
+    tailX: -2.12,
+    beltY: 0.88,
+    roofY: 1.42,
+    noseY: 0.62,
+    caliperHex: 0xdc2626,
+  },
+  "lv-city-h3": {
+    halfLen: 1.84,
+    halfWidth: 0.82,
+    wheelBase: 2.42,
+    wheelRadius: 0.31,
+    wheelWidth: 0.22,
+    clearance: 0.17,
+    hoodX: 0.92,
+    windshieldTopX: 0.42,
+    roofEndX: -1.36,
+    tailX: -1.66,
+    beltY: 0.96,
+    roofY: 1.62,
+    noseY: 0.72,
+    caliperHex: 0x0066cc,
+  },
+  "lv-pickup-p6": {
+    halfLen: 2.66,
+    halfWidth: 0.97,
+    wheelBase: 3.3,
+    wheelRadius: 0.41,
+    wheelWidth: 0.28,
+    clearance: 0.24,
+    hoodX: 1.24,
+    windshieldTopX: 0.54,
+    roofEndX: -0.78,
+    tailX: -2.54,
+    beltY: 1.12,
+    roofY: 1.78,
+    noseY: 0.88,
+    caliperHex: 0x0066cc,
+  },
+  "lv-trail-x7": {
+    halfLen: 2.4,
+    halfWidth: 0.96,
+    wheelBase: 2.9,
+    wheelRadius: 0.42,
+    wheelWidth: 0.29,
+    clearance: 0.26,
+    hoodX: 1.06,
+    windshieldTopX: 0.48,
+    roofEndX: -1.78,
+    tailX: -2.28,
+    beltY: 1.1,
+    roofY: 1.82,
+    noseY: 0.86,
+    caliperHex: 0xdc2626,
   },
 };
 
@@ -805,7 +915,7 @@ export function Vehicle3DCanvas({
     renderer.domElement.addEventListener("webglcontextlost", handleContextLost);
 
     setWebglReady(true);
-    const glbConfig = GLB_MODEL_CONFIG[slug] ?? GLB_MODEL_CONFIG["lv-5-suv"];
+    const glbConfig = getLocal3DModelConfig(slug) ?? GLB_MODEL_CONFIG["lv-5-suv"];
     const stageScale = scaleForLength(glbConfig.targetLength);
     const fallbackRadius = glbConfig.targetLength / 2;
     setModelLoading(true);
@@ -2058,13 +2168,13 @@ export function Vehicle3DCanvas({
         rt.modelSize,
         rt.modelFitRadius,
         0,
-        GLB_MODEL_CONFIG[slug]?.useParametric ? 1.19 : 1.12,
+        getLocal3DModelConfig(slug)?.useParametric ? 1.19 : 1.12,
       );
       rt.fitDistance = distance;
     }
     if (!distance) return;
     const boundingRadius =
-      rt.modelRadius ?? rt.modelFitRadius ?? (GLB_MODEL_CONFIG[slug]?.targetLength ?? 4.5) / 2;
+      rt.modelRadius ?? rt.modelFitRadius ?? (getLocal3DModelConfig(slug)?.targetLength ?? 4.5) / 2;
     applyOrbitConstraintsForPreset(rt.controls, p, distance, boundingRadius);
     rt.targetCamPos = positionForPreset(p, distance);
     rt.targetLookAt = new THREE.Vector3(...p.target);

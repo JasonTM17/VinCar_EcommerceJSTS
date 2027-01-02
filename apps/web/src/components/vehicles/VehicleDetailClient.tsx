@@ -27,7 +27,7 @@ import { formatRatingVi } from "@/components/reviews/review-utils";
 import { SaveVehicleButton } from "@/components/vehicles/SaveVehicleButton";
 import { AddToCartButton } from "@/components/customer/CartActions";
 import { swatchInk } from "@/lib/color-stage";
-import { hasGlbModel } from "@/lib/vehicle-3d";
+import { hasLocal3DModel } from "@/lib/vehicle-3d";
 import { SKETCHFAB_WARM_EVENT, getSketchfabEmbed } from "@/lib/vehicle-embeds";
 import { GROWTH_READY_EVENT, GROWTH_SESSION_EVENT, track } from "@/lib/growth-events";
 import {
@@ -353,7 +353,7 @@ export function VehicleDetailClient({ vehicle, initialReviewAggregate = null }: 
   const displayName = getDisplayVehicleName(vehicle.slug, vehicle.name);
   const heroImage = detailHeroImage(vehicle);
   const sketchfabEmbed = getSketchfabEmbed(vehicle.slug);
-  const hasInteractiveModel = hasGlbModel(vehicle.slug) || sketchfabEmbed !== null;
+  const hasInteractiveModel = hasLocal3DModel(vehicle.slug) || sketchfabEmbed !== null;
 
   const costPreview = useFeatureFlag("costPreview");
   const [selectedTrimId, setSelectedTrimId] = useState(vehicle.trims[0]?.id ?? "");

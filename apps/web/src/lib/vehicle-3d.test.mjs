@@ -23,11 +23,41 @@ test("hasGlbModel covers exactly the six showroom slugs", () => {
   }
 });
 
+test("hasLocal3DModel covers all twelve catalog slugs via GLB or bespoke parametric models", () => {
+  const all12 = [
+    "lv-sport-gt",
+    "lv-urban-c5",
+    "lv-mini-m4",
+    "lv-5-suv",
+    "lv-7-mpv",
+    "lv-cargo-v9",
+    "lv-7-prestige",
+    "lv-sedan-s8",
+    "lv-sedan-s3",
+    "lv-city-h3",
+    "lv-pickup-p6",
+    "lv-trail-x7",
+  ];
+  for (const slug of all12) {
+    assert.equal(mod.hasLocal3DModel(slug), true, `${slug} must have local 3D`);
+    assert.ok(mod.getLocal3DModelConfig(slug), `${slug} must resolve local 3D config`);
+    assert.match(mod.DEFAULT_PAINT[slug], /^#[0-9a-fA-F]{6}$/, `${slug} needs DEFAULT_PAINT hex`);
+  }
+  for (const slug of ["lv-nonexistent-x9", "unknown", ""]) {
+    assert.equal(mod.hasLocal3DModel(slug), false, slug);
+    assert.equal(mod.getLocal3DModelConfig(slug), null, slug);
+  }
+  for (const [slug, cfg] of Object.entries(mod.PARAMETRIC_MODEL_CONFIG)) {
+    assert.equal(cfg.useParametric, true, slug);
+    assert.equal(cfg.url, "", `${slug} must not advertise a non-existent GLB url`);
+  }
+});
+
 test("resolvePaintHex prefers the color hex, then the per-slug default, then the global fallback", () => {
   assert.equal(mod.resolvePaintHex("#123456", "lv-sport-gt"), "#123456");
   assert.equal(mod.resolvePaintHex(null, "lv-sport-gt"), mod.DEFAULT_PAINT["lv-sport-gt"]);
   assert.equal(mod.resolvePaintHex(undefined, "lv-7-mpv"), mod.DEFAULT_PAINT["lv-7-mpv"]);
-  assert.equal(mod.resolvePaintHex(null, "lv-sedan-s8"), "#B91C1C");
+  assert.equal(mod.resolvePaintHex(null, "lv-nonexistent-x9"), "#B91C1C");
 });
 
 test("paint stage never presents catalog art as the selected 3D model while loading", () => {

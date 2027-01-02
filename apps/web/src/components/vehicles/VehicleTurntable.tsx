@@ -33,7 +33,7 @@ import {
 } from "@/lib/car-assets";
 import { ColorStage } from "@/components/vehicles/ColorStage";
 import { detailTurntableMode } from "@/lib/storefront-ui";
-import { hasGlbModel, preferredCameraPreset, supportsInteriorPeek } from "@/lib/vehicle-3d";
+import { hasLocal3DModel, preferredCameraPreset, supportsInteriorPeek } from "@/lib/vehicle-3d";
 import { getSketchfabEmbed } from "@/lib/vehicle-embeds";
 import { CAMERA_PRESETS, type CameraPresetId } from "./camera-presets";
 import { SketchfabEmbed } from "./SketchfabEmbed";
@@ -114,7 +114,7 @@ export function VehicleTurntable({
   const photoSrc = posterImage?.trim() || getCarImage(slug);
   const sketchfabEmbed = getSketchfabEmbed(slug);
   const usesSketchfab = sketchfabEmbed !== null;
-  const modelAvailable = hasGlbModel(slug) || usesSketchfab;
+  const modelAvailable = hasLocal3DModel(slug) || usesSketchfab;
 
   const [viewMode, setViewMode] = useState<ViewMode>(
     usesSketchfab
@@ -159,7 +159,7 @@ export function VehicleTurntable({
   const interiorReturnPresetRef = useRef<CameraPresetId | null>(null);
 
   const showSketchfab = viewMode === "3d" && usesSketchfab && engine === "sketchfab";
-  const showLocal3D = viewMode === "3d" && hasGlbModel(slug) && (!usesSketchfab || engine === "local");
+  const showLocal3D = viewMode === "3d" && hasLocal3DModel(slug) && (!usesSketchfab || engine === "local");
   const showLocal3DRef = useRef(showLocal3D);
   showLocal3DRef.current = showLocal3D;
   const interiorAvailable = supportsInteriorPeek(slug) && !shellFallback && !showSketchfab;
@@ -397,7 +397,7 @@ export function VehicleTurntable({
             <span>Mô hình 3D</span>
           </button>
           ) : null}
-          {usesSketchfab && hasGlbModel(slug) ? (
+          {usesSketchfab && hasLocal3DModel(slug) ? (
             <button
               type="button"
               aria-pressed={showLocal3D}

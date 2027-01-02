@@ -136,6 +136,61 @@ export const GLB_MODEL_CONFIG: Record<string, GlbModelConfig> = {
   },
 };
 
+const PARAMETRIC_SHARED_MATCHERS = {
+  bodyMatMatchers: [/^bodypaint/i],
+  glassMatMatchers: [/^WindowsGlass/i, /^IntWindows/i],
+  headLightMatchers: [/headlight/i],
+  tailLightMatchers: [/brakelight/i, /taillight/i],
+  supportsInteriorPeek: false,
+};
+
+// Parametric Three.js vehicles for the six catalog models without a local GLB
+// binary so all 12/12 vehicles offer instant 360° live color customization.
+export const PARAMETRIC_MODEL_CONFIG: Record<string, GlbModelConfig> = {
+  "lv-7-prestige": {
+    url: "",
+    targetLength: 5.08,
+    rotationY: Math.PI / 2,
+    useParametric: true,
+    ...PARAMETRIC_SHARED_MATCHERS,
+  },
+  "lv-sedan-s8": {
+    url: "",
+    targetLength: 4.75,
+    rotationY: Math.PI / 2,
+    useParametric: true,
+    ...PARAMETRIC_SHARED_MATCHERS,
+  },
+  "lv-sedan-s3": {
+    url: "",
+    targetLength: 4.78,
+    rotationY: Math.PI / 2,
+    useParametric: true,
+    ...PARAMETRIC_SHARED_MATCHERS,
+  },
+  "lv-city-h3": {
+    url: "",
+    targetLength: 3.68,
+    rotationY: Math.PI / 2,
+    useParametric: true,
+    ...PARAMETRIC_SHARED_MATCHERS,
+  },
+  "lv-pickup-p6": {
+    url: "",
+    targetLength: 5.35,
+    rotationY: Math.PI / 2,
+    useParametric: true,
+    ...PARAMETRIC_SHARED_MATCHERS,
+  },
+  "lv-trail-x7": {
+    url: "",
+    targetLength: 4.82,
+    rotationY: Math.PI / 2,
+    useParametric: true,
+    ...PARAMETRIC_SHARED_MATCHERS,
+  },
+};
+
 // Fallback paint when no color is selected yet (pre-hydration or a slug
 // outside the catalog). Mirrors the editorial poster tones, and pages always
 // initialize the first trim color anyway, so these rarely fire.
@@ -146,6 +201,12 @@ export const DEFAULT_PAINT: Record<string, string> = {
   "lv-5-suv": "#1E3A5F",
   "lv-7-mpv": "#3E5560",
   "lv-cargo-v9": "#64686B",
+  "lv-7-prestige": "#1D3557",
+  "lv-sedan-s8": "#F8FAFC",
+  "lv-sedan-s3": "#111827",
+  "lv-city-h3": "#EAB308",
+  "lv-pickup-p6": "#6B7280",
+  "lv-trail-x7": "#3A543E",
 };
 
 // Per-slug opening camera preset for the 3D stage/turntable; slugs without
@@ -158,8 +219,16 @@ export function hasGlbModel(slug: string): boolean {
   return Object.prototype.hasOwnProperty.call(GLB_MODEL_CONFIG, slug);
 }
 
+export function getLocal3DModelConfig(slug: string): GlbModelConfig | null {
+  return GLB_MODEL_CONFIG[slug] ?? PARAMETRIC_MODEL_CONFIG[slug] ?? null;
+}
+
+export function hasLocal3DModel(slug: string): boolean {
+  return hasGlbModel(slug) || Object.prototype.hasOwnProperty.call(PARAMETRIC_MODEL_CONFIG, slug);
+}
+
 export function supportsInteriorPeek(slug: string): boolean {
-  return GLB_MODEL_CONFIG[slug]?.supportsInteriorPeek === true;
+  return getLocal3DModelConfig(slug)?.supportsInteriorPeek === true;
 }
 
 export function preferredCameraPreset(slug: string): CameraPresetId {
