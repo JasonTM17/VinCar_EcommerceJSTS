@@ -45,6 +45,14 @@ export const COLOR_IMAGE_OVERRIDES: Readonly<Record<string, Readonly<Record<stri
     'Xám Công nghiệp': '/assets/cars/color-illustrations/lv-cargo-v9-industrial-gray.webp',
     'Trắng Tiêu chuẩn': '/assets/cars/catalog-32/lv-cargo-v9-white.webp',
   },
+  'lv-sedan-s8': {
+    'Trắng Brahminy': '/assets/cars/color-illustrations/lv-sedan-s8-white.webp',
+    'Đen Jet Black': '/assets/cars/color-illustrations/lv-sedan-s8-black.webp',
+    'Bạc Desat Silver': '/assets/cars/color-illustrations/lv-sedan-s8-silver.webp',
+    'Đỏ Crimson Red': '/assets/cars/color-illustrations/lv-sedan-s8-red.webp',
+    'Xám Neptune Grey': '/assets/cars/color-illustrations/lv-sedan-s8-neptune-grey.webp',
+    'Xanh Lạc Việt Blue': '/assets/cars/color-illustrations/lv-sedan-s8-blue.webp',
+  },
 };
 
 export function colorImageOverride(slug: string, colorName: string): string | undefined {

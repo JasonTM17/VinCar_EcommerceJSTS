@@ -373,8 +373,12 @@ export function VehicleTurntable({
       className={`overflow-hidden rounded-2xl border border-[#C9C5BD]/20 bg-[#111113] text-[#F5F3EE] shadow-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-[#C9C5BD] focus-visible:ring-inset ${className}`}
     >
       {/* Top Mode Selector Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#C9C5BD]/15 bg-[#0E0E10] px-4 py-2.5">
-        <div className="inline-flex flex-wrap rounded-full bg-white/5 p-0.5 border border-[#C9C5BD]/15">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#C9C5BD]/15 bg-[#0E0E10] px-3 py-2.5 sm:px-4">
+        <div
+          className="inline-flex max-w-full flex-nowrap items-center gap-0.5 overflow-x-auto whitespace-nowrap rounded-full border border-[#C9C5BD]/15 bg-white/5 p-0.5 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden"
+          role="group"
+          aria-label="Chế độ xem xe"
+        >
           {modelAvailable ? (
           <button
             type="button"
@@ -383,7 +387,7 @@ export function VehicleTurntable({
               if (usesSketchfab) setEngine("sketchfab");
               setViewMode("3d");
             }}
-            className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-semibold transition cursor-pointer ${
+            className={`inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold transition cursor-pointer sm:min-h-8 sm:px-3 ${
               viewMode === "3d" && (!usesSketchfab || engine === "sketchfab")
                 ? "bg-[#C9C5BD] text-[#0B0B0C]"
                 : "text-[#C9C5BD] hover:text-white"
@@ -401,7 +405,7 @@ export function VehicleTurntable({
                 setEngine("local");
                 setViewMode("3d");
               }}
-              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-semibold transition cursor-pointer ${
+              className={`inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold transition cursor-pointer sm:min-h-8 sm:px-3 ${
                 showLocal3D
                   ? "bg-[#C9C5BD] text-[#0B0B0C]"
                   : "text-[#C9C5BD] hover:text-white"
@@ -419,7 +423,7 @@ export function VehicleTurntable({
               setZoom(1);
               setPan({ x: 0, y: 0 });
             }}
-            className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-semibold transition cursor-pointer ${
+            className={`inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold transition cursor-pointer sm:min-h-8 sm:px-3 ${
               viewMode === "color"
                 ? "bg-[#C9C5BD] text-[#0B0B0C]"
                 : "text-[#C9C5BD] hover:text-white"
@@ -436,7 +440,7 @@ export function VehicleTurntable({
                 setZoom(1);
                 setPan({ x: 0, y: 0 });
               }}
-              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-semibold transition cursor-pointer ${
+              className={`inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold transition cursor-pointer sm:min-h-8 sm:px-3 ${
                 viewMode === "real"
                   ? "bg-[#C9C5BD] text-[#0B0B0C]"
                   : "text-[#C9C5BD] hover:text-white"
@@ -454,7 +458,7 @@ export function VehicleTurntable({
               setZoom(1);
               setPan({ x: 0, y: 0 });
             }}
-            className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-semibold transition cursor-pointer ${
+            className={`inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold transition cursor-pointer sm:min-h-8 sm:px-3 ${
               viewMode === "studio"
                 ? "bg-[#C9C5BD] text-[#0B0B0C]"
                 : "text-[#C9C5BD] hover:text-white"

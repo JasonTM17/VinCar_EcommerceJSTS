@@ -317,6 +317,7 @@ test("homepage showcase uses distinct color-forward defaults and interactive loc
     ["lv-sedan-s3", ["Đen Obsidian", "Ngọc trai"]],
     ["lv-city-h3", ["Vàng Năng Động", "Xanh Cobalt Thành Thị", "Trắng Ngọc Sứ"]],
     ["lv-pickup-p6", ["Xám Titanium Matte", "Bạc Alpine Satin", "Đen Stealth Graphite"]],
+    ["lv-sedan-s8", ["Trắng Brahminy", "Đen Jet Black", "Bạc Desat Silver", "Đỏ Crimson Red", "Xám Neptune Grey", "Xanh Lạc Việt Blue"]],
   ];
   for (const [slug, names] of seededChecks) {
     const resolved = names.map((name) => getShowcaseColorImage(slug, { name, imageUrl: null }));

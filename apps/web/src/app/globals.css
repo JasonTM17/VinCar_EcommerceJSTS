@@ -43,6 +43,17 @@ body {
   html:has([data-mobile-sticky-cta]) {
     scroll-padding-bottom: calc(6.5rem + env(safe-area-inset-bottom));
   }
+
+  /* Center the floating chat FAB inside the reserved sticky-bar corner and
+     give the stacked Zalo FAB clean breathing room above the sticky bar. */
+  body:has([data-mobile-sticky-cta]) button[aria-label="Mở tư vấn xe"],
+  body:has([data-mobile-sticky-cta]) button[aria-label="Đóng tư vấn xe"] {
+    bottom: calc(0.875rem + env(safe-area-inset-bottom));
+  }
+
+  body:has([data-mobile-sticky-cta]) a[aria-label="Chat với tư vấn viên qua Zalo"] {
+    bottom: calc(5.75rem + env(safe-area-inset-bottom));
+  }
 }
 
 .font-display,

@@ -107,6 +107,14 @@ const SHOWCASE_COLOR_RULES: Readonly<Record<string, ReadonlyArray<ColorRule>>> =
     { pattern: /trang|white/, imageUrl: `${CATALOG}/lv-cargo-v9-white.webp` },
   ],
   "lv-trail-x7": [{ pattern: /trang|white|olive/, imageUrl: `${COVERS}/cover-trail-x7-1920w.webp` }],
+  "lv-sedan-s8": [
+    { pattern: /\btrang\b|brahminy|\bwhite\b/, imageUrl: `${COLOR_ILLUSTRATIONS}/lv-sedan-s8-white.webp` },
+    { pattern: /\bden\b|jet black|\bblack\b/, imageUrl: `${COLOR_ILLUSTRATIONS}/lv-sedan-s8-black.webp` },
+    { pattern: /\bbac\b|desat|\bsilver\b/, imageUrl: `${COLOR_ILLUSTRATIONS}/lv-sedan-s8-silver.webp` },
+    { pattern: /\bdo\b|crimson|\bred\b/, imageUrl: `${COLOR_ILLUSTRATIONS}/lv-sedan-s8-red.webp` },
+    { pattern: /\bxam\b|neptune|\bgrey\b|\bgray\b/, imageUrl: `${COLOR_ILLUSTRATIONS}/lv-sedan-s8-neptune-grey.webp` },
+    { pattern: /\bxanh\b|\bblue\b|lac viet/, imageUrl: `${COLOR_ILLUSTRATIONS}/lv-sedan-s8-blue.webp` },
+  ],
 };
 
 export function getShowcaseCardImage(slug: string): string | null {

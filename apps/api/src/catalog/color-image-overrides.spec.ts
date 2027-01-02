@@ -21,8 +21,8 @@ describe('per-color catalog imagery overrides', () => {
     }
   });
 
-  it('gives every showroom model unique existing local files per color', () => {
-    for (const slug of ['lv-mini-m4', 'lv-urban-c5', 'lv-5-suv', 'lv-sport-gt', 'lv-7-mpv', 'lv-cargo-v9']) {
+  it('gives every overridden catalog model unique existing local files per color', () => {
+    for (const slug of ['lv-mini-m4', 'lv-urban-c5', 'lv-5-suv', 'lv-sport-gt', 'lv-7-mpv', 'lv-cargo-v9', 'lv-sedan-s8']) {
       const colors = COLOR_IMAGE_OVERRIDES[slug];
       expect(colors).toBeDefined();
       const urls = Object.values(colors);
