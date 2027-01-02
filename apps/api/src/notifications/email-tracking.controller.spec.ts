@@ -134,9 +134,26 @@ describe('EmailTrackingController', () => {
     expect(postRes.body).toBe(JSON.stringify({ ok: true }));
     expect(userUpdateMany).toHaveBeenCalledTimes(1);
 
-    const badGet = fakeRes();
-    await controller.unsubscribePage('bad-token', badGet);
-    expect(badGet.statusCode).toBe(400);
+    const originalWebOrigin = process.env.WEB_ORIGIN;
+    try {
+      delete process.env.WEB_ORIGIN;
+      const badGet = fakeRes();
+      await controller.unsubscribePage('bad-token', badGet);
+      expect(badGet.statusCode).toBe(400);
+      expect(String(badGet.body)).toContain('https://lacviet-ev.vercel.app/unsubscribe');
+
+      process.env.WEB_ORIGIN = 'https://showroom.example.vn, https://second.example.vn';
+      const customGet = fakeRes();
+      await controller.unsubscribePage(token, customGet);
+      expect(String(customGet.body)).toContain('href="https://showroom.example.vn"');
+      expect(String(customGet.body)).not.toContain('lacviet-ev.vercel.app');
+      const customBad = fakeRes();
+      await controller.unsubscribePage('bad-token', customBad);
+      expect(String(customBad.body)).toContain('href="https://showroom.example.vn/unsubscribe"');
+    } finally {
+      if (originalWebOrigin === undefined) delete process.env.WEB_ORIGIN;
+      else process.env.WEB_ORIGIN = originalWebOrigin;
+    }
     const badPost = fakeRes();
     await controller.unsubscribeOneClick('bad-token', badPost);
     expect(badPost.statusCode).toBe(400);

@@ -45,18 +45,38 @@ function isAllowedRedirect(url: string): boolean {
   }
 }
 
+/** First configured storefront origin (WEB_ORIGIN) or the documented production default. */
+function storefrontOrigin(): string {
+  for (const raw of (process.env.WEB_ORIGIN ?? '').split(',')) {
+    const trimmed = raw.trim();
+    if (!trimmed) continue;
+    try {
+      return new URL(trimmed).origin;
+    } catch {
+      // Ignore malformed entries and fall through to the next/default origin.
+    }
+  }
+  return DEFAULT_STOREFRONT_ORIGINS[0];
+}
+
 // The API CSP (default-src 'self') blocks inline styles, so these plain
 // server-rendered pages intentionally carry no style attributes or scripts.
-const UNSUBSCRIBED_HTML = `<!doctype html>
+function unsubscribedHtml(): string {
+  const origin = storefrontOrigin();
+  return `<!doctype html>
 <html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Đã hủy nhận email khuyến mãi</title></head>
 <body>
 <main>
 <h1>Đã hủy nhận email khuyến mãi</h1>
 <p>Bạn sẽ không còn nhận email ưu đãi, khuyến mãi dịp đặc biệt từ Lạc Việt EV. Email giao dịch về đơn hàng và lịch hẹn vẫn được gửi.</p>
-<p><a href="https://lacviet-ev.vercel.app">Về trang chủ Lạc Việt EV</a></p>
+<p><a href="${origin}">Về trang chủ Lạc Việt EV</a></p>
 </main></body></html>`;
+}
 
-const INVALID_HTML = `<!doctype html><html lang="vi"><head><meta charset="utf-8"><title>Liên kết không hợp lệ</title></head><body><h1>Liên kết hủy nhận không hợp lệ hoặc đã hết hiệu lực</h1><p>Vui lòng mở <a href="https://lacviet-ev.vercel.app/unsubscribe">trang hủy nhận bản tin</a> để thao tác lại.</p></body></html>`;
+function invalidHtml(): string {
+  const origin = storefrontOrigin();
+  return `<!doctype html><html lang="vi"><head><meta charset="utf-8"><title>Liên kết không hợp lệ</title></head><body><h1>Liên kết hủy nhận không hợp lệ hoặc đã hết hiệu lực</h1><p>Vui lòng mở <a href="${origin}/unsubscribe">trang hủy nhận bản tin</a> để thao tác lại.</p></body></html>`;
+}
 
 /**
  * Public first-party email endpoints: open pixel, click redirect and signed
@@ -113,12 +133,12 @@ export class EmailTrackingController {
     const secret = trackingSecret();
     const verified = secret ? verifyUnsubscribeToken(token, secret) : null;
     if (!verified) {
-      res.status(400).type('text/html; charset=utf-8').send(INVALID_HTML);
+      res.status(400).type('text/html; charset=utf-8').send(invalidHtml());
       return;
     }
     await this.applyUnsubscribe(verified.userId);
     res.setHeader('Cache-Control', 'no-store, max-age=0');
-    res.status(200).type('text/html; charset=utf-8').send(UNSUBSCRIBED_HTML);
+    res.status(200).type('text/html; charset=utf-8').send(unsubscribedHtml());
   }
 
   @Post('unsubscribe/:token')
