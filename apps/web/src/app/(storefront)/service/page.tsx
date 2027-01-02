@@ -157,7 +157,12 @@ export default function ServiceBooking({
     try {
       const token = localStorage.getItem(STORAGE_KEYS.token);
       if (!token) {
-        router.push("/login?next=/service");
+        // Preserve the preselected model/dealer so login returns to the same form.
+        const params = new URLSearchParams();
+        if (modelSlug) params.set("model", modelSlug);
+        if (dealerId) params.set("dealerId", dealerId);
+        const query = params.toString();
+        router.push("/login?next=" + encodeURIComponent("/service" + (query ? "?" + query : "")));
         return;
       }
 

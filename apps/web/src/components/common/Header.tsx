@@ -48,7 +48,56 @@ export function Header() {
   const { overlay, openMenu, toggleNarrow, openTool, dismiss } = useStorefront();
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
+  const menuToggleRef = useRef<HTMLButtonElement>(null);
+  const mobileNavRef = useRef<HTMLElement>(null);
+  const narrowWasOpenRef = useRef(false);
   const pathname = usePathname();
+
+  // Mobile menu behaves like a dialog while body scroll is locked: focus moves
+  // to its first control, stays inside on Tab, and returns to the toggle on
+  // Escape/close so keyboard users are never dropped onto <body>.
+  useEffect(() => {
+    if (!overlay.narrowOpen) {
+      if (narrowWasOpenRef.current) {
+        narrowWasOpenRef.current = false;
+        menuToggleRef.current?.focus();
+      }
+      return;
+    }
+    narrowWasOpenRef.current = true;
+    const nav = mobileNavRef.current;
+    const focusables = () =>
+      Array.from(nav?.querySelectorAll<HTMLElement>('a[href], button:not([disabled])') ?? []);
+    const frame = window.requestAnimationFrame(() => focusables()[0]?.focus());
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        dismiss();
+        return;
+      }
+      if (event.key !== "Tab") return;
+      const items = focusables();
+      if (items.length === 0) return;
+      const first = items[0];
+      const last = items[items.length - 1];
+      const active = document.activeElement;
+      if (event.shiftKey) {
+        if (active === first || !nav?.contains(active)) {
+          event.preventDefault();
+          last.focus();
+        }
+      } else if (active === last || !nav?.contains(active)) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+    document.addEventListener("keydown", onKeyDown, true);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      document.removeEventListener("keydown", onKeyDown, true);
+    };
+  }, [overlay.narrowOpen, dismiss]);
 
   useEffect(() => {
     const onPointerDown = (event: MouseEvent) => {
@@ -70,7 +119,7 @@ export function Header() {
   return (
     <header className="sticky top-0 z-50 border-b border-slate-200 bg-white/95 text-slate-800 backdrop-blur-xl">
       <div className="mx-auto flex h-14 max-w-[1440px] items-center gap-1 px-3 min-[360px]:gap-2 sm:gap-3 sm:px-4 lg:px-10">
-        <Link href="/" className="flex shrink-0 items-center gap-2" aria-label="Lạc Việt EV">
+        <Link href="/" className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-2" aria-label="Lạc Việt EV">
           <img src={BRAND_MARK_IMAGE} alt="" width={32} height={32} loading="eager" fetchPriority="high" decoding="async" className="h-8 w-8 rounded-full object-cover" />
           <span className="hidden text-sm font-bold tracking-[0.16em] min-[480px]:inline">LẠC VIỆT</span>
         </Link>
@@ -81,7 +130,7 @@ export function Header() {
               <button
                 key={tool.id}
                 type="button"
-                onClick={() => openTool(tool.id, tool.id === "tech-detail" ? { techId: TECHNOLOGIES[0].id } : undefined)}
+                onClick={() => openTool(tool.id)}
                 className={`inline-flex min-h-11 items-center gap-1.5 rounded-full px-3 text-xs font-medium transition-colors hover:bg-slate-100 ${muted}`}
               >
                 {Icon ? <Icon className="h-3.5 w-3.5" aria-hidden="true" /> : null}
@@ -159,7 +208,15 @@ export function Header() {
             <span className="hidden sm:inline">Đăng nhập</span>
           </Link>
         )}
-        <button type="button" className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-1 min-h-11 min-w-11 text-xs font-semibold lg:hidden ${muted}`} aria-expanded={overlay.narrowOpen} aria-label="Mở menu" onClick={toggleNarrow}>
+        <button
+          ref={menuToggleRef}
+          type="button"
+          className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-1 min-h-11 min-w-11 text-xs font-semibold lg:hidden ${muted}`}
+          aria-expanded={overlay.narrowOpen}
+          aria-controls="mobile-nav"
+          aria-label={overlay.narrowOpen ? "Đóng menu" : "Mở menu"}
+          onClick={toggleNarrow}
+        >
           {overlay.narrowOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
           <span className="hidden sm:inline">Menu</span>
         </button>
@@ -183,7 +240,7 @@ export function Header() {
                 type="button"
                 aria-expanded={overlay.menuId === item.id}
                 aria-haspopup="true"
-                aria-controls="mega-panel"
+                aria-controls={overlay.menuId === item.id ? "mega-panel" : undefined}
                 onClick={() => openMenu(item.id)}
                 className={`border-b-2 py-3 text-sm font-semibold transition-colors ${overlay.menuId === item.id ? "border-[#0066CC] text-slate-950" : "border-transparent text-slate-600 hover:text-slate-950"}`}
               >
@@ -194,8 +251,13 @@ export function Header() {
         </nav>
       </div>
 
-      {overlay.narrowOpen && (
-        <nav aria-label="Menu di động" className="max-h-[calc(100dvh-3.5rem)] overflow-y-auto border-t border-slate-200 bg-white px-4 py-3 lg:hidden">
+      {overlay.narrowOpen && !overlay.menuId && (
+        <nav
+          ref={mobileNavRef}
+          id="mobile-nav"
+          aria-label="Menu di động"
+          className="max-h-[calc(100dvh-3.5rem)] overflow-y-auto border-t border-slate-200 bg-white px-4 py-3 lg:hidden"
+        >
           <div className="flex items-center justify-between">
             <p className="text-xs font-semibold uppercase tracking-wide text-slate-700">Mục lục</p>
             <button type="button" aria-label="Đóng" onClick={dismiss} className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-full p-2 text-slate-600">
@@ -209,12 +271,20 @@ export function Header() {
                   key={item.id}
                   href="/"
                   onClick={dismiss}
+                  aria-current={pathname === "/" ? "page" : undefined}
                   className="min-h-11 py-2.5 text-left text-sm font-medium text-slate-800"
                 >
                   {item.label}
                 </Link>
               ) : (
-                <button key={item.id} type="button" onClick={() => openMenu(item.id)} className="min-h-11 py-2.5 text-left text-sm font-medium text-slate-800">
+                <button
+                  key={item.id}
+                  type="button"
+                  aria-expanded={overlay.menuId === item.id}
+                  aria-controls={overlay.menuId === item.id ? "mega-panel" : undefined}
+                  onClick={() => openMenu(item.id)}
+                  className="min-h-11 py-2.5 text-left text-sm font-medium text-slate-800"
+                >
                   {item.label}
                 </button>
               ),
@@ -253,7 +323,7 @@ function MegaPanel({
   openTool: (id: (typeof HEADER_TOOLS)[number]["id"], patch?: { modelSlug?: string; techId?: string; costTab?: "finance" }) => void;
 }) {
   return (
-    <div id="mega-panel" role="region" aria-label={NAV_DESTINATIONS.find((item) => item.id === menuId)?.label} className="border-t border-slate-200 bg-white text-slate-900 shadow-2xl">
+    <div id="mega-panel" role="region" aria-label={NAV_DESTINATIONS.find((item) => item.id === menuId)?.label} className="max-h-[calc(100dvh-3.5rem)] overflow-y-auto border-t border-slate-200 bg-white text-slate-900 shadow-2xl">
       <div className="mx-auto max-w-[1440px] px-4 py-6 lg:px-10">
         <div className="mb-4 flex items-center justify-between">
           <h2 className="font-display text-xl">{NAV_DESTINATIONS.find((item) => item.id === menuId)?.label}</h2>

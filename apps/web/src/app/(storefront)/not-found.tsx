@@ -18,19 +18,19 @@ export default function StorefrontNotFound() {
         <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
           <Link
             href="/"
-            className="inline-block rounded-full bg-slate-950 hover:bg-[#0066CC] text-white text-xs font-semibold px-6 py-3 transition"
+            className="inline-flex min-h-11 items-center justify-center rounded-full bg-slate-950 hover:bg-[#0066CC] text-white text-xs font-semibold px-6 py-3 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-2"
           >
             Về trang chủ
           </Link>
           <Link
             href="/vehicles"
-            className="inline-block rounded-full border border-slate-300 hover:border-[#0066CC] hover:text-[#0066CC] text-slate-800 text-xs font-semibold px-6 py-3 transition"
+            className="inline-flex min-h-11 items-center justify-center rounded-full border border-slate-300 hover:border-[#0066CC] hover:text-[#0066CC] text-slate-800 text-xs font-semibold px-6 py-3 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-2"
           >
             Xem danh sách xe
           </Link>
           <Link
             href="/test-drive"
-            className="inline-block rounded-full border border-slate-300 hover:border-[#0066CC] hover:text-[#0066CC] text-slate-800 text-xs font-semibold px-6 py-3 transition"
+            className="inline-flex min-h-11 items-center justify-center rounded-full border border-slate-300 hover:border-[#0066CC] hover:text-[#0066CC] text-slate-800 text-xs font-semibold px-6 py-3 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-2"
           >
             Đăng ký lái thử
           </Link>

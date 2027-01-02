@@ -8,13 +8,19 @@ import { apiFetch, ApiError } from "@/lib/api";
 import { apiErrorMessageVi } from "@/lib/api-error-vi";
 import { STORAGE_KEYS } from "@/lib/storage-keys";
 import { sellerToken } from "@/app/seller/_shared";
+import { useAuth } from "@/hooks/useAuth";
 
-type GuardStatus = "checking" | "anonymous" | "forbidden" | "error" | "allowed";
+type GuardStatus = "checking" | "anonymous" | "unauthorized" | "forbidden" | "error" | "allowed";
 
 export function SellerGuard({ children }: { children: ReactNode }) {
   const pathname = usePathname();
+  const { logout } = useAuth();
   const [status, setStatus] = useState<GuardStatus>("checking");
   const [probeError, setProbeError] = useState("");
+  const guardNext = useCallback(
+    () => `${pathname || "/seller"}${typeof window !== "undefined" ? window.location.search : ""}`,
+    [pathname],
+  );
 
   const verify = useCallback(async () => {
     const token = sellerToken();
@@ -56,14 +62,21 @@ export function SellerGuard({ children }: { children: ReactNode }) {
       }
       setStatus("allowed");
     } catch (err: unknown) {
-      if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
+      if (err instanceof ApiError && err.status === 401) {
+        // Expired/revoked session: clear the dead token instead of labelling
+        // it a role-permission problem and leaving the header signed in.
+        logout();
+        setStatus("unauthorized");
+        return;
+      }
+      if (err instanceof ApiError && err.status === 403) {
         setStatus("forbidden");
         return;
       }
       setProbeError(apiErrorMessageVi(err));
       setStatus("error");
     }
-  }, []);
+  }, [logout]);
 
   useEffect(() => {
     void verify();
@@ -90,11 +103,32 @@ export function SellerGuard({ children }: { children: ReactNode }) {
         <Typography.Text type="secondary">
           Vui lòng đăng nhập để tiếp tục vào cổng người bán.
         </Typography.Text>
-        <div className="mt-6">
-          <Button type="primary" href={`/login?next=${encodeURIComponent(pathname || "/seller")}`}>
+        <Space className="mt-6" size={12}>
+          <Button href="/">Về cửa hàng</Button>
+          <Button type="primary" href={`/login?next=${encodeURIComponent(guardNext())}`}>
             Đăng nhập
           </Button>
-        </div>
+        </Space>
+      </Card>
+    );
+  }
+
+  if (status === "unauthorized") {
+    return (
+      <Card className="mx-auto max-w-md text-center" styles={{ body: { padding: 32 } }}>
+        <LockOutlined style={{ fontSize: 40, color: "#94a3b8" }} aria-hidden="true" />
+        <Typography.Title level={2} style={{ marginTop: 16, marginBottom: 4 }}>
+          Phiên đăng nhập đã hết hạn
+        </Typography.Title>
+        <Typography.Text type="secondary">
+          Vui lòng đăng nhập lại để tiếp tục vào cổng người bán.
+        </Typography.Text>
+        <Space className="mt-6" size={12}>
+          <Button href="/">Về cửa hàng</Button>
+          <Button type="primary" href={`/login?next=${encodeURIComponent(guardNext())}`}>
+            Đăng nhập lại
+          </Button>
+        </Space>
       </Card>
     );
   }
@@ -111,7 +145,7 @@ export function SellerGuard({ children }: { children: ReactNode }) {
         </Typography.Text>
         <Space className="mt-6" size={12}>
           <Button href="/">Về cửa hàng</Button>
-          <Button type="primary" href={`/login?next=${encodeURIComponent(pathname || "/seller")}`}>
+          <Button type="primary" href={`/login?next=${encodeURIComponent(guardNext())}`}>
             Đổi tài khoản
           </Button>
         </Space>
@@ -138,9 +172,10 @@ export function SellerGuard({ children }: { children: ReactNode }) {
           <Button type="primary" onClick={() => void verify()}>
             Thử lại
           </Button>
-          <Button href={`/login?next=${encodeURIComponent(pathname || "/seller")}`}>
+          <Button href={`/login?next=${encodeURIComponent(guardNext())}`}>
             Đăng nhập lại
           </Button>
+          <Button href="/">Về cửa hàng</Button>
         </Space>
       </Card>
     );

@@ -5,7 +5,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { Alert, Avatar, Button, ConfigProvider, Layout, Menu, Select, Space, Tag, theme, Typography } from "antd";
 import type { MenuProps } from "antd";
-import { DashboardOutlined, LogoutOutlined, ShopOutlined } from "@ant-design/icons";
+import { DashboardOutlined, HomeOutlined, LogoutOutlined, ShopOutlined } from "@ant-design/icons";
 import { apiFetch } from "@/lib/api";
 import { apiErrorMessageVi } from "@/lib/api-error-vi";
 import { STORAGE_KEYS } from "@/lib/storage-keys";
@@ -427,15 +427,17 @@ export function statusTag(status: string) {
 /* Seller header (antd Layout) with active-route highlighting          */
 /* ------------------------------------------------------------------ */
 
+// Plain labels: rc-menu renders role=menuitem, so embedding <Link> would nest
+// an anchor inside the menuitem (two tab stops) and duplicate announcements.
 const SELLER_MENU_ITEMS: MenuProps["items"] = [
-  { key: "/seller", label: <Link href="/seller">Tổng quan</Link> },
-  { key: "/seller/orders", label: <Link href="/seller/orders">Đơn hàng</Link> },
-  { key: "/seller/service", label: <Link href="/seller/service">Bảo dưỡng</Link> },
-  { key: "/seller/trade-in", label: <Link href="/seller/trade-in">Thu cũ đổi mới</Link> },
-  { key: "/seller/stats", label: <Link href="/seller/stats">Hiệu suất</Link> },
-  { key: "/seller/inventory", label: <Link href="/seller/inventory">Tồn kho</Link> },
-  { key: "/seller/payouts", label: <Link href="/seller/payouts">Thanh toán</Link> },
-  { key: "/", label: <Link href="/">Về cửa hàng</Link> },
+  { key: "/seller", label: "Tổng quan" },
+  { key: "/seller/orders", label: "Đơn hàng" },
+  { key: "/seller/service", label: "Bảo dưỡng" },
+  { key: "/seller/trade-in", label: "Thu cũ đổi mới" },
+  { key: "/seller/stats", label: "Hiệu suất" },
+  { key: "/seller/inventory", label: "Tồn kho" },
+  { key: "/seller/payouts", label: "Thanh toán" },
+  { key: "/", label: "Về cửa hàng" },
 ];
 
 /**
@@ -481,7 +483,7 @@ export function SellerHeader() {
   const menuItems: MenuProps["items"] = [
     ...SELLER_MENU_ITEMS!,
     ...(canViewAdmin
-      ? [{ key: "/admin", icon: <DashboardOutlined />, label: <Link href="/admin">Bảng Quản trị</Link> }]
+      ? [{ key: "/admin", icon: <DashboardOutlined />, label: "Bảng Quản trị" }]
       : []),
   ];
 
@@ -494,13 +496,14 @@ export function SellerHeader() {
           zIndex: 50,
           display: "flex",
           alignItems: "center",
-          gap: 16,
-          paddingInline: 24,
+          gap: 12,
+          paddingInline: "clamp(12px, 4vw, 24px)",
           color: "#F5F3EE",
         }}
       >
         <Link
           href="/seller"
+          aria-label="Cổng người bán Lạc Việt EV"
           style={{
             display: "flex",
             alignItems: "center",
@@ -511,7 +514,7 @@ export function SellerHeader() {
           }}
         >
           <ShopOutlined style={{ fontSize: 20, color: "#60A5FA" }} />
-          <span style={{ fontSize: 16, fontWeight: 800, color: "#F5F3EE" }}>
+          <span className="hidden min-[440px]:inline" style={{ fontSize: 16, fontWeight: 800, color: "#F5F3EE" }}>
             Cổng người bán
             <span className="hidden md:inline">
               {" "}
@@ -524,8 +527,19 @@ export function SellerHeader() {
           theme="dark"
           items={menuItems}
           selectedKeys={selectedKey ? [selectedKey] : []}
+          onClick={({ key }) => {
+            if (key !== pathname) router.push(key);
+          }}
           style={{ flex: 1, minWidth: 0, overflow: "hidden", background: "transparent", borderBottom: "none" }}
         />
+        <Link
+          href="/"
+          aria-label="Về cửa hàng"
+          title="Về cửa hàng"
+          className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-full text-slate-200 transition-colors hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0E0E10]"
+        >
+          <HomeOutlined style={{ fontSize: 18 }} aria-hidden />
+        </Link>
         {user ? (
           <Space size={8} align="center" style={{ flexShrink: 0 }}>
             {(user.role === "ADMIN" || user.role === "DEALER_MANAGER" || user.role === "SELLER") && (

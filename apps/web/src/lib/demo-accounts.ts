@@ -1,3 +1,5 @@
+import { isSafeInternalPath } from "./formatters.ts";
+
 /**
  * Public demo accounts shown on the login page for presentation/demo use.
  * These credentials are already documented in docs/demo-accounts.md and are
@@ -67,8 +69,5 @@ export function demoAccountsVisible(raw: string | undefined = process.env.NEXT_P
 }
 
 export function demoLoginDestination(account: DemoAccount, next: string | null | undefined): string {
-  if (typeof next === "string" && next.startsWith("/") && !next.startsWith("//") && !next.includes("\\")) {
-    return next;
-  }
-  return account.destination;
+  return isSafeInternalPath(next) ? next : account.destination;
 }

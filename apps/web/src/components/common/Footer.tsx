@@ -89,6 +89,7 @@ export function Footer() {
       <div className="border-t border-white/10 py-6 px-6 lg:px-12 max-w-[1440px] mx-auto flex flex-col sm:flex-row items-center justify-between text-xs text-slate-400 gap-4">
         <div>© 2026 LẠC VIỆT EV — Nền tảng showroom ô tô điện thuần Việt.</div>
         <div className="flex flex-wrap items-center gap-6">
+          <Link href="/" className="inline-flex min-h-11 items-center hover:text-white transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-2 focus-visible:ring-offset-slate-950">Trang chủ</Link>
           <Link href="/services" className="hover:text-white transition-colors">Chính sách hậu mãi</Link>
           <Link href="/dealers" className="hover:text-white transition-colors">Mạng lưới đại lý</Link>
           <Link href="/cms" className="hover:text-white transition-colors">Tin tức &amp; chính sách</Link>

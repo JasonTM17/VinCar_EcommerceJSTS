@@ -157,6 +157,7 @@ export default function OnRoad({
           setColorId(initColorId);
           setOptionIds([]);
           if (finalTrimId) {
+            const requestId = ++simReqRef.current;
             try {
               const sim = await apiFetch<OnRoadResult>("/on-road/simulate", {
                 method: "POST",
@@ -167,7 +168,7 @@ export default function OnRoad({
                   province: "Ho Chi Minh",
                 }),
               });
-              setResult(sim);
+              if (requestId === simReqRef.current) setResult(sim);
             } catch {
               // user can trigger manual calculation
             }
@@ -185,14 +186,22 @@ export default function OnRoad({
   const optionStep = hasColors ? 4 : 3;
   const provinceStep = 2 + (hasColors ? 1 : 0) + (hasOptions ? 1 : 0) + 1;
 
+  function cancelSimulation() {
+    // Invalidate any in-flight response so stale inputs can never overwrite
+    // the freshly cleared result.
+    simReqRef.current += 1;
+    setLoading(false);
+    setError("");
+    setResult(null);
+  }
+
   function resetBatterySelection() {
     setBatterySelection({ mode: "PURCHASE", planId: "" });
   }
 
   function handleBatterySelectionChange(selection: BatteryRentalSelection) {
     setBatterySelection(selection);
-    setResult(null);
-    setError("");
+    cancelSimulation();
   }
 
   function chooseVehicle(next: Vehicle) {
@@ -201,7 +210,7 @@ export default function OnRoad({
     setColorId(next.trims[0]?.colors[0]?.id ?? "");
     setOptionIds([]);
     resetBatterySelection();
-    setResult(null);
+    cancelSimulation();
   }
 
   function toggleOption(id: string) {
@@ -216,6 +225,7 @@ export default function OnRoad({
       }
       return [...current, id];
     });
+    cancelSimulation();
   }
 
   async function runSimulate(overrides?: { colorId?: string }) {
@@ -336,7 +346,7 @@ export default function OnRoad({
                           setColorId(t.colors[0]?.id ?? "");
                           setOptionIds([]);
                           resetBatterySelection();
-                          setResult(null);
+                          cancelSimulation();
                         }}
                         className="text-[#0066CC] focus:ring-[#0066CC] accent-[#0066CC]"
                       />
@@ -373,7 +383,14 @@ export default function OnRoad({
                       selected={colorId === c.id}
                       onSelect={() => {
                         setColorId(c.id);
-                        if (result) void runSimulate({ colorId: c.id });
+                        if (result || loading) {
+                          void runSimulate({ colorId: c.id });
+                        } else {
+                          // Cancel a silently in-flight initial simulation so it
+                          // cannot paint a result for the previous color.
+                          simReqRef.current += 1;
+                          setError("");
+                        }
                       }}
                     />
                   ))}
@@ -415,7 +432,10 @@ export default function OnRoad({
               <select
                 id="on-road-province"
                 value={province}
-                onChange={(e) => setProvince(e.target.value)}
+                onChange={(e) => {
+                  setProvince(e.target.value);
+                  cancelSimulation();
+                }}
                 className="w-full rounded-xl border border-slate-300 bg-slate-50 px-4 py-2.5 text-xs text-slate-800 font-semibold focus:border-[#0066CC] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-1"
               >
                 {(provinces.length > 0 ? provinces.map((entry) => entry.province) : ["Ho Chi Minh", "Ha Noi", "Hai Phong", "Can Tho"]).map(

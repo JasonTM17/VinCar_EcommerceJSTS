@@ -314,7 +314,9 @@ export default function TradeInPage({
 
       const token = localStorage.getItem(STORAGE_KEYS.token);
       if (!token) {
-        router.push("/login?next=/trade-in");
+        // Preserve dealer/model query params so login returns to the same request.
+        const query = typeof window !== "undefined" ? window.location.search : "";
+        router.push("/login?next=" + encodeURIComponent("/trade-in" + query));
         return;
       }
 

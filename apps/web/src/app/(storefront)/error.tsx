@@ -4,8 +4,8 @@ import { AlertTriangle, RotateCcw } from "lucide-react";
 
 // Storefront-wide React error boundary: an API hiccup or render error on a
 // force-dynamic page degrades to this branded screen with a retry, instead of
-// Next's default English error page.
-export default function StorefrontError({ reset }: { error: Error & { digest?: string }; reset: () => void }) {
+// Next's default English error page. Next 16 passes `retry` (not `reset`).
+export default function StorefrontError({ retry }: { error: Error & { digest?: string }; retry: () => void }) {
   return (
     <main className="flex-1 flex items-center justify-center px-6 py-24">
       <div className="max-w-xl text-center">
@@ -20,14 +20,22 @@ export default function StorefrontError({ reset }: { error: Error & { digest?: s
           Hệ thống đang tạm thời gián đoạn hoặc kết nối tới máy chủ chưa ổn định. Bạn thử lại
           ngay nhé — nếu lỗi vẫn tiếp diễn, hãy quay lại sau ít phút.
         </p>
-        <button
-          type="button"
-          onClick={() => reset()}
-          className="mt-8 inline-flex items-center gap-2 rounded-full bg-slate-950 hover:bg-[#0066CC] text-white text-xs font-semibold px-6 py-3 transition cursor-pointer"
-        >
-          <RotateCcw className="w-3.5 h-3.5" />
-          Thử lại
-        </button>
+        <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
+          <button
+            type="button"
+            onClick={() => retry()}
+            className="inline-flex min-h-11 items-center gap-2 rounded-full bg-slate-950 hover:bg-[#0066CC] text-white text-xs font-semibold px-6 py-3 transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-2"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+            Thử lại
+          </button>
+          <a
+            href="/"
+            className="inline-flex min-h-11 items-center gap-2 rounded-full border border-slate-300 hover:border-[#0066CC] hover:text-[#0066CC] text-slate-800 text-xs font-semibold px-6 py-3 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-2"
+          >
+            Về trang chủ
+          </a>
+        </div>
       </div>
     </main>
   );

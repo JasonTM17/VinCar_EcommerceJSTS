@@ -181,6 +181,12 @@ export function AdminShell({ children }: { children: ReactNode }) {
   const [probeError, setProbeError] = useState("");
   const [serverRole, setServerRole] = useState<string | null>(null);
   const verifyAbortRef = useRef<AbortController | null>(null);
+  const loggingOutRef = useRef(false);
+
+  const authNextPath = useCallback(() => {
+    const search = typeof window !== "undefined" ? window.location.search : "";
+    return `${pathnameRef.current}${search}`;
+  }, []);
 
   const verifyAdmin = useCallback(async () => {
     if (!token) return;
@@ -216,7 +222,8 @@ export function AdminShell({ children }: { children: ReactNode }) {
     } catch (err) {
       if (controller.signal.aborted) return;
       if (err instanceof ApiError && err.status === 401) {
-        router.replace(`/login?next=${encodeURIComponent(pathnameRef.current)}`);
+        logout();
+        router.replace(`/login?next=${encodeURIComponent(authNextPath())}`);
         return;
       }
       if (err instanceof ApiError && err.status === 403) {
@@ -227,13 +234,16 @@ export function AdminShell({ children }: { children: ReactNode }) {
       setProbeError(apiErrorMessageVi(err));
       setVerifyState("error");
     }
-  }, [token, router]);
+  }, [token, router, logout, authNextPath]);
 
   useEffect(() => {
     if (!loading && !token) {
-      router.replace(`/login?next=${encodeURIComponent(pathnameRef.current)}`);
+      const target = loggingOutRef.current
+        ? "/login"
+        : `/login?next=${encodeURIComponent(authNextPath())}`;
+      router.replace(target);
     }
-  }, [loading, token, router]);
+  }, [loading, token, router, authNextPath]);
 
   useEffect(() => {
     if (!loading && token) void verifyAdmin();
@@ -443,18 +453,19 @@ export function AdminShell({ children }: { children: ReactNode }) {
               {probeError}
             </Typography.Paragraph>
           )}
-          <div className="mt-6 flex justify-center gap-3">
+          <div className="mt-6 flex flex-wrap justify-center gap-3">
             <Button type="primary" onClick={() => void verifyAdmin()}>
               Thử lại
             </Button>
             <Button
               onClick={() => {
                 logout();
-                router.push(`/login?next=${encodeURIComponent(pathname)}`);
+                router.replace(`/login?next=${encodeURIComponent(authNextPath())}`);
               }}
             >
               Đăng nhập lại
             </Button>
+            <Button href="/">Cửa hàng</Button>
           </div>
         </Card>
       </FullscreenAdminState>
@@ -476,7 +487,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
               type="primary"
               onClick={() => {
                 logout();
-                router.push(`/login?next=${encodeURIComponent(pathname)}`);
+                router.replace(`/login?next=${encodeURIComponent(authNextPath())}`);
               }}
             >
               Đổi tài khoản
@@ -710,8 +721,9 @@ export function AdminShell({ children }: { children: ReactNode }) {
               aria-label="Đăng xuất"
               className="admin-icon-button inline-flex min-h-11 min-w-11 items-center justify-center"
               onClick={() => {
+                loggingOutRef.current = true;
                 logout();
-                router.push("/login");
+                router.replace("/login");
               }}
             >
               <LogOut aria-hidden size={20} />

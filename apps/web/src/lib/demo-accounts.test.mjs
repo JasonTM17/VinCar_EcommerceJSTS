@@ -39,7 +39,20 @@ test("demo destination respects only safe internal next paths", () => {
   assert.equal(demoLoginDestination(account, "https://evil.example"), "/admin");
   assert.equal(demoLoginDestination(account, "//evil.example"), "/admin");
   assert.equal(demoLoginDestination(account, "javascript:alert(1)"), "/admin");
+  for (const payload of ["/\t/evil.example", "/\n/evil.example", "/\r/evil.example", "/\t\\evil.example", "/\\evil.example"]) {
+    assert.equal(demoLoginDestination(account, payload), "/admin", `blocked ${JSON.stringify(payload)}`);
+  }
   assert.equal(demoLoginDestination(account, null), "/admin");
+});
+
+test("safe internal path validator rejects control-character and protocol-relative redirects", async () => {
+  const { isSafeInternalPath } = await import("./formatters.ts");
+  for (const safe of ["/", "/admin", "/cart?next=1#top", "/vehicles/lv-5-suv"]) {
+    assert.equal(isSafeInternalPath(safe), true, safe);
+  }
+  for (const bad of ["//evil.example", "/\\evil.example", "/\t/evil.example", "/\n/evil.example", "/\r/evil.example", "/\t\\evil.example", "https://evil.example", "javascript:alert(1)", "", null, undefined]) {
+    assert.equal(isSafeInternalPath(bad), false, String(bad));
+  }
 });
 
 test("login page renders the demo account panel with quick-login and a11y contracts", () => {

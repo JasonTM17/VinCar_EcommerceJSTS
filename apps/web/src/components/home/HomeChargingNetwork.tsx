@@ -66,7 +66,7 @@ export function HomeChargingNetwork() {
   }
 
   return (
-    <section id="nearest-store" className="bg-white text-slate-900 py-20 px-6 lg:px-16 border-b border-slate-200/80 scroll-mt-16">
+    <section id="nearest-store" className="bg-white text-slate-900 py-20 px-6 lg:px-16 border-b border-slate-200/80 scroll-mt-16 lg:scroll-mt-[7rem]">
       <div className="max-w-[1440px] mx-auto space-y-10">
         <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
           <div>

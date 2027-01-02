@@ -5,12 +5,13 @@ import { AlertTriangle, RotateCcw } from "lucide-react";
 
 // Segment error boundary nested inside app/layout.tsx: must NOT render
 // <html> or <body>. Catches errors in /admin, /seller, /vr, etc.
+// Next 16 passes `retry` (not `reset`); use it to re-fetch and recover.
 export default function AppError({
   error,
-  reset,
+  retry,
 }: {
   error: Error & { digest?: string };
-  reset: () => void;
+  retry: () => void;
 }) {
   useEffect(() => {
     console.error(error);
@@ -30,14 +31,22 @@ export default function AppError({
           Hệ thống đang tạm thời gián đoạn. Bạn thử lại ngay nhé — nếu lỗi vẫn tiếp diễn, hãy
           quay lại sau ít phút.
         </p>
-        <button
-          type="button"
-          onClick={() => reset()}
-          className="mt-8 inline-flex cursor-pointer items-center gap-2 rounded-full bg-slate-950 px-6 py-3 text-xs font-semibold text-white transition hover:bg-[#0066CC]"
-        >
-          <RotateCcw className="w-3.5 h-3.5" />
-          Thử lại
-        </button>
+        <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
+          <button
+            type="button"
+            onClick={() => retry()}
+            className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-full bg-slate-950 px-6 py-3 text-xs font-semibold text-white transition hover:bg-[#0066CC] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-2"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+            Thử lại
+          </button>
+          <a
+            href="/"
+            className="inline-flex min-h-11 items-center gap-2 rounded-full border border-slate-300 px-6 py-3 text-xs font-semibold text-slate-800 transition hover:border-[#0066CC] hover:text-[#0066CC] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-2"
+          >
+            Về trang chủ
+          </a>
+        </div>
       </div>
     </main>
   );

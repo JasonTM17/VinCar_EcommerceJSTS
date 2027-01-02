@@ -26,7 +26,7 @@ export function BrandLogo({ className = "", size = "md", showTagline = true }: B
       >
         <img
           src="/assets/cars/ev-brand-mark.webp"
-          alt="Lạc Việt EV"
+          alt=""
           className="w-full h-full object-contain transition-transform group-hover:scale-105 duration-200"
         />
       </div>

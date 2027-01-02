@@ -62,9 +62,19 @@ export function toBigIntOrZero(value: unknown): bigint {
   return toBigIntOrNull(value) ?? 0n;
 }
 
-/** Accepts only root-relative internal paths; rejects protocol-relative (`//`) and backslash (`/\`) targets. */
+/**
+ * Accepts only root-relative internal paths; rejects protocol-relative (`//`),
+ * backslashes anywhere, and ASCII control characters. Browsers strip tab/LF/CR
+ * before URL parsing, so `/\t/evil.example` would otherwise resolve off-site.
+ */
 export function isSafeInternalPath(href: string | null | undefined): href is string {
-  return typeof href === "string" && href.startsWith("/") && !href.startsWith("//") && !href.startsWith("/\\");
+  if (typeof href !== "string" || !href.startsWith("/") || href.startsWith("//")) return false;
+  if (/[\\\u0000-\u001f\u007f]/.test(href)) return false;
+  try {
+    return new URL(href, "https://internal.invalid").origin === "https://internal.invalid";
+  } catch {
+    return false;
+  }
 }
 
 export function formatPercent(rate: number): string {

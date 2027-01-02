@@ -33,10 +33,16 @@ test("dismiss clears the open menu, dialog, narrow nav, and scroll lock", () => 
   const open = ui.openDialog("compare");
   assert.equal(open.dialogId, "compare");
   assert.equal(open.scrollLocked, true);
-  const withMenu = ui.openMenu(ui.toggleNarrow(ui.closedOverlay()), "san-pham");
-  assert.equal(withMenu.narrowOpen, true);
+  const narrow = ui.toggleNarrow(ui.closedOverlay());
+  assert.equal(narrow.narrowOpen, true);
+  assert.equal(narrow.menuId, null);
+  const withMenu = ui.openMenu(narrow, "san-pham");
+  assert.equal(withMenu.narrowOpen, false, "mega panel replaces the narrow list");
   assert.equal(withMenu.menuId, "san-pham");
   assert.equal(withMenu.scrollLocked, true);
+  const backToNarrow = ui.toggleNarrow(ui.openMenu(ui.closedOverlay(), "dich-vu"));
+  assert.equal(backToNarrow.menuId, null, "narrow menu closes any open mega panel");
+  assert.equal(backToNarrow.narrowOpen, true);
 
   const closed = ui.dismissOverlays();
   assert.equal(closed.menuId, null);

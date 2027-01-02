@@ -28,6 +28,12 @@ export default function AdminError({ error, retry }: { error: unknown; retry: ()
         >
           Về tổng quan
         </Link>
+        <Link
+          href="/"
+          className="inline-flex min-h-11 items-center justify-center rounded-xl border border-[#404752]/50 px-5 text-sm font-semibold text-[#d4e4fa] transition-colors hover:bg-white/5 focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-2 focus-visible:ring-offset-[#051424]"
+        >
+          Cửa hàng
+        </Link>
       </div>
     </div>
   );

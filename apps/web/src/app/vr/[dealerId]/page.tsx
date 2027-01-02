@@ -73,13 +73,22 @@ export default function VrShowroomPage({ params }: { params: Promise<{ dealerId:
           </h1>
           {dealer && <p className="truncate text-xs text-white/55">{dealer.address}</p>}
         </div>
-        <a
-          href="/dealers"
-          target="_top"
-          className="ml-auto rounded-full border border-white/25 px-4 py-2 text-xs font-semibold text-white/90 transition hover:bg-white/10"
-        >
-          Xem trang showroom
-        </a>
+        <div className="ml-auto flex items-center gap-2">
+          <a
+            href="/"
+            target="_top"
+            className="inline-flex min-h-11 items-center rounded-full border border-white/25 px-4 py-2 text-xs font-semibold text-white/90 transition hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-2 focus-visible:ring-offset-[#09090B]"
+          >
+            Về trang chủ
+          </a>
+          <a
+            href="/dealers"
+            target="_top"
+            className="inline-flex min-h-11 items-center rounded-full border border-white/25 px-4 py-2 text-xs font-semibold text-white/90 transition hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-2 focus-visible:ring-offset-[#09090B]"
+          >
+            Xem trang showroom
+          </a>
+        </div>
       </header>
 
       {state === "error" ? (

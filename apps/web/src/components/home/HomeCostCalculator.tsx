@@ -101,7 +101,7 @@ export function HomeCostCalculator() {
   const onRoadLabel = priceError ? "Đang cập nhật giá" : onRoadTotal !== null ? formatVND(onRoadTotal) : "Liên hệ";
 
   return (
-    <section id="calculator" className="bg-white text-slate-900 py-20 px-6 lg:px-16 border-t border-slate-200 scroll-mt-16">
+    <section id="calculator" className="bg-white text-slate-900 py-20 px-6 lg:px-16 border-t border-slate-200 scroll-mt-16 lg:scroll-mt-[7rem]">
       <div className="max-w-[1440px] mx-auto grid grid-cols-1 lg:grid-cols-12 gap-12 items-center">
         <div className="lg:col-span-5">
           <span className="text-xs uppercase tracking-[0.25em] text-[#0066CC] font-semibold block">

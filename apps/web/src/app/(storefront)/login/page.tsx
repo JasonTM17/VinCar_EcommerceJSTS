@@ -155,7 +155,9 @@ export default function Login() {
         setResetToken("");
         setMode("login");
         if (typeof window !== "undefined") {
-          window.history.replaceState(null, "", "/login");
+          const next = new URLSearchParams(window.location.search).get("next");
+          const target = isSafeInternalPath(next) ? `/login?next=${encodeURIComponent(next)}` : "/login";
+          window.history.replaceState(null, "", target);
         }
         return;
       }
@@ -400,7 +402,10 @@ export default function Login() {
         )}
 
         <div className="text-center pt-2">
-          <Link href="/" className="text-xs text-[#0066CC] font-semibold hover:underline">
+          <Link
+            href="/"
+            className="inline-flex min-h-11 items-center rounded-full px-2 text-xs font-semibold text-[#0066CC] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-2"
+          >
             ← Quay lại trang chủ
           </Link>
         </div>

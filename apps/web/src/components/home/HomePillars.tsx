@@ -105,7 +105,7 @@ export function HomePillars() {
         </div>
       </section>
 
-      <section id="heritage" className="bg-[#FAFAFA] text-slate-900 py-20 px-6 lg:px-16 border-b border-slate-200/80">
+      <section id="heritage" className="scroll-mt-16 bg-[#FAFAFA] text-slate-900 py-20 px-6 lg:scroll-mt-[7rem] lg:px-16 border-b border-slate-200/80">
         <div className="max-w-[1440px] mx-auto grid grid-cols-1 lg:grid-cols-12 gap-12 items-center">
           <div className="lg:col-span-6 space-y-6">
             <span className="text-xs uppercase tracking-[0.25em] text-[#0066CC] font-semibold block">

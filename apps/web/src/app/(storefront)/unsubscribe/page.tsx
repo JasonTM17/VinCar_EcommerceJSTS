@@ -25,7 +25,10 @@ export default function NewsletterUnsubscribePage() {
         </p>
         <NewsletterUnsubscribeForm />
         <p className="text-xs text-slate-500">
-          <Link href="/" className="text-[#0066CC] hover:underline">
+          <Link
+            href="/"
+            className="inline-flex min-h-11 items-center rounded-full px-1 text-[#0066CC] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-2"
+          >
             ← Về trang chủ
           </Link>
         </p>

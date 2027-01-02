@@ -271,14 +271,15 @@ export function closedOverlay(): OverlayState {
 
 export function openMenu(state: OverlayState, menuId: NavId): OverlayState {
   const next = state.menuId === menuId ? null : menuId;
-  const scrollLocked = next !== null || state.narrowOpen;
-  return { menuId: next, dialogId: null, narrowOpen: state.narrowOpen, scrollLocked };
+  // On mobile a mega panel replaces the narrow list instead of stacking under
+  // it while body scroll is locked.
+  return { menuId: next, dialogId: null, narrowOpen: false, scrollLocked: next !== null };
 }
 
 export function toggleNarrow(state: OverlayState): OverlayState {
   const narrowOpen = !state.narrowOpen;
   return {
-    menuId: narrowOpen ? state.menuId : null,
+    menuId: null,
     dialogId: null,
     narrowOpen,
     scrollLocked: narrowOpen,

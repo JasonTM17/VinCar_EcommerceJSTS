@@ -15,6 +15,8 @@ export function ColorStage({
   className = "",
   imageClassName = "",
   sizes,
+  loading = "lazy",
+  decoding = "async",
 }: {
   src: string;
   alt: string;
@@ -23,6 +25,8 @@ export function ColorStage({
   imageClassName?: string;
   /** Enables same-model responsive candidates when the layout size is known. */
   sizes?: string;
+  loading?: "eager" | "lazy";
+  decoding?: "async" | "sync" | "auto";
 }) {
   const [shown, setShown] = useState(src);
   const [cover, setCover] = useState<string | null>(null);
@@ -75,6 +79,8 @@ export function ColorStage({
         srcSet={sizes ? getResponsiveImageSrcSet(shown) : undefined}
         sizes={sizes}
         alt={alt}
+        loading={loading}
+        decoding={decoding}
         className={`relative z-10 ${imageClassName}`}
       />
       {cover ? (
@@ -83,6 +89,8 @@ export function ColorStage({
           srcSet={sizes ? getResponsiveImageSrcSet(cover) : undefined}
           sizes={sizes}
           alt=""
+          loading={loading}
+          decoding={decoding}
           aria-hidden
           className={`absolute inset-0 z-20 ${imageClassName} transition-opacity duration-200 motion-reduce:transition-none ${coverOn ? "opacity-100" : "opacity-0"}`}
         />

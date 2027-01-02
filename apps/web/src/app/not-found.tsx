@@ -6,9 +6,9 @@ import { BrandLogo } from "@/components/common/BrandLogo";
 export default function RootNotFound() {
   return (
     <main className="min-h-screen flex flex-col bg-white">
-      <div className="px-6 lg:px-16 py-6 border-b border-slate-100">
+      <header className="px-6 lg:px-16 py-6 border-b border-slate-100">
         <BrandLogo />
-      </div>
+      </header>
       <div className="flex-1 flex items-center justify-center px-6 py-20">
         <div className="max-w-xl text-center">
           <span className="text-xs font-semibold uppercase tracking-[0.22em] text-[#0066CC]">
@@ -24,13 +24,13 @@ export default function RootNotFound() {
           <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
             <Link
               href="/"
-              className="inline-block rounded-full bg-slate-950 hover:bg-[#0066CC] text-white text-xs font-semibold px-6 py-3 transition"
+              className="inline-flex min-h-11 items-center justify-center rounded-full bg-slate-950 hover:bg-[#0066CC] text-white text-xs font-semibold px-6 py-3 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-2"
             >
               Về trang chủ
             </Link>
             <Link
               href="/vehicles"
-              className="inline-block rounded-full border border-slate-300 hover:border-[#0066CC] hover:text-[#0066CC] text-slate-800 text-xs font-semibold px-6 py-3 transition"
+              className="inline-flex min-h-11 items-center justify-center rounded-full border border-slate-300 hover:border-[#0066CC] hover:text-[#0066CC] text-slate-800 text-xs font-semibold px-6 py-3 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-2"
             >
               Xem danh sách xe
             </Link>

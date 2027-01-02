@@ -57,7 +57,7 @@ const SHOWCASE_COLORS: Record<string, ShowcaseColor[]> = {
 
 function ShowcaseStageFallback({ posterImage, alt = "" }: { posterImage?: string; alt?: string }) {
   return (
-    <div className="relative min-h-[clamp(300px,48dvh,480px)] min-h-[380px] w-full overflow-hidden rounded-[20px] bg-gradient-to-b from-[#171920] via-[#111216] to-[#09090B] sm:min-h-[480px]">
+    <div className="relative min-h-[clamp(300px,48dvh,480px)] w-full overflow-hidden rounded-[20px] bg-gradient-to-b from-[#171920] via-[#111216] to-[#09090B] sm:min-h-[480px]">
       <div aria-busy="true" className="absolute inset-0 flex items-center justify-center p-4 sm:p-6">
         {posterImage ? (
           <img
@@ -97,7 +97,7 @@ function ShowcaseStageError({
   onRetry: () => void;
 }) {
   return (
-    <div className="relative min-h-[clamp(300px,48dvh,480px)] min-h-[380px] w-full overflow-hidden rounded-[20px] bg-gradient-to-b from-[#171920] via-[#111216] to-[#09090B] sm:min-h-[480px]">
+    <div className="relative min-h-[clamp(300px,48dvh,480px)] w-full overflow-hidden rounded-[20px] bg-gradient-to-b from-[#171920] via-[#111216] to-[#09090B] sm:min-h-[480px]">
       <img
         src={posterImage}
         alt={alt}
@@ -156,13 +156,14 @@ export function Home3DShowcase() {
   const activeEmbed = getSketchfabEmbed(activeSlug);
 
   useEffect(() => {
+    if (!stageRequested) return;
     for (const color of SHOWCASE_COLORS[activeSlug] ?? []) {
       const url = getShowcaseColorImage(activeSlug, color);
       if (!url) continue;
       const image = new Image();
       image.src = url;
     }
-  }, [activeSlug]);
+  }, [activeSlug, stageRequested]);
 
   useEffect(() => {
     const host = stageRef.current;
@@ -194,7 +195,7 @@ export function Home3DShowcase() {
   return (
     <section
       id="showroom-3d"
-      className="relative overflow-hidden bg-[#09090B] px-4 py-20 text-white sm:px-6 lg:px-8 lg:py-28 scroll-mt-16"
+      className="relative overflow-hidden bg-[#09090B] px-4 py-20 text-white sm:px-6 lg:px-8 lg:py-28 scroll-mt-16 lg:scroll-mt-[7rem]"
     >
       {/* Ambient glow */}
       <div
@@ -329,7 +330,7 @@ export function Home3DShowcase() {
                     aria-label={`Màu ${color.name}`}
                     aria-pressed={index === colorIndex}
                     title={color.name}
-                    className={`h-10 w-10 rounded-full border-2 transition-all ${
+                    className={`h-11 w-11 rounded-full border-2 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0066CC] focus-visible:ring-offset-2 focus-visible:ring-offset-[#09090B] ${
                       index === colorIndex
                         ? "scale-110 border-white shadow-[0_0_16px_rgba(255,255,255,0.3)]"
                         : "border-white/20 hover:scale-105 hover:border-white/50"

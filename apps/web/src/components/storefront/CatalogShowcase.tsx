@@ -89,7 +89,7 @@ export function CatalogShowcase() {
     .filter((card): card is NonNullable<typeof card> => Boolean(card));
 
   return (
-    <section id="showcase" className="bg-[#F6F4EF] px-6 py-16 text-slate-900 lg:px-16">
+    <section id="showcase" className="scroll-mt-16 bg-[#F6F4EF] px-6 py-16 text-slate-900 lg:scroll-mt-[7rem] lg:px-16">
       <div className="mx-auto max-w-[1440px]">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
