@@ -295,9 +295,15 @@ const STUDIO_MODELS: ModelSeed[] = [
     trims: [
       trim('Standard 4x4', 820_000_000n, 460, '88.00', 360, '5,8 giây', [
         color('Trắng Olive Expedition', '#E7E5E4', '/assets/cars/covers/cover-trail-x7-1920w.webp'),
+        color('Xanh Rêu Quân Đội', '#3A543E', '/assets/cars/color-illustrations/lv-trail-x7-forest-green.webp'),
+        color('Vàng Cát Sa Mạc', '#C7AF87', '/assets/cars/color-illustrations/lv-trail-x7-desert-sand.webp'),
+        color('Đen Obsidian Matte', '#232830', '/assets/cars/color-illustrations/lv-trail-x7-obsidian-black.webp'),
       ]),
       trim('Expedition', 910_000_000n, 520, '102.00', 450, '4,9 giây', [
         color('Trắng Olive Expedition', '#E7E5E4', '/assets/cars/covers/cover-trail-x7-2560w.webp'),
+        color('Xanh Rêu Quân Đội', '#3A543E', '/assets/cars/color-illustrations/lv-trail-x7-forest-green.webp'),
+        color('Vàng Cát Sa Mạc', '#C7AF87', '/assets/cars/color-illustrations/lv-trail-x7-desert-sand.webp'),
+        color('Đen Obsidian Matte', '#232830', '/assets/cars/color-illustrations/lv-trail-x7-obsidian-black.webp'),
       ]),
     ],
   },

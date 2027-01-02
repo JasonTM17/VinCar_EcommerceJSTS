@@ -29,7 +29,7 @@ export const COLOR_IMAGE_OVERRIDES: Readonly<Record<string, Readonly<Record<stri
   },
   'lv-sport-gt': {
     'Xanh Lạc Việt Blue': '/assets/cars/catalog-32/lv-sport-gt-cobalt.webp',
-    'Trắng Brahminy': '/assets/cars/catalog-32/lv-sport-gt-pearl.webp',
+    'Trắng Brahminy': '/assets/cars/color-illustrations/lv-sport-gt-white.webp',
     'Đen Jet Black': '/assets/cars/catalog-32/lv-sport-gt-black.webp',
     'Xám Titan': '/assets/cars/catalog-32/lv-sport-gt-silver.webp',
     'Đỏ Crimson Red': '/assets/cars/catalog-32/lv-sport-gt-red.webp',
@@ -52,6 +52,12 @@ export const COLOR_IMAGE_OVERRIDES: Readonly<Record<string, Readonly<Record<stri
     'Đỏ Crimson Red': '/assets/cars/color-illustrations/lv-sedan-s8-red.webp',
     'Xám Neptune Grey': '/assets/cars/color-illustrations/lv-sedan-s8-neptune-grey.webp',
     'Xanh Lạc Việt Blue': '/assets/cars/color-illustrations/lv-sedan-s8-blue.webp',
+  },
+  'lv-trail-x7': {
+    'Trắng Olive Expedition': '/assets/cars/covers/cover-trail-x7-1920w.webp',
+    'Xanh Rêu Quân Đội': '/assets/cars/color-illustrations/lv-trail-x7-forest-green.webp',
+    'Vàng Cát Sa Mạc': '/assets/cars/color-illustrations/lv-trail-x7-desert-sand.webp',
+    'Đen Obsidian Matte': '/assets/cars/color-illustrations/lv-trail-x7-obsidian-black.webp',
   },
 };
 

@@ -82,7 +82,7 @@ const SHOWCASE_COLOR_RULES: Readonly<Record<string, ReadonlyArray<ColorRule>>> =
     { pattern: /\btrang\b|brahminy|\bwhite\b/, imageUrl: `${EDITORIAL}/lv-mini-m4-cutout-white.webp` },
   ],
   "lv-sport-gt": [
-    { pattern: /trang|brahminy|white/, imageUrl: `${CATALOG}/lv-sport-gt-pearl.webp` },
+    { pattern: /trang|brahminy|white/, imageUrl: `${COLOR_ILLUSTRATIONS}/lv-sport-gt-white.webp` },
     { pattern: /den|black/, imageUrl: `${CATALOG}/lv-sport-gt-black.webp` },
     { pattern: /xam|titan|silver/, imageUrl: `${CATALOG}/lv-sport-gt-silver.webp` },
     { pattern: /xanh|blue|cobalt/, imageUrl: `${CATALOG}/lv-sport-gt-cobalt.webp` },
@@ -106,7 +106,12 @@ const SHOWCASE_COLOR_RULES: Readonly<Record<string, ReadonlyArray<ColorRule>>> =
     { pattern: /xam|cong nghiep|gray|grey|silver/, imageUrl: `${COLOR_ILLUSTRATIONS}/lv-cargo-v9-industrial-gray.webp` },
     { pattern: /trang|white/, imageUrl: `${CATALOG}/lv-cargo-v9-white.webp` },
   ],
-  "lv-trail-x7": [{ pattern: /trang|white|olive/, imageUrl: `${COVERS}/cover-trail-x7-1920w.webp` }],
+  "lv-trail-x7": [
+    { pattern: /\btrang\b|\bwhite\b|olive/, imageUrl: `${COVERS}/cover-trail-x7-1920w.webp` },
+    { pattern: /xanh reu|quan doi|forest|\bgreen\b/, imageUrl: `${COLOR_ILLUSTRATIONS}/lv-trail-x7-forest-green.webp` },
+    { pattern: /vang cat|sa mac|desert|\bsand\b/, imageUrl: `${COLOR_ILLUSTRATIONS}/lv-trail-x7-desert-sand.webp` },
+    { pattern: /\bden\b|obsidian|\bblack\b/, imageUrl: `${COLOR_ILLUSTRATIONS}/lv-trail-x7-obsidian-black.webp` },
+  ],
   "lv-sedan-s8": [
     { pattern: /\btrang\b|brahminy|\bwhite\b/, imageUrl: `${COLOR_ILLUSTRATIONS}/lv-sedan-s8-white.webp` },
     { pattern: /\bden\b|jet black|\bblack\b/, imageUrl: `${COLOR_ILLUSTRATIONS}/lv-sedan-s8-black.webp` },
