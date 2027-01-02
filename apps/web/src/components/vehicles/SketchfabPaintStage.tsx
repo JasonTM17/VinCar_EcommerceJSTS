@@ -36,11 +36,13 @@ export function SketchfabPaintStage({
   slug,
   accentHex,
   colorName,
+  colorChangeSeq = 0,
   posterImage,
   className = "",
   imageClassName = "",
   embed,
-}: SketchfabPaintStageProps) {
+  onSwitchToLocal3D,
+}: SketchfabPaintStageProps & { onSwitchToLocal3D?: () => void }) {
   const hostRef = useRef<HTMLDivElement>(null);
   const [viewMode, setViewMode] = useState<"3d" | "photo">("3d");
   const [shouldMount, setShouldMount] = useState(false);
@@ -50,6 +52,8 @@ export function SketchfabPaintStage({
   const [slowLoad, setSlowLoad] = useState(false);
   const [saveData, setSaveData] = useState(false);
   const [detected, setDetected] = useState(false);
+  const lastColorSeqRef = useRef(colorChangeSeq);
+  const lastColorSigRef = useRef<string | null>(null);
 
   const modelUid = embed.modelUid;
   const paintHex = resolvePaintHex(accentHex?.trim() || null, slug);
@@ -85,7 +89,26 @@ export function SketchfabPaintStage({
     setShouldMount(false);
     setMountAttempt(0);
     setViewMode("3d");
+    lastColorSigRef.current = `${modelUid}:${paintHex}:${displayColorName ?? ""}`;
+    lastColorSeqRef.current = colorChangeSeq;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [modelUid]);
+
+  // Sketchfab keeps the author's original paint. When a visitor explicitly
+  // picks a different exterior color on the same model, reveal the matching
+  // catalog color photo immediately instead of leaving the viewer unchanged.
+  useEffect(() => {
+    const sig = `${modelUid}:${paintHex}:${displayColorName ?? ""}`;
+    const seqChanged = colorChangeSeq > 0 && colorChangeSeq !== lastColorSeqRef.current;
+    const prevSig = lastColorSigRef.current;
+    lastColorSeqRef.current = colorChangeSeq;
+    lastColorSigRef.current = sig;
+    if (prevSig === null) return;
+    if (!prevSig.startsWith(`${modelUid}:`)) return;
+    if (seqChanged || prevSig !== sig) {
+      setViewMode("photo");
+    }
+  }, [colorChangeSeq, displayColorName, modelUid, paintHex]);
 
   useEffect(() => {
     if (!detected || saveData || shouldMount) return;
@@ -265,6 +288,16 @@ export function SketchfabPaintStage({
             <ImageIcon className="h-3.5 w-3.5" />
             <span>Ảnh</span>
           </button>
+          {onSwitchToLocal3D ? (
+            <button
+              type="button"
+              onClick={onSwitchToLocal3D}
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-semibold text-[#C9C5BD] transition hover:text-white"
+              title="Mở mô hình 3D đổi màu trực tiếp"
+            >
+              <span>3D màu</span>
+            </button>
+          ) : null}
         </div>
       ) : null}
 

@@ -39,3 +39,42 @@ test("color crossfade cleans a returning selection and cancels stale commit time
   assert.match(colorStageSource, /setTimeout\(commit, 260\)/);
   assert.doesNotMatch(colorStageSource, /onTransitionEnd/);
 });
+
+test("every storefront color picker wires live color imagery or repaintable 3D", () => {
+  const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
+
+  const home3d = read("../components/home/Home3DShowcase.tsx");
+  assert.match(home3d, /getShowcaseColorImage\(activeSlug, activeColor\)/);
+  assert.match(home3d, /colorChangeSeq=\{colorChangeSeq\}/);
+
+  const detail = read("../components/vehicles/VehicleDetailClient.tsx");
+  assert.match(detail, /colorChangeSeq=\{colorChangeSeq\}/);
+  assert.match(detail, /detailTurntableImage\(vehicle, color\)/);
+
+  const sketchfabStage = read("../components/vehicles/SketchfabPaintStage.tsx");
+  assert.match(sketchfabStage, /setViewMode\("photo"\)/);
+  assert.match(sketchfabStage, /onSwitchToLocal3D/);
+  assert.match(sketchfabStage, /3D màu/);
+
+  const paintStage = read("../components/vehicles/PaintStage3D.tsx");
+  assert.match(paintStage, /onSwitchToLocal3D=/);
+  assert.match(paintStage, /onSwitchToSketchfab=/);
+
+  const turntable = read("../components/vehicles/VehicleTurntable.tsx");
+  assert.match(turntable, /type ViewMode = "color" \| "real" \| "studio" \| "3d"/);
+  assert.match(turntable, /3D đổi màu/);
+  assert.match(turntable, /Ảnh theo màu/);
+  assert.match(turntable, /setViewMode\("color"\)/);
+
+  const compare = read("../app/(storefront)/compare/page.tsx");
+  assert.match(compare, /colorAwareCarImage\(live \?\? \{ slug \}, color\)/);
+
+  const onRoad = read("../app/(storefront)/on-road/page.tsx");
+  assert.match(onRoad, /<ColorStage/);
+  assert.match(onRoad, /detailTurntableImage\(vehicle, activeColor\)/);
+  assert.doesNotMatch(onRoad, /getCarImage\(vehicle\.slug\)/);
+
+  const editorial = read("../components/storefront/EditorialPanel.tsx");
+  assert.match(editorial, /<ColorStage/);
+  assert.match(editorial, /detailTurntableImage\(vehicle, color\)/);
+});

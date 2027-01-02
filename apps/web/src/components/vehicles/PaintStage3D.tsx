@@ -55,6 +55,7 @@ export type PaintStage3DProps = {
   slug: string;
   accentHex?: string | null;
   colorName?: string | null;
+  colorChangeSeq?: number;
   posterImage: string;
   className?: string;
   imageClassName?: string;
@@ -67,7 +68,8 @@ function LocalPaintStage3D({
   posterImage,
   className = "",
   imageClassName = "",
-}: PaintStage3DProps) {
+  onSwitchToSketchfab,
+}: PaintStage3DProps & { onSwitchToSketchfab?: () => void }) {
   const hostRef = useRef<HTMLDivElement>(null);
   const [shouldMountCanvas, setShouldMountCanvas] = useState(false);
   const [webglFallback, setWebglFallback] = useState(false);
@@ -320,6 +322,15 @@ function LocalPaintStage3D({
             <ImageIcon className="h-3.5 w-3.5" />
             <span>Ảnh</span>
           </button>
+          {onSwitchToSketchfab ? (
+            <button
+              type="button"
+              onClick={onSwitchToSketchfab}
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-semibold text-[#C9C5BD] transition hover:text-white"
+            >
+              <span>Sketchfab</span>
+            </button>
+          ) : null}
         </div>
       ) : null}
       {glbPreloadUrl ? <link rel="preload" as="fetch" href={glbPreloadUrl} crossOrigin="anonymous" /> : null}
@@ -438,5 +449,27 @@ function LocalPaintStage3D({
 
 export function PaintStage3D(props: PaintStage3DProps) {
   const embed = getSketchfabEmbed(props.slug);
-  return embed ? <SketchfabPaintStage {...props} embed={embed} /> : <LocalPaintStage3D {...props} />;
+  const canUseLocal3D = hasGlbModel(props.slug);
+  const [engine, setEngine] = useState<"sketchfab" | "local">("sketchfab");
+
+  useEffect(() => {
+    setEngine("sketchfab");
+  }, [props.slug]);
+
+  if (!embed) return <LocalPaintStage3D {...props} />;
+  if (canUseLocal3D && engine === "local") {
+    return (
+      <LocalPaintStage3D
+        {...props}
+        onSwitchToSketchfab={() => setEngine("sketchfab")}
+      />
+    );
+  }
+  return (
+    <SketchfabPaintStage
+      {...props}
+      embed={embed}
+      onSwitchToLocal3D={canUseLocal3D ? () => setEngine("local") : undefined}
+    />
+  );
 }

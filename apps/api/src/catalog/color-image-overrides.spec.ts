@@ -1,6 +1,10 @@
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { COLOR_IMAGE_OVERRIDES, colorImageOverride } from '../../prisma/color-image-overrides';
 
-describe('LV-5 per-color catalog imagery', () => {
+const WEB_PUBLIC = join(__dirname, '../../../web/public');
+
+describe('per-color catalog imagery overrides', () => {
   it('maps every seeded LV-5 color to a distinct, intentional photo', () => {
     const colors = COLOR_IMAGE_OVERRIDES['lv-5-suv'];
     expect(Object.keys(colors)).toEqual([
@@ -17,8 +21,20 @@ describe('LV-5 per-color catalog imagery', () => {
     }
   });
 
-  it('does not invent imagery for other models or unknown color names', () => {
-    expect(colorImageOverride('lv-sport-gt', 'Đen Jet Black')).toBeUndefined();
+  it('gives every showroom model unique existing local files per color', () => {
+    for (const slug of ['lv-mini-m4', 'lv-urban-c5', 'lv-5-suv', 'lv-sport-gt', 'lv-7-mpv', 'lv-cargo-v9']) {
+      const colors = COLOR_IMAGE_OVERRIDES[slug];
+      expect(colors).toBeDefined();
+      const urls = Object.values(colors);
+      expect(new Set(urls).size).toBe(urls.length);
+      for (const url of urls) {
+        expect(existsSync(join(WEB_PUBLIC, url))).toBe(true);
+      }
+    }
+  });
+
+  it('does not invent imagery for unknown models or unknown color names', () => {
+    expect(colorImageOverride('lv-unknown', 'Đen Jet Black')).toBeUndefined();
     expect(colorImageOverride('lv-5-suv', 'Unknown paint')).toBeUndefined();
   });
 });

@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useState, use } from "react";
+import { useEffect, useRef, useState, use } from "react";
 import Link from "next/link";
 import { BadgeCheck, Calculator, Loader2 } from "lucide-react";
 import { apiFetch, type BatteryRentalBreakdown, type Vehicle } from "@/lib/api";
-import { getCarImage, getDisplayColorName, getDisplayVehicleName, isShowroomVehicle } from "@/lib/car-assets";
+import { getDisplayColorName, getDisplayVehicleName, isShowroomVehicle } from "@/lib/car-assets";
+import { detailTurntableImage } from "@/lib/storefront-ui";
 import { formatVND } from "@/lib/formatters";
 import { apiErrorMessageVi } from "@/lib/api-error-vi";
 import {
@@ -12,6 +13,7 @@ import {
   isRentalPricedTrimName,
   type BatteryRentalSelection,
 } from "@/components/vehicles/BatteryRentalPicker";
+import { ColorStage } from "@/components/vehicles/ColorStage";
 import { ColorSwatch } from "@/components/vehicles/ColorSwatch";
 import { FinancingCalculator } from "@/components/vehicles/FinancingCalculator";
 
@@ -95,6 +97,7 @@ export default function OnRoad({
   const [result, setResult] = useState<OnRoadResult | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const simReqRef = useRef(0);
 
   useEffect(() => {
     apiFetch<ProvinceFee[]>("/on-road/provinces")
@@ -215,10 +218,12 @@ export default function OnRoad({
     });
   }
 
-  async function calculate() {
+  async function runSimulate(overrides?: { colorId?: string }) {
     if (!trim) return;
+    const reqId = ++simReqRef.current;
     setLoading(true);
     setError("");
+    const effectiveColorId = overrides?.colorId !== undefined ? overrides.colorId : colorId;
     try {
       const rentalActive =
         batterySelection.mode === "RENTAL" &&
@@ -228,7 +233,7 @@ export default function OnRoad({
         method: "POST",
         body: JSON.stringify({
           trimId,
-          colorId: colorId || undefined,
+          colorId: effectiveColorId || undefined,
           optionIds,
           province,
           ...(rentalActive
@@ -239,13 +244,19 @@ export default function OnRoad({
             : {}),
         }),
       });
+      if (reqId !== simReqRef.current) return;
       setResult(data);
     } catch (e) {
+      if (reqId !== simReqRef.current) return;
       setError(apiErrorMessageVi(e));
       setResult(null);
     } finally {
-      setLoading(false);
+      if (reqId === simReqRef.current) setLoading(false);
     }
+  }
+
+  async function calculate() {
+    await runSimulate();
   }
 
   const displayName = vehicle ? getDisplayVehicleName(vehicle.slug, vehicle.name) : "";
@@ -360,7 +371,10 @@ export default function OnRoad({
                       name={c.name}
                       surchargeVnd={c.surchargeVnd}
                       selected={colorId === c.id}
-                      onSelect={() => setColorId(c.id)}
+                      onSelect={() => {
+                        setColorId(c.id);
+                        if (result) void runSimulate({ colorId: c.id });
+                      }}
                     />
                   ))}
                 </div>
@@ -458,22 +472,15 @@ export default function OnRoad({
 
             {result ? (
               <div className="space-y-6">
-                <div className="flex items-center gap-4">
+                <div className="flex flex-col sm:flex-row sm:items-center gap-4">
                   {vehicle && (
-                    <div className="relative shrink-0">
-                      {activeColor && (
-                        <div
-                          aria-hidden
-                          className="pointer-events-none absolute -inset-1 rounded-2xl blur-md transition-colors duration-200 motion-reduce:transition-none"
-                          style={{ backgroundColor: activeColor.hex, opacity: 0.45 }}
-                        />
-                      )}
-                      <img
-                        src={getCarImage(vehicle.slug)}
-                        alt={displayName}
-                        className="relative w-24 h-16 object-contain bg-white border border-slate-100 rounded-xl p-1"
-                      />
-                    </div>
+                    <ColorStage
+                      src={detailTurntableImage(vehicle, activeColor)}
+                      alt={activeColor ? `${displayName} — ${getDisplayColorName(activeColor.name)}` : displayName}
+                      hex={activeColor?.hex}
+                      className="aspect-[16/9] w-full sm:w-52 shrink-0 rounded-2xl bg-white border border-slate-100 p-2 overflow-hidden"
+                      imageClassName="h-full w-full object-contain"
+                    />
                   )}
                   <div>
                     <h2 className="font-display text-2xl font-medium text-slate-950">
@@ -481,7 +488,11 @@ export default function OnRoad({
                     </h2>
                     <p className="text-xs text-slate-500 mt-0.5">
                       Đăng ký tại: <strong>{PROVINCE_LABELS[province] ?? province}</strong> • Màu:{" "}
-                      {result.configuration.colorName ? getDisplayColorName(result.configuration.colorName) : "Tiêu chuẩn"}
+                      {activeColor
+                        ? getDisplayColorName(activeColor.name)
+                        : result.configuration.colorName
+                          ? getDisplayColorName(result.configuration.colorName)
+                          : "Tiêu chuẩn"}
                     </p>
                   </div>
                 </div>
@@ -581,7 +592,7 @@ export default function OnRoad({
 
                 <div className="grid grid-cols-2 gap-3 pt-2">
                   <Link
-                    href={`/configurator?trimId=${trimId}`}
+                    href={`/configurator?model=${encodeURIComponent(vehicle?.slug ?? "")}&trimId=${encodeURIComponent(trimId)}${colorId ? `&color=${encodeURIComponent(colorId)}` : ""}`}
                     className="bg-slate-950 hover:bg-[#0066CC] text-white text-xs font-semibold py-3 rounded-full text-center shadow transition-all"
                   >
                     Đặt cọc giữ chỗ

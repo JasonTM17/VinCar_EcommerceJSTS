@@ -514,18 +514,28 @@ export function detailHeroImage(vehicle: Pick<CatalogVehicle, "slug" | "heroImag
   return firstUrl(vehicle.heroImage, vehicle.cardImage) ?? getHeroBannerImage(vehicle.slug);
 }
 
-/** Turntable still. The selected color's file wins, then the catalog card, then the slug fallback. */
+/** Turntable still. The selected color's file wins, then a same-model color fallback, then the catalog card, then the slug fallback. */
 export function detailTurntableImage(
   vehicle: Pick<CatalogVehicle, "slug" | "heroImage" | "cardImage">,
-  color?: { imageUrl?: string | null } | null,
+  color?: { name?: string | null; hex?: string | null; imageUrl?: string | null } | null,
 ): string {
-  return firstUrl(color?.imageUrl, vehicle.cardImage, vehicle.heroImage) ?? getCarImage(vehicle.slug);
+  const colorImage = color
+    ? color.imageUrl?.trim() ||
+      (color.name
+        ? getShowcaseColorImage(vehicle.slug, {
+            name: color.name,
+            hex: color.hex ?? undefined,
+            imageUrl: color.imageUrl,
+          })
+        : null)
+    : null;
+  return firstUrl(colorImage, vehicle.cardImage, vehicle.heroImage) ?? getCarImage(vehicle.slug);
 }
 
-/** Compare still. The picked color's file wins, then catalog card/hero, then the slug fallback. */
+/** Compare still. The picked color's file wins, then a same-model color fallback, then catalog card/hero, then the slug fallback. */
 export function colorAwareCarImage(
   vehicle: Pick<CatalogVehicle, "slug" | "heroImage" | "cardImage">,
-  color?: { imageUrl?: string | null } | null,
+  color?: { name?: string | null; hex?: string | null; imageUrl?: string | null } | null,
 ): string {
   return detailTurntableImage(vehicle, color);
 }

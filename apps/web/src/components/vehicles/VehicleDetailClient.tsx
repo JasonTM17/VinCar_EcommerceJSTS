@@ -358,6 +358,7 @@ export function VehicleDetailClient({ vehicle, initialReviewAggregate = null }: 
   const costPreview = useFeatureFlag("costPreview");
   const [selectedTrimId, setSelectedTrimId] = useState(vehicle.trims[0]?.id ?? "");
   const [selectedColorId, setSelectedColorId] = useState(vehicle.trims[0]?.colors[0]?.id ?? "");
+  const [colorChangeSeq, setColorChangeSeq] = useState(0);
   const [specsOpen, setSpecsOpen] = useState(false);
   const [fromPriceAlert, setFromPriceAlert] = useState(false);
   const [alertTrimId, setAlertTrimId] = useState("");
@@ -371,9 +372,11 @@ export function VehicleDetailClient({ vehicle, initialReviewAggregate = null }: 
   const pdpCtaGroup = pdpCta.tracking ? pdpCta.group : null;
 
   // Local WebGL repaint is driven by the hex passed to PaintStage3D. Embed
-  // viewers keep the author's paint and label catalog photos separately.
-  const selectColor = (id: string) => {
+  // viewers keep the author's paint and switch to the matching color photo when
+  // the visitor picks a swatch.
+  const selectColor = (id: string, userPicked = true) => {
     setSelectedColorId(id);
+    if (userPicked) setColorChangeSeq((seq) => seq + 1);
   };
 
   const activeTrim = vehicle.trims.find((t) => t.id === selectedTrimId) ?? vehicle.trims[0];
@@ -448,9 +451,10 @@ export function VehicleDetailClient({ vehicle, initialReviewAggregate = null }: 
 
   useEffect(() => {
     for (const color of colors) {
-      if (!color.imageUrl) continue;
+      const url = detailTurntableImage(vehicle, color);
+      if (!url) continue;
       const image = new Image();
-      image.src = color.imageUrl;
+      image.src = url;
     }
   }, [activeTrim?.id]);
 
@@ -751,6 +755,7 @@ export function VehicleDetailClient({ vehicle, initialReviewAggregate = null }: 
                       slug={vehicle.slug}
                       accentHex={activeColor?.hex}
                       colorName={activeColor ? getDisplayColorName(activeColor.name) : null}
+                      colorChangeSeq={colorChangeSeq}
                       posterImage={cutout}
                       className="w-full max-w-[560px]"
                       imageClassName="h-auto w-full object-contain drop-shadow-[0_14px_20px_rgba(0,0,0,0.12)]"
@@ -779,7 +784,7 @@ export function VehicleDetailClient({ vehicle, initialReviewAggregate = null }: 
                         aria-pressed={selected}
                         onClick={() => {
                           setSelectedTrimId(trim.id);
-                          selectColor(trim.colors[0]?.id ?? "");
+                          selectColor(trim.colors[0]?.id ?? "", false);
                         }}
                         className={`rounded-[18px] p-4 text-left transition ${
                           selected

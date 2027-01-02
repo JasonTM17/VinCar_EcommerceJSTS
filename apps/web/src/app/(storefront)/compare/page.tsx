@@ -129,11 +129,12 @@ export default function ComparePage({
   }, [slugs]);
 
   useEffect(() => {
-    // Warm the swatch images so a color pick can crossfade immediately.
+    // Warm the swatch images (including local fallbacks) so a color pick can crossfade immediately.
     const imageUrls = new Set<string>();
     for (const slug of slugs) {
-      for (const color of liveBySlug.get(slug)?.trims[0]?.colors ?? []) {
-        const imageUrl = color.imageUrl?.trim();
+      const live = liveBySlug.get(slug);
+      for (const color of live?.trims[0]?.colors ?? []) {
+        const imageUrl = colorAwareCarImage(live ?? { slug }, color).trim();
         if (imageUrl) imageUrls.add(imageUrl);
       }
     }
@@ -416,7 +417,7 @@ export default function ComparePage({
                           <div className="aspect-[16/9] w-full max-w-[260px] mx-auto relative mb-1">
                             <ColorStage
                               src={vehicleImage}
-                              alt={vehicleName(slug)}
+                              alt={activeColor ? `${vehicleName(slug)} — ${getDisplayColorName(activeColor.name)}` : vehicleName(slug)}
                               hex={activeColor?.hex}
                               className="h-full w-full"
                               imageClassName="h-full w-full object-contain"

@@ -127,7 +127,7 @@ const PRESENTATION: Record<string, Presentation> = {
   'lv-cargo-v9': {
     segment: 'doanh-nghiep',
     bodyStyle: 'Xe tải van điện',
-    cardImage: '/assets/cars/editorial/lv-cargo-v9-cutout.webp',
+    cardImage: '/assets/cars/color-illustrations/lv-cargo-v9-industrial-gray.webp',
     heroImage: '/assets/cars/hero-transparent/lv-cargo-v9.webp',
     gallery: [
       img('/assets/cars/studio-4k/lv-cargo-v9-pearl.webp', 'Studio'),
@@ -242,11 +242,11 @@ const STUDIO_MODELS: ModelSeed[] = [
     trims: [
       trim('Standard', 479_000_000n, 430, '60.00', 174, '7,8 giây', [
         color('Đen Obsidian', '#111827', '/assets/cars/catalog-32/lv-sedan-s3-black.webp'),
-        color('Ngọc trai', '#F8FAFC', '/assets/cars/studio-4k/lv-sedan-s3-pearl.webp'),
+        color('Ngọc trai', '#F8FAFC', '/assets/cars/color-illustrations/lv-sedan-s3-pearl.webp'),
       ]),
       trim('Plus', 536_000_000n, 495, '72.00', 218, '6,6 giây', [
         color('Đen Obsidian', '#111827', '/assets/cars/catalog-32/lv-sedan-s3-black.webp'),
-        color('Ngọc trai', '#F8FAFC', '/assets/cars/studio-4k/lv-sedan-s3-pearl.webp'),
+        color('Ngọc trai', '#F8FAFC', '/assets/cars/color-illustrations/lv-sedan-s3-pearl.webp'),
       ]),
     ],
   },
@@ -282,7 +282,7 @@ const STUDIO_MODELS: ModelSeed[] = [
       ]),
       trim('Plus', 1_064_000_000n, 600, '112.00', 460, '4,5 giây', [
         color('Xanh Indigo Flagship', '#1D3557', '/assets/cars/catalog-32/lv-7-prestige-indigo.webp'),
-        color('Ngọc trai', '#F8FAFC', '/assets/cars/studio-4k/lv-7-prestige-pearl.webp'),
+        color('Ngọc trai', '#F8FAFC', '/assets/cars/color-illustrations/lv-7-prestige-pearl.webp'),
       ]),
     ],
   },

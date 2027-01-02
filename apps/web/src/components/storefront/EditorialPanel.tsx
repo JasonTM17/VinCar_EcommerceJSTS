@@ -3,8 +3,9 @@
 import { useState } from "react";
 import Link from "next/link";
 import { formatVND } from "@/lib/formatters";
-import { getResponsiveImageSrcSet } from "@/lib/car-assets";
-import type { CatalogVehicle } from "@/lib/storefront-ui";
+import { getDisplayColorName, getResponsiveImageSrcSet } from "@/lib/car-assets";
+import { detailTurntableImage, type CatalogVehicle } from "@/lib/storefront-ui";
+import { ColorStage } from "@/components/vehicles/ColorStage";
 
 export function EditorialPanel({ vehicle }: { vehicle: CatalogVehicle }) {
   const [trimIndex, setTrimIndex] = useState(0);
@@ -13,20 +14,22 @@ export function EditorialPanel({ vehicle }: { vehicle: CatalogVehicle }) {
   const color = trim?.colors[colorIndex] ?? trim?.colors[0];
   const price = trim ? BigInt(trim.basePriceVnd) + BigInt(color?.surchargeVnd && /^\d+$/.test(color.surchargeVnd) ? color.surchargeVnd : "0") : 0n;
   const gallery = vehicle.gallery ?? [];
-  const activeImage = color?.imageUrl || gallery[0]?.src || vehicle.cardImage || vehicle.heroImage || "";
+  const activeImage = color
+    ? detailTurntableImage(vehicle, color)
+    : gallery[0]?.src || vehicle.cardImage || vehicle.heroImage || "";
 
   return (
     <div className="grid min-w-0 gap-6 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)]">
       <div className="min-w-0">
         <div className="overflow-hidden rounded-2xl bg-[#F4F1EA]">
           {activeImage ? (
-            <img
+            <ColorStage
               src={activeImage}
-              srcSet={getResponsiveImageSrcSet(activeImage)}
+              alt={color ? `${vehicle.name} — ${getDisplayColorName(color.name)}` : vehicle.name}
+              hex={color?.hex ?? null}
               sizes="(max-width: 1024px) 100vw, 55vw"
-              alt={vehicle.name}
-              decoding="async"
-              className="aspect-[16/10] w-full object-contain"
+              className="aspect-[16/10] w-full"
+              imageClassName="h-full w-full object-contain"
             />
           ) : (
             <div className="aspect-[16/10] w-full" />
@@ -82,7 +85,7 @@ export function EditorialPanel({ vehicle }: { vehicle: CatalogVehicle }) {
                 className={`inline-flex max-w-full items-center gap-2 rounded-full border px-3 py-1.5 text-xs ${index === colorIndex ? "border-slate-950" : "border-slate-200"}`}
               >
                 <span className="h-3 w-3 shrink-0 rounded-full border border-black/10" style={{ backgroundColor: item.hex }} />
-                <span className="min-w-0 break-words">{item.name}</span>
+                <span className="min-w-0 break-words">{getDisplayColorName(item.name)}</span>
               </button>
             ))}
           </div>

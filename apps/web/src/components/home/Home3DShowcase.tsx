@@ -7,48 +7,51 @@ import Link from "next/link";
 import { ArrowUpRight, Box, Calendar, Palette } from "lucide-react";
 import { LazyModuleBoundary } from "@/components/common/LazyModuleBoundary";
 import { FLAGSHIP_SLUGS, getEditorialVehicle } from "@/lib/car-assets";
+import { getShowcaseColorImage } from "@/lib/showcase-images";
 import { DEFAULT_PAINT, hasGlbModel } from "@/lib/vehicle-3d";
-import { getSketchfabEmbed, hasSketchfabEmbed } from "@/lib/vehicle-embeds";
+import { getSketchfabEmbed } from "@/lib/vehicle-embeds";
 
 type ShowcaseColor = { name: string; hex: string };
 
-// Curated launch palette per model — mirrors the seeded exterior colors so the
-// homepage preview matches what the full configurator offers.
+// Launch palette per model aligned with the seeded catalog colors so every
+// swatch resolves to its own matching same-model studio image.
 const SHOWCASE_COLORS: Record<string, ShowcaseColor[]> = {
   "lv-sport-gt": [
-    { name: "Đỏ Crimson", hex: "#B91C1C" },
-    { name: "Vàng Solar", hex: "#FACC15" },
+    { name: "Xanh Lạc Việt Blue", hex: "#003F87" },
+    { name: "Đỏ Crimson Red", hex: "#DC2626" },
     { name: "Trắng Brahminy", hex: "#F8FAFC" },
     { name: "Đen Jet Black", hex: "#0F172A" },
+    { name: "Xám Titan", hex: "#334155" },
   ],
   "lv-urban-c5": [
-    { name: "Xanh Lạc Việt", hex: "#0284C7" },
+    { name: "Xanh Lạc Việt Blue", hex: "#0284C7" },
     { name: "Trắng Brahminy", hex: "#F8FAFC" },
     { name: "Bạc Desat Silver", hex: "#94A3B8" },
-    { name: "Đỏ Crimson", hex: "#DC2626" },
+    { name: "Đỏ Crimson Red", hex: "#DC2626" },
   ],
   "lv-mini-m4": [
-    { name: "Be Sandy", hex: "#D4C5A9" },
     { name: "Vàng Solar", hex: "#FACC15" },
+    { name: "Trắng Brahminy", hex: "#F8FAFC" },
     { name: "Hồng Iris", hex: "#F472B6" },
-    { name: "Xanh Zen", hex: "#4ADE80" },
+    { name: "Xanh Lá Zen", hex: "#4ADE80" },
   ],
   "lv-5-suv": [
-    { name: "Xanh Deep Ocean", hex: "#1E3A5F" },
+    { name: "Xanh Rêu (Deep Ocean)", hex: "#14532D" },
     { name: "Trắng Brahminy", hex: "#F8FAFC" },
     { name: "Đen Jet Black", hex: "#0F172A" },
-    { name: "Xám Neptune", hex: "#475569" },
+    { name: "Xám Neptune Grey", hex: "#475569" },
+    { name: "Đỏ Crimson Red", hex: "#DC2626" },
   ],
   "lv-7-mpv": [
-    { name: "Xám Stealth", hex: "#3E5560" },
-    { name: "Xanh Deep Ocean", hex: "#14532D" },
-    { name: "Đỏ Crimson", hex: "#DC2626" },
-    { name: "Xám Neptune", hex: "#475569" },
+    { name: "Xanh Lạc Việt Blue", hex: "#003F87" },
+    { name: "Đen Jet Black", hex: "#0F172A" },
+    { name: "Trắng Brahminy", hex: "#F8FAFC" },
+    { name: "Xám Neptune Grey", hex: "#475569" },
+    { name: "Đỏ Crimson Red", hex: "#DC2626" },
   ],
   "lv-cargo-v9": [
-    { name: "Xám Cargo", hex: "#64686B" },
-    { name: "Trắng Brahminy", hex: "#F8FAFC" },
-    { name: "Xanh Lạc Việt", hex: "#003F87" },
+    { name: "Xám Công nghiệp", hex: "#5A5D5E" },
+    { name: "Trắng Tiêu chuẩn", hex: "#F8FAFC" },
   ],
 };
 
@@ -133,20 +136,33 @@ export function Home3DShowcase() {
   const stageRef = useRef<HTMLDivElement>(null);
   const [stageRequested, setStageRequested] = useState(false);
   const capableSlugs = useMemo(
-    () => FLAGSHIP_SLUGS.filter((slug) => hasGlbModel(slug) || hasSketchfabEmbed(slug)),
+    () => FLAGSHIP_SLUGS.filter((slug) => hasGlbModel(slug) || getSketchfabEmbed(slug) !== null),
     [],
   );
   const [activeSlug, setActiveSlug] = useState<string>(capableSlugs[0] ?? "lv-sport-gt");
   const colors = SHOWCASE_COLORS[activeSlug] ?? [{ name: "Mặc định", hex: DEFAULT_PAINT[activeSlug] ?? "#B91C1C" }];
   const [colorIndex, setColorIndex] = useState(0);
+  const [colorChangeSeq, setColorChangeSeq] = useState(0);
 
   const activeColor = colors[Math.min(colorIndex, colors.length - 1)];
   const editorial = getEditorialVehicle(activeSlug);
   const displayName = editorial?.displayName ?? activeSlug;
   const categoryLabel = editorial?.posterCategoryLabel ?? "";
-  const posterImage = editorial?.heroTransparent ?? `/assets/cars/hero-transparent/${activeSlug}.webp`;
+  const posterImage =
+    getShowcaseColorImage(activeSlug, activeColor) ??
+    editorial?.heroTransparent ??
+    `/assets/cars/hero-transparent/${activeSlug}.webp`;
   const posterAlt = `${displayName} — ảnh xem trước mô hình 3D`;
   const activeEmbed = getSketchfabEmbed(activeSlug);
+
+  useEffect(() => {
+    for (const color of SHOWCASE_COLORS[activeSlug] ?? []) {
+      const url = getShowcaseColorImage(activeSlug, color);
+      if (!url) continue;
+      const image = new Image();
+      image.src = url;
+    }
+  }, [activeSlug]);
 
   useEffect(() => {
     const host = stageRef.current;
@@ -170,6 +186,7 @@ export function Home3DShowcase() {
   const selectSlug = (slug: string) => {
     setActiveSlug(slug);
     setColorIndex(0);
+    setColorChangeSeq(0);
   };
 
   if (capableSlugs.length === 0) return null;
@@ -255,6 +272,7 @@ export function Home3DShowcase() {
                   slug={activeSlug}
                   accentHex={activeColor.hex}
                   colorName={activeColor.name}
+                  colorChangeSeq={colorChangeSeq}
                   posterImage={posterImage}
                   className="min-h-[380px] w-full sm:min-h-[480px]"
                   imageClassName="h-auto w-full object-contain drop-shadow-[0_20px_40px_rgba(0,0,0,0.5)]"
@@ -304,7 +322,10 @@ export function Home3DShowcase() {
                   <button
                     key={color.hex}
                     type="button"
-                    onClick={() => setColorIndex(index)}
+                    onClick={() => {
+                      setColorIndex(index);
+                      setColorChangeSeq((seq) => seq + 1);
+                    }}
                     aria-label={`Màu ${color.name}`}
                     aria-pressed={index === colorIndex}
                     title={color.name}
@@ -319,7 +340,7 @@ export function Home3DShowcase() {
               </div>
               {activeEmbed ? (
                 <p className="mt-3 text-[11px] leading-relaxed text-white/65">
-                  Viewer không đổi màu theo lựa chọn. Ảnh catalog chỉ khớp màu khi có file riêng cho màu đó.
+                  Chọn màu để xem ngay ảnh theo đúng màu sơn hoặc bấm “3D màu” trên khung xem để xoay mô hình 3D đổi màu trực tiếp. Viewer Sketchfab giữ màu gốc của tác giả.
                 </p>
               ) : null}
             </div>

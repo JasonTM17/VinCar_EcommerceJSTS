@@ -192,7 +192,7 @@ test("every seeded catalog slug resolves to its own existing local card image", 
     "lv-pickup-p6": "/assets/cars/catalog-32/lv-pickup-p6-titanium.webp",
     "lv-sedan-s3": "/assets/cars/catalog-32/lv-sedan-s3-black.webp",
     "lv-city-h3": "/assets/cars/catalog-32/lv-city-h3-yellow.webp",
-    "lv-cargo-v9": "/assets/cars/editorial/lv-cargo-v9-cutout.webp",
+    "lv-cargo-v9": "/assets/cars/color-illustrations/lv-cargo-v9-industrial-gray.webp",
     "lv-7-mpv": "/assets/cars/catalog-32/lv-7-mpv-ocean.webp",
     "lv-sedan-s8": "/assets/cars/covers/cover-family.webp",
     "lv-sport-gt": "/assets/cars/catalog-32/lv-sport-gt-cobalt.webp",
@@ -257,8 +257,8 @@ test("homepage showcase uses distinct color-forward defaults and interactive loc
   const card = ui.toShowcaseCard(vehicle);
   assert.equal(card.image, "/assets/cars/editorial/lv-mini-m4-cutout-sage.webp");
   assert.equal(card.colors[0].imageUrl, "/assets/cars/editorial/lv-mini-m4-cutout-sage.webp");
-  assert.equal(card.colors[1].imageUrl, "/assets/cars/studio-4k/lv-mini-m4-pearl.webp");
-  assert.equal(card.colors[2].imageUrl, null);
+  assert.equal(card.colors[1].imageUrl, "/assets/cars/editorial/lv-mini-m4-cutout-white.webp");
+  assert.equal(card.colors[2].imageUrl, "/assets/cars/color-illustrations/lv-mini-m4-iris-pink.webp");
 
   // Unknown slugs still prefer API catalog imagery.
   const custom = { ...vehicle, slug: "custom-showcase", cardImage: "/api/catalog-card.webp" };
@@ -285,7 +285,40 @@ test("homepage showcase uses distinct color-forward defaults and interactive loc
     getShowcaseColorImage("lv-urban-c5", { name: "Đỏ Crimson Red", imageUrl: null }),
     "/assets/cars/catalog-32/lv-urban-c5-red.webp",
   );
-  assert.equal(getShowcaseColorImage("lv-mini-m4", { name: "Hồng Iris (Iris Pink)", imageUrl: null }), null);
+  assert.equal(
+    getShowcaseColorImage("lv-urban-c5", { name: "Xanh Lạc Việt Blue", imageUrl: null }),
+    "/assets/cars/color-illustrations/lv-urban-c5-blue.webp",
+  );
+  assert.equal(
+    getShowcaseColorImage("lv-mini-m4", { name: "Hồng Iris (Iris Pink)", imageUrl: null }),
+    "/assets/cars/color-illustrations/lv-mini-m4-iris-pink.webp",
+  );
+  assert.equal(
+    getShowcaseColorImage("lv-mini-m4", { name: "Vàng Solar (Solar Yellow)", imageUrl: null }),
+    "/assets/cars/color-illustrations/lv-mini-m4-solar-yellow.webp",
+  );
+  assert.equal(getShowcaseColorImage("lv-mini-m4", { name: "Màu không tồn tại", imageUrl: null }), null);
+
+  // Every seeded showroom color name resolves to an existing local same-model image.
+  const seededChecks = [
+    ["lv-mini-m4", ["Vàng Solar (Solar Yellow)", "Trắng Brahminy (Brahminy White)", "Hồng Iris (Iris Pink)", "Xanh Lá Zen (Zen Green)"]],
+    ["lv-urban-c5", ["Trắng Brahminy", "Xanh Lạc Việt Blue", "Bạc Desat Silver", "Đỏ Crimson Red"]],
+    ["lv-5-suv", ["Xanh Rêu (Deep Ocean)", "Trắng Brahminy", "Đen Jet Black", "Xám Neptune Grey", "Đỏ Crimson Red"]],
+    ["lv-sport-gt", ["Xanh Lạc Việt Blue", "Trắng Brahminy", "Đen Jet Black", "Xám Titan", "Đỏ Crimson Red"]],
+    ["lv-7-mpv", ["Đen Jet Black", "Trắng Brahminy", "Xám Neptune Grey", "Xanh Lạc Việt Blue", "Đỏ Crimson Red"]],
+    ["lv-cargo-v9", ["Xám Công nghiệp", "Trắng Tiêu chuẩn"]],
+    ["lv-7-prestige", ["Xanh Indigo Flagship", "Bạc Platinum Satin", "Đen Obsidian Executive", "Ngọc trai"]],
+    ["lv-sedan-s3", ["Đen Obsidian", "Ngọc trai"]],
+    ["lv-city-h3", ["Vàng Năng Động", "Xanh Cobalt Thành Thị", "Trắng Ngọc Sứ"]],
+    ["lv-pickup-p6", ["Xám Titanium Matte", "Bạc Alpine Satin", "Đen Stealth Graphite"]],
+  ];
+  for (const [slug, names] of seededChecks) {
+    const resolved = names.map((name) => getShowcaseColorImage(slug, { name, imageUrl: null }));
+    assert.equal(new Set(resolved).size, names.length, `${slug}: expected unique image per color, got ${resolved}`);
+    for (const img of resolved) {
+      assert.ok(img && existsSync(new URL(`../../public${img}`, import.meta.url)), `${slug}: missing ${img}`);
+    }
+  }
 
   const source = readFileSync(new URL("../components/storefront/CatalogShowcase.tsx", import.meta.url), "utf8");
   assert.match(source, /Chọn màu/);
@@ -440,19 +473,25 @@ test("compare columns SSR the slug cutout, then swap once the live catalog lands
   const ssrFallback = ui.colorAwareCarImage({ slug: "lv-5-suv" }, null);
   assert.equal(ssrFallback, getCarImage("lv-5-suv"));
 
-  // ...and once live data arrives the catalog card art takes over even when the
-  // seeded color carries no file of its own — a visible swap, not a no-op.
+  // ...and once live data arrives, a seeded color resolves to its matching local
+  // color illustration even when imageUrl is null — never stuck on the pearl card.
   const liveVehicle = {
     slug: "lv-5-suv",
     cardImage: "/assets/cars/studio-4k/lv-5-suv-pearl.webp",
     heroImage: "/assets/cars/hero-transparent/lv-5-suv.webp",
   };
   const seededColor = { name: "Xanh Rêu (Deep Ocean)", hex: "#14532D", surchargeVnd: "0", imageUrl: null };
-  const catalogStill = ui.colorAwareCarImage(liveVehicle, seededColor);
-  assert.equal(catalogStill, liveVehicle.cardImage);
-  assert.notEqual(catalogStill, ssrFallback);
+  assert.equal(
+    ui.colorAwareCarImage(liveVehicle, seededColor),
+    "/assets/cars/color-illustrations/lv-5-suv-deep-ocean.webp",
+  );
+  // Unknown color names with no imageUrl still fall back to the catalog card.
+  assert.equal(
+    ui.colorAwareCarImage(liveVehicle, { name: "Màu thử nghiệm", hex: "#123456", surchargeVnd: "0", imageUrl: null }),
+    liveVehicle.cardImage,
+  );
 
-  // A color that does carry a file (studio catalog seeds) wins over the card.
+  // A color that does carry a file (studio catalog seeds) wins over local rules.
   const filedColor = { ...seededColor, imageUrl: "/assets/cars/catalog-32/lv-5-suv-sapphire.webp" };
   assert.equal(ui.colorAwareCarImage(liveVehicle, filedColor), filedColor.imageUrl);
 });

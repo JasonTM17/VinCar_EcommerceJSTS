@@ -462,7 +462,7 @@ export default function Configurator({
               </div>
               {selectedEmbed ? (
                 <p className="px-1 text-[11px] leading-relaxed text-slate-500">
-                  Viewer Sketchfab giữ màu gốc của tác giả. Màu bạn chọn dùng cho cấu hình/báo giá và ảnh catalog khi có file riêng, không đổi màu trong iframe.
+                  Khi chọn màu sơn, khung xem sẽ hiển thị ảnh đúng màu hoặc đổi màu trực tiếp trong chế độ “3D đổi màu”. Viewer Sketchfab giữ màu gốc của tác giả.
                 </p>
               ) : null}
             </div>

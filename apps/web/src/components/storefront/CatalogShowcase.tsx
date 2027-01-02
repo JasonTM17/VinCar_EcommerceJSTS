@@ -2,7 +2,8 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { getDisplayColorName, getResponsiveImageSrcSet } from "@/lib/car-assets";
+import { getDisplayColorName } from "@/lib/car-assets";
+import { ColorStage } from "@/components/vehicles/ColorStage";
 import { useStorefront } from "@/components/storefront/storefront-context";
 import {
   COMPARE_LIMIT,
@@ -246,16 +247,13 @@ export function CatalogShowcase() {
               <article key={card.slug} className="flex flex-col rounded-3xl border border-slate-200 bg-white p-4">
                 <Link href={`/vehicles/${card.slug}`} className="block">
                   {displayImage ? (
-                    <img
+                    <ColorStage
                       src={displayImage}
-                      srcSet={getResponsiveImageSrcSet(displayImage)}
-                      sizes="(max-width: 640px) 90vw, (max-width: 1280px) 45vw, 30vw"
                       alt={displayColorName ? `${card.name} - ${getDisplayColorName(displayColorName)}` : card.name}
-                      width={960}
-                      height={535}
-                      loading="lazy"
-                      decoding="async"
-                      className="aspect-[16/9] w-full object-contain transition-opacity duration-200"
+                      hex={selectedColor?.hex ?? null}
+                      sizes="(max-width: 640px) 90vw, (max-width: 1280px) 45vw, 30vw"
+                      className="aspect-[16/9] w-full overflow-hidden rounded-2xl"
+                      imageClassName="h-full w-full object-contain"
                     />
                   ) : (
                     <div className="aspect-[16/9] w-full rounded-2xl bg-slate-100" />

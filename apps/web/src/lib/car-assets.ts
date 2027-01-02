@@ -143,7 +143,7 @@ export const EDITORIAL_VEHICLES: Record<VehicleAssetSlug, EditorialMeta> = {
     accelerationSec: "9,5 s",
     powerHp: 134,
     rangeKm: 300,
-    cardImage: "/assets/cars/editorial/lv-cargo-v9-cutout.webp",
+    cardImage: "/assets/cars/color-illustrations/lv-cargo-v9-industrial-gray.webp",
     heroTransparent: `${HERO_DIR}/lv-cargo-v9.webp`,
     heroDarkBanner: `${REAL_DIR}/lv-cargo-v9-1.jpg`,
   },
